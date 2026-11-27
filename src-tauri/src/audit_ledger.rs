@@ -456,12 +456,47 @@ pub fn prune_ledger(retention_days: Option<u32>) -> Result<u32, String> {
     maybe_prune_locked(&path, days)
 }
 
+/// First millisecond that is still inside the retention window.
+fn retention_cutoff_ms(days: u32) -> i64 {
+    let window_ms = (days as i64).saturating_mul(86_400_000);
+    chrono::Utc::now()
+        .timestamp_millis()
+        .saturating_sub(window_ms)
+}
+
+/// Rows are appended in time order, so expired rows can only form a prefix of
+/// the file. Reading up to the first in-window row tells us whether a rewrite
+/// is needed at all; the common case (nothing expired yet) costs one line
+/// parse instead of the whole ledger. This runs on every append from the ACP
+/// pump, and a full-file parse there stalled every tool event for seconds.
+fn prune_prefix_has_work(path: &std::path::Path, cutoff: i64) -> bool {
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+    for line in BufReader::new(file).lines() {
+        let Ok(line) = line else { break };
+        let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        return match parse_entry_line(t) {
+            Some(e) => entry_ts_ms(&e).is_some_and(|ms| ms < cutoff),
+            None => true,
+        };
+    }
+    false
+}
+
 fn maybe_prune_locked(path: &std::path::Path, retention_days: u32) -> Result<u32, String> {
     let days = normalize_retention_days(retention_days);
     if days == RETENTION_UNLIMITED {
         return Ok(0);
     }
     if !path.is_file() {
+        return Ok(0);
+    }
+    let cutoff = retention_cutoff_ms(days);
+    if !prune_prefix_has_work(path, cutoff) {
         return Ok(0);
     }
     let file = match File::open(path) {
@@ -472,9 +507,6 @@ fn maybe_prune_locked(path: &std::path::Path, retention_days: u32) -> Result<u32
     let mut kept_lines: Vec<String> = Vec::new();
     let mut kept_entries = 0u32;
     let mut dropped = 0u32;
-    let now_ms = chrono::Utc::now().timestamp_millis();
-    let window_ms = (days as i64).saturating_mul(86_400_000);
-    let cutoff = now_ms.saturating_sub(window_ms);
 
     for line in reader.lines() {
         let Ok(line) = line else { continue };

@@ -15,7 +15,10 @@ mod tests {
     fn sanitize_redacts_and_caps() {
         let _home = crate::test_support::TestAppHome::new("audit-sanitize");
         let s = sanitize_field(
-            &format!("path /tmp/x sk-abcdefghijklmnopqrstuvwxyz012345 {}", "y".repeat(300)),
+            &format!(
+                "path /tmp/x sk-abcdefghijklmnopqrstuvwxyz012345 {}",
+                "y".repeat(300)
+            ),
             MAX_SUMMARY_CHARS,
         );
         assert!(!s.contains("sk-abcdefghijklmnopqrstuvwxyz012345"));
@@ -102,10 +105,7 @@ mod tests {
         assert_eq!(normalize_list_limit(None), DEFAULT_LIST_LIMIT);
         assert_eq!(normalize_list_limit(Some(0)), 1);
         assert_eq!(normalize_list_limit(Some(50)), 50);
-        assert_eq!(
-            normalize_list_limit(Some(99_999)),
-            MAX_LIST_LIMIT
-        );
+        assert_eq!(normalize_list_limit(Some(99_999)), MAX_LIST_LIMIT);
     }
 
     #[test]
@@ -260,6 +260,91 @@ mod tests {
             // Unlimited: no further drops.
             assert_eq!(prune_ledger(Some(RETENTION_UNLIMITED)).unwrap(), 0);
             assert_eq!(list_recent(Some(10)).len(), 1);
+        });
+    }
+
+    #[test]
+    fn append_keeps_in_window_rows_and_appends() {
+        with_temp_home(|_home| {
+            // Retention must be finite so the append path runs the prune probe.
+            let mut settings = crate::store::AppSettings::default();
+            settings.audit_ledger_retention_days = RETENTION_90;
+            crate::store::save_settings(&settings).expect("save settings");
+            let path = ledger_path();
+            let ts = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+            fs::write(
+                &path,
+                format!(
+                    "{}\n",
+                    serde_json::json!({
+                        "ts": ts,
+                        "toolName": "bash",
+                        "event": "tool_end",
+                        "outcome": "ok",
+                        "summary": "young"
+                    })
+                ),
+            )
+            .unwrap();
+
+            record_tool_end(Some("s1"), None, "bash", OUTCOME_OK, Some("fresh"));
+
+            let raw = fs::read_to_string(&path).unwrap();
+            assert_eq!(raw.lines().count(), 2);
+            assert!(raw.contains("young"));
+            assert!(raw.contains("fresh"));
+        });
+    }
+
+    #[test]
+    fn prune_probe_needs_work_only_for_expired_or_corrupt_head() {
+        with_temp_home(|_home| {
+            let path = ledger_path();
+            let now = chrono::Utc::now();
+            let ts = |days_ago: i64| {
+                (now - chrono::Duration::days(days_ago))
+                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+            };
+            let row = |days_ago: i64| {
+                serde_json::json!({
+                    "ts": ts(days_ago),
+                    "toolName": "bash",
+                    "event": "tool_end",
+                    "outcome": "ok"
+                })
+                .to_string()
+            };
+            let cutoff = retention_cutoff_ms(RETENTION_30);
+
+            fs::write(&path, format!("{}\n{}\n", row(40), row(1))).unwrap();
+            assert!(
+                prune_prefix_has_work(&path, cutoff),
+                "expired head needs a rewrite"
+            );
+
+            fs::write(&path, format!("{}\n{}\n", row(1), row(2))).unwrap();
+            assert!(
+                !prune_prefix_has_work(&path, cutoff),
+                "in-window head is left alone"
+            );
+
+            fs::write(&path, "not json\n".to_string()).unwrap();
+            assert!(
+                prune_prefix_has_work(&path, cutoff),
+                "corrupt head needs a rewrite"
+            );
+
+            fs::write(&path, "\n".to_string()).unwrap();
+            assert!(
+                !prune_prefix_has_work(&path, cutoff),
+                "blank file needs nothing"
+            );
+
+            fs::remove_file(&path).unwrap();
+            assert!(
+                !prune_prefix_has_work(&path, cutoff),
+                "missing file needs nothing"
+            );
         });
     }
 
