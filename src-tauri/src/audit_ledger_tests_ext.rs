@@ -267,8 +267,10 @@ mod tests {
     fn append_keeps_in_window_rows_and_appends() {
         with_temp_home(|_home| {
             // Retention must be finite so the append path runs the prune probe.
-            let mut settings = crate::store::AppSettings::default();
-            settings.audit_ledger_retention_days = RETENTION_90;
+            let settings = crate::store::AppSettings {
+                audit_ledger_retention_days: RETENTION_90,
+                ..Default::default()
+            };
             crate::store::save_settings(&settings).expect("save settings");
             let path = ledger_path();
             let ts = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
@@ -328,13 +330,13 @@ mod tests {
                 "in-window head is left alone"
             );
 
-            fs::write(&path, "not json\n".to_string()).unwrap();
+            fs::write(&path, "not json\n").unwrap();
             assert!(
                 prune_prefix_has_work(&path, cutoff),
                 "corrupt head needs a rewrite"
             );
 
-            fs::write(&path, "\n".to_string()).unwrap();
+            fs::write(&path, "\n").unwrap();
             assert!(
                 !prune_prefix_has_work(&path, cutoff),
                 "blank file needs nothing"
