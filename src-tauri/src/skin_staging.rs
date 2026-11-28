@@ -51,7 +51,7 @@ fn gc_tree(root: &Path, ttl: Duration) {
     }
 }
 
-/// Startup / ensure_app_dirs GC for both staging trees.
+/// Startup and pre-upload GC for both staging trees.
 pub fn gc_expired_staging() {
     gc_tree(&paths::skin_staging_inspect_dir(), INSPECT_TTL);
     gc_tree(&paths::skin_staging_upload_dir(), UPLOAD_TTL);
@@ -74,6 +74,7 @@ pub fn begin_upload() -> Result<StagingBegin, String> {
             return Err("busy: an upload is already in progress".into());
         }
     }
+    gc_expired_staging();
     let id = Uuid::new_v4().to_string();
     skin_disk::preflight(64 * 1024)?;
     let dir = upload_dir(&id);
@@ -178,5 +179,40 @@ mod tests {
         fs::create_dir_all(inspect_dir(&inspect_id)).unwrap();
         let a = begin_upload().expect("upload while inspect exists");
         abort_upload(&a.upload_id).unwrap();
+    }
+
+    /// `std` cannot open a directory on Windows to set its mtime, so the
+    /// expired-directory case is unix-only; `gc_tree_drops_dirs_older_than_ttl`
+    /// covers the removal path everywhere.
+    #[cfg(unix)]
+    #[test]
+    fn ensure_app_dirs_leaves_staging_to_explicit_gc() {
+        let (_g, _tmp) = home_guard();
+        let stale = inspect_dir(&Uuid::new_v4().to_string());
+        fs::create_dir_all(&stale).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(3 * 24 * 60 * 60);
+        fs::File::open(&stale).unwrap().set_modified(old).unwrap();
+
+        paths::ensure_app_dirs().unwrap();
+        assert!(
+            stale.is_dir(),
+            "ensure_app_dirs must not walk staging trees"
+        );
+
+        gc_expired_staging();
+        assert!(!stale.exists(), "explicit GC drops expired staging");
+    }
+
+    #[test]
+    fn gc_tree_drops_dirs_older_than_ttl() {
+        let (_g, _tmp) = home_guard();
+        let root = paths::skin_staging_inspect_dir();
+        let aged = inspect_dir(&Uuid::new_v4().to_string());
+        fs::create_dir_all(&aged).unwrap();
+        std::thread::sleep(Duration::from_millis(40));
+
+        gc_tree(&root, Duration::from_millis(20));
+
+        assert!(!aged.exists(), "dirs older than the ttl are removed");
     }
 }

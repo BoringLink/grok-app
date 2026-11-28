@@ -319,6 +319,7 @@ pub fn run() {
     }
 
     let _ = paths::ensure_app_dirs();
+    crate::skin_staging::gc_expired_staging();
 
     logging::init();
 

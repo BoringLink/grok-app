@@ -11,15 +11,31 @@ See `docs/llm-wiki/release.md`.
 
 **What's New popup:** each bullet's **first sentence** is what users see. Keep that sentence to one short line (added / fixed / improved — no paths, no implementation, no issue piles). A second short sentence is allowed for GitHub / this file only. Do **not** rewrite already-shipped `## [X.Y.Z]` sections.
 
-## [Unreleased]
+## [0.3.0] - 2026-11-29
+
+> **Highlight:** Subagent activity is now visible live, and long turns no longer stall the session.
+>
+> **中文 · 亮点：** 子代理活动可实时查看，长回合不再卡住会话。
 
 ### Added
 - Subagent thoughts, replies, and tool activity now appear live in the side panel.
 - Agents, Roles, and Personas can be managed globally or per saved Project.
 
+### Changed
+- Agent output now flows through a bounded queue, so sessions stay responsive during long turns.
+
+### Fixed
+- Sessions no longer keep showing "in progress" after the agent has finished. Tool audit retention no longer rescans the ledger on every tool event.
+
 **中文 · 新增**
 - 侧栏现可实时查看子代理思考、回复和工具活动。
 - 现可按全局或已保存的 Project 管理 Agents、Roles 和 Personas。
+
+**中文 · 变更**
+- Agent 输出改经有界队列，长回合期间会话保持响应。
+
+**中文 · 修复**
+- Agent 完成后会话不再一直显示「进行中」。工具审计保留策略不再在每次工具事件时重扫账本。
 
 ## [0.2.59] - 2026-11-22
 

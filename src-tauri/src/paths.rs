@@ -74,7 +74,9 @@ pub fn ensure_app_dirs() -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(skin_staging_inspect_dir())?;
     std::fs::create_dir_all(skin_staging_upload_dir())?;
     std::fs::create_dir_all(skin_catalog_cache_dir())?;
-    crate::skin_staging::gc_expired_staging();
+    // Staging GC is deliberately not run here: this helper sits on hot paths
+    // (every settings/secrets read), and walking the staging trees there stalled
+    // the ACP event pump. It runs at startup and when a skin upload begins.
     Ok(root)
 }
 
