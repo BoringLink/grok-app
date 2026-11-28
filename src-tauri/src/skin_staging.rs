@@ -181,6 +181,10 @@ mod tests {
         abort_upload(&a.upload_id).unwrap();
     }
 
+    /// `std` cannot open a directory on Windows to set its mtime, so the
+    /// expired-directory case is unix-only; `gc_tree_drops_dirs_older_than_ttl`
+    /// covers the removal path everywhere.
+    #[cfg(unix)]
     #[test]
     fn ensure_app_dirs_leaves_staging_to_explicit_gc() {
         let (_g, _tmp) = home_guard();
@@ -197,5 +201,18 @@ mod tests {
 
         gc_expired_staging();
         assert!(!stale.exists(), "explicit GC drops expired staging");
+    }
+
+    #[test]
+    fn gc_tree_drops_dirs_older_than_ttl() {
+        let (_g, _tmp) = home_guard();
+        let root = paths::skin_staging_inspect_dir();
+        let aged = inspect_dir(&Uuid::new_v4().to_string());
+        fs::create_dir_all(&aged).unwrap();
+        std::thread::sleep(Duration::from_millis(40));
+
+        gc_tree(&root, Duration::from_millis(20));
+
+        assert!(!aged.exists(), "dirs older than the ttl are removed");
     }
 }
