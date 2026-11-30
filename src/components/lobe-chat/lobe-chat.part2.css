@@ -783,13 +783,6 @@
 .chat-md--answer {
   margin-top: 10px;
   flex-shrink: 0;
-  /*
-   * WKWebView (Safari engine) 的 flex 子项默认 min-width: auto 时不会收缩到
-   * 内容最小宽度以内：宽表格会把本项撑出阅读列，表格自身的 overflow-x: auto
-   * 因此没有可滚动区域，表现为横向滚动完全失效且无滚动条。min-width: 0 让本项
-   * 按列宽收缩，表格容器接管横向滚动。
-   */
-  min-width: 0;
   min-height: min-content;
   position: relative;
 }
