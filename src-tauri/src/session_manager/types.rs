@@ -415,6 +415,7 @@ pub(super) struct HistoryBootstrapBundle {
 /// Keeps recent turns so the model still "remembers" the chat after respawn.
 pub(super) fn build_history_bootstrap_bundle(
     app_session_id: &str,
+    describe_history_images: bool,
 ) -> Result<Option<HistoryBootstrapBundle>, String> {
     let msgs = store::load_messages_strict(app_session_id)?;
     let attach_journal = crate::session_attach::BootstrapAttachJournal::default();
@@ -434,8 +435,17 @@ pub(super) fn build_history_bootstrap_bundle(
     let Some(turns) = compacted else {
         return Ok(None);
     };
+    // 纯文本主模型的历史附图只复用当时 Host 识图得到的描述：既不把 `@image`
+    // 重新交给它（会 400），也不让每一轮都重新触发 Host 识图。官方 / 自定义
+    // 多模态主模型仍保留 `@image`，历史图片照常作为图片送达。
+    let history = if describe_history_images {
+        let descriptions = crate::models_aux::journal_image_descriptions(&msgs);
+        crate::models_aux::rewrite_history_image_refs(&turns.body, &descriptions)
+    } else {
+        turns.body
+    };
     let mut body = String::from(crate::continuity::BOOTSTRAP_HEADER);
-    body.push_str(&turns.body);
+    body.push_str(&history);
     body.push_str(crate::continuity::BOOTSTRAP_FOOTER);
     let bundle_id = crate::continuity::bootstrap_bundle_id(&body);
     Ok(Some(HistoryBootstrapBundle {
@@ -2248,5 +2258,99 @@ mod prewarm_skill_scan_tests {
         assert!(prewarm_predates_session(prewarm_at, session_at));
         assert!(!prewarm_predates_session(session_at, prewarm_at));
         assert!(!prewarm_predates_session(prewarm_at, prewarm_at));
+    }
+}
+
+#[cfg(test)]
+mod bootstrap_history_image_tests {
+    use super::build_history_bootstrap_bundle;
+    use crate::store::{self, ChatMessageStored};
+
+    fn message(id: &str, role: &str, content: &str) -> ChatMessageStored {
+        ChatMessageStored {
+            id: id.into(),
+            role: role.into(),
+            content: content.into(),
+            thought: None,
+            created_at: chrono::Utc::now(),
+            is_error: false,
+            attachments: None,
+            marker: None,
+        }
+    }
+
+    #[test]
+    fn history_images_reuse_the_journal_description_without_retriggering_vision() {
+        let _home = crate::test_support::TestAppHome::new("bootstrap-history-image");
+        let session = store::create_session(None, Some("image history".into()), false).unwrap();
+        store::replace_messages(
+            &session.id,
+            &[
+                message(
+                    "m0",
+                    "user",
+                    "看看这张图\n\n@/tmp/shot.png",
+                ),
+                message(
+                    "tool-host-vision-1",
+                    "tool",
+                    "tool_step|completed|vision|Recognizing image\n\
+                     <image_description path=\"/tmp/shot.png\">A dark-mode settings card.</image_description>",
+                ),
+                message("m1", "assistant", "这张图是一个设置卡片。"),
+            ],
+        )
+        .unwrap();
+
+        let bundle = build_history_bootstrap_bundle(&session.id, true)
+            .unwrap()
+            .expect("journal has history");
+        assert!(
+            !bundle.body.contains("@/tmp/shot.png"),
+            "history must not carry an attachable image ref: {}",
+            bundle.body
+        );
+        assert!(
+            bundle
+                .body
+                .contains("<image_description path=\"/tmp/shot.png\">\nA dark-mode settings card."),
+            "history must reuse the cached description: {}",
+            bundle.body
+        );
+        assert!(
+            crate::models_aux::strip_image_at_paths(&bundle.body)
+                .1
+                .is_empty(),
+            "no image refs may survive the bootstrap"
+        );
+    }
+
+    #[test]
+    fn multimodal_history_keeps_image_refs_for_the_main_model() {
+        let _home = crate::test_support::TestAppHome::new("bootstrap-history-multimodal");
+        let session =
+            store::create_session(None, Some("multimodal history".into()), false).unwrap();
+        store::replace_messages(
+            &session.id,
+            &[
+                message("m0", "user", "看看这张图\n\n@/tmp/shot.png"),
+                message("m1", "assistant", "这张图是一个设置卡片。"),
+            ],
+        )
+        .unwrap();
+
+        let bundle = build_history_bootstrap_bundle(&session.id, false)
+            .unwrap()
+            .expect("journal has history");
+        assert!(
+            bundle.body.contains("@/tmp/shot.png"),
+            "multimodal / official main must still receive the image: {}",
+            bundle.body
+        );
+        assert!(
+            !bundle.body.contains("<image_description"),
+            "{}",
+            bundle.body
+        );
     }
 }

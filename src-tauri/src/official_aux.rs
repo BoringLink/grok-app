@@ -355,6 +355,20 @@ fn clip_detail(s: &str, max: usize) -> String {
     format!("{clipped}…")
 }
 
+/// Stop the side-channel event pump without risking an unbounded wait.
+///
+/// The pump owns an `Arc<AcpClient>`, which owns the event sender, so a
+/// `recv()` that missed the terminal event never observes the channel close.
+/// Waiting on it after a timeout/kill used to hang Host vision forever.
+async fn stop_aux_pump(mut pump: tokio::task::JoinHandle<()>) {
+    if tokio::time::timeout(Duration::from_secs(5), &mut pump)
+        .await
+        .is_err()
+    {
+        pump.abort();
+    }
+}
+
 /// One-shot official ACP job: isolated GROK_HOME + stream bridge + kill.
 ///
 /// Falls back to [`run_official_headless`] when ACP spawn/handshake fails.
@@ -561,12 +575,12 @@ No repo edits. Prefer built-in tools. Keep the final answer concise and complete
         Ok(Ok((_sid, _))) => {}
         Ok(Err(e)) => {
             client.kill().await;
-            let _ = pump.await;
+            stop_aux_pump(pump).await;
             return Err(format!("official ACP open: {}", e.message));
         }
         Err(_) => {
             client.kill().await;
-            let _ = pump.await;
+            stop_aux_pump(pump).await;
             return Err("official ACP open timeout".into());
         }
     }
@@ -585,7 +599,7 @@ No repo edits. Prefer built-in tools. Keep the final answer concise and complete
         Ok(Ok(())) => {}
         Ok(Err(e)) => {
             client.kill().await;
-            let _ = pump.await;
+            stop_aux_pump(pump).await;
             // Prefer partial stream if any.
             let partial = acc.lock().map(|g| g.clone()).unwrap_or_default();
             if partial.trim().len() > 40 {
@@ -602,7 +616,7 @@ No repo edits. Prefer built-in tools. Keep the final answer concise and complete
             client.abort_pending_prompts("official aux timeout");
             let _ = client.cancel().await;
             client.kill().await;
-            let _ = pump.await;
+            stop_aux_pump(pump).await;
             let partial = acc.lock().map(|g| g.clone()).unwrap_or_default();
             if partial.trim().len() > 40 {
                 return Ok(partial);
@@ -612,7 +626,7 @@ No repo edits. Prefer built-in tools. Keep the final answer concise and complete
     }
 
     client.kill().await;
-    let _ = tokio::time::timeout(Duration::from_secs(5), pump).await;
+    stop_aux_pump(pump).await;
 
     let text = acc.lock().map(|g| g.clone()).unwrap_or_default();
     if text.trim().is_empty() {

@@ -40,6 +40,8 @@ X / web **不做 Host 关键词预跑**；由 agent 通过 tools 调用 `officia
 | 附图 `@/path` | 剥离像素 → 官方 ACP 识图 → 文字注入主 prompt | 一条 tool 轨「识别图片内容」 |
 | X / web | **不** Host 预跑；agent 调 MCP tools | 原生 tool 轨 |
 
+只对**当前回合**新附的图片跑 Host 识图。纯文本主模型的历史回合 `@image` 由 bootstrap 复用 journal 中记录的 `<image_description>`（缺失时写路径占位块），既不重复调用识图，也不会把 `@image` 交给纯文本主模型；官方 / 自定义多模态主模型仍保留 `@image`，历史图片照常作为图片送达。
+
 **MCP `official-aux` 工具：**
 
 | 工具名 | 侧信道 |

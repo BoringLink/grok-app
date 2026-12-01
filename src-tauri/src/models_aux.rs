@@ -440,6 +440,19 @@ pub fn host_vision_will_run(prompt: &str, provider_id: &str) -> bool {
     !extract_image_at_paths(prompt).is_empty()
 }
 
+/// True when history bootstrap must hand the main model text descriptions
+/// instead of `@image` refs. Only a custom text-only main needs that: official
+/// and custom multimodal routes still receive the image itself.
+pub fn history_images_need_descriptions(provider_id: &str) -> bool {
+    if crate::providers::is_session_provider_official(provider_id) {
+        return false;
+    }
+    let Ok(list) = list_custom_providers() else {
+        return false;
+    };
+    route_is_text_only(&list, provider_id)
+}
+
 /// Text-only check for one chat's provider. A deleted / unknown provider is not
 /// a custom route (connect falls back to official).
 fn route_is_text_only(list: &crate::providers::ProvidersListResult, provider_id: &str) -> bool {
@@ -650,6 +663,94 @@ pub fn neutralize_image_at_refs(text: &str) -> String {
             }
             out.push_str(&format!("(image path: {p})"));
         }
+    }
+    out
+}
+
+/// Parse `<image_description path="…">…</image_description>` blocks.
+///
+/// Used both for Host-vision output and for journal `tool_step` rows, which
+/// store the same blocks so later turns can reuse the description.
+pub fn parse_image_description_blocks(text: &str) -> Vec<(String, String)> {
+    const PREFIX: &str = "<image_description path=\"";
+    const SUFFIX: &str = "</image_description>";
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find(PREFIX) {
+        rest = &rest[start + PREFIX.len()..];
+        let Some((path, after_path)) = rest.split_once("\">") else {
+            break;
+        };
+        let Some((description, after_block)) = after_path.split_once(SUFFIX) else {
+            break;
+        };
+        let path = path.trim();
+        if !path.is_empty() {
+            out.push((path.to_string(), description.trim().to_string()));
+        }
+        rest = after_block;
+    }
+    out
+}
+
+/// Host-vision descriptions recorded in journal `tool_step` rows, keyed by path.
+///
+/// The journal keeps one row per Host tool step: `tool_step|status|kind|title`
+/// followed by the detail body. Only successful `vision` rows carry a usable
+/// `<image_description>` block.
+pub fn journal_image_descriptions(
+    messages: &[crate::store::ChatMessageStored],
+) -> std::collections::HashMap<String, String> {
+    let mut descriptions = std::collections::HashMap::new();
+    for message in messages {
+        let content = message.content.trim_start();
+        let mut fields = content.splitn(4, '|');
+        if fields.next() != Some("tool_step") || fields.next().is_none() {
+            continue;
+        }
+        if fields.next() != Some("vision") {
+            continue;
+        }
+        for (path, description) in parse_image_description_blocks(content) {
+            if !description.is_empty()
+                && !description.to_ascii_lowercase().contains("vision failed")
+            {
+                descriptions.entry(path).or_insert(description);
+            }
+        }
+    }
+    descriptions
+}
+
+/// Rewrite image refs inside a history bootstrap body.
+///
+/// History must not reach a text-only main as `@image` (the relay rejects the
+/// `image_url` block) and must not re-trigger Host vision on every turn. Each
+/// historical image becomes a `<image_description>` block: the cached
+/// description when the journal has one, otherwise a neutral placeholder that
+/// still records the path for continuity coverage.
+pub fn rewrite_history_image_refs(
+    history: &str,
+    descriptions: &std::collections::HashMap<String, String>,
+) -> String {
+    const MAX_DESCRIPTION_CHARS: usize = 2_000;
+    let (body, paths) = strip_image_at_paths(history);
+    if paths.is_empty() {
+        return history.to_string();
+    }
+    let mut out = body;
+    for path in paths {
+        let description = descriptions
+            .get(&path)
+            .map(|d| d.trim())
+            .filter(|d| !d.is_empty());
+        let text = match description {
+            Some(d) => d.chars().take(MAX_DESCRIPTION_CHARS).collect::<String>(),
+            None => "[not described in this transcript]".to_string(),
+        };
+        out.push_str(&format!(
+            "\n\n<image_description path=\"{path}\">\n{text}\n</image_description>"
+        ));
     }
     out
 }
@@ -869,6 +970,77 @@ A red button.
         assert!(body.contains("看看这张图"), "{body}");
         assert!(body.contains("是什么"), "{body}");
         assert!(!body.contains("@/tmp/shot.png"), "{body}");
+    }
+
+    #[test]
+    fn parse_image_description_blocks_reads_each_block() {
+        let text =
+            "chatter <image_description path=\"/tmp/a.png\">A red button.</image_description>\n\
+                    <image_description path=\"/tmp/b.png\">Two charts.</image_description>";
+        let blocks = parse_image_description_blocks(text);
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0], ("/tmp/a.png".into(), "A red button.".into()));
+        assert_eq!(blocks[1], ("/tmp/b.png".into(), "Two charts.".into()));
+    }
+
+    #[test]
+    fn journal_image_descriptions_reads_only_vision_tool_steps() {
+        let vision = crate::store::ChatMessageStored {
+            id: "tool-host-vision-1".into(),
+            role: "tool".into(),
+            content: "tool_step|completed|vision|Recognizing image\n\
+                      <image_description path=\"/tmp/a.png\">A red button.</image_description>"
+                .into(),
+            thought: None,
+            created_at: chrono::Utc::now(),
+            is_error: false,
+            attachments: None,
+            marker: Some("tool_step".into()),
+        };
+        let other_tool = crate::store::ChatMessageStored {
+            content: "tool_step|completed|read_file|Read x\n\
+                      <image_description path=\"/tmp/b.png\">not vision</image_description>"
+                .into(),
+            ..vision.clone()
+        };
+        let descriptions = journal_image_descriptions(&[vision, other_tool]);
+        assert_eq!(
+            descriptions.get("/tmp/a.png").map(String::as_str),
+            Some("A red button.")
+        );
+        assert!(
+            !descriptions.contains_key("/tmp/b.png"),
+            "non-vision tool steps must not supply image descriptions"
+        );
+    }
+
+    #[test]
+    fn history_image_refs_become_descriptions_without_at_tokens() {
+        let mut descriptions = std::collections::HashMap::new();
+        descriptions.insert("/tmp/a.png".to_string(), "A red button.".to_string());
+        let history = "### User\ndescribe this\n@/tmp/a.png\n\n### User\nsee @/tmp/b.png here\n";
+        let out = rewrite_history_image_refs(history, &descriptions);
+        assert!(!out.contains("@/tmp/a.png"), "{out}");
+        assert!(!out.contains("@/tmp/b.png"), "{out}");
+        assert!(
+            out.contains(
+                "<image_description path=\"/tmp/a.png\">\nA red button.\n</image_description>"
+            ),
+            "{out}"
+        );
+        assert!(
+            out.contains("<image_description path=\"/tmp/b.png\">"),
+            "{out}"
+        );
+        // The sanitized history must never trigger Host vision again.
+        assert!(extract_image_at_paths(&out).is_empty(), "{out}");
+    }
+
+    #[test]
+    fn history_without_images_is_unchanged() {
+        let history = "### User\nplain question\n\n### Assistant\nplain answer\n";
+        let out = rewrite_history_image_refs(history, &std::collections::HashMap::new());
+        assert_eq!(out, history);
     }
 
     #[test]

@@ -42,6 +42,7 @@ pub(super) struct ContinuityContext {
     pub(super) agent_session_id: Option<String>,
     pub(super) project_path: Option<String>,
     pub(super) model_id: Option<String>,
+    pub(super) provider_id: Option<String>,
     pub(super) product_mode: Option<String>,
     pub(super) acp: Option<Arc<AcpClient>>,
     pub(super) remote: bool,
@@ -59,6 +60,7 @@ pub(super) fn capture_context(
         agent_session_id: session.meta.agent_session_id.clone(),
         project_path: session.project_path.clone(),
         model_id: session.model_id.clone(),
+        provider_id: session.meta.provider_id.clone(),
         product_mode: session.product_mode.clone(),
         acp: session.acp.clone(),
         remote: session
@@ -165,8 +167,22 @@ async fn persist_agent_session_id(
     }
 }
 
-async fn build_bootstrap(app_session_id: String) -> Result<Option<HistoryBootstrapBundle>, String> {
-    match tokio::task::spawn_blocking(move || build_history_bootstrap_bundle(&app_session_id)).await
+/// 纯文本主模型才需要把历史附图改写成识别描述；官方 / 多模态保留图片。
+fn describe_history_images(context: &ContinuityContext) -> bool {
+    context
+        .provider_id
+        .as_deref()
+        .is_some_and(crate::models_aux::history_images_need_descriptions)
+}
+
+async fn build_bootstrap(
+    app_session_id: String,
+    describe_images: bool,
+) -> Result<Option<HistoryBootstrapBundle>, String> {
+    match tokio::task::spawn_blocking(move || {
+        build_history_bootstrap_bundle(&app_session_id, describe_images)
+    })
+    .await
     {
         Ok(Ok(bundle)) => Ok(bundle),
         Ok(Err(error)) => {
@@ -204,8 +220,9 @@ async fn journal_has_bootstrap_context(app_session_id: String) -> Result<bool, S
 
 async fn build_bootstrap_for_recovery(
     app_session_id: String,
+    describe_images: bool,
 ) -> Result<Option<HistoryBootstrapBundle>, String> {
-    let bundle = build_bootstrap(app_session_id.clone()).await?;
+    let bundle = build_bootstrap(app_session_id.clone(), describe_images).await?;
     if bundle.is_none() && journal_has_bootstrap_context(app_session_id).await? {
         return Err(continuity_recovery_error());
     }
@@ -365,7 +382,11 @@ async fn prepare_remote_continuity_send(
             if context.checkpoint.reason == Some(ContinuityReason::NewAgentSession) {
                 (
                     agent_session_id.clone(),
-                    build_bootstrap_for_recovery(context.app_session_id.clone()).await?,
+                    build_bootstrap_for_recovery(
+                        context.app_session_id.clone(),
+                        describe_history_images(&context),
+                    )
+                    .await?,
                 )
             } else {
                 recover_with_new_session(manager, &mut context).await?
@@ -660,9 +681,12 @@ pub(super) async fn prepare_continuity_send(
         }
         CoverageDecision::Recover => {
             let (agent_session_id, bundle) = if bootstrap_current_agent {
-                let bundle = build_bootstrap(context.app_session_id.clone())
-                    .await?
-                    .ok_or_else(continuity_recovery_error)?;
+                let bundle = build_bootstrap(
+                    context.app_session_id.clone(),
+                    describe_history_images(&context),
+                )
+                .await?
+                .ok_or_else(continuity_recovery_error)?;
                 (agent_session_id.clone(), Some(bundle))
             } else {
                 recover_with_new_session(manager, &mut context).await?
@@ -690,7 +714,11 @@ async fn recover_with_new_session(
     context: &mut ContinuityContext,
 ) -> Result<(String, Option<HistoryBootstrapBundle>), String> {
     // 创建新的 Agent session 前先安全检查 App journal。
-    let bundle = build_bootstrap_for_recovery(context.app_session_id.clone()).await?;
+    let bundle = build_bootstrap_for_recovery(
+        context.app_session_id.clone(),
+        describe_history_images(context),
+    )
+    .await?;
     let acp = context.acp.clone().ok_or_else(continuity_recovery_error)?;
     let cwd = context.project_path.clone().unwrap_or_default();
     let (agent_session_id, _) =
@@ -1265,7 +1293,7 @@ mod tests {
         let corrupt = b"{unrecoverable transcript";
         std::fs::write(&path, corrupt).unwrap();
 
-        let result = build_bootstrap(session.id.clone()).await;
+        let result = build_bootstrap(session.id.clone(), false).await;
 
         assert!(result.is_err());
         assert_eq!(std::fs::read(&path).unwrap(), corrupt);
@@ -1296,7 +1324,7 @@ mod tests {
         let corrupt = b"{broken attachment journal";
         std::fs::write(&path, corrupt).unwrap();
 
-        let result = build_bootstrap(main.id).await;
+        let result = build_bootstrap(main.id, false).await;
 
         assert!(result.is_err());
         assert_eq!(std::fs::read(&path).unwrap(), corrupt);
