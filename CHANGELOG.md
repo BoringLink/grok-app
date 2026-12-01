@@ -11,6 +11,18 @@ See `docs/llm-wiki/release.md`.
 
 **What's New popup:** each bullet's **first sentence** is what users see. Keep that sentence to one short line (added / fixed / improved — no paths, no implementation, no issue piles). A second short sentence is allowed for GitHub / this file only. Do **not** rewrite already-shipped `## [X.Y.Z]` sections.
 
+## [0.3.1] - 2026-12-02
+
+> **Highlight:** Chats with a text-only custom model no longer re-read old images on every turn.
+>
+> **中文 · 亮点：** 纯文本自定义模型的会话不再每轮重新识别历史图片。
+
+### Fixed
+- Sessions with a text-only custom model keep going after an image is sent. History reuses the stored image description, and a stuck side channel now times out instead of holding the turn.
+
+**中文 · 修复**
+- 发送图片后，纯文本自定义模型的会话可以继续对话。历史对话复用已保存的图片描述，侧信道卡住时会超时中断，不再挂起本轮。
+
 ## [0.3.0] - 2026-11-29
 
 > **Highlight:** Subagent activity is now visible live, and long turns no longer stall the session.
