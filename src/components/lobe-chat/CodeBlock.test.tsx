@@ -56,6 +56,16 @@ describe("CodeBlock line gutter", () => {
     ).toHaveLength(1);
   });
 
+  it("renders the wrap toggle as a centered icon instead of a text glyph", () => {
+    // Arrange / Act
+    render(<CodeBlock language="ts">{"const a = 1;\n"}</CodeBlock>);
+    const btn = document.querySelector(".chat-code__btn");
+
+    // Assert —— ↵ 字形按字体基线落位，圆角背景与图标对不齐；改用 SVG 图标
+    expect(btn?.querySelector("svg")).not.toBeNull();
+    expect(btn?.textContent).toBe("");
+  });
+
   it("does not mount one node per line on a 5000-line fence", () => {
     const code = Array.from(
       { length: 5000 },

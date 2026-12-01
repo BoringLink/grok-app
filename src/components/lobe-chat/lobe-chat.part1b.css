@@ -128,8 +128,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 32px;
-  padding: 4px 10px 0 12px;
+  min-height: 24px;
+  /* Symmetric block padding keeps the round action pills centered on the bar. */
+  padding: 3px 8px 3px 12px;
   background: color-mix(
     in srgb,
     var(--chat-code-bar) 35%,
@@ -158,15 +159,22 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border: none;
-  border-radius: 8px;
+  border-radius: 7px;
   background: transparent;
   color: var(--chat-icon-btn);
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1;
   cursor: pointer;
+}
+
+.chat-code__wrap-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
 }
 .chat-code__btn:hover,
 .chat-code__btn.is-on {

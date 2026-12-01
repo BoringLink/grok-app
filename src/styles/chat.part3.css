@@ -551,6 +551,8 @@
   box-shadow: none;
   overflow: visible;
   color: var(--chat-link, var(--accent));
+  /* 与反引号行内代码同高：继承 1.65 行高会让胶囊比周围代码高约 5px。 */
+  line-height: 1.3;
   vertical-align: middle;
 }
 

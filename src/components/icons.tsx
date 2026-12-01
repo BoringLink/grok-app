@@ -29,6 +29,7 @@ import {
   IconBrush as TbBrush,
   IconCamera as TbCamera,
   IconCalendarTime as TbCalendarTime,
+  IconCaretRightFilled as TbCaretRightFilled,
   IconCheck as TbCheck,
   IconClipboardList as TbClipboardList,
   IconClock as TbClock,
@@ -111,6 +112,8 @@ import {
   IconSwitchHorizontal as TbSwitchHorizontal,
   IconTarget as TbTarget,
   IconTerminal2 as TbTerminal2,
+  IconTextWrap as TbTextWrap,
+  IconTextWrapDisabled as TbTextWrapDisabled,
   IconThumbDown as TbThumbDown,
   IconThumbUp as TbThumbUp,
   IconTool as TbTool,
@@ -269,6 +272,8 @@ export const IconChevronDown = wrap(TbChevronDown);
 export const IconSwitch = wrap(TbSwitchHorizontal);
 export const IconChevronLeft = wrap(TbChevronLeft);
 export const IconChevronRight = wrap(TbChevronRight);
+/** Filled disclosure triangle — expanded-file rows. */
+export const IconCaretRight = wrap(TbCaretRightFilled);
 export const IconChevronUp = wrap(TbChevronUp);
 export const IconFolderPlus = wrap(TbFolderPlus);
 export const IconPlus = wrap(TbPlus);
@@ -306,6 +311,9 @@ export const IconFloatComposer = wrap(TbMessage);
 export const IconDragHandle = wrap(TbGripVertical);
 /** Terminal tab. */
 export const IconTerminal = wrap(TbTerminal2);
+/** Code block wrap toggle — wrapped / unwrapped states. */
+export const IconTextWrap = wrap(TbTextWrap);
+export const IconTextWrapDisabled = wrap(TbTextWrapDisabled);
 /** Open project in Finder / external app. */
 export const IconExternalLink = wrap(TbExternalLink);
 export const IconList = wrap(TbList);

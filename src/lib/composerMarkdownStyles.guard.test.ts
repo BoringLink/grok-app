@@ -171,6 +171,9 @@ describe("composer markdown alignment", () => {
       /border:\s*1px solid color-mix\(in srgb, var\(--chat-link/,
     );
     expect(chip).toMatch(/color:\s*var\(--chat-link, var\(--accent\)\)/);
+    // 高度对齐行内代码 chip：继承 1.65 行高会让圆角矩形高出约 5px
+    expect(chip).toMatch(/line-height:\s*1\.3/);
+    expect(chip).toMatch(/vertical-align:\s*middle/);
     expect(editorBase).not.toMatch(/background:|color:|border-radius:/);
     // 点它=定位光标，悬停不该退回链接语义（下划线）；底色加深用同一蓝
     expect(composerPart6).toMatch(

@@ -673,9 +673,24 @@ html[data-msg-actions="hover"]
 }
 
 .lobe-turn-changed__chev {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  font-size: 10px;
+  width: 14px;
+  height: 14px;
   color: var(--chat-text-3, var(--text-tertiary));
+  transition: transform 160ms ease;
+}
+
+.lobe-turn-changed__chev--open {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lobe-turn-changed__chev {
+    transition: none;
+  }
 }
 
 .lobe-turn-changed__preview {

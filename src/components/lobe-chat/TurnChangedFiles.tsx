@@ -6,7 +6,7 @@
 import { memo, useCallback, useMemo, useState } from "react";
 import type { Locale } from "@/i18n";
 import { createT } from "@/i18n";
-import { IconFileDiff } from "@/components/icons";
+import { IconCaretRight, IconFileDiff } from "@/components/icons";
 import type { SessionFileChange } from "@/lib/sessionChanges";
 import {
   buildTurnChangedFileCards,
@@ -116,8 +116,15 @@ export const TurnChangedFiles = memo(function TurnChangedFiles({
                     })}
                   </span>
                 ) : null}
-                <span className="lobe-turn-changed__chev" aria-hidden>
-                  {isOpen ? "▾" : "▸"}
+                <span
+                  className={
+                    isOpen
+                      ? "lobe-turn-changed__chev lobe-turn-changed__chev--open"
+                      : "lobe-turn-changed__chev"
+                  }
+                  aria-hidden
+                >
+                  <IconCaretRight size={14} />
                 </span>
               </button>
               {isOpen ? (

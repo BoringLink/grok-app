@@ -3,7 +3,12 @@
  */
 
 import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
-import { IconCheck, IconCopy } from "@/components/icons";
+import {
+  IconCheck,
+  IconCopy,
+  IconTextWrap,
+  IconTextWrapDisabled,
+} from "@/components/icons";
 import { Tip } from "@/components/ui/tooltip";
 import { formatLineNumberGutter } from "@/lib/codeBlockGutter";
 import {
@@ -107,7 +112,11 @@ export const CodeBlock = memo(function CodeBlock({
               onClick={() => setWrap((v) => !v)}
             >
               <span className="chat-code__wrap-icon" aria-hidden>
-                ↵
+                {wrap ? (
+                  <IconTextWrap size={14} />
+                ) : (
+                  <IconTextWrapDisabled size={14} />
+                )}
               </span>
             </button>
           </Tip>
