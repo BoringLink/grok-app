@@ -1,9 +1,14 @@
 /* lobe-chat css chunk */
 
-/* Worked for 1m 2s ∨ — same chrome size as thought / steps (13px) */
+/* Worked for 1m 2s ∨ — same chrome size as thought / steps (13px).
+ * A folded phase header is a second-level fold of the step rows it summarizes,
+ * so it reuses their first-line geometry: the icon takes
+ * `.grok-act__icon-col`'s 3px offset and the label takes `.grok-act__main`'s
+ * 2px top padding. Vertically centring both on the line box instead made the
+ * folded row read as a different line from the tool rows above it. */
 .grok-act__header {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--grok-act-gap, 8px);
   margin: 0 0 2px;
   padding: 0;
@@ -12,7 +17,7 @@
   color: var(--grok-act-fg-dim);
   font-size: var(--grok-act-font, 13px);
   font-weight: 400;
-  line-height: 1.45;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
   font-family: inherit;
   letter-spacing: -0.01em;
@@ -28,6 +33,8 @@
   justify-content: center;
   width: var(--grok-act-icon, 16px);
   height: var(--grok-act-icon, 16px);
+  /* Same offset as `.grok-act__icon-col` in a step row. */
+  margin-top: 3px;
   color: var(--grok-act-fg);
   opacity: 0.85;
   flex-shrink: 0;
@@ -40,6 +47,8 @@
 }
 .grok-act__header-text {
   min-width: 0;
+  /* `.grok-act__main`'s first-line padding, so both rows share one baseline. */
+  padding-top: 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -49,9 +58,14 @@
 .grok-act__now {
   font-variant-numeric: normal;
 }
+/* Centred on the first text line (2px padding + 18.2px line), not on the
+ * 19px icon column. */
 .grok-act__header-caret {
   display: inline-flex;
   align-items: center;
+  align-self: flex-start;
+  margin-top: 5px;
+  height: 12px;
   opacity: 0.75;
   flex-shrink: 0;
 }
@@ -106,9 +120,9 @@
   min-height: 0;
 }
 .grok-act__steps--virtual .grok-act__step {
-  /* Fixed row height, so off-screen rows can safely skip rendering. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 36px;
+  /* Fixed row height. Rows are not paint-skipped: VirtualList already windows
+   * the DOM, and skipping paint re-measured intrinsic sizes while the live tail
+   * streamed, which made the row icons jitter by about 1px. */
   height: 36px;
   min-height: 36px;
   max-height: 36px;
@@ -147,18 +161,13 @@
   line-height: 1.4;
   font-weight: 400;
   font-family: inherit;
-  /* content-visibility is only for 36px virtual rows: collapsed rows size to
-   * their content, and recomputing the intrinsic size on hover repaint would
-   * jitter icons / connectors by about 1px. */
 }
-/* Expanded / speech rows cannot keep the collapsed 36px intrinsic size.
+/* Expanded / speech rows cannot keep the collapsed 36px box.
  * WebView2 then paints the title, command, and child steps in one box
  * (stacked glyphs on the last tool). */
 .grok-act__step.is-expanded,
 .grok-act__step[data-expanded="1"],
 .grok-act__step--speech {
-  content-visibility: visible;
-  contain-intrinsic-size: none;
   min-height: min-content;
   height: auto;
   max-height: none;
@@ -625,7 +634,7 @@
 }
 .grok-thought__header {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--grok-act-gap);
   margin: 0;
   padding: 0;
@@ -636,7 +645,7 @@
   font-weight: 400;
   font-family: inherit;
   font-variant-numeric: tabular-nums;
-  line-height: 1.45;
+  line-height: 1.4;
   cursor: pointer;
   text-align: left;
 }
@@ -652,6 +661,8 @@
   justify-content: center;
   width: var(--grok-act-icon);
   height: var(--grok-act-icon);
+  /* Same offset as `.grok-act__icon-col` in a step row. */
+  margin-top: 3px;
   color: color-mix(in srgb, var(--chat-text-3, #9ca3af) 100%, transparent);
   flex-shrink: 0;
   opacity: 0.85;
@@ -662,6 +673,8 @@
 }
 .grok-thought__label {
   min-width: 0;
+  /* `.grok-act__main`'s first-line padding, so both rows share one baseline. */
+  padding-top: 2px;
   font-weight: 400;
   font-size: var(--grok-act-font);
   line-height: 1.4;
@@ -678,6 +691,9 @@
 .grok-thought__caret {
   display: inline-flex;
   align-items: center;
+  align-self: flex-start;
+  margin-top: 5px;
+  height: 12px;
   opacity: 0.75;
   flex-shrink: 0;
 }

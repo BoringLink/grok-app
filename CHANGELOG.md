@@ -11,6 +11,16 @@ See `docs/llm-wiki/release.md`.
 
 **What's New popup:** each bullet's **first sentence** is what users see. Keep that sentence to one short line (added / fixed / improved — no paths, no implementation, no issue piles). A second short sentence is allowed for GitHub / this file only. Do **not** rewrite already-shipped `## [X.Y.Z]` sections.
 
+## [Unreleased]
+
+### Fixed
+- Folded "worked for" and thinking headers line up with the tool rows around them.
+- Tool icons stop jittering while a long phase is still streaming.
+
+**中文 · 修复**
+- 折叠后的「工作了 / 思考了」标题行与旁边的工具行对齐。
+- 长工具阶段仍在流式输出时，工具行图标不再轻微抖动。
+
 ## [0.3.1] - 2026-12-02
 
 > **Highlight:** Chats with a text-only custom model no longer re-read old images on every turn.
