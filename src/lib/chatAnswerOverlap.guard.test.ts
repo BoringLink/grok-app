@@ -74,16 +74,13 @@ describe("chat answer overlap guard", () => {
     );
   });
 
-  it("does not keep content-visibility 36px on expanded tool steps", () => {
+  it("never paint-skips step rows, and expanded rows keep a real height", () => {
     const src = css("lobe-chat.part2.css");
-    // Collapsed rows may skip paint; expanded rows must use real height so
-    // the title and command/children cannot stack in one 36px box.
-    expect(src).toMatch(
-      /\.grok-act__step\.is-expanded\s*,[\s\S]*?content-visibility:\s*visible/,
-    );
-    expect(src).toMatch(
-      /\.grok-act__step\[data-expanded="1"\][\s\S]*?content-visibility:\s*visible/,
-    );
+    // VirtualList already windows the DOM, so `content-visibility` bought
+    // nothing but re-measured intrinsic sizes — that made live-tail row icons
+    // jitter by ~1px. Expanded rows must also keep real height so the title
+    // and command/children cannot stack in one 36px box.
+    expect(src).not.toContain("content-visibility:");
     expect(src).toMatch(
       /\.grok-act__steps--virtual\s+\.grok-act__step\.is-expanded[\s\S]*?max-height:\s*none/,
     );
