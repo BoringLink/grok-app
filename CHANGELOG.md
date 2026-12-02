@@ -11,13 +11,15 @@ See `docs/llm-wiki/release.md`.
 
 **What's New popup:** each bullet's **first sentence** is what users see. Keep that sentence to one short line (added / fixed / improved — no paths, no implementation, no issue piles). A second short sentence is allowed for GitHub / this file only. Do **not** rewrite already-shipped `## [X.Y.Z]` sections.
 
-## [Unreleased]
+## [0.3.2] - 2026-12-03
+
+> **Highlight:** Side-panel terminals survive chat switches, and streamed replies keep painting.
+>
+> **中文 · 亮点：** 切换会话时侧边终端继续运行，流式回复持续刷新。
 
 ### Changed
 - Chat blocks fold and unfold smoothly, and streamed text fades in without blur.
-
-**中文 · 优化**
-- 折叠区块展开和收起更顺滑，流式文本改为淡入显示。
+- Regenerate now uses the model chosen in the composer. The extra model picker on the button is gone.
 
 ### Fixed
 - Side-panel terminals keep running when you switch chats.
@@ -29,7 +31,12 @@ See `docs/llm-wiki/release.md`.
 - In the Markdown composer, inline code renders after the closing backtick and a space.
 - Text typed after inline code stays outside the code style when you return to it.
 - A closing backtick fence plus a space ends a Markdown code block.
+- Enter inside a code block adds a line instead of sending the message.
 - Code blocks in the Markdown composer match the chat transcript's code styling.
+
+**中文 · 优化**
+- 折叠区块展开和收起更顺滑，流式文本改为淡入显示。
+- 重新生成改用编辑器中选择的模型。按钮上额外的模型选择菜单已移除。
 
 **中文 · 修复**
 - 切换会话时侧边面板的终端继续运行。
@@ -41,13 +48,8 @@ See `docs/llm-wiki/release.md`.
 - Markdown 输入框里，行内代码在闭合反引号后再补一个空格才渲染。
 - 光标回到行内代码末尾后继续输入，不再整段变成代码样式。
 - 代码块末尾敲闭合围栏再按空格即可退出，后续文字不再被吞进代码块。
+- 代码块内按 Enter 插入换行，不再直接发送消息。
 - Markdown 输入框里的代码块与聊天消息使用同一套样式。
-
-### Changed
-- Regenerate now uses the model chosen in the composer. The extra model picker on the button is gone.
-
-**中文 · 变更**
-- 重新生成改用编辑器中选择的模型。按钮上额外的模型选择菜单已移除。
 
 ## [0.3.1] - 2026-12-02
 
