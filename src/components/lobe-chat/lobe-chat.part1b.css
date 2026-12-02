@@ -78,7 +78,10 @@
 .chat-md__inline-code,
 .chat-md :not(pre) > code {
   display: inline;
-  padding: 0.12em 0.5em;
+  /* 上下不对称是刻意的：行内盒的背景按字体 ascent/descent 撑开，下方留给
+     下缘墨迹（g/p/y、下划线、括号）的空间比上方少约 3px，观感上字贴着底边。
+     把 0.04em 从 padding-top 挪到 padding-bottom，墨迹上下留白相等。 */
+  padding: 0.08em 0.5em 0.22em;
   border-radius: 6px;
   background: var(--chat-inline-code-bg);
   border: 1px solid var(--chat-code-border);

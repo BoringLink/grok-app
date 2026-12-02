@@ -24,6 +24,10 @@ const chatPart3 = read("chat.part3.css");
 const modalsPart1 = read("modals.part1.css");
 const composerPart6 = read("composer.part6.css");
 const settingsPart6 = read("settings.part6.css");
+const lobeChat = readFileSync(
+  join(__dirname, "../components/lobe-chat/lobe-chat.part1b.css"),
+  "utf8",
+);
 
 /** 取出第一条匹配 `rules[0]` 的规则体，便于逐条断言声明。 */
 function ruleBody(css: string, pattern: RegExp): string | undefined {
@@ -173,7 +177,6 @@ describe("composer markdown alignment", () => {
     expect(chip).toMatch(/color:\s*var\(--chat-link, var\(--accent\)\)/);
     // 高度对齐行内代码 chip：继承 1.65 行高会让圆角矩形高出约 5px
     expect(chip).toMatch(/line-height:\s*1\.3/);
-    expect(chip).toMatch(/vertical-align:\s*middle/);
     expect(editorBase).not.toMatch(/background:|color:|border-radius:/);
     // 点它=定位光标，悬停不该退回链接语义（下划线）；底色加深用同一蓝
     expect(composerPart6).toMatch(
@@ -182,6 +185,56 @@ describe("composer markdown alignment", () => {
     expect(composerPart6).toMatch(
       /\.file-path-card--editor \.file-path-card__main:hover[\s\S]{0,160}?text-decoration:\s*none/,
     );
+  });
+
+  it("路径 chip 的文字落在行基线上（不是被 baseline 拖到胶囊底部）", () => {
+    // Arrange / Act —— `vertical-align: middle` 曾把胶囊整体下移约 1.5px：
+    // 内联 flex 盒的基线取自第一个 flex 项（图标），不是标签文字。
+    const chip = ruleBody(chatPart3, /\.file-path-card\s*\{([\s\S]*?)\}/) ?? "";
+    const chipMain =
+      ruleBody(chatPart3, /\.file-path-card__main\s*\{([\s\S]*?)\}/) ?? "";
+
+    // Assert —— 胶囊按行内块排版，内部按钮回到行内流，基线才来自文字本身
+    expect(chip).toMatch(/display:\s*inline-block/);
+    expect(chip).not.toMatch(/display:\s*inline-flex/);
+    expect(chip).toMatch(/vertical-align:\s*baseline/);
+    expect(chipMain).toMatch(/display:\s*inline(;|\s)/);
+    // 图标仍在文字中线：靠 vertical-align 微调，而不是 flex 居中
+    expect(ruleBody(chatPart3, /\.file-path-card__icon\s*\{([\s\S]*?)\}/) ?? "").toMatch(
+      /vertical-align:\s*-0\.15em/,
+    );
+  });
+
+  it("输入框里的长路径仍在 chip 内截断（不撑爆一行）", () => {
+    // Arrange / Act —— 聊天侧把 `__main` 改回 inline 后，`__name` 成为纯 inline 盒；
+    // 纯 inline 盒不支持 max-width / overflow / text-overflow，必须显式 inline-block。
+    const editorName =
+      ruleBody(
+        composerPart6,
+        /\.composer__input \.file-path-card--editor \.file-path-card__name\s*\{([\s\S]*?)\}/,
+      ) ?? "";
+
+    // Assert
+    expect(editorName).toMatch(/display:\s*inline-block/);
+    expect(editorName).toMatch(/max-width:\s*24ch/);
+    expect(editorName).toMatch(/overflow:\s*hidden/);
+    expect(editorName).toMatch(/text-overflow:\s*ellipsis/);
+    expect(editorName).toMatch(/white-space:\s*nowrap/);
+  });
+
+  it("行内代码 chip 两处留白一致，且为左右墨迹对称的不对称 padding", () => {
+    // Arrange / Act —— 行内盒背景按字体 ascent/descent 撑开，下方留给下缘墨迹的
+    // 空间比上方少；0.04em 从 top 挪到 bottom 才能让文字在胶囊里看起来居中。
+    const chatCode =
+      ruleBody(lobeChat, /\.chat-md__inline-code,\s*\n\.chat-md :not\(pre\) > code\s*\{([\s\S]*?)\}/) ??
+      "";
+    const composerCode =
+      ruleBody(composerPart6, /\.composer__input code\s*\{([\s\S]*?)\}/) ?? "";
+
+    // Assert
+    const pads = /padding:\s*([^;]+);/;
+    expect(chatCode.match(pads)?.[1]?.trim()).toBe("0.08em 0.5em 0.22em");
+    expect(composerCode.match(pads)?.[1]?.trim()).toBe("0.08em 0.5em 0.22em");
   });
 
   it("keeps the composer divider visible on purpose", () => {

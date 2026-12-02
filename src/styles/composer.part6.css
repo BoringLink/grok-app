@@ -96,8 +96,8 @@
   font-weight: inherit;
 }
 .composer__input code {
-  /* 对齐聊天侧 .chat-md__inline-code 的行内代码 chip。 */
-  padding: 0.12em 0.5em;
+  /* 对齐聊天侧 .chat-md__inline-code 的行内代码 chip（含不对称的上下留白）。 */
+  padding: 0.08em 0.5em 0.22em;
   border-radius: 6px;
   background: var(--md-inline-code-bg, rgba(255, 255, 255, 0.14));
   border: 1px solid var(--border-subtle);
@@ -155,6 +155,9 @@
   opacity: 0.88;
 }
 .composer__input .file-path-card--editor .file-path-card__name {
+  /* inline-block：`max-width` / `overflow` / `text-overflow` 对纯 inline 盒无效，
+     而聊天的 baseline 修复把 `__main` 改回了 inline 流。 */
+  display: inline-block;
   overflow: hidden;
   /* 长路径不能把一行撑爆：chip 内截断，完整值在 title 里。 */
   max-width: 24ch;
