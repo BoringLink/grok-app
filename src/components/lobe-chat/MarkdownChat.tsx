@@ -5,6 +5,7 @@
 import {
   memo,
   isValidElement,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -58,12 +59,15 @@ import {
 } from "@/lib/softStreamBuffer";
 import { softCloseMarkdown } from "@/lib/softCloseMarkdown";
 import {
-  resolveMarkdownPaintSource,
   resolveStreamMarkdownParseMs,
   resolveStreamRevealMode,
   type StreamRevealMode,
 } from "@/lib/streamRenderPolicy";
 import { splitStableMarkdownTail } from "@/lib/markdownTail";
+import {
+  createPaintThrottle,
+  type PaintThrottle,
+} from "@/lib/streamPaintThrottle";
 import {
   createStreamRevealState,
   mapOffsetsThroughNormalization,
@@ -383,31 +387,52 @@ export const MarkdownChat = memo(function MarkdownChat({
   }, [children, streaming]);
 
   // Soft buffer only — no character-drip rAF (was a major Intel Retina cost).
-  // Store-level content notify throttle + markdown parse throttle pace paints.
+  // Store-level content notify throttle + markdown paint throttle pace paints.
   const buffered = streaming ? softDisplayed : children || "";
-  const liveText = buffered || (streaming ? " " : "");
-  const preNormalized = softCloseMarkdown(liveText, streaming);
-  const source = normalizeMarkdownMath(preNormalized);
-  const parseMs = resolveStreamMarkdownParseMs(source.length, streaming);
+  const displayed = buffered || (streaming ? " " : "");
+  const parseMs = resolveStreamMarkdownParseMs(displayed.length, streaming);
 
   /**
-   * Throttle ReactMarkdown input while streaming so we re-parse ~4–8×/s instead
-   * of every soft-buffer tick. Longer bodies use a slower cadence; final
-   * (non-streaming) content always syncs immediately. Always keep markdown
-   * rendering (no plain-pre bare-syntax fallback).
+   * Fixed-window trailing throttle for the markdown input. A per-update
+   * `setTimeout` (the old shape) never fires while input arrives faster than
+   * the window, so the UI could stop updating for the whole turn. Here the
+   * first update past the window commits immediately (leading) and later ones
+   * commit at most once per window; the latest text is never dropped.
    */
-  const [mdSource, setMdSource] = useState(source);
+  const [paintedText, setPaintedText] = useState(displayed);
+  const commitPaint = useCallback((text: string) => {
+    setPaintedText(text);
+  }, []);
+  const throttleRef = useRef<PaintThrottle | null>(null);
+  if (throttleRef.current == null) {
+    throttleRef.current = createPaintThrottle({
+      intervalMs: parseMs,
+      commit: commitPaint,
+    });
+  }
+  const throttle = throttleRef.current;
+
   useEffect(() => {
-    if (!streaming || parseMs <= 0) {
-      setMdSource(source);
+    if (!streaming) {
+      throttle.reset();
+      setPaintedText(displayed);
       return;
     }
-    const id = window.setTimeout(() => {
-      setMdSource(source);
-    }, parseMs);
-    return () => window.clearTimeout(id);
-  }, [source, streaming, parseMs]);
-  const painted = resolveMarkdownPaintSource(streaming, source, mdSource);
+    throttle.setIntervalMs(parseMs);
+    throttle.push(displayed);
+  }, [displayed, streaming, parseMs, throttle]);
+
+  useEffect(() => () => throttle.reset(), [throttle]);
+
+  // Streaming shows the throttled snapshot; settled content is always live.
+  const committed = streaming ? paintedText : displayed;
+  // Soft-close + math normalization are O(n) over the whole reply. Run them
+  // once per committed frame instead of on every soft-buffer tick.
+  const { preNormalized, source } = useMemo(() => {
+    const pre = softCloseMarkdown(committed, streaming);
+    return { preNormalized: pre, source: normalizeMarkdownMath(pre) };
+  }, [committed, streaming]);
+  const painted = source;
 
   const qFind = findQuery.trim();
   // Fresh counter each render (including stream ticks). Kept on a ref so the

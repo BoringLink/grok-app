@@ -125,6 +125,8 @@ describe("sessionTranscriptStore", () => {
     expect(sessionTranscriptStore.getMessages()[0]!.content).toBe("abc");
 
     vi.advanceTimersByTime(resolveTranscriptContentNotifyMs());
+    // 尾沿通知在下一绘制帧执行。
+    vi.advanceTimersByTime(16);
     expect(contentTicks).toBe(2);
 
     unsubC();

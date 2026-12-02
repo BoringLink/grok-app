@@ -17,11 +17,15 @@ See `docs/llm-wiki/release.md`.
 - Side-panel terminals keep running when you switch chats.
 - Each chat has its own terminal tabs, so another chat's shell stays hidden.
 - Closing, archiving, or deleting a chat ends the terminals it started.
+- Long replies keep updating while the model is still writing.
+- Saving the session no longer pauses a reply.
 
 **中文 · 修复**
 - 切换会话时侧边面板的终端继续运行。
 - 每个会话拥有自己的终端标签，其他会话的终端保持隐藏。
 - 关闭、归档或删除会话时，该会话启动的终端一并结束。
+- 模型持续输出时，长回答继续刷新显示。
+- 会话保存落盘不再让回复停顿。
 
 ## [0.3.1] - 2026-12-02
 

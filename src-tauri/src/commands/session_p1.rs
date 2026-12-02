@@ -935,6 +935,7 @@ pub async fn session_delete(
     // CLI session tree (locks on `.lock` / `turn_lease.json`).
     mgr.drop_session_agent(&app, &id).await;
     mgr.forget_deleted_session(&id);
+    crate::journal_lane::global().discard_session(&id);
 
     if let Some(aid) = agent_id {
         let mode_clone = mode.clone();

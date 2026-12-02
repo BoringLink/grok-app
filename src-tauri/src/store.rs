@@ -2278,6 +2278,26 @@ pub fn update_session_meta(meta: &SessionMeta) -> Result<(), String> {
     update_session_index_row(meta).map(|_| ())
 }
 
+/// 流式 journal 写者专用：只接受 `updated_at` 不早于现有行的快照。
+///
+/// 异步落盘可能晚于 turn 边界或其他会话命令写到索引；无条件的整行替换会
+/// 把这些更新的状态（标题、预览、归档等）回滚。时间戳相等视为同一快照的
+/// 幂等重写。
+pub fn update_session_meta_if_newer(meta: &SessionMeta) -> Result<bool, String> {
+    let meta = meta.clone();
+    update_sessions_index(move |list| {
+        if let Some(slot) = list.iter_mut().find(|session| session.id == meta.id) {
+            if slot.updated_at > meta.updated_at {
+                return Ok(false);
+            }
+            *slot = meta.clone();
+            return Ok(true);
+        }
+        list.insert(0, meta.clone());
+        Ok(true)
+    })
+}
+
 /// Strictly update an Agent link without replacing unrelated session metadata.
 /// A corrupt index fails closed and is left untouched.
 pub(crate) fn set_session_agent_session_id_strict(

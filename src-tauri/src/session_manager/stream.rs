@@ -160,6 +160,8 @@ pub(crate) struct PendingStreamJournalFlush {
     pub(crate) session_id: String,
     pub(crate) message: ChatMessageStored,
     pub(crate) meta: store::SessionMeta,
+    /// turn end / stop / disconnect：调用方需要等到落盘完成再返回。
+    pub(crate) durable: bool,
 }
 
 /// Turn-error / turn-cancelled journal row + IPC, prepared under a session lock
@@ -929,34 +931,32 @@ impl SessionManager {
             session_id: s.app_session_id.clone(),
             message,
             meta: s.meta.clone(),
+            durable: force,
         })
     }
 
     /// Disk half of a stream journal flush: journal upsert + session meta
     /// bump. Callers on hot paths must not hold `inner` / `background` /
     /// `parked` here (see `prepare_stream_journal_flush`).
+    ///
+    /// The write goes to the off-pump journal lane: the ACP event pump only
+    /// enqueues (latest snapshot per session wins), so a slow disk no longer
+    /// stalls stdout consumption. `durable` flushes wait for their sequence.
     pub(super) fn commit_stream_journal_flush(pending: PendingStreamJournalFlush) {
         let PendingStreamJournalFlush {
             session_id,
             message,
             meta,
+            durable,
         } = pending;
-        if let Err(e) = store::append_message(&session_id, message) {
-            // Row id is stable and buffers are cumulative — the next flush
-            // retries the durable write instead of advancing past a lost
-            // assistant tail.
-            tracing::error!(
-                session = %session_id,
-                "stream journal append failed: {e}"
-            );
-            return;
-        }
-        if let Err(e) = store::update_session_meta(&meta) {
-            tracing::warn!(
-                session = %session_id,
-                "stream session metadata update failed after journal append: {e}"
-            );
-        }
+        crate::journal_lane::global().enqueue(
+            crate::journal_lane::JournalSnapshot {
+                session_id,
+                message,
+                meta,
+            },
+            durable,
+        );
     }
 
     /// Commit one turn-boundary persist (optional stream flush + row + emit).
