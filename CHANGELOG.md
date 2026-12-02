@@ -25,6 +25,11 @@ See `docs/llm-wiki/release.md`.
 - Closing, archiving, or deleting a chat ends the terminals it started.
 - Long replies keep updating while the model is still writing.
 - Saving the session no longer pauses a reply.
+- Skill labels line up with the text around them.
+- In the Markdown composer, inline code renders after the closing backtick and a space.
+- Text typed after inline code stays outside the code style when you return to it.
+- A closing backtick fence plus a space ends a Markdown code block.
+- Code blocks in the Markdown composer match the chat transcript's code styling.
 
 **中文 · 修复**
 - 切换会话时侧边面板的终端继续运行。
@@ -32,6 +37,11 @@ See `docs/llm-wiki/release.md`.
 - 关闭、归档或删除会话时，该会话启动的终端一并结束。
 - 模型持续输出时，长回答继续刷新显示。
 - 会话保存落盘不再让回复停顿。
+- 技能标签与周围文字对齐。
+- Markdown 输入框里，行内代码在闭合反引号后再补一个空格才渲染。
+- 光标回到行内代码末尾后继续输入，不再整段变成代码样式。
+- 代码块末尾敲闭合围栏再按空格即可退出，后续文字不再被吞进代码块。
+- Markdown 输入框里的代码块与聊天消息使用同一套样式。
 
 ### Changed
 - Regenerate now uses the model chosen in the composer. The extra model picker on the button is gone.

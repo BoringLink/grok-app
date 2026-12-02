@@ -45,14 +45,14 @@
   --chat-link-hover: var(--accent-hover, #8fc4f5);
   --chat-bg: transparent;
   /* Code surfaces: always pair bg + fg from the active theme */
-  --chat-code-bg: var(--bg-code, #1e1e22);
-  --chat-code-fg: var(--text-primary, #e8e8ea);
-  --chat-code-bar: color-mix(
-    in srgb,
-    var(--chat-code-bg) 88%,
-    var(--chat-text) 12%
+  /* Shared with the composer's fenced-code chrome (tokens.css). */
+  --chat-code-bg: var(--md-code-bg, var(--bg-code, #1e1e22));
+  --chat-code-fg: var(--md-code-fg, var(--text-primary, #e8e8ea));
+  --chat-code-bar: var(
+    --md-code-bar,
+    color-mix(in srgb, var(--chat-code-bg) 88%, var(--chat-text) 12%)
   );
-  --chat-code-border: var(--border-subtle, rgba(255, 255, 255, 0.08));
+  --chat-code-border: var(--md-code-border, var(--border-subtle, rgba(255, 255, 255, 0.08)));
   --chat-inline-code-bg: color-mix(
     in srgb,
     var(--chat-code-bg) 70%,
@@ -78,8 +78,6 @@
 
 /* Optional dark polish (slightly softer code well than pure --bg-code) */
 [data-theme="dark"] .lobe-chat {
-  --chat-code-bg: color-mix(in srgb, var(--bg-code, #0a0a0a) 55%, #2a2a2e);
-  --chat-code-fg: var(--text-primary, #e8e8ea);
   /* 与输入框共用同一个行内代码底色 token（tokens.css）。 */
   --chat-inline-code-bg: var(--md-inline-code-bg, rgba(255, 255, 255, 0.14));
   --chat-inline-code-fg: var(--chat-code-fg);
@@ -87,10 +85,6 @@
 
 /* Light: elevated soft gray code well + dark ink (never dark-on-dark) */
 [data-theme="light"] .lobe-chat {
-  --chat-code-bg: var(--bg-code, #f0f0f2);
-  --chat-code-fg: var(--text-primary, #1d1d1f);
-  --chat-code-bar: color-mix(in srgb, var(--chat-code-bg) 92%, #000 8%);
-  --chat-code-border: var(--border-subtle, rgba(0, 0, 0, 0.08));
   --chat-inline-code-bg: var(--md-inline-code-bg, rgba(0, 0, 0, 0.09));
   --chat-inline-code-fg: var(--chat-code-fg);
   --chat-bubble: var(--bg-user-bubble, rgba(0, 0, 0, 0.05));

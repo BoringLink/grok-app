@@ -21,6 +21,7 @@ const styles = join(__dirname, "../styles");
 const read = (name: string) => readFileSync(join(styles, name), "utf8");
 
 const chatPart3 = read("chat.part3.css");
+const chatPart2 = read("chat.part2.css");
 const modalsPart1 = read("modals.part1.css");
 const composerPart6 = read("composer.part6.css");
 const settingsPart6 = read("settings.part6.css");
@@ -119,11 +120,14 @@ describe("composer markdown alignment", () => {
       /\.composer__input pre code\s*\{([\s\S]*?)\}/,
     );
 
-    // Assert — 代码块与聊天侧同一套底色/描边/圆角；行内代码底色必须是共享 token
+    // Assert — 代码块与聊天侧同一套底色/描边/圆角/字号；行内代码底色必须是共享 token
     // （聊天侧曾用半透明浮层、输入框用近黑实心，两边观感不同）
-    expect(pre).toMatch(/background:\s*var\(--bg-code\)/);
-    expect(pre).toMatch(/border:\s*1px solid var\(--border-subtle\)/);
+    expect(pre).toMatch(/background:\s*var\(--md-code-bg/);
+    expect(pre).toMatch(/border:\s*1px solid var\(--md-code-border/);
+    expect(pre).toMatch(/color:\s*var\(--md-code-fg/);
     expect(pre).toMatch(/border-radius:\s*10px/);
+    expect(pre).toMatch(/font-size:\s*var\(--code-fs/);
+    expect(pre).toMatch(/line-height:\s*1\.55/);
     expect(inline).toMatch(/background:\s*var\(--md-inline-code-bg/);
     expect(inline).toMatch(/border-radius:\s*6px/);
     // 代码块内的 code 不能叠上行内代码的底色/描边/圆角
@@ -132,6 +136,28 @@ describe("composer markdown alignment", () => {
     expect(preCode).toMatch(/border-radius:\s*0/);
     // 未定义的 token 不能再回到输入框的 Markdown 规则里
     expect(composerPart6).not.toMatch(/--bg-tertiary/);
+  });
+
+  it("keeps one shared fenced-code surface for chat and composer", () => {
+    // Arrange / Act —— 聊天与输入框的代码块必须引用同一组 token，否则发送前后
+    // 同一段围栏代码会换一套底色 / 字幕条。
+    const lobeChat1 = readFileSync(
+      join(__dirname, "../components/lobe-chat/lobe-chat.part1.css"),
+      "utf8",
+    );
+    const lang = ruleBody(
+      composerPart6,
+      /\.composer__input pre\[data-language\]::before\s*\{([\s\S]*?)\}/,
+    );
+
+    // Assert
+    expect(lobeChat1).toMatch(/--chat-code-bg:\s*var\(--md-code-bg/);
+    expect(lobeChat1).toMatch(/--chat-code-bar:\s*var\(\s*\n?\s*--md-code-bar/);
+    expect(lobeChat1).toMatch(/--chat-code-border:\s*var\(--md-code-border/);
+    expect(lang).toMatch(/background:\s*color-mix/);
+    expect(lang).toMatch(/var\(--md-code-bar/);
+    expect(lang).toMatch(/border-bottom:\s*1px solid var\(--md-code-border/);
+    expect(lang).toMatch(/min-height:\s*24px/);
   });
 
   it("keeps one shared inline-code background token for both surfaces", () => {
@@ -205,6 +231,39 @@ describe("composer markdown alignment", () => {
     );
   });
 
+  it("技能 chip 的标签落在正文基线上（不是被图标基线拖偏）", () => {
+    // Arrange / Act —— 与路径 chip 同一个根因：内联 flex 盒的基线来自第一个
+    // flex 项（图标），标签文字读起来和同行正文不在一条中线。
+    const chip = ruleBody(modalsPart1, /\.skill-chip\s*\{([\s\S]*?)\}/) ?? "";
+    // 匹配行首的基础规则；`.skill-chip--sm .skill-chip__name` 是缩进的选择器，
+    // 不能把它的 vertical-align 覆盖当成基础规则。
+    const name =
+      [...modalsPart1.matchAll(/^\.skill-chip__name\s*\{([\s\S]*?)\}/gm)]
+        .map((m) => m[1])
+        .find((body) => body.includes("vertical-align")) ?? "";
+    const icon =
+      ruleBody(modalsPart1, /\.skill-chip__icon,\s*\n\.skill-chip__glyph\s*\{([\s\S]*?)\}/) ??
+      "";
+    const chatMain =
+      ruleBody(chatPart2, /\.skill-chip__chat-main\s*\{([\s\S]*?)\}/) ?? "";
+
+    // Assert —— 胶囊按行内块排版，标签与图标回到行内流；图标靠 vertical-align
+    // 落到文字中线，不再决定胶囊基线。
+    expect(chip).toMatch(/display:\s*inline-block/);
+    expect(chip).not.toMatch(/display:\s*inline-flex/);
+    expect(chip).toMatch(/vertical-align:\s*baseline/);
+    expect(name).toMatch(/display:\s*inline-block/);
+    expect(name).toMatch(/vertical-align:\s*-0\.42em/);
+    expect(name).toMatch(/text-overflow:\s*ellipsis/);
+    expect(modalsPart1).toMatch(
+      /\.skill-chip--sm \.skill-chip__name\s*\{\s*vertical-align:\s*-0\.33em/,
+    );
+    expect(icon).toMatch(/display:\s*inline-block/);
+    expect(icon).toMatch(/vertical-align:\s*-0\.15em/);
+    expect(chatMain).toMatch(/display:\s*inline(;|\s)/);
+    expect(chatMain).not.toMatch(/display:\s*inline-flex/);
+  });
+
   it("输入框里的长路径仍在 chip 内截断（不撑爆一行）", () => {
     // Arrange / Act —— 聊天侧把 `__main` 改回 inline 后，`__name` 成为纯 inline 盒；
     // 纯 inline 盒不支持 max-width / overflow / text-overflow，必须显式 inline-block。
@@ -214,8 +273,10 @@ describe("composer markdown alignment", () => {
         /\.composer__input \.file-path-card--editor \.file-path-card__name\s*\{([\s\S]*?)\}/,
       ) ?? "";
 
-    // Assert
+    // Assert —— overflow 非 visible 会把 inline-block 的基线改成底边；不补
+    // vertical-align 的话，路径标签会比同行正文高约 4px。
     expect(editorName).toMatch(/display:\s*inline-block/);
+    expect(editorName).toMatch(/vertical-align:\s*-0\.3em/);
     expect(editorName).toMatch(/max-width:\s*24ch/);
     expect(editorName).toMatch(/overflow:\s*hidden/);
     expect(editorName).toMatch(/text-overflow:\s*ellipsis/);

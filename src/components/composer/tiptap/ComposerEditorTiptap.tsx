@@ -22,6 +22,7 @@ import {
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { buildComposerExtensions } from "@/components/composer/tiptap/composerExtensions";
+import { insertNewlineInCodeBlock } from "@/components/composer/tiptap/composerCodeBlockKeys";
 import { composerCaretScrollDelta } from "@/components/ComposerEditor";
 import { matchPastedUrl } from "@/lib/composerRefToken";
 import {
@@ -353,6 +354,11 @@ export const ComposerEditor = memo(function ComposerEditor({
   const emitSlash = useCallback((ed: Editor) => {
     const report = onSlashRef.current;
     if (!report) return;
+    // 代码块里的 `/` 是字面量，不能拉起指令面板（否则 Enter 选菜单与换行冲突）。
+    if (ed.state.selection.$from.parent.type.spec.code) {
+      report(null);
+      return;
+    }
     // caret 前缀用编辑器文本空间（token 等长），/query 再定位回 Markdown 坐标。
     const prefix = editorTextBeforePos(ed.state.doc, ed.state.selection.from);
     const detected = detectSlashRangeOnStored(prefix);
@@ -392,6 +398,11 @@ export const ComposerEditor = memo(function ComposerEditor({
   const emitAt = useCallback((ed: Editor) => {
     const report = onAtRef.current;
     if (!report) return;
+    // `@` 引用同样不属于代码块正文。
+    if (ed.state.selection.$from.parent.type.spec.code) {
+      report(null);
+      return;
+    }
     report(
       queryRangeBeforeCaret(ed.state.doc, ed.state.selection.from, "@"),
     );
@@ -627,9 +638,26 @@ export const ComposerEditor = memo(function ComposerEditor({
       // IME 组合期间不下发键盘路由（与旧编辑器一致，229/isComposing）。
       const ne = e.nativeEvent;
       if (ne.isComposing || ne.keyCode === 229) return;
+      // WKWebView 上部分 IME 的 Enter keydown 会漏报 isComposing；组合态直接
+      // 交回 ProseMirror，不抢成换行 / 发送。
+      if (createdEditor?.view.composing) return;
+      // 代码块内换行优先于「Enter 发送」：否则多行代码无法输入，闭合围栏也永远
+      // 敲不出来（Shift+Enter 会被 HardBreak 当成「退出代码块」）。
+      const ed = createdEditor;
+      if (
+        ed &&
+        e.key === "Enter" &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        insertNewlineInCodeBlock(ed)
+      ) {
+        e.preventDefault();
+        return;
+      }
       onKeyDownRef.current?.(e);
     },
-    [],
+    [createdEditor],
   );
 
   return (

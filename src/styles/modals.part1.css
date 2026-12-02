@@ -166,9 +166,9 @@
 
 /* ===== Skill chips (composer + messages) ===== */
 .skill-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  /* inline-block（不是 inline-flex）：内联 flex 盒的基线取自第一个 flex 项，
+     而这一项是图标，胶囊因此整体偏上，标签文字读起来和正文不在一条中线。 */
+  display: inline-block;
   max-width: 100%;
   padding: 1px 8px 1px 6px;
   margin: 0 2px;
@@ -178,7 +178,8 @@
   color: var(--text-primary);
   font-size: 12px;
   line-height: 18px;
-  vertical-align: middle;
+  /* 与同行文字共用同一条基线，标签自己定义基线。 */
+  vertical-align: baseline;
   user-select: none;
   white-space: nowrap;
 }
@@ -187,12 +188,16 @@
   line-height: 16px;
   padding: 0 7px 0 5px;
 }
+/* sm 的标签盒更矮，基线补偿比默认 chip 小一档（见 `.skill-chip__name`）。 */
+.skill-chip--sm .skill-chip__name {
+  vertical-align: -0.33em;
+}
 
 /* Composer chips: keep caret pads clickable around the pill; never steal focus
    into glyph/label children (that is what "stuck after delete" felt like). */
 .composer__input .skill-chip--editor {
   cursor: default;
-  /* inline-flex still, but sit on the text baseline so blank lines + pads work */
+  /* 行内块按标签基线落位，空行与 caret pad 仍然可用 */
   vertical-align: baseline;
   pointer-events: auto;
 }
@@ -203,12 +208,12 @@
 }
 .skill-chip__icon,
 .skill-chip__glyph {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
+  /* 图标回到行内流：靠 vertical-align 微调到文字中线，不让它决定胶囊基线。 */
+  display: inline-block;
+  vertical-align: -0.15em;
   width: 14px;
   height: 14px;
+  margin-right: 4px;
   line-height: 0;
   opacity: 0.88;
 }
@@ -229,9 +234,15 @@
   height: 16px;
 }
 .skill-chip__name {
+  /* 需要 `overflow: hidden` 截断长技能名；inline-block 的基线因此变成底边，
+     用 vertical-align 把标签文字放回胶囊的基线（数值随 12px / 18px 行高得出）。
+     `--sm` 的行高是 16px，偏移在上面单独覆盖。 */
+  display: inline-block;
+  max-width: 12rem;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 12rem;
+  white-space: nowrap;
+  vertical-align: -0.42em;
 }
 
 /* Contenteditable composer */

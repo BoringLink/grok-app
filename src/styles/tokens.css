@@ -113,6 +113,12 @@
   --bg-active: rgba(255, 255, 255, 0.08);
   --bg-input: #121212;
   --bg-code: #0a0a0a;
+  /* Fenced code surface — chat and composer share one pair so a code block looks
+     the same before and after sending. Chat softens the pure --bg-code well. */
+  --md-code-bg: color-mix(in srgb, var(--bg-code) 55%, #2a2a2e);
+  --md-code-fg: var(--text-primary);
+  --md-code-bar: color-mix(in srgb, var(--md-code-bg) 88%, var(--text-primary) 12%);
+  --md-code-border: var(--border-subtle);
   --bg-card: #1a1a1a;
   --bg-user-bubble: #2a2a2e;
   --composer-opacity-mix: 100%;
@@ -276,6 +282,10 @@
   --bg-active: rgba(0, 0, 0, 0.06);
   --bg-input: #ffffff;
   --bg-code: #f0f0f2;
+  --md-code-bg: var(--bg-code);
+  --md-code-fg: var(--text-primary);
+  --md-code-bar: color-mix(in srgb, var(--md-code-bg) 92%, #000 8%);
+  --md-code-border: var(--border-subtle);
   --bg-card: #ffffff;
   --bg-user-bubble: #e8e8ed;
 

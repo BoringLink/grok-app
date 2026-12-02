@@ -53,15 +53,16 @@
 }
 .composer__input pre {
   margin: 4px 0;
-  padding: 6px 8px;
-  /* 圆角与配色对齐聊天侧代码块；内边距/行高保留输入框的紧凑密度。 */
+  /* 与聊天侧 `.chat-code__pre` 同一套内边距、字号与行高；输入框只保留更紧的
+     块间距，避免一块代码把输入区撑满。 */
+  padding: 10px 14px 14px;
   border-radius: 10px;
-  background: var(--bg-code);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-primary);
+  background: var(--md-code-bg, var(--bg-code));
+  border: 1px solid var(--md-code-border, var(--border-subtle));
+  color: var(--md-code-fg, var(--text-primary));
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12.5px;
-  line-height: 18px;
+  font-size: var(--code-fs, 12.5px);
+  line-height: 1.55;
   white-space: pre-wrap;
 }
 /* 代码块语言栏：只显示语言，不搬聊天侧的复制按钮（输入框里「复制自己的草稿」
@@ -71,15 +72,22 @@
 .composer__input pre[data-language]::before {
   content: attr(data-language);
   display: block;
-  /* 通栏：抵消 pre 的 padding，顶到圆角边框内侧。 */
-  margin: -6px -8px 6px;
-  padding: 4px 10px;
-  border-bottom: 1px solid var(--border-subtle);
+  /* 通栏：抵消 pre 的 padding，顶到圆角边框内侧；尺寸对齐聊天侧
+     `.chat-code__bar`，语言栏在输入框和消息气泡里是同一块字幕条。 */
+  box-sizing: border-box;
+  min-height: 24px;
+  margin: -10px -14px 10px;
+  padding: 3px 8px 3px 12px;
+  border-bottom: 1px solid var(--md-code-border, var(--border-subtle));
   border-radius: 10px 10px 0 0;
-  background: var(--bg-hover);
+  background: color-mix(
+    in srgb,
+    var(--md-code-bar, var(--bg-hover)) 35%,
+    transparent
+  );
   color: var(--text-tertiary);
-  font-size: 11px;
-  line-height: 16px;
+  font-size: 11.5px;
+  line-height: 18px;
   letter-spacing: 0.02em;
   text-transform: lowercase;
   user-select: none;
@@ -92,8 +100,8 @@
   border-radius: 0;
   background: transparent;
   color: inherit;
-  font-size: inherit;
-  font-weight: inherit;
+  font: inherit;
+  white-space: inherit;
 }
 .composer__input code {
   /* 对齐聊天侧 .chat-md__inline-code 的行内代码 chip（含不对称的上下留白）。 */
@@ -158,6 +166,10 @@
   /* inline-block：`max-width` / `overflow` / `text-overflow` 对纯 inline 盒无效，
      而聊天的 baseline 修复把 `__main` 改回了 inline 流。 */
   display: inline-block;
+  /* overflow 非 visible 时，inline-block 的基线变成**底边**，标签整体被抬高约
+     4px（标签基线与正文基线错开）。向下偏移半个行高与字面下缘的差值，把标签
+     基线放回正文基线；数值随 14px / 1.3 行高得出。 */
+  vertical-align: -0.3em;
   overflow: hidden;
   /* 长路径不能把一行撑爆：chip 内截断，完整值在 title 里。 */
   max-width: 24ch;
