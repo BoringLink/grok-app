@@ -71,6 +71,39 @@ describe("sessionTranscriptStore", () => {
     unsubM();
   });
 
+  it("keeps structuralRev stable when a non-final assistant stops streaming", () => {
+    sessionTranscriptStore.setViewingSessionId("s1");
+    sessionTranscriptStore.setMessages([
+      msg({ id: "u1", role: "user", content: "hi" }),
+      msg({ id: "a1", role: "assistant", content: "body", streaming: true }),
+      // Queued follow-up keeps a trailing pending shell streaming after the body.
+      msg({ id: "a-pending-1", role: "assistant", streaming: true }),
+    ]);
+    const rev1 = sessionTranscriptStore.getMetaSnapshot().structuralRev;
+    let metaTicks = 0;
+    const unsubM = sessionTranscriptStore.subscribeMeta(() => {
+      metaTicks += 1;
+    });
+
+    sessionTranscriptStore.setMessages((prev) =>
+      prev.map((m) => (m.id === "a1" ? { ...m, streaming: false } : m)),
+    );
+
+    // Content snapshot is fresh while the shell mirror (driven by structuralRev)
+    // must stay untouched: hasStreamingAssistant is still true. Callers that
+    // gate on the transcript must read the content snapshot, not `messages`.
+    expect(sessionTranscriptStore.getMetaSnapshot().hasStreamingAssistant).toBe(
+      true,
+    );
+    expect(sessionTranscriptStore.getMetaSnapshot().structuralRev).toBe(rev1);
+    expect(metaTicks).toBe(0);
+    expect(
+      sessionTranscriptStore.getMessages().find((m) => m.id === "a1")
+        ?.streaming,
+    ).toBe(false);
+    unsubM();
+  });
+
   it("patchSession only updates cache for background sessions", () => {
     sessionTranscriptStore.setViewingSessionId("s1");
     sessionTranscriptStore.setMessages([

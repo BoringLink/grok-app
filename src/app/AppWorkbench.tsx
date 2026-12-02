@@ -11280,14 +11280,18 @@ export function AppWorkbench() {
         showToast(tr("message.regenerateBusy"));
         return;
       }
+      // `messages` is the shell's structural mirror and can lag when another
+      // assistant is still streaming (no structural bump). Gate on the live
+      // transcript snapshot — the same array ConversationThread rendered.
+      const liveMessages = messagesRef.current;
       if (
         !lastUserMessageId ||
-        !canRegenerateAssistant(messages, message.id)
+        !canRegenerateAssistant(liveMessages, message.id)
       ) {
         showToast(tr("message.regenerateOnlyLast"));
         return;
       }
-      const userMsg = messages.find((m) => m.id === lastUserMessageId);
+      const userMsg = liveMessages.find((m) => m.id === lastUserMessageId);
       if (!userMsg || userMsg.role !== "user") return;
       const att: Attachment[] = (userMsg.attachments ?? []).map((a) => ({
         path: a.path,
@@ -11303,7 +11307,6 @@ export function AppWorkbench() {
       canEditLastUser,
       editSubmitting,
       lastUserMessageId,
-      messages,
       resendLastUserTurn,
       showToast,
       tr,
