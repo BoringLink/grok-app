@@ -21,9 +21,12 @@ import { applySideContextOpen } from "@/lib/sideContextOpen";
 import { isSideDockComposerActive } from "@/lib/sideFloatComposer";
 import {
   applySideStripClose,
+  closeSessionTerminalTabs,
   emptySideWorkbenchState,
+  focusSideWorkbenchScope,
   openSideTab,
   openSideTabFromPicker,
+  terminalScopeKey,
   type SidePickerKind,
   type SideWorkbenchState,
 } from "@/lib/sideWorkbench";
@@ -66,6 +69,8 @@ export function useSideWorkbenchChrome(opts: {
   hostRef: MutableRefObject<SideWorkbenchChromeHost>;
   projectId: string | null | undefined;
   projectPath: string | null;
+  /** Open chat session — terminals are grouped per session. */
+  sessionId?: string | null;
   asideCollapsed: boolean;
   phoneLayout: boolean;
   resourceOpenTarget: ResourceOpenTarget | null;
@@ -76,6 +81,12 @@ export function useSideWorkbenchChrome(opts: {
   );
   const sideWorkbenchRef = useRef(sideWorkbench);
   sideWorkbenchRef.current = sideWorkbench;
+  const terminalScope = terminalScopeKey({
+    sessionId: opts.sessionId,
+    projectPath: opts.projectPath,
+  });
+  const terminalScopeRef = useRef(terminalScope);
+  terminalScopeRef.current = terminalScope;
   const [closeActiveSideRequest, setCloseActiveSideRequest] = useState<{
     token: number;
   } | null>(null);
@@ -88,9 +99,19 @@ export function useSideWorkbenchChrome(opts: {
 
   useSideWorkbenchProjectIsolation(
     opts.projectId,
+    terminalScope,
     sideWorkbench,
     setSideWorkbench,
   );
+
+  // Session switches inside one project do not change the project slice; move
+  // the active tab onto the new session's terminals (all PTYs stay mounted).
+  const activeScopeRef = useRef(terminalScope);
+  useEffect(() => {
+    if (activeScopeRef.current === terminalScope) return;
+    activeScopeRef.current = terminalScope;
+    setSideWorkbench((s) => focusSideWorkbenchScope(s, terminalScope));
+  }, [terminalScope, setSideWorkbench]);
 
   useEffect(() => {
     const path = opts.projectPath?.trim();
@@ -119,6 +140,7 @@ export function useSideWorkbenchChrome(opts: {
     const h = hostRef.current;
     const result = applySideContextOpen(sideWorkbench, target, {
       isGitProject: sideIsGitProject,
+      scope: terminalScopeRef.current,
     });
     const skipNotGitToast =
       target.type === "changes" && !!(target.path || "").trim();
@@ -141,14 +163,22 @@ export function useSideWorkbenchChrome(opts: {
   }, [sideWorkbench.expanded]);
 
   const openSkills = useCallback(() => {
-    setSideWorkbench((s) => openSideTab(s, "skills"));
+    setSideWorkbench((s) =>
+      openSideTab(s, "skills", undefined, undefined, terminalScopeRef.current),
+    );
     hostRef.current.openAsidePane();
   }, [hostRef]);
 
   const openPlan = useCallback(() => {
     planOpenedAsideRef.current = true;
     setSideWorkbench((s) =>
-      openSideTab(s, "plan", { name: "side.tab.plan" }),
+      openSideTab(
+        s,
+        "plan",
+        { name: "side.tab.plan" },
+        undefined,
+        terminalScopeRef.current,
+      ),
     );
     hostRef.current.openAsidePane();
     hostRef.current.setPlanFocusKey((k) => k + 1);
@@ -157,9 +187,13 @@ export function useSideWorkbenchChrome(opts: {
   const openPicker = useCallback(
     (kind: SidePickerKind) => {
       setSideWorkbench((s) => {
-        const next = openSideTabFromPicker(s, kind, {
-          isGitProject: sideIsGitProject,
-        });
+        const next = openSideTabFromPicker(
+          s,
+          kind,
+          { isGitProject: sideIsGitProject },
+          { ownerKey: terminalScopeRef.current },
+          terminalScopeRef.current,
+        );
         if (!("created" in next)) return s;
         return next;
       });
@@ -169,7 +203,9 @@ export function useSideWorkbenchChrome(opts: {
   );
 
   const openReview = useCallback(() => {
-    setSideWorkbench((s) => openSideTab(s, "review"));
+    setSideWorkbench((s) =>
+      openSideTab(s, "review", undefined, undefined, terminalScopeRef.current),
+    );
     hostRef.current.openAsidePane();
   }, [hostRef]);
 
@@ -205,10 +241,27 @@ export function useSideWorkbenchChrome(opts: {
     setCloseActiveSideRequest(null);
   }, []);
 
+  /**
+   * End of a chat's lifetime (delete / archive): drop its terminal tabs so
+   * every PTY bound to that session is killed with the chat.
+   */
+  const closeSessionTerminals = useCallback(
+    (sessionIds: Iterable<string>) => {
+      setSideWorkbench((s) => {
+        const next = closeSessionTerminalTabs(s, sessionIds);
+        if (next === s) return s;
+        // Keep focus inside the live session when it owned the active shell.
+        return focusSideWorkbenchScope(next, terminalScopeRef.current);
+      });
+    },
+    [],
+  );
+
   const closeSideTabOrWindow = useCallback(() => {
     const s = sideWorkbenchRef.current;
     const result = applySideStripClose(s, {
       asideCollapsed: hostRef.current.asideCollapsed(),
+      scope: terminalScopeRef.current,
     });
     if (result.closeWindow) {
       void (async () => {
@@ -274,6 +327,7 @@ export function useSideWorkbenchChrome(opts: {
     onExpandedChange,
     toggleDockComposer,
     consumeCloseActive,
+    closeSessionTerminals,
     closeSideTabOrWindow,
   };
 }

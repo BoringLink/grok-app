@@ -32,6 +32,13 @@ import {
   joinProjectPath,
   isFsAbsolutePath,
   sideTabNeighborFlags,
+  adoptTerminalOwner,
+  closeSessionTerminalTabs,
+  focusSideWorkbenchScope,
+  hiddenSideTabs,
+  isSideTabVisibleInScope,
+  terminalScopeKey,
+  visibleSideTabs,
 } from "./sideWorkbench";
 
 describe("sidePickerOptions", () => {
@@ -126,7 +133,7 @@ describe("openSideTab / close / activate", () => {
       isPlaceholderFileTab({
         id: "t",
         kind: "terminal",
-        sessionKey: "t",
+        ownerKey: "session:t",
         name: "side.tab.terminal",
       }),
     ).toBe(false);
@@ -241,6 +248,25 @@ describe("openSideTab / close / activate", () => {
     const again = openSideTab(b, "terminal", { id: a.tabs[0]!.id });
     expect(again.created).toBe(false);
     expect(again.activeId).toBe(a.tabs[0]!.id);
+  });
+
+  it("drops project-scoped tabs before terminals when at the cap", () => {
+    let s = emptySideWorkbenchState();
+    s = openSideTab(s, "terminal", { id: "term-0" });
+    s = openSideTab(s, "terminal", { id: "term-1" });
+    s = openSideTab(s, "terminal", { id: "term-2" });
+    s = openSideTab(s, "file", { id: "file-old", path: "/A/a.ts" });
+    s = openSideTab(s, "file", { id: "file-new", path: "/A/b.ts" });
+
+    const next = openSideTab(
+      s,
+      "file",
+      { id: "file-next", path: "/A/c.ts" },
+      4,
+    );
+    expect(next.tabs).toHaveLength(4);
+    expect(next.tabs.filter((t) => t.kind === "terminal")).toHaveLength(3);
+    expect(next.droppedIds).toEqual(["file-old", "file-new"]);
   });
 
   it("process can create plan tab but picker cannot", () => {
@@ -556,5 +582,116 @@ describe("resolveSideStripCloseTarget / applySideStripClose (what closes next)",
     const next = applySideStripClose(forced, { dirtyTabIds: ["b"] });
     expect(next.needsConfirm).toBe(false);
     expect(next.closedTabId).toBe("a");
+  });
+});
+
+describe("terminal session scope", () => {
+  const scopeA = terminalScopeKey({ sessionId: "s-a" });
+  const scopeB = terminalScopeKey({ sessionId: "s-b" });
+
+  function twoSessions() {
+    let s = emptySideWorkbenchState();
+    s = openSideTab(s, "terminal", { id: "term-a", ownerKey: scopeA });
+    s = openSideTab(s, "terminal", { id: "term-b", ownerKey: scopeB });
+    return s;
+  }
+
+  it("groups drafts by project path and sessions by id", () => {
+    expect(terminalScopeKey({ sessionId: "abc" })).toBe("session:abc");
+    expect(terminalScopeKey({ projectPath: "/A/" })).toBe("draft:/A");
+    expect(terminalScopeKey({ projectPath: null })).toBe("draft:");
+  });
+
+  it("shows only the active session's terminals in the strip", () => {
+    const s = twoSessions();
+    expect(visibleSideTabs(s.tabs, scopeA).map((t) => t.id)).toEqual([
+      "term-a",
+    ]);
+    expect(hiddenSideTabs(s.tabs, scopeA).map((t) => t.id)).toEqual([
+      "term-b",
+    ]);
+  });
+
+  it("keeps legacy terminals visible in every scope", () => {
+    const legacy = { id: "term-x", kind: "terminal" as const, name: "t" };
+    expect(isSideTabVisibleInScope(legacy, scopeA)).toBe(true);
+  });
+
+  it("focuses the scope's own terminal instead of another session's", () => {
+    const s = twoSessions();
+    const focused = focusSideWorkbenchScope(
+      { ...s, activeId: "term-b" },
+      scopeA,
+    );
+    expect(focused.activeId).toBe("term-a");
+    const already = focusSideWorkbenchScope({ ...s, activeId: "term-a" }, scopeA);
+    expect(already.activeId).toBe("term-a");
+  });
+
+  it("moves draft terminals onto the materialized session", () => {
+    const draft = terminalScopeKey({ projectPath: "/A" });
+    const s = openSideTab(emptySideWorkbenchState(), "terminal", {
+      id: "term-draft",
+      ownerKey: draft,
+    });
+    const adopted = adoptTerminalOwner(s, draft, scopeA);
+    const tab = adopted.tabs[0];
+    expect(tab?.kind === "terminal" ? tab.ownerKey : null).toBe(scopeA);
+    expect(focusSideWorkbenchScope(adopted, scopeA).activeId).toBe(
+      "term-draft",
+    );
+    expect(adoptTerminalOwner(s, draft, draft)).toBe(s);
+  });
+
+  it("never drops a terminal to satisfy the tab cap", () => {
+    let s = twoSessions();
+    s = openSideTab(s, "file", { id: "file-a", path: "/A/a.ts" });
+    const next = openSideTab(s, "file", { id: "file-b", path: "/A/b.ts" }, 2, scopeA);
+    expect(next.tabs.map((t) => t.id).sort()).toEqual([
+      "file-b",
+      "term-a",
+      "term-b",
+    ]);
+    expect(next.droppedIds).toEqual(["file-a"]);
+  });
+
+  it("close others / all keep hidden sessions' terminals", () => {
+    let s = twoSessions();
+    s = openSideTab(s, "file", { id: "file-a", path: "/A/a.ts" });
+    const others = closeOtherSideTabs(s, "term-a", scopeA);
+    expect(others.tabs.map((t) => t.id).sort()).toEqual(["term-a", "term-b"]);
+    expect(others.activeId).toBe("term-a");
+    const all = closeAllSideTabs(s, scopeA);
+    expect(all.tabs.map((t) => t.id)).toEqual(["term-b"]);
+    expect(all.activeId).toBeNull();
+  });
+
+  it("⌘W target ignores another session's terminal", () => {
+    const state = { ...twoSessions(), activeId: "term-b" as string | null };
+    const target = resolveSideStripCloseTarget(state, { scope: scopeA });
+    expect(target).toEqual({ kind: "side-tab", tabId: "term-a" });
+  });
+
+  it("closes only the ending session's terminals and keeps the rest", () => {
+    let s = twoSessions();
+    s = openSideTab(s, "file", { id: "file-a", path: "/A/a.ts" });
+    const next = closeSessionTerminalTabs(s, ["s-a"]);
+    expect(next.tabs.map((t) => t.id).sort()).toEqual(["file-a", "term-b"]);
+    // The surviving session's shell is untouched.
+    const termB = next.tabs.find((t) => t.id === "term-b");
+    expect(termB?.kind === "terminal" ? termB.ownerKey : null).toBe(scopeB);
+  });
+
+  it("rebinds the active tab when the closed session owned it", () => {
+    const s = { ...twoSessions(), activeId: "term-a" as string | null };
+    const next = closeSessionTerminalTabs(s, ["s-a"]);
+    expect(next.activeId).toBe("term-b");
+  });
+
+  it("no-ops on unknown ids and draft scopes", () => {
+    const s = twoSessions();
+    expect(closeSessionTerminalTabs(s, [])).toBe(s);
+    expect(closeSessionTerminalTabs(s, ["  "])).toBe(s);
+    expect(closeSessionTerminalTabs(s, ["s-missing"])).toBe(s);
   });
 });

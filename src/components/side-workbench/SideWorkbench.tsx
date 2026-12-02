@@ -16,9 +16,12 @@ import {
   closeSideTab,
   emptySideWorkbenchState,
   isCloseSideTabChord,
+  isSideTabVisibleInScope,
   openSideTab,
   openSideTabFromPicker,
   planBulkClose,
+  terminalScopeKey,
+  visibleSideTabs,
   type BulkCloseAction,
   setActiveSideTab,
   setTreeVisible,
@@ -122,6 +125,18 @@ export function SideWorkbench({
 }: SideWorkbenchProps) {
   const [internal, setInternal] = useState(emptySideWorkbenchState);
   const state = controlled ?? internal;
+  /**
+   * Terminal tabs of other chat sessions stay in `state.tabs` (their PTYs must
+   * survive) but are hidden from this session's strip and close actions.
+   */
+  const terminalScope = useMemo(
+    () => terminalScopeKey({ sessionId, projectPath }),
+    [sessionId, projectPath],
+  );
+  const visibleTabs = useMemo(
+    () => visibleSideTabs(state.tabs, terminalScope),
+    [state.tabs, terminalScope],
+  );
   const lastPlanFocusKey = useRef<number | null>(null);
   const [dirtyPaths, setDirtyPaths] = useState<string[]>([]);
   const [closePathRequest, setClosePathRequest] = useState<{
@@ -161,11 +176,11 @@ export function SideWorkbench({
   const applyCloseState = useCallback(
     (next: SideWorkbenchState) => {
       setState(next);
-      if (next.tabs.length === 0) {
+      if (visibleSideTabs(next.tabs, terminalScope).length === 0) {
         onCloseSide();
       }
     },
-    [setState, onCloseSide],
+    [setState, onCloseSide, terminalScope],
   );
 
   const isFilePathDirty = useCallback(
@@ -213,7 +228,13 @@ export function SideWorkbench({
     if (!run) return;
     subagentLiveStore.registerChild(sessionId, run.subagentId);
     subagentLiveStore.select(sessionId, run.subagentId);
-    const next = openSideTab(state, "subagents", { id: "side_subagents" });
+    const next = openSideTab(
+      state,
+      "subagents",
+      { id: "side_subagents" },
+      undefined,
+      terminalScope,
+    );
     const dirtyCount = next.droppedIds.filter((id) => dirtyTabIds.includes(id)).length;
     if (dirtyCount > 0) {
       setBulkCloseConfirm({
@@ -226,28 +247,34 @@ export function SideWorkbench({
     }
     setState(next);
     if (!paneActive) onCloseSide();
-  }), [dirtyTabIds, onCloseSide, paneActive, runs, sessionId, setState, state]);
+  }), [dirtyTabIds, onCloseSide, paneActive, runs, sessionId, setState, state, terminalScope]);
 
   const requestBulkClose = useCallback(
     (action: BulkCloseAction, targetId: string) => {
-      const planned = planBulkClose(state, action, targetId, dirtyTabIds);
+      const planned = planBulkClose(
+        state,
+        action,
+        targetId,
+        dirtyTabIds,
+        terminalScope,
+      );
       if (planned.dirtyClosing.length === 0) {
         applyCloseState(planned.next);
         return;
       }
-      const totalCount = state.tabs.length - planned.next.tabs.length;
+      const totalCount = visibleTabs.length - visibleSideTabs(planned.next.tabs, terminalScope).length;
       setBulkCloseConfirm({
         next: planned.next,
         dirtyCount: planned.dirtyClosing.length,
         totalCount,
       });
     },
-    [applyCloseState, dirtyTabIds, state],
+    [applyCloseState, dirtyTabIds, state, terminalScope, visibleTabs],
   );
 
   useEffect(() => {
     if (!closeActiveRequest) return;
-    const id = state.activeId ?? state.tabs[0]?.id;
+    const id = active?.id ?? visibleTabs[0]?.id;
     if (id) requestCloseSideTab(id);
     onCloseActiveRequestConsumed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -281,19 +308,22 @@ export function SideWorkbench({
       if (e.isComposing) return;
       if (isShortcutRecordingActive()) return;
       if (!isCloseSideTabChord(e)) return;
-      const result = applySideStripClose(state);
+      const result = applySideStripClose(state, { scope: terminalScope });
       if (result.closeWindow || result.needsConfirm) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      const id = state.activeId ?? state.tabs[0]?.id;
+      const id = result.closedTabId;
       if (id) requestCloseSideTab(id);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [paneActive, state, requestCloseSideTab]);
+  }, [paneActive, state, requestCloseSideTab, terminalScope]);
 
-  const active = useMemo(() => activeSideTab(state), [state]);
-  const hasFileTabs = state.tabs.some((t) => t.kind === "file");
+  const active = useMemo(
+    () => activeSideTab({ ...state, tabs: visibleTabs }),
+    [state, visibleTabs],
+  );
+  const hasFileTabs = visibleTabs.some((t) => t.kind === "file");
   const activeFilePath =
     active?.kind === "file" ? (active.path ?? null) : null;
   const activeFileLine =
@@ -303,19 +333,27 @@ export function SideWorkbench({
 
   const pick = useCallback(
     (kind: SidePickerKind) => {
-      const next = openSideTabFromPicker(state, kind, { isGitProject });
+      const next = openSideTabFromPicker(
+        state,
+        kind,
+        { isGitProject },
+        { ownerKey: terminalScope },
+        terminalScope,
+      );
       if ("created" in next) {
         setState(next);
       }
     },
-    [state, isGitProject, setState],
+    [state, isGitProject, setState, terminalScope],
   );
 
   const onTreeFileOpen = useCallback(
     (path: string, name: string) => {
-      setState(openSideTab(state, "file", { path, name }));
+      setState(
+        openSideTab(state, "file", { path, name }, undefined, terminalScope),
+      );
     },
-    [state, setState],
+    [state, setState, terminalScope],
   );
 
   const onToggleExpand = useCallback(() => {
@@ -336,7 +374,15 @@ export function SideWorkbench({
     });
     lastPlanFocusKey.current = nextLastFocusKey;
     if (!open) return;
-    setState(openSideTab(state, "plan", { name: "side.tab.plan" }));
+    setState(
+      openSideTab(
+        state,
+        "plan",
+        { name: "side.tab.plan" },
+        undefined,
+        terminalScope,
+      ),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plan?.visible, planFocusKey, autoOpenPlanTab]);
 
@@ -346,25 +392,39 @@ export function SideWorkbench({
     if (!openRequest) return;
     if (openRequest.type === "file" && openRequest.path) {
       setState({
-        ...openSideTab(state, "file", {
-          path: openRequest.path,
-          name: openRequest.title,
-          line: openRequest.line,
-          column: openRequest.column,
-        }),
+        ...openSideTab(
+          state,
+          "file",
+          {
+            path: openRequest.path,
+            name: openRequest.title,
+            line: openRequest.line,
+            column: openRequest.column,
+          },
+          undefined,
+          terminalScope,
+        ),
         treeVisible: false,
       });
     } else if (openRequest.type === "url" && openRequest.url) {
       setState(
-        openSideTab(state, "browser", {
-          url: openRequest.url,
-          title: openRequest.title,
-          name: openRequest.title,
-        }),
+        openSideTab(
+          state,
+          "browser",
+          {
+            url: openRequest.url,
+            title: openRequest.title,
+            name: openRequest.title,
+          },
+          undefined,
+          terminalScope,
+        ),
       );
     } else if (openRequest.type === "changes") {
       // Session tool edits do not require git — always open Review (#998).
-      setState(openSideTab(state, "review"));
+      setState(
+        openSideTab(state, "review", undefined, undefined, terminalScope),
+      );
       const focus = (openRequest.path || "").trim();
       if (focus) {
         setReviewFocusPath(focus);
@@ -383,8 +443,8 @@ export function SideWorkbench({
     >
       <SideTabBar
         locale={locale}
-        tabs={state.tabs}
-        activeId={state.activeId}
+        tabs={visibleTabs}
+        activeId={active?.id ?? null}
         isGitProject={isGitProject}
         projectPath={projectPath}
         expanded={state.expanded}
@@ -394,7 +454,7 @@ export function SideWorkbench({
         onCloseTab={requestCloseSideTab}
         onCloseOtherTabs={(id) => requestBulkClose("others", id)}
         onCloseAllTabs={() =>
-          requestBulkClose("all", state.activeId ?? state.tabs[0]?.id ?? "")
+          requestBulkClose("all", active?.id ?? visibleTabs[0]?.id ?? "")
         }
         onCloseTabsToLeft={(id) => requestBulkClose("left", id)}
         onCloseTabsToRight={(id) => requestBulkClose("right", id)}
@@ -406,7 +466,7 @@ export function SideWorkbench({
       />
 
       <div className="sw__content">
-        {state.tabs.length === 0 || !active ? (
+        {visibleTabs.length === 0 || !active ? (
           <div className="rp__empty-state sw__empty" data-testid="side-empty">
             <SidePicker
               locale={locale}
@@ -493,38 +553,43 @@ export function SideWorkbench({
               />
             ) : null}
 
-            {/* Keep long-lived browser, terminal, and subagent views mounted across tab switches. */}
-            {state.tabs
-              .filter(
-                (t) =>
-                  t.kind === "browser" ||
-                  t.kind === "terminal" ||
-                  t.kind === "subagents",
-              )
-              .map((tab) => {
-                const isActive = active.id === tab.id;
-                return (
-                  <div
-                    key={tab.id}
-                    className="sw__persist-host"
-                    hidden={!isActive}
-                    aria-hidden={!isActive}
-                    data-side-tab-id={tab.id}
-                    data-side-kind={tab.kind}
-                  >
-                    <SideTabBody
-                      locale={locale}
-                      tab={tab}
-                      sessionId={sessionId}
-                      projectPath={projectPath}
-                      sshAlias={sshAlias}
-                      active={paneActive && isActive}
-                    />
-                  </div>
-                );
-              })}
           </>
         )}
+        {/* Keep long-lived browser, terminal, and subagent views mounted across
+            tab switches and session switches — even while the strip is empty
+            for this session, other sessions' terminals must keep their PTY. */}
+        {state.tabs
+          .filter(
+            (t) =>
+              t.kind === "browser" ||
+              t.kind === "terminal" ||
+              t.kind === "subagents",
+          )
+          .map((tab) => {
+            const isActive = active?.id === tab.id;
+            // Hidden terminals belong to another chat session: never hand
+            // them this session's project path (spawn cwd is bound already).
+            const inScope = isSideTabVisibleInScope(tab, terminalScope);
+            return (
+              <div
+                key={tab.id}
+                className="sw__persist-host"
+                hidden={!isActive}
+                aria-hidden={!isActive}
+                data-side-tab-id={tab.id}
+                data-side-kind={tab.kind}
+              >
+                <SideTabBody
+                  locale={locale}
+                  tab={tab}
+                  sessionId={sessionId}
+                  projectPath={inScope ? projectPath : null}
+                  sshAlias={inScope ? sshAlias : null}
+                  active={paneActive && isActive}
+                />
+              </div>
+            );
+          })}
       </div>
 
       <GlassModal

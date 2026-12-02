@@ -82,6 +82,14 @@ export type SessionConnectHost = {
   setActiveProject: Dispatch<SetStateAction<Project | null>>;
   setExpandedProjects: Dispatch<SetStateAction<Record<string, boolean>>>;
   refreshSessions: () => void | Promise<void>;
+  /**
+   * A draft chat got its session row on first send. Lets app-level resources
+   * (side terminals) move from the draft scope onto the new chat.
+   */
+  onDraftMaterialized?: (info: {
+    sessionId: string;
+    projectPath: string | null;
+  }) => void;
 };
 
 function emptyHost(): SessionConnectHost {
@@ -114,6 +122,7 @@ function emptyHost(): SessionConnectHost {
     setActiveProject: noop,
     setExpandedProjects: noop,
     refreshSessions: noop,
+    onDraftMaterialized: noop,
   };
 }
 
@@ -420,6 +429,10 @@ export function useSessionConnect(opts: {
           ) {
             h.syncViewedTurnClock(meta.id);
           }
+          h.onDraftMaterialized?.({
+            sessionId: meta.id,
+            projectPath: connectProject?.path || h.generalWorkspacePath || null,
+          });
           if (api.isTauri() && connectProject?.path) {
             const linked = resolveSessionWorktreeBadge(
               null,

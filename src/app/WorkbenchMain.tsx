@@ -29,7 +29,7 @@ import type { ConnPill } from "@/lib/connStatus";
 import { isMirrorClient, mirrorToken } from "@/lib/mirrorTransport";
 import { deriveMirrorClientLinkStatus } from "@/lib/mirrorStatus";
 import { applySideContextOpen } from "@/lib/sideContextOpen";
-import { openSideTab, type SideWorkbenchState } from "@/lib/sideWorkbench";
+import { openSideTab, terminalScopeKey, type SideWorkbenchState } from "@/lib/sideWorkbench";
 import type { SessionChangesSummary } from "@/lib/sessionChanges";
 import type { GitDirtySummary } from "@/lib/workspaceGit";
 
@@ -136,6 +136,10 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
   } = props;
 
   const cur = sessions.find((s) => s.id === session.sessionId);
+  const terminalScope = terminalScopeKey({
+    sessionId: session.sessionId,
+    projectPath: effectiveProjectPath,
+  });
   const title =
     cur?.title || session.title || activeProject?.name || tr("session.new");
   const isScheduledSession =
@@ -398,7 +402,7 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
                       const result = applySideContextOpen(
                         sideWorkbench,
                         { type: "changes" },
-                        { isGitProject: sideIsGitProject },
+                        { isGitProject: sideIsGitProject, scope: terminalScope },
                       );
                       if (result.noticeKey) {
                         showToast(tr(result.noticeKey), 2400);
@@ -409,12 +413,18 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
                       return;
                     }
                     if (jump.type === "local") {
-                      const next = openSideTab(sideWorkbench, "file", {
-                        path: effectiveProjectPath || undefined,
-                        name: activeProject
-                          ? projectDisplayName(activeProject, tr)
-                          : undefined,
-                      });
+                      const next = openSideTab(
+                        sideWorkbench,
+                        "file",
+                        {
+                          path: effectiveProjectPath || undefined,
+                          name: activeProject
+                            ? projectDisplayName(activeProject, tr)
+                            : undefined,
+                        },
+                        undefined,
+                        terminalScope,
+                      );
                       setSideWorkbench({ ...next, treeVisible: true });
                       openAsidePane();
                     }

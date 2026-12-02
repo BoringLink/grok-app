@@ -1,7 +1,13 @@
 /**
  * Side Workbench pure model — multi-kind tabs, picker catalog, open/close/activate.
  * No DOM / Tauri / i18n side effects. Plan and subagents are process-created only.
+ *
+ * Terminal tabs are app-level processes grouped by chat session: every terminal
+ * stays in `tabs` (so it remains mounted and its PTY keeps running) while only
+ * the tabs owned by the active session are shown in the strip.
  */
+
+import { normalizeTerminalCwd } from "@/lib/sideTerminal";
 
 export const SIDE_TABS_MAX = 24;
 
@@ -22,7 +28,16 @@ export type SideTab =
       column?: number | null;
     }
   | { id: string; kind: "browser"; url?: string; title?: string; name: string }
-  | { id: string; kind: "terminal"; sessionKey: string; name: string }
+  | {
+      id: string;
+      kind: "terminal";
+      /**
+       * Chat-session scope that owns this shell ({@link terminalScopeKey}).
+       * Missing on legacy tabs, which stay visible in every scope.
+       */
+      ownerKey?: string;
+      name: string;
+    }
   | { id: string; kind: "review"; name: string }
   | { id: string; kind: "skills"; name: string }
   | { id: string; kind: "plan"; planRef?: string; name: string }
@@ -36,6 +51,124 @@ export type SideWorkbenchState = {
   /** Expand side workbench into chat area. */
   expanded: boolean;
 };
+
+/**
+ * Terminal tabs own a host PTY and span projects (process lifetime, not
+ * session lifetime). They stay mounted across project switches and must not
+ * be dropped to make room for a cheaper project-scoped tab.
+ */
+export function isSideWorkbenchGlobalTab(tab: SideTab): boolean {
+  return tab.kind === "terminal";
+}
+
+/** Terminal scope key owned by one chat session. */
+export function sessionTerminalScopeKey(sessionId: string): string {
+  return `session:${sessionId.trim()}`;
+}
+
+/**
+ * Scope key for terminal tabs: one group per open chat session, with drafts
+ * (no session row yet) grouped per project path.
+ */
+export function terminalScopeKey(opts: {
+  sessionId?: string | null;
+  projectPath?: string | null;
+}): string {
+  const sessionId = (opts.sessionId ?? "").trim();
+  if (sessionId) return sessionTerminalScopeKey(sessionId);
+  return `draft:${normalizeTerminalCwd(opts.projectPath)}`;
+}
+
+/**
+ * Visible in the strip for `scope`: every project-scoped tab, plus terminals
+ * owned by that session (legacy terminals without an owner stay visible).
+ */
+export function isSideTabVisibleInScope(
+  tab: SideTab,
+  scope: string | undefined,
+): boolean {
+  if (tab.kind !== "terminal") return true;
+  if (!scope) return true;
+  return !tab.ownerKey || tab.ownerKey === scope;
+}
+
+export function visibleSideTabs(
+  tabs: readonly SideTab[],
+  scope: string | undefined,
+): SideTab[] {
+  return tabs.filter((tab) => isSideTabVisibleInScope(tab, scope));
+}
+
+/** Terminals of other sessions: kept in state (mounted) but hidden. */
+export function hiddenSideTabs(
+  tabs: readonly SideTab[],
+  scope: string | undefined,
+): SideTab[] {
+  return tabs.filter((tab) => !isSideTabVisibleInScope(tab, scope));
+}
+
+/**
+ * Keep the active tab inside `scope` after a session change. Prefers the
+ * scope's own terminal, then the first visible tab; no-op when already valid.
+ */
+export function focusSideWorkbenchScope(
+  state: SideWorkbenchState,
+  scope: string,
+): SideWorkbenchState {
+  const visible = visibleSideTabs(state.tabs, scope);
+  const activeVisible =
+    !!state.activeId && visible.some((t) => t.id === state.activeId);
+  if (activeVisible) return state;
+  const ownTerminal = visible.find((t) => t.kind === "terminal");
+  const nextActive = ownTerminal?.id ?? visible[0]?.id ?? null;
+  if (nextActive === state.activeId) return state;
+  return { ...state, activeId: nextActive };
+}
+
+/**
+ * Move terminals from a draft scope onto the session that the draft turned
+ * into, so a shell opened before the first send stays on screen afterwards.
+ */
+export function adoptTerminalOwner(
+  state: SideWorkbenchState,
+  fromScope: string,
+  toScope: string,
+): SideWorkbenchState {
+  if (!fromScope || !toScope || fromScope === toScope) return state;
+  let changed = false;
+  const tabs = state.tabs.map((tab) => {
+    if (tab.kind !== "terminal" || tab.ownerKey !== fromScope) return tab;
+    changed = true;
+    return { ...tab, ownerKey: toScope };
+  });
+  return changed ? { ...state, tabs } : state;
+}
+
+/**
+ * Close every terminal owned by the given sessions. Deleting/archiving a chat
+ * ends that chat's lifetime, so its shells must go with it (removing the tab
+ * unmounts the terminal, which kills the PTY). Project-scoped tabs and other
+ * sessions' terminals are untouched.
+ */
+export function closeSessionTerminalTabs(
+  state: SideWorkbenchState,
+  sessionIds: Iterable<string>,
+): SideWorkbenchState {
+  const doomed = new Set<string>();
+  for (const id of sessionIds) {
+    const sid = (id ?? "").trim();
+    if (sid) doomed.add(sessionTerminalScopeKey(sid));
+  }
+  if (!doomed.size) return state;
+  const tabs = state.tabs.filter(
+    (tab) => !(tab.kind === "terminal" && !!tab.ownerKey && doomed.has(tab.ownerKey)),
+  );
+  if (tabs.length === state.tabs.length) return state;
+  const activeId = tabs.some((t) => t.id === state.activeId)
+    ? state.activeId
+    : (tabs[0]?.id ?? null);
+  return { ...state, tabs, activeId };
+}
 
 export type SidePickerOption = {
   kind: SidePickerKind;
@@ -52,7 +185,8 @@ export type CreateSideTabMeta = {
   url?: string;
   title?: string;
   planRef?: string;
-  sessionKey?: string;
+  /** Owning chat-session scope for a terminal tab. */
+  ownerKey?: string;
   /** 1-based line for file path:line open. */
   line?: number | null;
   column?: number | null;
@@ -154,6 +288,26 @@ function clampMax(max: number | undefined): number {
 }
 
 /**
+ * Oldest project-scoped tab (reverse index because the tail holds the oldest).
+ * Returns -1 when every tab is a terminal: a shell is never dropped silently —
+ * the visible strip may exceed the cap instead of killing a running process.
+ */
+function dropIndexForCap(tabs: readonly SideTab[]): number {
+  for (let i = tabs.length - 1; i >= 0; i -= 1) {
+    if (!isSideWorkbenchGlobalTab(tabs[i]!)) return i;
+  }
+  return -1;
+}
+
+function countVisibleTabs(
+  tabs: readonly SideTab[],
+  scope: string | undefined,
+): number {
+  if (!scope) return tabs.length;
+  return visibleSideTabs(tabs, scope).length;
+}
+
+/**
  * Default tab chip labels are **i18n keys** (not English prose).
  * UI resolves via `createT` / `resolveSideTabLabel`. Custom path/title
  * names stay as plain display strings.
@@ -224,7 +378,7 @@ function buildTab(kind: SideTabKind, meta?: CreateSideTabMeta): SideTab {
       return {
         id,
         kind,
-        sessionKey: meta?.sessionKey || id,
+        ownerKey: meta?.ownerKey?.trim() || undefined,
         name,
       };
     case "review":
@@ -251,6 +405,7 @@ export function openSideTab(
   kind: SideTabKind,
   meta?: CreateSideTabMeta,
   max: number = SIDE_TABS_MAX,
+  scope?: string,
 ): OpenSideTabResult {
   const tabs = Array.isArray(state.tabs) ? state.tabs : [];
   const cap = clampMax(max);
@@ -327,10 +482,11 @@ export function openSideTab(
     keepNewPlaceholder ? tab.id : undefined,
   );
   const droppedIds: string[] = [];
-  while (next.length > cap) {
-    const drop = next[next.length - 1]!;
-    droppedIds.push(drop.id);
-    next = next.slice(0, -1);
+  while (countVisibleTabs(next, scope) > cap) {
+    const dropIdx = dropIndexForCap(next);
+    if (dropIdx < 0) break;
+    droppedIds.push(next[dropIdx]!.id);
+    next = [...next.slice(0, dropIdx), ...next.slice(dropIdx + 1)];
   }
   return {
     ...state,
@@ -347,11 +503,12 @@ export function openSideTabFromPicker(
   kind: SideTabKind,
   opts: { isGitProject: boolean },
   meta?: CreateSideTabMeta,
+  scope?: string,
 ): OpenSideTabResult | SideWorkbenchState {
   if (!isPickerCreatableKind(kind, opts)) {
     return state;
   }
-  const next = openSideTab(state, kind, meta);
+  const next = openSideTab(state, kind, meta, SIDE_TABS_MAX, scope);
   // Picking「文件」always reveals the tree — hiding it is a later toggle.
   if (kind === "file") {
     return { ...next, treeVisible: true };
@@ -398,6 +555,8 @@ export type SideStripCloseTarget =
 export type SideStripCloseOpts = {
   /** When true, side chrome is hidden — never prefer leftover strip tabs. */
   asideCollapsed?: boolean;
+  /** Active chat-session scope; terminals of other sessions are not closable. */
+  scope?: string;
   /**
    * Optional dirty side-tab ids. When the chosen tab is dirty, callers should
    * confirm discard before applying the close (middle-click / × / ⌘W share this).
@@ -431,12 +590,13 @@ export function resolveSideStripCloseTarget(
   opts?: SideStripCloseOpts,
 ): SideStripCloseTarget {
   if (opts?.asideCollapsed) return { kind: "window" };
-  if (!state.tabs.length) return { kind: "window" };
-  const tabId = state.activeId ?? state.tabs[0]?.id;
+  const tabs = visibleSideTabs(state.tabs, opts?.scope);
+  if (!tabs.length) return { kind: "window" };
+  const tabId = state.activeId ?? tabs[0]?.id;
   if (!tabId) return { kind: "window" };
   // Guard: activeId can lag behind a removed tab — fall back to first strip entry.
-  if (!state.tabs.some((t) => t.id === tabId)) {
-    const first = state.tabs[0]?.id;
+  if (!tabs.some((t) => t.id === tabId)) {
+    const first = tabs[0]?.id;
     if (!first) return { kind: "window" };
     return { kind: "side-tab", tabId: first };
   }
@@ -519,19 +679,26 @@ export function isSideTabMiddleClick(e: {
 }
 
 /**
- * Keep only `tabId`; close every other tab.
+ * Keep only `tabId`; close every other visible tab. Terminals of other chat
+ * sessions stay in state (hidden) so their PTYs keep running.
  * No-op when tab missing or already alone.
  */
 export function closeOtherSideTabs(
   state: SideWorkbenchState,
   tabId: string,
+  scope?: string,
 ): SideWorkbenchState {
   const hit = state.tabs.find((t) => t.id === tabId);
   if (!hit) return state;
-  if (state.tabs.length <= 1) {
+  const visible = visibleSideTabs(state.tabs, scope);
+  if (visible.length <= 1) {
     return state.activeId === tabId ? state : { ...state, activeId: tabId };
   }
-  return { ...state, tabs: [hit], activeId: tabId };
+  return {
+    ...state,
+    tabs: [hit, ...hiddenSideTabs(state.tabs, scope)],
+    activeId: tabId,
+  };
 }
 
 export type BulkCloseAction = "others" | "all" | "left" | "right";
@@ -545,20 +712,21 @@ export function planBulkClose(
   action: BulkCloseAction,
   targetId: string,
   dirtyTabIds: readonly string[] = [],
+  scope?: string,
 ): { next: SideWorkbenchState; dirtyClosing: SideTab[] } {
   let next: SideWorkbenchState;
   switch (action) {
     case "others":
-      next = closeOtherSideTabs(state, targetId);
+      next = closeOtherSideTabs(state, targetId, scope);
       break;
     case "all":
-      next = closeAllSideTabs(state);
+      next = closeAllSideTabs(state, scope);
       break;
     case "left":
-      next = closeSideTabsToLeft(state, targetId);
+      next = closeSideTabsToLeft(state, targetId, scope);
       break;
     case "right":
-      next = closeSideTabsToRight(state, targetId);
+      next = closeSideTabsToRight(state, targetId, scope);
       break;
   }
   const remaining = new Set(next.tabs.map((t) => t.id));
@@ -569,40 +737,53 @@ export function planBulkClose(
   return { next, dirtyClosing };
 }
 
-/** Close every tab (empty workbench). */
+/** Close every visible tab (hidden terminals of other sessions are kept). */
 export function closeAllSideTabs(
   state: SideWorkbenchState,
+  scope?: string,
 ): SideWorkbenchState {
-  if (state.tabs.length === 0 && state.activeId == null) return state;
-  return { ...state, tabs: [], activeId: null };
+  const hidden = hiddenSideTabs(state.tabs, scope);
+  if (!hidden.length) {
+    if (state.tabs.length === 0 && state.activeId == null) return state;
+    return { ...state, tabs: [], activeId: null };
+  }
+  return { ...state, tabs: hidden, activeId: null };
 }
 
 /**
- * Close all tabs strictly to the left of `tabId` in strip order
- * (lower index = left in the tab bar).
+ * Close all visible tabs strictly to the left of `tabId` in strip order
+ * (lower index = left in the tab bar). Hidden terminals are preserved.
  */
 export function closeSideTabsToLeft(
   state: SideWorkbenchState,
   tabId: string,
+  scope?: string,
 ): SideWorkbenchState {
-  const idx = state.tabs.findIndex((t) => t.id === tabId);
+  const visible = visibleSideTabs(state.tabs, scope);
+  const idx = visible.findIndex((t) => t.id === tabId);
   if (idx <= 0) return state;
-  const tabs = state.tabs.slice(idx);
-  return rebindActiveAfterClose(state, tabs, tabId);
+  return rebindActiveAfterClose(state, [
+    ...visible.slice(idx),
+    ...hiddenSideTabs(state.tabs, scope),
+  ], tabId);
 }
 
 /**
- * Close all tabs strictly to the right of `tabId` in strip order
- * (higher index = right in the tab bar).
+ * Close all visible tabs strictly to the right of `tabId` in strip order
+ * (higher index = right in the tab bar). Hidden terminals are preserved.
  */
 export function closeSideTabsToRight(
   state: SideWorkbenchState,
   tabId: string,
+  scope?: string,
 ): SideWorkbenchState {
-  const idx = state.tabs.findIndex((t) => t.id === tabId);
-  if (idx < 0 || idx >= state.tabs.length - 1) return state;
-  const tabs = state.tabs.slice(0, idx + 1);
-  return rebindActiveAfterClose(state, tabs, tabId);
+  const visible = visibleSideTabs(state.tabs, scope);
+  const idx = visible.findIndex((t) => t.id === tabId);
+  if (idx < 0 || idx >= visible.length - 1) return state;
+  return rebindActiveAfterClose(state, [
+    ...visible.slice(0, idx + 1),
+    ...hiddenSideTabs(state.tabs, scope),
+  ], tabId);
 }
 
 /** Prefer `preferredId` when still present; otherwise first remaining / null. */

@@ -40,15 +40,22 @@ export type SideContextOpenResult = {
 export function applySideContextOpen(
   state: SideWorkbenchState,
   target: SideContextOpenTarget,
-  opts?: { isGitProject?: boolean },
+  opts?: { isGitProject?: boolean; scope?: string },
 ): SideContextOpenResult {
+  const scope = opts?.scope;
   if (target.type === "file") {
-    const next = openSideTab(state, "file", {
-      path: target.path,
-      name: target.title,
-      line: target.line,
-      column: target.column,
-    });
+    const next = openSideTab(
+      state,
+      "file",
+      {
+        path: target.path,
+        name: target.title,
+        line: target.line,
+        column: target.column,
+      },
+      undefined,
+      scope,
+    );
     // Preview the file; do not steal width with the tree. User can toggle it.
     return {
       state: { ...next, treeVisible: false },
@@ -57,17 +64,23 @@ export function applySideContextOpen(
     };
   }
   if (target.type === "url") {
-    const next = openSideTab(state, "browser", {
-      url: target.url,
-      title: target.title,
-      name: target.title,
-    });
+    const next = openSideTab(
+      state,
+      "browser",
+      {
+        url: target.url,
+        title: target.title,
+        name: target.title,
+      },
+      undefined,
+      scope,
+    );
     return { state: next, needAsideOpen: true, kind: "browser" };
   }
   // changes → review (session tool edits do not require git; #998).
   // Non-git: still open Review so turn file chips work; soft toast for honesty.
   const focusPath = target.path?.trim() || undefined;
-  const next = openSideTab(state, "review");
+  const next = openSideTab(state, "review", undefined, undefined, scope);
   return {
     state: next,
     needAsideOpen: true,

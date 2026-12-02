@@ -11,6 +11,18 @@ See `docs/llm-wiki/release.md`.
 
 **What's New popup:** each bullet's **first sentence** is what users see. Keep that sentence to one short line (added / fixed / improved — no paths, no implementation, no issue piles). A second short sentence is allowed for GitHub / this file only. Do **not** rewrite already-shipped `## [X.Y.Z]` sections.
 
+## [Unreleased]
+
+### Fixed
+- Side-panel terminals keep running when you switch chats.
+- Each chat has its own terminal tabs, so another chat's shell stays hidden.
+- Closing, archiving, or deleting a chat ends the terminals it started.
+
+**中文 · 修复**
+- 切换会话时侧边面板的终端继续运行。
+- 每个会话拥有自己的终端标签，其他会话的终端保持隐藏。
+- 关闭、归档或删除会话时，该会话启动的终端一并结束。
+
 ## [0.3.1] - 2026-12-02
 
 > **Highlight:** Chats with a text-only custom model no longer re-read old images on every turn.
