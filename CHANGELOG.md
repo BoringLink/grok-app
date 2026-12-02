@@ -13,6 +13,12 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+### Changed
+- Chat blocks fold and unfold smoothly, and streamed text fades in without blur.
+
+**中文 · 优化**
+- 折叠区块展开和收起更顺滑，流式文本改为淡入显示。
+
 ### Fixed
 - Side-panel terminals keep running when you switch chats.
 - Each chat has its own terminal tabs, so another chat's shell stays hidden.
