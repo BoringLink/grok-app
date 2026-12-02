@@ -70,7 +70,7 @@ describe("ConversationThread regenerate surfaces", () => {
       role: "assistant",
       content: "Partial reply.",
     };
-    const { container } = renderThread([
+    const { container, getByRole, onRegenerateAssistant } = renderThread([
       { id: "u1", role: "user", content: "hi" },
       assistant,
       {
@@ -90,5 +90,12 @@ describe("ConversationThread regenerate surfaces", () => {
       container.querySelectorAll('button[aria-label="Regenerate"]'),
     ).toHaveLength(1);
     expect(container.querySelector(".lobe-chat-regen")).toBeNull();
+
+    fireEvent.click(getByRole("button", { name: "Regenerate" }));
+    expect(onRegenerateAssistant).toHaveBeenCalledTimes(1);
+    expect(onRegenerateAssistant.mock.calls[0][0]).toMatchObject({
+      id: "a1",
+      role: "assistant",
+    });
   });
 });
