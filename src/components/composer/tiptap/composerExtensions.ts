@@ -18,6 +18,8 @@ import { Markdown } from "tiptap-markdown";
 import { SkillTokenNode } from "@/components/composer/tiptap/composerSkillNode";
 import { RefTokenNode } from "@/components/composer/tiptap/composerRefNode";
 import { ComposerGhostGuard } from "@/components/composer/tiptap/composerGhostGuard";
+import { ComposerCodeFenceExit } from "@/components/composer/tiptap/composerCodeFenceExit";
+import { ComposerInlineCode } from "@/components/composer/tiptap/composerInlineCode";
 import { ComposerMarkdownPaste } from "@/components/composer/tiptap/composerPaste";
 import type { ComposerPasteOptions } from "@/components/composer/tiptap/composerPaste";
 
@@ -298,13 +300,16 @@ const CodeBlockLanguageLabel = Extension.create({
 export function buildComposerExtensions(opts: ComposerExtensionOptions = {}) {
   return [
     StarterKit.configure({
+      code: false,
       heading: { levels: [1, 2, 3] },
       link: { openOnClick: false, autolink: false },
     }),
+    ComposerInlineCode,
     SkillTokenNode,
     RefTokenNode,
     ListLineBreak,
     BlockAfterBreak,
+    ComposerCodeFenceExit,
     ComposerGhostGuard,
     ComposerMarkdownPaste.configure(opts.plainTextPaste ?? {}),
     CodeBlockLanguageLabel,

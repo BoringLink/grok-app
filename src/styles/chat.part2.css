@@ -681,7 +681,8 @@ button.composer__context-item {
   opacity: 0.62;
 }
 .skill-chip__meta {
-  margin-left: 2px;
+  /* 旧 inline-flex 的 4px gap + 2px margin；回到行内流后手动补回 6px。 */
+  margin-left: 6px;
   padding: 0 4px;
   border: 0;
   border-radius: 999px;
@@ -690,6 +691,7 @@ button.composer__context-item {
   font: inherit;
   font-size: 10px;
   line-height: 16px;
+  vertical-align: middle;
   cursor: pointer;
 }
 .skill-chip__meta:hover {
@@ -708,10 +710,8 @@ button.composer__context-item {
   border-color: color-mix(in srgb, var(--text-primary) 28%, var(--border-subtle));
 }
 .skill-chip__chat-main {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
+  /* 回到行内流：内联 flex 的基线来自图标，会把胶囊里的标签推离正文基线。 */
+  display: inline;
 }
 button.skill-chip__chat-main--btn {
   border: 0;
@@ -728,12 +728,14 @@ button.skill-chip__chat-main--btn {
   justify-content: center;
   width: 16px;
   height: 16px;
-  margin-left: 2px;
+  /* 与 `.skill-chip__meta` 一样补回旧 flex gap 的 6px。 */
+  margin-left: 6px;
   padding: 0;
   border: 0;
   border-radius: 999px;
   background: transparent;
   color: inherit;
+  vertical-align: middle;
   opacity: 0.75;
   cursor: pointer;
 }

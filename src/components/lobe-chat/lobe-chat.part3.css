@@ -393,18 +393,30 @@ html[data-chat-font="lg"] .lobe-chat,
  * Code block font scale (Settings → Appearance). Prefer html[data-code-font]
  * so fenced code / pre size is independent of chat body text size.
  */
-html[data-code-font="sm"] .lobe-chat,
+html[data-code-font="sm"],
 .lobe-chat[data-code-font="sm"] {
   --code-fs: 11.5px;
 }
 
-html[data-code-font="md"] .lobe-chat,
+html[data-code-font="md"],
 .lobe-chat[data-code-font="md"] {
   --code-fs: 12.5px;
 }
 
-html[data-code-font="lg"] .lobe-chat,
+html[data-code-font="lg"],
 .lobe-chat[data-code-font="lg"] {
+  --code-fs: 14px;
+}
+
+/* `.lobe-chat` sets its own default; re-assert the setting inside chat so the
+   transcript keeps following the code-font picker. */
+html[data-code-font="sm"] .lobe-chat {
+  --code-fs: 11.5px;
+}
+html[data-code-font="md"] .lobe-chat {
+  --code-fs: 12.5px;
+}
+html[data-code-font="lg"] .lobe-chat {
   --code-fs: 14px;
 }
 

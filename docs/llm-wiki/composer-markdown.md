@@ -11,6 +11,9 @@
 |------|------|
 | `src/components/composer/tiptap/ComposerEditorTiptap.tsx` | 编辑器实例、文件 / 图片 / URL chip 的粘贴前置分支 |
 | `src/components/composer/tiptap/composerExtensions.ts` | 扩展清单（内置档与 headless 测试共用） |
+| `src/components/composer/tiptap/composerCodeFenceExit.ts` | 代码块闭合围栏退出（块末 ` ``` ` + 空格） |
+| `src/components/composer/tiptap/composerCodeBlockKeys.ts` | 代码块内 Enter 换行（优先于发送） |
+| `src/components/composer/tiptap/composerInlineCode.ts` | 行内代码闭合反引号 + 空格才渲染 |
 | `src/components/composer/tiptap/composerPaste.ts` | 粘贴归一化 + 来源判定 + 行内 / 块级插入 |
 | `src/lib/markdownLineStart.ts` | 行首块级记号的识别与转义（粘贴判定与序列化共用） |
 | `src/lib/composerMarkdown.ts` | 序列化归一化（防御性转义、硬换行、caret 换算） |
@@ -122,6 +125,37 @@ draft 再解析回编辑器、气泡渲染 Markdown 时都靠它区分字面文�
 - 中间换行保留——`breaks: true` 会把它还原成软换行，序列化为 `\\\n`，草稿归一化后
   是普通 `\n`。
 - 纯文本粘贴路径通过 `transformPastedText` 归一化；带 HTML 的包壳路径在接管前归一化。
+
+## 代码块与行内代码的闭合
+
+Markdown 档把代码块渲染成 ProseMirror 节点：打开围栏（` ``` ` + 空格）立刻成块，
+块内没有「闭合围栏」这个位置，tiptap 的输入规则在代码块内也会直接跳过。用户在块末
+照 Markdown 习惯再敲一行 ` ``` ` 只会得到代码正文，之后离开再点回来，光标仍在块里，
+后续输入全部被吞进代码块。
+
+`ComposerCodeFenceExit` 收口这个手势：光标位于代码块**末尾**、当前行只有 ` ``` `
+或 `~~~` 时，再补一个空格即视为闭合——围栏与空格一起删掉，光标移到块后的普通段落
+（块里只有围栏时整块换成普通段落）。块内其它位置的空格、以及围栏后面还有代码的
+行都不触发。打开围栏的时机不变，代码块仍然边写边渲染。
+
+行内代码是另一类边界问题。`composerInlineCode.ts` 把内置的「敲下闭合反引号就
+渲染」改成「闭合反引号 + 空格才渲染」：输入规则匹配 `` `code` `` + 空格，把字面量
+换成带 code mark 的 `code`，再把触发的空格放回 mark 之后（空格不属于代码）。
+没有补空格时反引号保持字面量，草稿会把字面反引号转义（加反斜杠），发送或
+重新载入解析后仍是字面量。本次同时把右边界设为 `inclusive: false`，
+保证渲染后光标停在片段末尾（离开再点回来）时，后续输入回到正文；光标落在片段
+内部时仍然继续写代码。
+
+代码块内按 Enter 插入换行、不触发发送（`ComposerEditorTiptap` 的 capture 键盘路由）：
+否则多行代码敲不出来，闭合围栏也没有落点。代码块外 Enter 仍按发送设置执行。
+
+## 代码块样式
+
+聊天（`.chat-code`）与输入框（`.composer__input pre`）共用 `tokens.css` 里的
+`--md-code-bg` / `--md-code-fg` / `--md-code-bar` / `--md-code-border`：底色、字幕条、
+描边和字号（`--code-fs`，跟随「代码字体」设置）一致，发送前后同一段围栏代码不会
+换一套皮肤。输入框只保留更紧的块间距（`margin: 4px 0`），内边距、行高与语言栏尺寸
+对齐聊天侧 `.chat-code__pre` / `.chat-code__bar`。
 
 ## 例外
 
