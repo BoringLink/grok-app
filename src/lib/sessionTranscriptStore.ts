@@ -15,6 +15,7 @@
 
 import type { ChatMessage } from "@/lib/session";
 import { resolveTranscriptContentNotifyMs } from "@/lib/streamRenderPolicy";
+import { cancelFrame, scheduleFrame } from "@/lib/frameBatch";
 
 export type TranscriptMeta = {
   /** Message count in the viewing transcript. */
@@ -112,6 +113,12 @@ class SessionTranscriptStore {
   /** Leading+trailing throttle for non-structural content growth. */
   private contentThrottleTimer: ReturnType<typeof setTimeout> | null = null;
   private contentNotifyQueued = false;
+  /** Trailing notify runs in the next paint frame, not on the timer itself. */
+  private readonly flushContentOnFrame = (): void => {
+    if (!this.contentNotifyQueued) return;
+    this.contentNotifyQueued = false;
+    this.flushContentListeners();
+  };
 
   /** Full viewing messages — for ConversationThread / export. */
   subscribeContent = (listener: Listener): (() => void) => {
@@ -187,6 +194,7 @@ class SessionTranscriptStore {
         clearTimeout(this.contentThrottleTimer);
         this.contentThrottleTimer = null;
       }
+      cancelFrame(this.flushContentOnFrame);
       this.contentNotifyQueued = false;
       this.flushContentListeners();
       return;
@@ -196,10 +204,9 @@ class SessionTranscriptStore {
       this.flushContentListeners();
       this.contentThrottleTimer = setTimeout(() => {
         this.contentThrottleTimer = null;
-        if (this.contentNotifyQueued) {
-          this.contentNotifyQueued = false;
-          this.flushContentListeners();
-        }
+        // Trailing edge paints once per frame; hidden windows keep the flag
+        // until `frameBatch` restores visibility.
+        if (this.contentNotifyQueued) scheduleFrame(this.flushContentOnFrame);
       }, resolveTranscriptContentNotifyMs());
       return;
     }

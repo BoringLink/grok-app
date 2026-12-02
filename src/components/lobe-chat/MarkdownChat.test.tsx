@@ -562,6 +562,32 @@ describe("MarkdownChat stream reveal", () => {
     expect(container.textContent).toBe(source);
   });
 
+  it("keeps painting while input keeps arriving faster than the parse window", () => {
+    vi.useFakeTimers();
+    try {
+      const base = "word ".repeat(500); // > 2000 chars → 220ms parse window
+      const { container, rerender } = render(
+        <MarkdownChat streaming>{base}</MarkdownChat>,
+      );
+      act(() => {
+        vi.advanceTimersByTime(16);
+      });
+
+      // 40ms 一次追加，持续 1.2s：旧实现在此期间不会提交任何新文本。
+      for (let tick = 0; tick < 30; tick++) {
+        rerender(<MarkdownChat streaming>{`${base}\n\ntick-${tick}`}</MarkdownChat>);
+        act(() => {
+          vi.advanceTimersByTime(40);
+        });
+      }
+
+      // 仍在高频输入中，画面必须已经追到最近几个窗口内的内容。
+      expect(container.textContent).toMatch(/tick-2\d/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps a degraded reply degraded on later shorter updates", () => {
     vi.useFakeTimers();
     try {
