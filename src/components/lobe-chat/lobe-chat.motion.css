@@ -97,6 +97,22 @@ html[data-output-motion="off"] .lobe-chat__live-tail .grok-act__icon {
   transition: none;
 }
 
+/*
+ * Disclosure fold (thinking body / fragments body / phase + step bodies).
+ * Height only: WKWebView interpolates concrete px, never `0fr → 1fr`, so
+ * FoldBody.tsx locks px for --motion-fold and settles to auto. The inner
+ * scrollers keep their own max-height; this box only clips the fold.
+ * User-initiated, so it follows the OS Reduce Motion preference rather than
+ * the model-output master switch.
+ */
+.chat-fold {
+  /* BFC: the body's own margins must not collapse out of a 0-height box. */
+  display: flow-root;
+  overflow: clip;
+  min-height: 0;
+  transition: height var(--motion-fold) var(--motion-pane-ease);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .lobe-chat__live-tail .chat-block-enter,
   .lobe-chat__live-tail .chat-md__stream-tail--live .chat-md-enter,
@@ -109,6 +125,10 @@ html[data-output-motion="off"] .lobe-chat__live-tail .grok-act__icon {
   .lobe-chat__live-tail .grok-act__label,
   .lobe-chat__live-tail .grok-act__label-text,
   .lobe-chat__live-tail .grok-act__icon {
+    transition: none;
+  }
+
+  .chat-fold {
     transition: none;
   }
 }

@@ -101,7 +101,8 @@ describe("SubagentActivityTab", () => {
       status: "completed", output: "{\"name\":\"demo\"}",
     });
     await waitFor(() => expect(document.querySelector("[data-testid='timeline-phase']")?.getAttribute("data-expanded")).toBe("0"));
-    expect(document.querySelector("[data-step-type='tool']")).toBeNull();
+    // The phase body stays mounted through its close fold, then unmounts.
+    await waitFor(() => expect(document.querySelector("[data-step-type='tool']")).toBeNull());
     fireEvent.click(document.querySelector("[data-testid='timeline-phase'] .grok-act__header")!);
     await waitFor(() => expect(document.querySelector("[data-step-type='tool']")?.getAttribute("data-expanded")).toBe("0"));
     fireEvent.click(document.querySelector("[data-step-type='tool'] .grok-act__step-btn")!);

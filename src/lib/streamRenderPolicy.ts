@@ -134,11 +134,13 @@ export const STREAM_REVEAL_MAX_CHARS = 8000;
 /**
  * Budget for animated spans alive in the live tail at once. Each chunk
  * boundary past the reveal threshold yields at most one animated span, and
- * every span runs a blur filter, which costs more than plain opacity; hundreds
- * of filters from very fine chunks would outweigh the motion itself, so this
- * budget is lower than a fade-only one.
+ * every span now runs an opacity-only animation (compositor-friendly), so the
+ * old blur-driven low ceiling no longer applies; this only bounds the extra
+ * split nodes and per-span animation records. Very fine chunks still fold into
+ * block entrance past it, because hundreds of inline spans also cost the
+ * markdown parse and the inline layout.
  */
-export const STREAM_REVEAL_MAX_SPANS = 400;
+export const STREAM_REVEAL_MAX_SPANS = 800;
 
 /** `chunk` = per-chunk text fade-in; `block` = block container entrance only. */
 export type StreamRevealMode = "chunk" | "block";

@@ -18,6 +18,7 @@ import {
   IconSparkles,
 } from "@/components/icons";
 import { MarkdownChat } from "./MarkdownChat";
+import { FoldBody, useFoldMounted } from "./FoldBody";
 
 export const LeadFragmentsStrip = memo(function LeadFragmentsStrip({
   fragments,
@@ -39,6 +40,7 @@ export const LeadFragmentsStrip = memo(function LeadFragmentsStrip({
   // Local-only toggle (matches per-block Thinking behavior — a user opening
   // one turn's fragments must not open every other turn).
   const [open, setOpen] = useState(false);
+  const bodyMounted = useFoldMounted(open);
   const joined = useMemo(
     () => fragments.filter((f) => f.trim()).join("\n\n"),
     [fragments],
@@ -77,18 +79,20 @@ export const LeadFragmentsStrip = memo(function LeadFragmentsStrip({
           )}
         </span>
       </button>
-      {open ? (
-        <div className="grok-fragments__body">
-          <MarkdownChat
-            locale={locale}
-            muted
-            pathCards={false}
-            onOpenExternalLink={onOpenExternalLink}
-          >
-            {joined}
-          </MarkdownChat>
-        </div>
-      ) : null}
+      <FoldBody open={open} mounted={bodyMounted}>
+        {bodyMounted ? (
+          <div className="grok-fragments__body">
+            <MarkdownChat
+              locale={locale}
+              muted
+              pathCards={false}
+              onOpenExternalLink={onOpenExternalLink}
+            >
+              {joined}
+            </MarkdownChat>
+          </div>
+        ) : null}
+      </FoldBody>
     </div>
   );
 });

@@ -14,13 +14,13 @@ const blockCss = readFileSync(
 
 describe("stream reveal motion", () => {
   it("declares dedicated reveal tokens", () => {
-    expect(tokens).toMatch(/--motion-stream-reveal:\s*340ms;/);
+    expect(tokens).toMatch(/--motion-stream-reveal:\s*260ms;/);
     expect(tokens).toMatch(/--motion-stream-reveal-step:\s*24ms;/);
     expect(tokens).toMatch(/--motion-stream-reveal-max:\s*144ms;/);
     expect(tokens).toMatch(/--motion-stream-reveal-ease:\s*cubic-bezier\(/);
   });
 
-  it("animates opacity and a short blur only", () => {
+  it("animates opacity only — no per-span filter", () => {
     const keyframes =
       css.match(/@keyframes chat-stream-reveal-in\s*\{([\s\S]*?)\n\}/)?.[1] ??
       "";
@@ -29,14 +29,14 @@ describe("stream reveal motion", () => {
       (match) => match[1],
     );
 
-    expect(new Set(properties)).toEqual(new Set(["opacity", "filter"]));
-    expect(keyframes).toContain("filter: blur(2.5px)");
-    expect(keyframes).toContain("filter: blur(0)");
+    expect(new Set(properties)).toEqual(new Set(["opacity"]));
+    expect(keyframes).not.toContain("filter");
+    expect(keyframes).not.toContain("blur");
     expect(keyframes).not.toContain("transform");
     expect(keyframes).not.toContain("translateY");
   });
 
-  it("uses backwards fill so the blur does not linger", () => {
+  it("uses backwards fill so the fade does not linger", () => {
     expect(css).toMatch(
       /\.lobe-chat__live-tail \.chat-md \[data-reveal="1"\]\s*\{[^}]*animation:\s*chat-stream-reveal-in[^;]*backwards;/s,
     );

@@ -721,9 +721,8 @@
   color: color-mix(in srgb, var(--chat-text-3, #9ca3af) 98%, transparent) !important;
   font-size: 12.5px;
 }
-.grok-thought.is-collapsed .grok-thought__body {
-  display: none;
-}
+/* Collapsed spacing is the FoldBody height (see FoldBody.tsx); no
+ * `display: none` here, or the close fold would collapse an empty box. */
 
 /* ── Historical turn fragments (folded progress notes) ── */
 .grok-fragments {
@@ -791,9 +790,7 @@
   color: color-mix(in srgb, var(--chat-text-3, #9ca3af) 98%, transparent) !important;
   font-size: 12.5px;
 }
-.grok-fragments.is-collapsed .grok-fragments__body {
-  display: none;
-}
+/* Collapsed spacing is the FoldBody height (see FoldBody.tsx). */
 
 /* Conclusion sits below the 工作了 fold (or a thought row), with one beat. */
 .chat-md--answer {

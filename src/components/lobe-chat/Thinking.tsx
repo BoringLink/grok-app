@@ -23,6 +23,7 @@ import { IconBulb, IconChevronDown, IconChevronRight } from "@/components/icons"
 import { cn } from "@/lib/utils";
 import { useThoughtBodyFollow } from "@/hooks/useThoughtBodyFollow";
 import { MarkdownChat } from "./MarkdownChat";
+import { FoldBody, useFoldMounted } from "./FoldBody";
 import { createT, type Locale } from "@/i18n";
 import { COLLAPSE_ALL_ACTIVITY_EVENT } from "@/lib/collapseAllActivity";
 import { formatWorkDuration } from "@/lib/formatWorkDuration";
@@ -208,9 +209,11 @@ export const Thinking = memo(function Thinking({
     return null;
   }, [waitHint, retryStatus, tr]);
   const thoughtFollowKey = typeof content === "string" ? content : "";
+  const bodyOpen = expanded && hasBody;
+  const bodyMounted = useFoldMounted(bodyOpen);
   const thoughtBodyRef = useThoughtBodyFollow({
     live: !!thinking,
-    expanded: expanded && hasBody,
+    expanded: bodyOpen,
     followKey: thoughtFollowKey,
   });
 
@@ -276,29 +279,31 @@ export const Thinking = memo(function Thinking({
       ) : null}
 
       {/* Collapsed: header only. Expanded: muted dig-in body. */}
-      {expanded && hasBody ? (
-        <div
-          ref={thoughtBodyRef}
-          className="grok-thought__body chat-detail-enter"
-        >
-          {typeof content === "string" ? (
-            <MarkdownChat
-              locale={locale}
-              muted
-              pathCards={false}
-              // Same reveal as the assistant body; no span splitting once the
-              // episode has finished.
-              streaming={!!thinking}
-              chunkEnds={thinking ? chunkEnds : undefined}
-              onOpenExternalLink={onOpenExternalLink}
-            >
-              {content}
-            </MarkdownChat>
-          ) : (
-            content
-          )}
-        </div>
-      ) : null}
+      <FoldBody open={bodyOpen} mounted={bodyMounted}>
+        {bodyMounted ? (
+          <div
+            ref={thoughtBodyRef}
+            className="grok-thought__body chat-detail-enter"
+          >
+            {typeof content === "string" ? (
+              <MarkdownChat
+                locale={locale}
+                muted
+                pathCards={false}
+                // Same reveal as the assistant body; no span splitting once the
+                // episode has finished.
+                streaming={!!thinking}
+                chunkEnds={thinking ? chunkEnds : undefined}
+                onOpenExternalLink={onOpenExternalLink}
+              >
+                {content}
+              </MarkdownChat>
+            ) : (
+              content
+            )}
+          </div>
+        ) : null}
+      </FoldBody>
     </div>
   );
 });
