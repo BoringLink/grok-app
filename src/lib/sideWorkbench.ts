@@ -37,6 +37,15 @@ export type SideWorkbenchState = {
   expanded: boolean;
 };
 
+/**
+ * Terminal tabs own a host PTY and span projects (process lifetime, not
+ * session lifetime). They stay mounted across project switches and must not
+ * be dropped to make room for a cheaper project-scoped tab.
+ */
+export function isSideWorkbenchGlobalTab(tab: SideTab): boolean {
+  return tab.kind === "terminal";
+}
+
 export type SidePickerOption = {
   kind: SidePickerKind;
   /** i18n key for label */
@@ -151,6 +160,17 @@ function newTabId(): string {
 function clampMax(max: number | undefined): number {
   if (max == null || !Number.isFinite(max)) return SIDE_TABS_MAX;
   return Math.max(1, Math.floor(max));
+}
+
+/**
+ * Oldest project-scoped tab, falling back to the oldest tab when every tab is
+ * a terminal. Reverse index loop because the tail holds the oldest tabs.
+ */
+function dropIndexForCap(tabs: readonly SideTab[]): number {
+  for (let i = tabs.length - 1; i >= 0; i -= 1) {
+    if (!isSideWorkbenchGlobalTab(tabs[i]!)) return i;
+  }
+  return tabs.length - 1;
 }
 
 /**
@@ -328,9 +348,9 @@ export function openSideTab(
   );
   const droppedIds: string[] = [];
   while (next.length > cap) {
-    const drop = next[next.length - 1]!;
-    droppedIds.push(drop.id);
-    next = next.slice(0, -1);
+    const dropIdx = dropIndexForCap(next);
+    droppedIds.push(next[dropIdx]!.id);
+    next = [...next.slice(0, dropIdx), ...next.slice(dropIdx + 1)];
   }
   return {
     ...state,

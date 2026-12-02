@@ -243,6 +243,25 @@ describe("openSideTab / close / activate", () => {
     expect(again.activeId).toBe(a.tabs[0]!.id);
   });
 
+  it("drops project-scoped tabs before terminals when at the cap", () => {
+    let s = emptySideWorkbenchState();
+    s = openSideTab(s, "terminal", { id: "term-0" });
+    s = openSideTab(s, "terminal", { id: "term-1" });
+    s = openSideTab(s, "terminal", { id: "term-2" });
+    s = openSideTab(s, "file", { id: "file-old", path: "/A/a.ts" });
+    s = openSideTab(s, "file", { id: "file-new", path: "/A/b.ts" });
+
+    const next = openSideTab(
+      s,
+      "file",
+      { id: "file-next", path: "/A/c.ts" },
+      4,
+    );
+    expect(next.tabs).toHaveLength(4);
+    expect(next.tabs.filter((t) => t.kind === "terminal")).toHaveLength(3);
+    expect(next.droppedIds).toEqual(["file-old", "file-new"]);
+  });
+
   it("process can create plan tab but picker cannot", () => {
     let s = emptySideWorkbenchState();
     const fromPicker = openSideTabFromPicker(s, "plan", {
