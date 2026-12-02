@@ -93,7 +93,6 @@ import {
   formatCompactBeforeAfterRange,
   isContextCompactMessage,
 } from "@/lib/contextUsage";
-import type { ModelOption } from "@/lib/grokCatalog";
 import { useStickToBottom } from "@/hooks/useStickToBottom";
 import {
   shouldBumpStickOnBusyEdge,
@@ -458,17 +457,10 @@ export interface ConversationThreadProps {
   /**
    * Regenerate last assistant reply (resend last user turn unchanged).
    * Gated like edit-last-user: idle session, last completed assistant only.
-   * Optional `modelId` switches session model before resend when it differs.
+   * Always uses the composer-selected model.
    */
   canRegenerate?: boolean;
-  onRegenerateAssistant?: (
-    message: ChatMessage,
-    opts?: { modelId?: string },
-  ) => void;
-  /** Live model catalog for regenerate-with-model menu (optional). */
-  regenerateModels?: ModelOption[];
-  /** Current composer/session model id (highlight + same-model baseline). */
-  regenerateModelId?: string;
+  onRegenerateAssistant?: (message: ChatMessage) => void;
   /** Idle session — allow rewind from user bubbles / fork from assistant. */
   canRewindSession?: boolean;
   onRewindToUserMessage?: (message: ChatMessage) => void;
@@ -620,8 +612,6 @@ type TranscriptMessageRowProps = {
   turnLive: boolean;
   canRewindSession: boolean;
   regenerableAssistantId: string | null;
-  regenerateModels: ModelOption[];
-  regenerateModelId: string;
   activeAssistantId: string | null;
   liveTool: ReturnType<typeof pickRunningTurnTool>;
   wovenMessages: ChatMessage[];
@@ -703,8 +693,6 @@ function transcriptRowPropsEqual(
   if (a.canRewindSession !== b.canRewindSession) return false;
   if (a.canForkFromAssistant !== b.canForkFromAssistant) return false;
   if (a.regenerableAssistantId !== b.regenerableAssistantId) return false;
-  if (a.regenerateModels !== b.regenerateModels) return false;
-  if (a.regenerateModelId !== b.regenerateModelId) return false;
   if (a.activeAssistantId !== b.activeAssistantId) return false;
   if (a.liveTool !== b.liveTool) {
     // liveTool only paints below the ACTIVE assistant row (fallback line when
@@ -759,8 +747,6 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
   turnLive,
   canRewindSession,
   regenerableAssistantId,
-  regenerateModels,
-  regenerateModelId,
   activeAssistantId,
   liveTool,
   wovenMessages,
@@ -1221,23 +1207,16 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
                     ? tr("endOfTurn.continue")
                     : tr("message.regenerate")
                 }
-                sameModelLabel={tr("message.regenerateSameModel")}
-                pickModelLabel={tr("message.regeneratePickModel")}
                 disabled={!canRegenerate}
-                models={regenerateModels}
-                currentModelId={regenerateModelId}
                 iconSize={14}
                 onPrimary={
                   turnErrorContinuesOnRetry(m.content) && onContinueInterrupted
                     ? () => onContinueInterrupted("transport")
                     : undefined
                 }
-                onRegenerate={(modelId) => {
+                onRegenerate={() => {
                   if (!canRegenerate) return;
-                  onRegenerateAssistant?.(
-                    m,
-                    modelId ? { modelId } : undefined,
-                  );
+                  onRegenerateAssistant?.(m);
                 }}
               />
             </span>
@@ -1658,17 +1637,10 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
             {showRegen ? (
               <MessageRegenerateButton
                 label={tr("message.regenerate")}
-                sameModelLabel={tr("message.regenerateSameModel")}
-                pickModelLabel={tr("message.regeneratePickModel")}
                 disabled={!canRegenerate}
-                models={regenerateModels}
-                currentModelId={regenerateModelId}
-                onRegenerate={(modelId) => {
+                onRegenerate={() => {
                   if (!canRegenerate) return;
-                  onRegenerateAssistant?.(
-                    m,
-                    modelId ? { modelId } : undefined,
-                  );
+                  onRegenerateAssistant?.(m);
                 }}
               />
             ) : null}
@@ -1713,8 +1685,6 @@ export function ConversationThread({
   onRemoveEditAttachment,
   canRegenerate = false,
   onRegenerateAssistant,
-  regenerateModels = [],
-  regenerateModelId = "",
   canRewindSession = false,
   onRewindToUserMessage,
   onForkFromAssistantMessage,
@@ -2986,8 +2956,6 @@ export function ConversationThread({
                 parentPromptIndex: parentPromptIndexMap.get(m.id) ?? -1,
               })}
               regenerableAssistantId={regenerableAssistantId}
-              regenerateModels={regenerateModels}
-              regenerateModelId={regenerateModelId}
               activeAssistantId={activeAssistantId}
               liveTool={liveTool}
               wovenMessages={wovenMessages}
@@ -3086,8 +3054,6 @@ export function ConversationThread({
                   parentPromptIndex: parentPromptIndexMap.get(liveTail.id) ?? -1,
                 })}
                 regenerableAssistantId={regenerableAssistantId}
-                regenerateModels={regenerateModels}
-                regenerateModelId={regenerateModelId}
                 activeAssistantId={activeAssistantId}
                 liveTool={liveTool}
                 wovenMessages={wovenMessages}

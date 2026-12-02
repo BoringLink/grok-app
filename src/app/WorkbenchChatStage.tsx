@@ -20,7 +20,6 @@ import { sessionGoalClear } from "@/lib/goalClear";
 import { goalOrchPhaseLabelKey, type GoalOrchEvent } from "@/lib/goalOrch";
 import { AttachedChatLookupContext, type AttachedChatLookup } from "@/components/AttachedChatLookup";
 import type { ResourceOpenTarget } from "@/components/resource-viewer/types";
-import type { ModelOption } from "@/lib/grokCatalog";
 import type { MessageTimeFormat } from "@/lib/messageTimeFormatPref";
 import type { SessionPlanState } from "@/lib/planSession";
 import type { GoalOrchSessionIndicator } from "@/lib/goalOrchView";
@@ -62,7 +61,6 @@ export type WorkbenchChatStageProps = {
     previewPending: string;
   };
   attachedChatLookup: AttachedChatLookup;
-  availableModels: ModelOption[];
   beginEditLastUser: (msg: ChatMessage) => void;
   canEditLastUser: boolean;
   canRewindSession: boolean;
@@ -97,7 +95,6 @@ export type WorkbenchChatStageProps = {
   ) => Promise<void>;
   messageTimeFormat: MessageTimeFormat;
   mode: string;
-  modelId: string;
   onForkFromAssistantMessage: (msg: ChatMessage) => void;
   onRewindToUserMessage: (msg: ChatMessage) => void;
   onThreadAddAttachmentToComposer: (att: Attachment) => void;
@@ -121,10 +118,7 @@ export type WorkbenchChatStageProps = {
   openSession: (s: SessionRow, project?: Project | null) => Promise<void>;
   plan: SessionPlanState;
   projects: Project[];
-  regenerateLastAssistant: (
-    message: ChatMessage,
-    opts?: { modelId?: string },
-  ) => Promise<void>;
+  regenerateLastAssistant: (message: ChatMessage) => Promise<void>;
   requestClearLocalGoalOrchTimeline: () => void;
   retryAgentConnect: () => void;
   runErrorBannerAction: (action: ErrorDeckAction) => void;
@@ -192,12 +186,12 @@ export type WorkbenchChatStageProps = {
 };
 export function WorkbenchChatStage(p: WorkbenchChatStageProps) {
   const {
-    activeProject, approvePlan, attachLabels, attachedChatLookup, availableModels, beginEditLastUser,
+    activeProject, approvePlan, attachLabels, attachedChatLookup, beginEditLastUser,
     canEditLastUser, canRewindSession, cancelEditUser, chatFindFocusKey, composerFloatPad, connecting,
     copyGoalOrchControlSummary, dismissPlan, editAttachments, editSubmitting, editingUserMessageId, effectiveProjectPath,
     errorBanner, errorDetailOpen, exitPlanMode, gitWorktrees, goalMode, goalOrchSessionChip,
     goalOrchSessionEvents, hasChatTurnError, isSecondaryWindow, journalPending, lastUserMessageId, liveMap,
-    locale, mainPane, markSessionWorktree, messageTimeFormat, mode, modelId,
+    locale, mainPane, markSessionWorktree, messageTimeFormat, mode,
     onForkFromAssistantMessage, onRewindToUserMessage, onThreadAddAttachmentToComposer, onThreadAddQuote, onThreadContinueInterrupted, endAndContinueBusy, onStallEndAndContinue, onThreadOpenError,
     onThreadOpenModifiedPath, onThreadOpenResource, onThreadOpenSessionChanges, onThreadRemoveEditAttachment, openExternalLinkFromChat, openPlanInResource,
     openReliability, openRequestPlanChanges, openSession, plan, projects, regenerateLastAssistant,
@@ -562,8 +556,6 @@ export function WorkbenchChatStage(p: WorkbenchChatStageProps) {
             onRemoveEditAttachment={onThreadRemoveEditAttachment}
             canRegenerate={canEditLastUser && !editSubmitting}
             onRegenerateAssistant={regenerateLastAssistant}
-            regenerateModels={availableModels}
-            regenerateModelId={modelId}
             canRewindSession={canRewindSession && !!session.sessionId}
             onRewindToUserMessage={onRewindToUserMessage}
             onForkFromAssistantMessage={onForkFromAssistantMessage}

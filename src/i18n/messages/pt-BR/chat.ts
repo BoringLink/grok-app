@@ -89,8 +89,6 @@ export const ptBRChat = {
   "message.regenerate": "Regenerar",
   "message.regenerateBusy": "Aguarde o turno atual terminar antes de regenerar",
   "message.regenerateOnlyLast": "Só a última resposta do assistente pode ser regenerada",
-  "message.regenerateSameModel": "Mesmo modelo",
-  "message.regeneratePickModel": "Regenerar com o modelo…",
   "chat.thinking": "Pensando…",
   "chat.thinkingLabel": "Pensando",
   "chat.thinkingFor": "Pensando por {duration}",

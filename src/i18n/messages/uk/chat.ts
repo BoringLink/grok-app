@@ -89,8 +89,6 @@ export const ukChat = {
   "message.regenerate": "Згенерувати знову",
   "message.regenerateBusy": "Зачекайте завершення поточного ходу, перш ніж генерувати знову",
   "message.regenerateOnlyLast": "Згенерувати знову можна лише останню відповідь асистента",
-  "message.regenerateSameModel": "Та сама модель",
-  "message.regeneratePickModel": "Згенерувати знову з моделлю…",
   "chat.thinking": "Міркує…",
   "chat.thinkingLabel": "Міркування",
   "chat.thinkingFor": "Міркував {duration}",

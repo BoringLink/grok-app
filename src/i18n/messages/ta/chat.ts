@@ -89,8 +89,6 @@ export const taChat = {
   "message.regenerate": "மீண்டும் உருவாக்கு",
   "message.regenerateBusy": "மீளுருவாக்கம் செய்வதற்கு முன் தற்போதைய சுற்று முடிவடையும் வரை காத்திருக்கவும்",
   "message.regenerateOnlyLast": "சமீபத்திய உதவியாளர் பதிலை மட்டுமே மீண்டும் உருவாக்க முடியும்",
-  "message.regenerateSameModel": "அதே மாதிரி",
-  "message.regeneratePickModel": "மாதிரியுடன் மீண்டும் உருவாக்கு…",
   "chat.thinking": "சிந்திக்கிறது…",
   "chat.thinkingLabel": "சிந்தனை",
   "chat.thinkingFor": "{duration}க்கு யோசிக்கிறேன்",

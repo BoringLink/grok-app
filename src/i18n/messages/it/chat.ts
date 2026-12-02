@@ -89,8 +89,6 @@ export const itChat = {
   "message.regenerate": "Rigenera",
   "message.regenerateBusy": "Attendi la fine del turno corrente prima di rigenerare",
   "message.regenerateOnlyLast": "Si può rigenerare solo l’ultima risposta dell’assistente",
-  "message.regenerateSameModel": "Stesso modello",
-  "message.regeneratePickModel": "Rigenera con modello…",
   "chat.thinking": "Sto pensando…",
   "chat.thinkingLabel": "Pensiero",
   "chat.thinkingFor": "Pensiero per {duration}",
