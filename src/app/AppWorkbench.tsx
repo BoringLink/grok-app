@@ -566,6 +566,8 @@ import {
 } from "@/lib/providerBalanceFormat";
 import type { ResourceOpenTarget } from "@/components/resource-viewer/types";
 import {
+  adoptTerminalOwner,
+  terminalScopeKey,
   type SidePickerKind,
 } from "@/lib/sideWorkbench";
 import {
@@ -1786,6 +1788,7 @@ export function AppWorkbench() {
     hostRef: sideWorkbenchHostRef,
     projectId: activeProject?.id,
     projectPath: effectiveProjectPath,
+    sessionId: session.sessionId,
     asideCollapsed: layout.asideCollapsed,
     phoneLayout,
     resourceOpenTarget,
@@ -3236,6 +3239,11 @@ export function AppWorkbench() {
     connectHost.setActiveProject = setActiveProject;
     connectHost.setExpandedProjects = setExpandedProjects;
     connectHost.refreshSessions = refreshSessions;
+    connectHost.onDraftMaterialized = ({ sessionId, projectPath }) => {
+      const from = terminalScopeKey({ projectPath });
+      const to = terminalScopeKey({ sessionId });
+      setSideWorkbench((s) => adoptTerminalOwner(s, from, to));
+    };
     const host = sessionNavHostRef.current;
     host.chrome.goToChat = () => {
       setMainPane("chat");

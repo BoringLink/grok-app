@@ -156,6 +156,13 @@ type SideWorkbenchState = {
 3. `terminal` tab 多开；PTY；`$SHELL` **login + interactive**（如 `zsh -l -i`）；cwd=项目或 `~`；验证 oh-my-zsh 类配置可加载（路径/别名存在即可举证）。
 4. 无 App 内主题配置页。
 
+**PTY 生命周期（终端）：** 进程跟随应用生命周期，标签跟随聊天会话隔离。
+
+- 切换会话 / 项目只切换可见标签，**不卸载** `TerminalTab`；所有会话的终端保持挂载（隐藏），PTY 与 scrollback 存活。
+- 终端标签归属 `session:<sessionId>`；草稿会话按项目归为 `draft:<projectPath>`，草稿首次发送生成会话后自动迁移到新会话。
+- 已有会话的终端不出现在其他会话的标签条中；⌘W / 关闭其他 / 全部只作用于当前会话可见标签。
+- 隐藏终端不传入当前项目的 `projectPath`，因此不会出现 cwd 不匹配提示；关闭终端标签仍然真实 kill PTY。
+
 **验收：** 见 GOAL Phase 2。
 
 ---

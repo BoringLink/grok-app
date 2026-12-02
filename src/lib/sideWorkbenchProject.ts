@@ -3,14 +3,16 @@
  * Switching projects stashes tabs/active/tree and restores the next group.
  * `expanded` is layout, not part of the project slice.
  *
- * Terminal tabs are app-level: the shell process outlives the active project,
- * so they stay out of the per-project slices and remain mounted while a
- * session switch changes the project (otherwise the PTY is killed).
+ * Terminal tabs are app-level processes grouped by chat session: the shell
+ * outlives the active project, so terminals stay out of the per-project slices
+ * and remain mounted while a session switch changes the project (otherwise the
+ * PTY is killed). Only the active session's terminals are shown.
  */
 
 import {
   emptySideWorkbenchState,
   isSideWorkbenchGlobalTab,
+  isSideTabVisibleInScope,
   type SideWorkbenchState,
 } from "@/lib/sideWorkbench";
 
@@ -54,11 +56,13 @@ export function takeSideWorkbenchProjectSlice(
 
 /**
  * Restore a project slice while keeping the live terminal tabs from `state`.
- * A terminal that is already on screen stays the active tab.
+ * Only terminals owned by the active scope stay active; other sessions'
+ * terminals remain mounted but hidden.
  */
 export function applySideWorkbenchProjectSlice(
   state: SideWorkbenchState,
   slice: SideWorkbenchProjectSlice | undefined,
+  scope?: string,
 ): SideWorkbenchState {
   const next = slice ?? emptySideWorkbenchProjectSlice();
   const scopedTabs = next.tabs.filter((t) => !isSideWorkbenchGlobalTab(t));
@@ -67,12 +71,24 @@ export function applySideWorkbenchProjectSlice(
     (t) => isSideWorkbenchGlobalTab(t) && !scopedIds.has(t.id),
   );
   const tabs = [...scopedTabs, ...globalTabs];
-  const activeIsGlobal = globalTabs.some((t) => t.id === state.activeId);
+  const activeIsGlobal = globalTabs.some(
+    (t) => t.id === state.activeId && isSideTabVisibleInScope(t, scope),
+  );
+  const preferred = next.activeId
+    ? tabs.find((t) => t.id === next.activeId)
+    : undefined;
+  // No stashed active tab: focus this session's shell before a file tab, so
+  // returning to a project lands on the terminal the user left running.
+  const scopeTerminal = tabs.find(
+    (t) => t.kind === "terminal" && isSideTabVisibleInScope(t, scope),
+  );
   const activeId = activeIsGlobal
     ? state.activeId
-    : next.activeId && tabs.some((t) => t.id === next.activeId)
-      ? next.activeId
-      : (tabs[0]?.id ?? null);
+    : preferred && isSideTabVisibleInScope(preferred, scope)
+      ? preferred.id
+      : (scopeTerminal?.id ??
+        tabs.find((t) => isSideTabVisibleInScope(t, scope))?.id ??
+        null);
   return {
     ...state,
     tabs,
@@ -90,6 +106,7 @@ export function switchSideWorkbenchProject(
   store: ReadonlyMap<string, SideWorkbenchProjectSlice>,
   fromKey: string,
   toKey: string,
+  scope?: string,
 ): {
   state: SideWorkbenchState;
   store: Map<string, SideWorkbenchProjectSlice>;
@@ -100,7 +117,7 @@ export function switchSideWorkbenchProject(
   }
   nextStore.set(fromKey, takeSideWorkbenchProjectSlice(state));
   return {
-    state: applySideWorkbenchProjectSlice(state, nextStore.get(toKey)),
+    state: applySideWorkbenchProjectSlice(state, nextStore.get(toKey), scope),
     store: nextStore,
   };
 }

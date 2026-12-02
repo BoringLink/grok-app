@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { emptySideWorkbenchState, openSideTab } from "./sideWorkbench";
+import {
+  emptySideWorkbenchState,
+  openSideTab,
+  terminalScopeKey,
+} from "./sideWorkbench";
 import {
   SIDE_WORKBENCH_ORPHAN_KEY,
   sideWorkbenchProjectKey,
@@ -49,18 +53,25 @@ describe("switchSideWorkbenchProject", () => {
     expect(back.state.expanded).toBe(true);
   });
 
-  it("keeps project-scoped tabs isolated while terminals span projects", () => {
+  it("keeps another chat's terminal mounted while swapping project tabs", () => {
+    const scopeB = terminalScopeKey({ sessionId: "session-b" });
     let a = emptySideWorkbenchState();
     a = openSideTab(a, "file", { path: "/A/a.ts", id: "file-a" });
 
     const toB = switchSideWorkbenchProject(a, new Map(), "proj-a", "proj-b");
     let b = openSideTab(toB.state, "file", { path: "/B/b.ts", id: "file-b" });
-    b = openSideTab(b, "terminal", { id: "term-b" });
+    b = openSideTab(b, "terminal", { id: "term-b", ownerKey: scopeB });
 
-    const backA = switchSideWorkbenchProject(b, toB.store, "proj-b", "proj-a");
-    // The terminal stays mounted (and active) so its PTY survives.
+    const backA = switchSideWorkbenchProject(
+      b,
+      toB.store,
+      "proj-b",
+      "proj-a",
+      terminalScopeKey({ sessionId: "session-a" }),
+    );
+    // The terminal stays in state (PTY survives) but is not session A's tab.
     expect(backA.state.tabs.map((t) => t.id)).toEqual(["file-a", "term-b"]);
-    expect(backA.state.activeId).toBe("term-b");
+    expect(backA.state.activeId).toBe("file-a");
     expect(backA.store.get("proj-b")?.tabs.map((t) => t.id)).toEqual([
       "file-b",
     ]);
@@ -70,17 +81,28 @@ describe("switchSideWorkbenchProject", () => {
       backA.store,
       "proj-a",
       "proj-b",
+      scopeB,
     );
     expect(backB.state.tabs.map((t) => t.id)).toEqual(["file-b", "term-b"]);
     expect(backB.state.activeId).toBe("term-b");
   });
 
-  it("does not duplicate a terminal tab when returning to a project", () => {
+  it("focuses the session's terminal when returning to a project", () => {
+    const scopeA = terminalScopeKey({ sessionId: "session-a" });
     let state = emptySideWorkbenchState();
-    state = openSideTab(state, "terminal", { id: "term-a" });
     state = openSideTab(state, "file", { path: "/A/a.ts", id: "file-a" });
+    state = openSideTab(state, "terminal", {
+      id: "term-a",
+      ownerKey: scopeA,
+    });
 
-    const toB = switchSideWorkbenchProject(state, new Map(), "proj-a", "proj-b");
+    const toB = switchSideWorkbenchProject(
+      state,
+      new Map(),
+      "proj-a",
+      "proj-b",
+      terminalScopeKey({ sessionId: "session-b" }),
+    );
     expect(toB.state.tabs.map((t) => t.id)).toEqual(["term-a"]);
 
     const backA = switchSideWorkbenchProject(
@@ -88,8 +110,10 @@ describe("switchSideWorkbenchProject", () => {
       toB.store,
       "proj-b",
       "proj-a",
+      scopeA,
     );
     expect(backA.state.tabs.map((t) => t.id)).toEqual(["file-a", "term-a"]);
+    expect(backA.state.activeId).toBe("term-a");
     expect(backA.state.tabs.filter((t) => t.kind === "terminal")).toHaveLength(
       1,
     );

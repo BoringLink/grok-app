@@ -13,11 +13,14 @@ import {
 
 export function useSideWorkbenchProjectIsolation(
   projectId: string | null | undefined,
+  terminalScope: string | undefined,
   sideWorkbench: SideWorkbenchState,
   setSideWorkbench: Dispatch<SetStateAction<SideWorkbenchState>>,
 ): void {
   const storeRef = useRef<Map<string, SideWorkbenchProjectSlice>>(new Map());
   const keyRef = useRef(sideWorkbenchProjectKey(projectId));
+  const scopeRef = useRef(terminalScope);
+  scopeRef.current = terminalScope;
   const stateRef = useRef(sideWorkbench);
   stateRef.current = sideWorkbench;
 
@@ -30,6 +33,7 @@ export function useSideWorkbenchProjectIsolation(
       storeRef.current,
       fromKey,
       toKey,
+      scopeRef.current,
     );
     storeRef.current = store;
     keyRef.current = toKey;

@@ -1,9 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * Session switches change the active project. The Side Workbench must keep
- * the terminal tab mounted across that switch; unmounting TerminalTab kills
- * its PTY.
+ * Switching chat sessions must not unmount another session's terminal (that
+ * kills its PTY), and must not show that terminal in the new session's strip.
  */
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -11,12 +10,16 @@ import { useState } from "react";
 import {
   emptySideWorkbenchState,
   openSideTab,
+  terminalScopeKey,
   type SideWorkbenchState,
 } from "@/lib/sideWorkbench";
 import { useSideWorkbenchProjectIsolation } from "@/hooks/useSideWorkbenchProjectIsolation";
 import { SideWorkbench } from "./SideWorkbench";
 
 const counters = vi.hoisted(() => ({ mounts: 0, unmounts: 0 }));
+const propsSeen = vi.hoisted(() => ({
+  byTab: new Map<string, { projectPath: string | null }>(),
+}));
 
 class ResizeObserverStub {
   observe(): void {}
@@ -29,7 +32,14 @@ globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserv
 vi.mock("./TerminalTab", async () => {
   const React = await import("react");
   return {
-    TerminalTab: ({ tabId }: { tabId: string }) => {
+    TerminalTab: ({
+      tabId,
+      projectPath,
+    }: {
+      tabId: string;
+      projectPath?: string | null;
+    }) => {
+      propsSeen.byTab.set(tabId, { projectPath: projectPath ?? null });
       React.useEffect(() => {
         counters.mounts += 1;
         return () => {
@@ -43,40 +53,74 @@ vi.mock("./TerminalTab", async () => {
   };
 });
 
-function Harness({ projectId }: { projectId: string }) {
+const SCOPE_A = terminalScopeKey({ sessionId: "session-a" });
+
+type HarnessProps = {
+  projectId: string;
+  projectPath: string;
+  sessionId: string | null;
+};
+
+function Harness({ projectId, projectPath, sessionId }: HarnessProps) {
   const [state, setState] = useState<SideWorkbenchState>(() => {
     let next = openSideTab(emptySideWorkbenchState(), "file", {
       id: "file-a",
       path: "/A/a.ts",
       name: "a.ts",
     });
-    next = openSideTab(next, "terminal", { id: "term-1" });
+    next = openSideTab(next, "terminal", { id: "term-a", ownerKey: SCOPE_A });
     return next;
   });
-  useSideWorkbenchProjectIsolation(projectId, state, setState);
+  useSideWorkbenchProjectIsolation(
+    projectId,
+    terminalScopeKey({ sessionId, projectPath }),
+    state,
+    setState,
+  );
   return (
     <SideWorkbench
       locale="en"
+      sessionId={sessionId}
       state={state}
       onStateChange={setState}
       onCloseSide={() => undefined}
       isGitProject={false}
-      projectPath="/A"
+      projectPath={projectPath}
     />
   );
 }
 
-describe("SideWorkbench terminal persistence", () => {
-  it("keeps the mounted terminal when the active project changes", async () => {
+describe("SideWorkbench terminal session scope", () => {
+  it("keeps the PTY mounted and hides the terminal in another session", async () => {
     counters.mounts = 0;
     counters.unmounts = 0;
-    const view = render(<Harness projectId="proj-a" />);
-    await screen.findByTestId("mock-terminal-term-1");
+    const view = render(
+      <Harness projectId="proj-a" projectPath="/A" sessionId="session-a" />,
+    );
+    await screen.findByTestId("mock-terminal-term-a");
     expect(counters.mounts).toBe(1);
+    expect(screen.queryByTestId("side-tab-terminal")).toBeTruthy();
+    expect(propsSeen.byTab.get("term-a")?.projectPath).toBe("/A");
 
-    view.rerender(<Harness projectId="proj-b" />);
-    expect(screen.getByTestId("mock-terminal-term-1")).toBeTruthy();
+    view.rerender(
+      <Harness projectId="proj-b" projectPath="/B" sessionId="session-b" />,
+    );
+    // Still mounted (no PTY kill) but out of session B's strip.
+    expect(screen.getByTestId("mock-terminal-term-a")).toBeTruthy();
     expect(counters.unmounts).toBe(0);
     expect(counters.mounts).toBe(1);
+    expect(screen.queryByTestId("side-tab-terminal")).toBeNull();
+    const host = view.container.querySelector('[data-side-tab-id="term-a"]');
+    expect(host?.hasAttribute("hidden")).toBe(true);
+    // Never hand the hidden shell session B's project path.
+    expect(propsSeen.byTab.get("term-a")?.projectPath).toBeNull();
+
+    view.rerender(
+      <Harness projectId="proj-a" projectPath="/A" sessionId="session-a" />,
+    );
+    expect(screen.queryByTestId("side-tab-terminal")).toBeTruthy();
+    const back = view.container.querySelector('[data-side-tab-id="term-a"]');
+    expect(back?.hasAttribute("hidden")).toBe(false);
+    expect(counters.unmounts).toBe(0);
   });
 });
