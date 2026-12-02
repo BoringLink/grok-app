@@ -61,6 +61,11 @@ export function isSideWorkbenchGlobalTab(tab: SideTab): boolean {
   return tab.kind === "terminal";
 }
 
+/** Terminal scope key owned by one chat session. */
+export function sessionTerminalScopeKey(sessionId: string): string {
+  return `session:${sessionId.trim()}`;
+}
+
 /**
  * Scope key for terminal tabs: one group per open chat session, with drafts
  * (no session row yet) grouped per project path.
@@ -70,7 +75,7 @@ export function terminalScopeKey(opts: {
   projectPath?: string | null;
 }): string {
   const sessionId = (opts.sessionId ?? "").trim();
-  if (sessionId) return `session:${sessionId}`;
+  if (sessionId) return sessionTerminalScopeKey(sessionId);
   return `draft:${normalizeTerminalCwd(opts.projectPath)}`;
 }
 
@@ -137,6 +142,32 @@ export function adoptTerminalOwner(
     return { ...tab, ownerKey: toScope };
   });
   return changed ? { ...state, tabs } : state;
+}
+
+/**
+ * Close every terminal owned by the given sessions. Deleting/archiving a chat
+ * ends that chat's lifetime, so its shells must go with it (removing the tab
+ * unmounts the terminal, which kills the PTY). Project-scoped tabs and other
+ * sessions' terminals are untouched.
+ */
+export function closeSessionTerminalTabs(
+  state: SideWorkbenchState,
+  sessionIds: Iterable<string>,
+): SideWorkbenchState {
+  const doomed = new Set<string>();
+  for (const id of sessionIds) {
+    const sid = (id ?? "").trim();
+    if (sid) doomed.add(sessionTerminalScopeKey(sid));
+  }
+  if (!doomed.size) return state;
+  const tabs = state.tabs.filter(
+    (tab) => !(tab.kind === "terminal" && !!tab.ownerKey && doomed.has(tab.ownerKey)),
+  );
+  if (tabs.length === state.tabs.length) return state;
+  const activeId = tabs.some((t) => t.id === state.activeId)
+    ? state.activeId
+    : (tabs[0]?.id ?? null);
+  return { ...state, tabs, activeId };
 }
 
 export type SidePickerOption = {

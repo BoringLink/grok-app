@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { useState } from "react";
 import {
+  closeSessionTerminalTabs,
   emptySideWorkbenchState,
   openSideTab,
   terminalScopeKey,
@@ -122,5 +123,54 @@ describe("SideWorkbench terminal session scope", () => {
     const back = view.container.querySelector('[data-side-tab-id="term-a"]');
     expect(back?.hasAttribute("hidden")).toBe(false);
     expect(counters.unmounts).toBe(0);
+  });
+
+  it("unmounts (kills) only the ending session's shells", async () => {
+    counters.mounts = 0;
+    counters.unmounts = 0;
+    const scopeA = terminalScopeKey({ sessionId: "session-a" });
+    const scopeB = terminalScopeKey({ sessionId: "session-b" });
+    let state = openSideTab(emptySideWorkbenchState(), "terminal", {
+      id: "term-a",
+      ownerKey: scopeA,
+    });
+    state = openSideTab(state, "terminal", { id: "term-b", ownerKey: scopeB });
+
+    const view = render(
+      <SideWorkbench
+        locale="en"
+        sessionId="session-b"
+        state={state}
+        onStateChange={() => undefined}
+        onCloseSide={() => undefined}
+        isGitProject={false}
+        projectPath="/B"
+      />,
+    );
+    await screen.findByTestId("mock-terminal-term-b");
+    // Scope queries to this render: RTL auto-cleanup is off in this file.
+    const host = (id: string) =>
+      view.container.querySelector(`[data-side-tab-id="${id}"]`);
+    expect(host("term-a")).toBeTruthy();
+    expect(host("term-b")).toBeTruthy();
+    expect(counters.mounts).toBe(2);
+
+    // Session A is deleted/archived: its tab leaves state, so its terminal
+    // unmounts and TerminalTab's cleanup kills the PTY.
+    view.rerender(
+      <SideWorkbench
+        locale="en"
+        sessionId="session-b"
+        state={closeSessionTerminalTabs(state, ["session-a"])}
+        onStateChange={() => undefined}
+        onCloseSide={() => undefined}
+        isGitProject={false}
+        projectPath="/B"
+      />,
+    );
+    expect(host("term-a")).toBeNull();
+    expect(host("term-b")).toBeTruthy();
+    expect(counters.unmounts).toBe(1);
+    view.unmount();
   });
 });

@@ -1784,6 +1784,7 @@ export function AppWorkbench() {
     onExpandedChange,
     toggleDockComposer,
     consumeCloseActive,
+    closeSessionTerminals,
   } = useSideWorkbenchChrome({
     hostRef: sideWorkbenchHostRef,
     projectId: activeProject?.id,
@@ -4493,6 +4494,8 @@ export function AppWorkbench() {
       (session.sessionId === s.id || viewingSessionIdRef.current === s.id);
     try {
       await api.sessionSetArchived(s.id, archived);
+      // Archiving ends the chat's lifetime: kill every shell it owns.
+      if (archived) closeSessionTerminals([s.id]);
       await refreshSessions();
       if (wasViewing) {
         const proj = s.projectId
@@ -4897,6 +4900,10 @@ export function AppWorkbench() {
       const firstFail = results.find(
         (r): r is PromiseRejectedResult => r.status === "rejected",
       );
+      // Archived chats are over: kill the shells of the ones that succeeded.
+      closeSessionTerminals(
+        rows.filter((_, i) => results[i]?.status === "fulfilled").map((s) => s.id),
+      );
 
       await refreshSessions();
 
@@ -4961,6 +4968,14 @@ export function AppWorkbench() {
           const firstFail = results.find(
             (r): r is PromiseRejectedResult => r.status === "rejected",
           );
+          // Archived chats are over: kill the shells of the success rows.
+          if (archived) {
+            closeSessionTerminals(
+              rows
+                .filter((_, i) => results[i]?.status === "fulfilled")
+                .map((s) => s.id),
+            );
+          }
 
           if (!archived) {
             for (const s of rows) {
@@ -5030,12 +5045,16 @@ export function AppWorkbench() {
             ? rows.find((s) => s.id === openId)
             : null;
           const deletedIds = new Set(rows.map((s) => s.id));
+          const killedIds: string[] = [];
           for (const s of rows) {
             await api.sessionDelete(s.id);
+            killedIds.push(s.id);
             messagesBySessionRef.current.delete(s.id);
             planBySessionRef.current.delete(s.id);
             clearPendingGates(s.id);
           }
+          // Deleting ends the chat's lifetime: kill every shell it owned.
+          closeSessionTerminals(killedIds);
           sendQueue.dropSessions(deletedIds);
           await refreshSessions();
           exitSessionSelectMode();
@@ -5063,6 +5082,12 @@ export function AppWorkbench() {
       sessions.some((s) => s.id === openId && s.projectId === proj.id);
     try {
       await api.projectArchiveSessions(proj.id);
+      // The host archived every chat in this project: their shells end too.
+      closeSessionTerminals(
+        sessions
+          .filter((s) => s.projectId === proj.id && !s.archived)
+          .map((s) => s.id),
+      );
       await refreshSessions();
       if (openBelongs) {
         await newChat(proj, { switchToChat: true });

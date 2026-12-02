@@ -33,6 +33,7 @@ import {
   isFsAbsolutePath,
   sideTabNeighborFlags,
   adoptTerminalOwner,
+  closeSessionTerminalTabs,
   focusSideWorkbenchScope,
   hiddenSideTabs,
   isSideTabVisibleInScope,
@@ -669,5 +670,28 @@ describe("terminal session scope", () => {
     const state = { ...twoSessions(), activeId: "term-b" as string | null };
     const target = resolveSideStripCloseTarget(state, { scope: scopeA });
     expect(target).toEqual({ kind: "side-tab", tabId: "term-a" });
+  });
+
+  it("closes only the ending session's terminals and keeps the rest", () => {
+    let s = twoSessions();
+    s = openSideTab(s, "file", { id: "file-a", path: "/A/a.ts" });
+    const next = closeSessionTerminalTabs(s, ["s-a"]);
+    expect(next.tabs.map((t) => t.id).sort()).toEqual(["file-a", "term-b"]);
+    // The surviving session's shell is untouched.
+    const termB = next.tabs.find((t) => t.id === "term-b");
+    expect(termB?.kind === "terminal" ? termB.ownerKey : null).toBe(scopeB);
+  });
+
+  it("rebinds the active tab when the closed session owned it", () => {
+    const s = { ...twoSessions(), activeId: "term-a" as string | null };
+    const next = closeSessionTerminalTabs(s, ["s-a"]);
+    expect(next.activeId).toBe("term-b");
+  });
+
+  it("no-ops on unknown ids and draft scopes", () => {
+    const s = twoSessions();
+    expect(closeSessionTerminalTabs(s, [])).toBe(s);
+    expect(closeSessionTerminalTabs(s, ["  "])).toBe(s);
+    expect(closeSessionTerminalTabs(s, ["s-missing"])).toBe(s);
   });
 });

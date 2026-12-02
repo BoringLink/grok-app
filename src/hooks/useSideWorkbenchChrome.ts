@@ -21,6 +21,7 @@ import { applySideContextOpen } from "@/lib/sideContextOpen";
 import { isSideDockComposerActive } from "@/lib/sideFloatComposer";
 import {
   applySideStripClose,
+  closeSessionTerminalTabs,
   emptySideWorkbenchState,
   focusSideWorkbenchScope,
   openSideTab,
@@ -240,6 +241,22 @@ export function useSideWorkbenchChrome(opts: {
     setCloseActiveSideRequest(null);
   }, []);
 
+  /**
+   * End of a chat's lifetime (delete / archive): drop its terminal tabs so
+   * every PTY bound to that session is killed with the chat.
+   */
+  const closeSessionTerminals = useCallback(
+    (sessionIds: Iterable<string>) => {
+      setSideWorkbench((s) => {
+        const next = closeSessionTerminalTabs(s, sessionIds);
+        if (next === s) return s;
+        // Keep focus inside the live session when it owned the active shell.
+        return focusSideWorkbenchScope(next, terminalScopeRef.current);
+      });
+    },
+    [],
+  );
+
   const closeSideTabOrWindow = useCallback(() => {
     const s = sideWorkbenchRef.current;
     const result = applySideStripClose(s, {
@@ -310,6 +327,7 @@ export function useSideWorkbenchChrome(opts: {
     onExpandedChange,
     toggleDockComposer,
     consumeCloseActive,
+    closeSessionTerminals,
     closeSideTabOrWindow,
   };
 }
