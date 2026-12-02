@@ -75,7 +75,7 @@
    * Stream reveal only: duration / in-batch stagger step / per-batch delay cap.
    * Does not reuse --motion-normal, to avoid coupling with window transitions.
    */
-  --motion-stream-reveal: 340ms;
+  --motion-stream-reveal: 260ms;
   --motion-stream-reveal-step: 24ms;
   --motion-stream-reveal-max: 144ms;
   --motion-stream-reveal-ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -88,6 +88,9 @@
   /* Expanded body (thinking body / tool output) entrance; shorter than block
    * entrance to avoid input lag. */
   --motion-detail-enter: 200ms;
+  /* Chat disclosure fold (height). Must stay in step with FOLD_MS in
+   * src/components/lobe-chat/FoldBody.tsx — that timer settles the box. */
+  --motion-fold: 180ms;
   /* Collapsed header "current activity" swap: 800ms; the next swap can cut it
    * short and start over. */
   --motion-now-swap: 800ms;
@@ -369,6 +372,7 @@
     --motion-stream-reveal-max: 0ms;
     --motion-block-enter: 0ms;
     --motion-detail-enter: 0ms;
+    --motion-fold: 0ms;
     --motion-state-change: 0ms;
     --motion-now-swap: 0ms;
   }

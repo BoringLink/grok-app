@@ -140,8 +140,8 @@ describe("resolveStreamRevealMode", () => {
     );
   });
 
-  it("keeps the blur reveal budget at 400 animated spans", () => {
-    expect(STREAM_REVEAL_MAX_SPANS).toBe(400);
+  it("keeps the opacity-only reveal budget at 800 animated spans", () => {
+    expect(STREAM_REVEAL_MAX_SPANS).toBe(800);
   });
 
   it("never reveals when the reply is settled", () => {

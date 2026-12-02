@@ -75,6 +75,7 @@ import { VirtualList } from "@/components/VirtualList";
 import { useThoughtBodyFollow } from "@/hooks/useThoughtBodyFollow";
 import { ToolExpandBody } from "./ToolExpandBody";
 import { MarkdownChat } from "./MarkdownChat";
+import { FoldBody, useFoldMounted } from "./FoldBody";
 import { findMatchesBeforeVisible } from "@/lib/chatFind";
 import {
   IconBulb,
@@ -307,12 +308,14 @@ const GrokActivityStepRow = memo(function GrokActivityStepRow({
 
   const open = hasBody && expanded && !lockCollapsed;
   const showBody = open;
+  // Keep the body built through the close fold so it collapses real content.
+  const bodyMounted = useFoldMounted(showBody);
   // Body strings (ANSI-stripped, line-elided output) are built only for open
   // rows — collapsed rows in a big phase used to pay this on every mid-scroll
   // mount (see toolExpandHasBody).
   const expand = useMemo(
-    () => (expandTool && open ? toolExpandBody(expandTool, failed) : null),
-    [expandTool, open, failed],
+    () => (expandTool && bodyMounted ? toolExpandBody(expandTool, failed) : null),
+    [expandTool, bodyMounted, failed],
   );
   const thoughtLive = step.type === "thought" && step.streaming;
   const thoughtFollowKey = step.type === "thought" ? step.text : "";
@@ -419,44 +422,46 @@ const GrokActivityStepRow = memo(function GrokActivityStepRow({
             </span>
           ) : null}
         </div>
-        {showBody ? (
-          step.type === "explore-group" ||
-          step.type === "bash-group" ||
-          step.type === "edit-group" ? (
-            <div className="grok-act__explore-children">
-              <GrokActivitySteps
-                steps={step.children}
-                tr={tr}
+        <FoldBody open={showBody} mounted={bodyMounted}>
+          {bodyMounted ? (
+            step.type === "explore-group" ||
+            step.type === "bash-group" ||
+            step.type === "edit-group" ? (
+              <div className="grok-act__explore-children">
+                <GrokActivitySteps
+                  steps={step.children}
+                  tr={tr}
+                  locale={locale}
+                  live={live}
+                  findQuery={findQuery}
+                  findActiveOccurrence={findActiveOccurrence}
+                  messageContent={messageContent}
+                  onOpenExternalLink={onOpenExternalLink}
+                />
+              </div>
+            ) : step.type === "thought" ? (
+              <div ref={thoughtBodyRef} className="grok-act__thought-body">
+                <MarkdownChat
+                  locale={locale}
+                  muted
+                  pathCards={false}
+                  // Same reveal as the standalone thinking block; enabled only
+                  // while this thought is still streaming.
+                  streaming={step.streaming}
+                  chunkEnds={step.streaming ? step.chunkEnds : undefined}
+                >
+                  {step.text}
+                </MarkdownChat>
+              </div>
+            ) : expand ? (
+              <ToolExpandBody
+                body={expand}
+                className="lobe-timeline-tool__body grok-act__expand-body"
                 locale={locale}
-                live={live}
-                findQuery={findQuery}
-                findActiveOccurrence={findActiveOccurrence}
-                messageContent={messageContent}
-                onOpenExternalLink={onOpenExternalLink}
               />
-            </div>
-          ) : step.type === "thought" ? (
-            <div ref={thoughtBodyRef} className="grok-act__thought-body">
-              <MarkdownChat
-                locale={locale}
-                muted
-                pathCards={false}
-                // Same reveal as the standalone thinking block; enabled only
-                // while this thought is still streaming.
-                streaming={step.streaming}
-                chunkEnds={step.streaming ? step.chunkEnds : undefined}
-              >
-                {step.text}
-              </MarkdownChat>
-            </div>
-          ) : expand ? (
-            <ToolExpandBody
-              body={expand}
-              className="lobe-timeline-tool__body grok-act__expand-body"
-              locale={locale}
-            />
-          ) : null
-        ) : null}
+            ) : null
+          ) : null}
+        </FoldBody>
       </div>
     </div>
   );
@@ -839,13 +844,14 @@ export const TimelinePhaseBlock = memo(function TimelinePhaseBlock({
     ];
   }, [phase.items, phase.thoughts, phase.tools]);
 
+  const foldMounted = useFoldMounted(expanded);
   const stepsResolved = useMemo(() => {
-    if (!expanded) return [];
+    if (!foldMounted) return [];
     return buildGrokActivitySteps(phaseItems, {
       live: phase.live,
       messageStreaming: !!messageStreaming,
     });
-  }, [expanded, phaseItems, phase.live, messageStreaming]);
+  }, [foldMounted, phaseItems, phase.live, messageStreaming]);
 
   const errorExcerpt = useMemo(
     () =>
@@ -922,46 +928,48 @@ export const TimelinePhaseBlock = memo(function TimelinePhaseBlock({
           )}
         </span>
       </button>
-      {expanded ? (
-        <GrokActivitySteps
-          steps={stepsResolved}
-          tr={tr}
-          locale={locale}
-          live={phaseRunning}
-          findQuery={findQuery}
-          findActiveOccurrence={findActiveOccurrence}
-          messageContent={messageContent}
-          onOpenExternalLink={onOpenExternalLink}
-        />
-      ) : errorExcerpt.rows.length > 0 ? (
-        <div
-          className="grok-act__excerpt"
-          data-testid="timeline-phase-excerpt"
-        >
+      <FoldBody open={expanded} mounted={foldMounted}>
+        {foldMounted ? (
           <GrokActivitySteps
-            steps={errorExcerpt.rows}
+            steps={stepsResolved}
             tr={tr}
             locale={locale}
-            live={false}
+            live={phaseRunning}
             findQuery={findQuery}
             findActiveOccurrence={findActiveOccurrence}
             messageContent={messageContent}
             onOpenExternalLink={onOpenExternalLink}
           />
-          {errorExcerpt.overflow > 0 ? (
-            <button
-              type="button"
-              className="grok-act__excerpt-more"
-              data-testid="timeline-phase-excerpt-more"
-              onClick={openPhase}
-            >
-              {tr("chat.phaseErrorsMore", {
-                n: String(errorExcerpt.overflow),
-              })}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+        ) : errorExcerpt.rows.length > 0 ? (
+          <div
+            className="grok-act__excerpt"
+            data-testid="timeline-phase-excerpt"
+          >
+            <GrokActivitySteps
+              steps={errorExcerpt.rows}
+              tr={tr}
+              locale={locale}
+              live={false}
+              findQuery={findQuery}
+              findActiveOccurrence={findActiveOccurrence}
+              messageContent={messageContent}
+              onOpenExternalLink={onOpenExternalLink}
+            />
+            {errorExcerpt.overflow > 0 ? (
+              <button
+                type="button"
+                className="grok-act__excerpt-more"
+                data-testid="timeline-phase-excerpt-more"
+                onClick={openPhase}
+              >
+                {tr("chat.phaseErrorsMore", {
+                  n: String(errorExcerpt.overflow),
+                })}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </FoldBody>
     </div>
   );
 });

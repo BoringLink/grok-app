@@ -392,19 +392,21 @@
 
 /*
  * Stream reveal: live-tail text is split into spans on model chunk boundaries
- * and goes from blurred to sharp when mounted. Spans stay inline so wrapping
- * and text selection are unchanged. `backwards` holds the first frame during
- * the delay and then returns to the element's default style — the filter never
- * stays on for every revealed span.
+ * and fades in when mounted. Spans stay inline so wrapping and text selection
+ * are unchanged. `backwards` holds the first frame during the delay and then
+ * returns to the element's default style — the animation never stays on for
+ * every revealed span.
+ *
+ * Opacity only: a `filter: blur()` here re-rasterized every span on every
+ * appended chunk (the single most expensive effect in the live tail), and
+ * native window materials cannot blur glyphs.
  */
 @keyframes chat-stream-reveal-in {
   from {
     opacity: 0;
-    filter: blur(2.5px);
   }
   to {
     opacity: 1;
-    filter: blur(0);
   }
 }
 

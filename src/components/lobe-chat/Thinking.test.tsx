@@ -70,33 +70,57 @@ describe("Thinking stream reveal", () => {
     expect(revealCount(container)).toBe(0);
   });
 
-  it("stops revealing while the live block is collapsed", () => {
-    const { container } = render(
-      <Thinking thinking content="Hello world." chunkEnds={[6, 12]} locale="en" />,
-    );
+  it("unmounts the collapsed body after the fold settles", () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(
+        <Thinking
+          thinking
+          content="Hello world."
+          chunkEnds={[6, 12]}
+          locale="en"
+        />,
+      );
 
-    fireEvent.click(container.querySelector(".grok-thought__header")!);
+      fireEvent.click(container.querySelector(".grok-thought__header")!);
+      // The fold keeps the body mounted through its close transition.
+      expect(container.querySelector(".grok-thought__body")).not.toBeNull();
 
-    expect(container.querySelector(".grok-thought__body")).toBeNull();
-    expect(revealCount(container)).toBe(0);
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+
+      expect(container.querySelector(".grok-thought__body")).toBeNull();
+      expect(revealCount(container)).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does not replay a live single-chunk thought after collapse and expand", () => {
-    const { container } = render(
-      <Thinking thinking content="Hello " chunkEnds={[6]} locale="en" />,
-    );
+    vi.useFakeTimers();
+    try {
+      const { container } = render(
+        <Thinking thinking content="Hello " chunkEnds={[6]} locale="en" />,
+      );
 
-    const header = container.querySelector<HTMLElement>(
-      ".grok-thought__header",
-    )!;
-    fireEvent.click(header);
-    expect(container.querySelector(".grok-thought__body")).toBeNull();
-    fireEvent.click(header);
+      const header = container.querySelector<HTMLElement>(
+        ".grok-thought__header",
+      )!;
+      fireEvent.click(header);
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      expect(container.querySelector(".grok-thought__body")).toBeNull();
+      fireEvent.click(header);
 
-    expect(
-      container.querySelector(".grok-thought__body")?.textContent,
-    ).toContain("Hello");
-    expect(animatedRevealCount(container)).toBe(0);
+      expect(
+        container.querySelector(".grok-thought__body")?.textContent,
+      ).toContain("Hello");
+      expect(animatedRevealCount(container)).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
