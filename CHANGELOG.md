@@ -23,6 +23,12 @@ See `docs/llm-wiki/release.md`.
 - 每个会话拥有自己的终端标签，其他会话的终端保持隐藏。
 - 关闭、归档或删除会话时，该会话启动的终端一并结束。
 
+### Changed
+- Regenerate now uses the model chosen in the composer. The extra model picker on the button is gone.
+
+**中文 · 变更**
+- 重新生成改用编辑器中选择的模型。按钮上额外的模型选择菜单已移除。
+
 ## [0.3.1] - 2026-12-02
 
 > **Highlight:** Chats with a text-only custom model no longer re-read old images on every turn.
