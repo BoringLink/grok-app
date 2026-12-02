@@ -109,6 +109,7 @@ mod hooks;
 #[cfg(test)]
 mod integration_test;
 
+mod journal_lane;
 mod journal_throttle;
 
 mod leader;

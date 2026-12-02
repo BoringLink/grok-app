@@ -98,6 +98,8 @@ impl SessionManager {
             )
         };
 
+        crate::journal_lane::global().discard_session(&app_sid);
+
         let rewind_fence = crate::cli_sessions::rewind_fence::RewindFence::capture(
             &app_sid,
             user_prompt_count.saturating_sub(1),
@@ -314,6 +316,7 @@ impl SessionManager {
         };
 
         self.stop_turn_before_rewind(&app, &app_sid).await?;
+        crate::journal_lane::global().discard_session(&app_sid);
 
         let (live_match, backend, acp, agent_sid) = {
             let guard = self.inner.lock();

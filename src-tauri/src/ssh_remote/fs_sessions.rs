@@ -774,6 +774,7 @@ fn forget_local_for_remote(alias: &str, remote_id: &str) {
     app_ids.sort();
     app_ids.dedup();
     for id in app_ids {
+        crate::journal_lane::global().discard_session(&id);
         let _ = crate::store::delete_session(&id);
     }
 }
