@@ -119,6 +119,32 @@ describe("FoldBody", () => {
     expect(container.textContent).not.toContain("body");
   });
 
+  it("recovers when toggled again mid-transition", () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"],
+    });
+    const { container } = render(<Harness initialOpen={false} />);
+    const toggle = container.querySelector("button")!;
+
+    fireEvent.click(toggle);
+    act(() => {
+      vi.advanceTimersByTime(20);
+    });
+    // Close before the grow transition ends, then reopen before the close ends.
+    fireEvent.click(toggle);
+    act(() => {
+      vi.advanceTimersByTime(FOLD_MS / 2);
+    });
+    fireEvent.click(toggle);
+    act(() => {
+      vi.advanceTimersByTime(FOLD_MS + 60);
+    });
+
+    expect(box(container).style.height).toBe("");
+    expect(box(container).getAttribute("aria-hidden")).toBeNull();
+    expect(container.textContent).toContain("body");
+  });
+
   it("cuts straight to the end state under Reduce Motion", () => {
     const original = window.matchMedia;
     window.matchMedia = ((query: string) => ({
