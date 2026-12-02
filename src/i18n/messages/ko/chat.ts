@@ -89,8 +89,6 @@ export const koChat = {
   "message.regenerate": "다시 생성",
   "message.regenerateBusy": "다시 생성하기 전에 현재 턴이 끝날 때까지 기다리세요",
   "message.regenerateOnlyLast": "가장 최근 어시스턴트 응답만 다시 생성할 수 있습니다",
-  "message.regenerateSameModel": "같은 모델",
-  "message.regeneratePickModel": "모델로 다시 생성…",
   "chat.thinking": "생각 중…",
   "chat.thinkingLabel": "생각",
   "chat.thinkingFor": "{duration} 동안 생각함",

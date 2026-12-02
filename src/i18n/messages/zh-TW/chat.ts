@@ -89,8 +89,6 @@ export const zhTWChat = {
   "message.regenerate": "重新生成",
   "message.regenerateBusy": "請等待目前回合結束後再重新生成",
   "message.regenerateOnlyLast": "只能重新生成最後一則助手回覆",
-  "message.regenerateSameModel": "使用目前模型",
-  "message.regeneratePickModel": "選擇模型重新生成…",
   "chat.thinking": "思考中…",
   "chat.thinkingLabel": "思考中",
   /** 進行中裸思考摺疊頭：思考中 + 計時（與工作中對稱）。 */

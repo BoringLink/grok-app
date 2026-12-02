@@ -33,6 +33,12 @@ See `docs/llm-wiki/release.md`.
 - 模型持续输出时，长回答继续刷新显示。
 - 会话保存落盘不再让回复停顿。
 
+### Changed
+- Regenerate now uses the model chosen in the composer. The extra model picker on the button is gone.
+
+**中文 · 变更**
+- 重新生成改用编辑器中选择的模型。按钮上额外的模型选择菜单已移除。
+
 ## [0.3.1] - 2026-12-02
 
 > **Highlight:** Chats with a text-only custom model no longer re-read old images on every turn.

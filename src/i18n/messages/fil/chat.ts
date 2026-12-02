@@ -89,8 +89,6 @@ export const filChat = {
   "message.regenerate": "I-generate ulit",
   "message.regenerateBusy": "Hintayin tapusin ang kasalukuyang turn bago mag-generate ulit",
   "message.regenerateOnlyLast": "Ang pinakabagong sagot ng assistant lang ang maaaring i-generate ulit",
-  "message.regenerateSameModel": "Parehong modelo",
-  "message.regeneratePickModel": "I-generate ulit gamit ang modelo…",
   "chat.thinking": "Nag-iisip…",
   "chat.thinkingLabel": "Nag-iisip",
   "chat.thinkingFor": "Nag-iisip nang {duration}",

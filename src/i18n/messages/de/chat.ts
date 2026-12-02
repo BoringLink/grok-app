@@ -89,8 +89,6 @@ export const deChat = {
   "message.regenerate": "Neu generieren",
   "message.regenerateBusy": "Warte, bis der aktuelle Vorgang endet, bevor du neu generierst",
   "message.regenerateOnlyLast": "Nur die letzte Assistentenantwort kann neu generiert werden",
-  "message.regenerateSameModel": "Gleiches Modell",
-  "message.regeneratePickModel": "Mit Modell neu generieren…",
   "chat.thinking": "Denkt nach…",
   "chat.thinkingLabel": "Denken",
   "chat.thinkingFor": "Denkt nach {duration}",

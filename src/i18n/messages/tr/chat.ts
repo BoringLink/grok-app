@@ -89,8 +89,6 @@ export const trChat = {
   "message.regenerate": "Yeniden oluştur",
   "message.regenerateBusy": "Yeniden oluşturmadan önce mevcut turun bitmesini bekleyin",
   "message.regenerateOnlyLast": "Yalnızca son asistan yanıtı yeniden oluşturulabilir",
-  "message.regenerateSameModel": "Aynı model",
-  "message.regeneratePickModel": "Başka modelle yeniden oluştur…",
   "chat.thinking": "Düşünüyor…",
   "chat.thinkingLabel": "Düşünüyor",
   "chat.thinkingFor": "{duration} süredir düşünüyor",

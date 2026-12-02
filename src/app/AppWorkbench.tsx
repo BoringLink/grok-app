@@ -11076,8 +11076,6 @@ export function AppWorkbench() {
       opts?: {
         onlyLastToastKey?: "message.editOnlyLast" | "message.regenerateOnlyLast";
         busyToastKey?: "message.editBusy" | "message.regenerateBusy";
-        /** When set and different from current, apply before resend. */
-        modelId?: string;
       },
     ) => {
       if (msg.role !== "user" || msg.id !== lastUserMessageId) {
@@ -11109,16 +11107,6 @@ export function AppWorkbench() {
       const priorKey = cacheKey;
       const priorMessages = messagesRef.current.slice();
       const nowIso = new Date().toISOString();
-      const nextModelId = opts?.modelId?.trim() || "";
-      const switchModel =
-        !!nextModelId &&
-        nextModelId !== modelId &&
-        isValidModelId(nextModelId, availableModels);
-
-      // Optimistic UI + prefs: live agent model is applied after connect.
-      if (switchModel) {
-        setModelId(nextModelId);
-      }
 
       setEditSubmitting(true);
 
@@ -11219,28 +11207,6 @@ export function AppWorkbench() {
           }
         }
 
-        if (switchModel && api.isTauri()) {
-          try {
-            await api.sessionSetModel(nextModelId, {
-              sessionId,
-              projectId: activeProject?.id ?? null,
-            });
-          } catch (e) {
-            console.warn("session set model before resend failed", e);
-            // Soft-fail: UI model already switched; resend may still use prior agent model.
-          }
-        } else if (switchModel) {
-          void api
-            .composerPrefsSet({
-              projectId: activeProject?.id ?? null,
-              sessionId,
-              modelId: nextModelId,
-            })
-            .catch(() => {
-              /* ignore */
-            });
-        }
-
         await api.sessionSend(agentText, storedDisplay, sessionId, att);
         if (storedDisplay.trim()) {
           setRecentPromptHistory(
@@ -11283,8 +11249,6 @@ export function AppWorkbench() {
       goalMode,
       session.title,
       session.sessionId,
-      modelId,
-      availableModels,
       activeProject?.id,
       // ensureConnected / patchSessionMessages / applySessionTitle via closure
     ],
@@ -11306,46 +11270,46 @@ export function AppWorkbench() {
   /**
    * Regenerate last assistant reply: resend the last user turn unchanged
    * (same content + attachments) via the edit-resend pipeline.
-   * Optional `modelId` switches session model for this turn when it differs.
+   * The retry always uses the composer-selected model, which is the session
+   * model already.
    */
   const regenerateLastAssistant = useCallback(
-    async (message: ChatMessage, opts?: { modelId?: string }) => {
+    async (message: ChatMessage) => {
       if (message.role !== "assistant") return;
       if (!canEditLastUser || editSubmitting) {
         showToast(tr("message.regenerateBusy"));
         return;
       }
+      // `messages` is the shell's structural mirror and can lag when another
+      // assistant is still streaming (no structural bump). Gate on the live
+      // transcript snapshot — the same array ConversationThread rendered.
+      const liveMessages = messagesRef.current;
       if (
         !lastUserMessageId ||
-        !canRegenerateAssistant(messages, message.id)
+        !canRegenerateAssistant(liveMessages, message.id)
       ) {
         showToast(tr("message.regenerateOnlyLast"));
         return;
       }
-      const userMsg = messages.find((m) => m.id === lastUserMessageId);
+      const userMsg = liveMessages.find((m) => m.id === lastUserMessageId);
       if (!userMsg || userMsg.role !== "user") return;
       const att: Attachment[] = (userMsg.attachments ?? []).map((a) => ({
         path: a.path,
         name: a.name,
         isDir: a.isDir,
       }));
-      const pick = opts?.modelId?.trim();
       await resendLastUserTurn(userMsg, userMsg.content, att, {
         onlyLastToastKey: "message.regenerateOnlyLast",
         busyToastKey: "message.regenerateBusy",
-        modelId:
-          pick && isValidModelId(pick, availableModels) ? pick : undefined,
       });
     },
     [
       canEditLastUser,
       editSubmitting,
       lastUserMessageId,
-      messages,
       resendLastUserTurn,
       showToast,
       tr,
-      availableModels,
     ],
   );
 
@@ -12368,7 +12332,6 @@ export function AppWorkbench() {
             approvePlan={approvePlan}
             attachLabels={attachLabels}
             attachedChatLookup={attachedChatLookup}
-            availableModels={availableModels}
             beginEditLastUser={beginEditLastUser}
             canEditLastUser={canEditLastUser}
             canRewindSession={canRewindNow}
@@ -12399,7 +12362,6 @@ export function AppWorkbench() {
             markSessionWorktree={markSessionWorktree}
             messageTimeFormat={messageTimeFormat}
             mode={mode}
-            modelId={modelId}
             onForkFromAssistantMessage={onForkFromAssistantMessage}
             onRewindToUserMessage={onRewindToUserMessage}
             onThreadAddAttachmentToComposer={onThreadAddAttachmentToComposer}

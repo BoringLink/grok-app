@@ -89,8 +89,6 @@ export const ruChat = {
   "message.regenerate": "Сгенерировать заново",
   "message.regenerateBusy": "Дождитесь завершения текущего хода перед повторной генерацией",
   "message.regenerateOnlyLast": "Повторно сгенерировать можно только последний ответ ассистента",
-  "message.regenerateSameModel": "Та же модель",
-  "message.regeneratePickModel": "Сгенерировать другой моделью…",
   "chat.thinking": "Размышляет…",
   "chat.thinkingLabel": "Размышление",
   "chat.thinkingFor": "Размышляет {duration}",

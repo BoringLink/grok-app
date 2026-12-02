@@ -89,8 +89,6 @@ export const esChat = {
   "message.regenerate": "Regenerar",
   "message.regenerateBusy": "Espera a que termine el turno actual antes de regenerar",
   "message.regenerateOnlyLast": "Solo se puede regenerar la última respuesta del asistente",
-  "message.regenerateSameModel": "Mismo modelo",
-  "message.regeneratePickModel": "Regenerar con modelo…",
   "chat.thinking": "Pensando…",
   "chat.thinkingLabel": "Pensando",
   "chat.thinkingFor": "Pensando durante {duration}",

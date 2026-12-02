@@ -89,8 +89,6 @@ export const frChat = {
   "message.regenerate": "Régénérer",
   "message.regenerateBusy": "Attendez la fin du tour en cours avant de régénérer",
   "message.regenerateOnlyLast": "Seule la dernière réponse de l’assistant peut être régénérée",
-  "message.regenerateSameModel": "Même modèle",
-  "message.regeneratePickModel": "Régénérer avec le modèle…",
   "chat.thinking": "Réflexion…",
   "chat.thinkingLabel": "Réflexion",
   "chat.thinkingFor": "Réflexion pendant {duration}",

@@ -89,8 +89,6 @@ export const jaChat = {
   "message.regenerate": "再生成",
   "message.regenerateBusy": "再生成する前に、現在のターンが終わるのを待ってください",
   "message.regenerateOnlyLast": "再生成できるのは最新のアシスタント返信だけです",
-  "message.regenerateSameModel": "同じモデル",
-  "message.regeneratePickModel": "モデルを選んで再生成…",
   "chat.thinking": "考え中…",
   "chat.thinkingLabel": "思考",
   "chat.thinkingFor": "{duration} 考え中",

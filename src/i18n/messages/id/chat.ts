@@ -89,8 +89,6 @@ export const idChat = {
   "message.regenerate": "Hasilkan ulang",
   "message.regenerateBusy": "Tunggu giliran saat ini selesai sebelum menghasilkan ulang",
   "message.regenerateOnlyLast": "Hanya balasan asisten terbaru yang dapat dihasilkan ulang",
-  "message.regenerateSameModel": "Model yang sama",
-  "message.regeneratePickModel": "Hasilkan ulang dengan model…",
   "chat.thinking": "Berpikir…",
   "chat.thinkingLabel": "Berpikir",
   "chat.thinkingFor": "Berpikir selama {duration}",

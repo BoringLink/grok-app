@@ -89,8 +89,6 @@ export const enChat = {
   "message.regenerate": "Regenerate",
   "message.regenerateBusy": "Wait for the current turn to finish before regenerating",
   "message.regenerateOnlyLast": "Only the latest assistant reply can be regenerated",
-  "message.regenerateSameModel": "Same model",
-  "message.regeneratePickModel": "Regenerate with model…",
   "chat.thinking": "Thinking…",
   "chat.thinkingLabel": "Thinking",
   /** Live bare-thought chrome with wall-clock (matches Working for …). */
