@@ -85,6 +85,7 @@ python3 -m http.server 4173 --directory dist-site
 3. 每天 `04:17 UTC` 定时重建一次，刷新版本徽标。
 4. 首次部署地址：`https://<owner>.github.io/grok-app/`。
 5. 产物里没有 `CNAME`，所以默认 Pages 地址始终可用。
+6. **域名切换前**：`site/index.html` 的 `canonical`、`og:url`、`og:image` 与 `sitemap.xml` 已按最终域名 `https://grok-app.com/` 写好。此时用 `*.github.io/grok-app/` 预览，分享卡片和 SEO 归属会指向旧站；需要临时预览效果时，把这几处换成 Pages 地址，切换后再改回。
 
 CI 的 `site` job 会做语法检查、构建和产物存在性检查。
 
