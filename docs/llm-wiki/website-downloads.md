@@ -1,6 +1,10 @@
 # 官网下载对接（grok-app.com）
 
-本文是 **grok-app.com** 与本仓库 GitHub Release 的下载契约。官网另开仓库；安装包永远留在 GitHub，官网只出页面和按钮。
+本文是 **grok-app.com** 与本仓库 GitHub Release 的下载契约。安装包永远留在 GitHub，官网只出页面和按钮。
+
+> 站点源码现在位于本仓库 `site/`，由 `.github/workflows/pages.yml` 发布到 GitHub Pages；结构与部署见 [website.md](./website.md)。下文历史描述里的“官网另开仓库”不再适用，但下载 URL / 清单格式的约束不变。
+>
+> **仓库选择**：本站默认使用 `BoringLink/grok-app` 的 Release（构建脚本与静态兜底链接一致）。下文表格中的 `RongleCat/grok-app` 是上游仓库；若发布仓库改回上游，构建时设置 `GROK_SITE_REPO=RongleCat/grok-app`，并同步改 `site/index.html` 里的 7 个静态兜底 URL。
 
 实现官网前只读本文。发版步骤仍以 [release.md](./release.md) 为准。
 

@@ -1,0 +1,62 @@
+# Builds the static marketing site in site/ and deploys it to GitHub Pages.
+#
+# One-time setup: repository Settings → Pages → Build and deployment →
+# Source: GitHub Actions. The site then lives at
+# https://<owner>.github.io/grok-app/ until a custom domain is attached.
+#
+# The build pulls the latest downloads.json so the version badge and installer
+# links stay current. A failed fetch is non-fatal: the page keeps the stable
+# /releases/latest/download/ URLs.
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "scripts/build-site.mjs"
+      - ".github/workflows/pages.yml"
+  schedule:
+    # Refresh the version badge after a release. Releases themselves do not
+    # trigger this workflow.
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build site
+        run: node scripts/build-site.mjs
+      - name: Verify artifact
+        run: |
+          test -f dist-site/index.html
+          test -f dist-site/styles.css
+          test -f dist-site/main.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

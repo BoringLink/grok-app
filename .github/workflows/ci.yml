@@ -38,6 +38,30 @@ jobs:
         run: python3 scripts/publish-website-downloads.py --self-test
       - run: pnpm build:ui
 
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: JavaScript syntax
+        run: |
+          node --check scripts/build-site.mjs
+          node --check site/main.js
+          node --check site/i18n.js
+      - name: Build marketing site
+        run: node scripts/build-site.mjs
+      - name: Verify site artifact
+        run: |
+          test -f dist-site/index.html
+          test -f dist-site/styles.css
+          test -f dist-site/og.jpg
+          test -f dist-site/404.html
+          if [ ! -f dist-site/downloads.json ]; then
+            echo "::warning::downloads.json was not fetched; the deployed page will use stable release URLs."
+          fi
+
   rust:
     strategy:
       fail-fast: false

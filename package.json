@@ -31,6 +31,7 @@
     "build:linux": "bash scripts/build-local.sh linux",
     "build:all": "bash scripts/build-local.sh all",
     "build:help": "bash scripts/build-local.sh help",
+    "site:build": "node scripts/build-site.mjs",
     "setup:cross": "bash scripts/setup-cross-compile.sh",
     "release:tag": "bash scripts/release-tag.sh",
     "preview": "vite preview",
