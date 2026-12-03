@@ -18,6 +18,7 @@
       "nav.appearance": "Appearance",
       "nav.download": "Download",
       "nav.cta": "Download",
+      "nav.github": "GitHub repository",
 
       "hero.eyebrow": "OPEN SOURCE · DESKTOP WORKBENCH FOR GROK BUILD",
       "hero.title": "Grok, with a<br>place to work.",
@@ -158,6 +159,7 @@
       "nav.appearance": "外观",
       "nav.download": "下载",
       "nav.cta": "下载",
+      "nav.github": "GitHub 仓库",
 
       "hero.eyebrow": "开源 · 面向 GROK BUILD 的桌面工作台",
       "hero.title": "Grok，<br>终于有了工作台。",
@@ -318,6 +320,10 @@
 
     document.querySelectorAll("[data-i18n-html]").forEach((el) => {
       el.innerHTML = t(el.dataset.i18nHtml);
+    });
+
+    document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+      el.setAttribute("aria-label", t(el.dataset.i18nAria));
     });
 
     const label = document.getElementById("lang-label");

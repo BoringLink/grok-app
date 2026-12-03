@@ -53,7 +53,9 @@ scripts/build-site.mjs 构建 + 拉取 downloads.json
 .github/workflows/pages.yml
 ```
 
-前端不使用产品里的 `src/i18n/`。官网文案只维护 EN / ZH 两份，新增文案必须同时补 `i18n.js` 的两个 catalog，并给元素加 `data-i18n`（允许 `<br>` 的标题用 `data-i18n-html`）。
+前端不使用产品里的 `src/i18n/`。官网文案只维护 EN / ZH 两份，新增文案必须同时补 `i18n.js` 的两个 catalog，并给元素加 `data-i18n`（允许 `<br>` 的标题用 `data-i18n-html`，需要本地化的 `aria-label` 等属性用 `data-i18n-aria`）。
+
+顶栏品牌名右侧是 GitHub 图标，链接到本仓库；旧的上游 `OSS` 标签已移除。图标为纯装饰，可访问名称来自 `data-i18n-aria="nav.github"`。
 
 ## 4. 下载按钮
 

@@ -205,6 +205,13 @@ ul {
   gap: 32px;
 }
 
+.brand-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
 .brand {
   display: inline-flex;
   align-items: center;
@@ -224,14 +231,25 @@ ul {
   letter-spacing: -0.01em;
 }
 
-.brand__tag {
-  font-size: 9px;
-  letter-spacing: 0.14em;
+.brand__gh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
   color: var(--mute);
-  border: 1px solid var(--hairline);
-  border-radius: var(--pill);
-  padding: 2px 7px;
-  line-height: 1.4;
+  transition: color 0.2s var(--ease);
+}
+
+.brand__gh svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+
+.brand__gh:hover,
+.brand__gh:focus-visible {
+  color: var(--ink);
 }
 
 .nav__links {
@@ -1748,10 +1766,6 @@ html:not(.js) .lang {
 }
 
 @media (max-width: 520px) {
-  .brand__tag {
-    display: none;
-  }
-
   .nav__cta {
     display: none;
   }
