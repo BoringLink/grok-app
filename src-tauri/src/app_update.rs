@@ -143,7 +143,7 @@ fn pick_platform_asset_for(
         if os == "windows" && lower.contains("portable") {
             score = score.saturating_sub(30);
         }
-        // Prefer grok-app.com stable aliases over versioned twins.
+        // Prefer stable aliases over versioned twins.
         if is_stable_installer_name(&lower) {
             score = score.saturating_add(20);
         }

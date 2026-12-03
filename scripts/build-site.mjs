@@ -20,6 +20,8 @@ const siteDir = path.join(root, "site");
 const outDir = path.join(root, "dist-site");
 const repo = process.env.GROK_SITE_REPO || "BoringLink/grok-app";
 const manifestUrl = `https://github.com/${repo}/releases/latest/download/downloads.json`;
+// 官网的唯一地址；manifest 由发布脚本生成，旧版本可能带过时域名，这里统一改写。
+const siteOrigin = "https://boringlink.github.io/grok-app/";
 
 const REQUIRED_INSTALLERS = ["mac-x64", "windows-x64"];
 const VERSION_RE = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
@@ -106,6 +108,7 @@ async function main() {
   }
 
   if (manifest) {
+    manifest.officialSite = siteOrigin;
     await writeFile(path.join(outDir, "downloads.json"), `${JSON.stringify(manifest, null, 2)}\n`);
     console.log(`[site] Release manifest: ${manifest.tag} (${Object.keys(manifest.installers).length} installers)`);
   }

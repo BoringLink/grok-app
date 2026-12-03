@@ -6,7 +6,7 @@
 
 <p align="center"><strong>专为 Grok Build CLI 打造的现代化桌面工作台</strong></p>
 <p align="center"><em>多项目管理 · 实时智能体流式会话 · 文件与代码闭环 · 全渠道远程 IM · 桌面伴侣与个性化</em></p>
-<p align="center"><a href="https://grok-app.com">https://grok-app.com</a></p>
+<p align="center"><a href="https://boringlink.github.io/grok-app/">https://boringlink.github.io/grok-app/</a></p>
 
 <p align="center">
   <a href="./README.md">English</a> ·
@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://grok-app.com"><img src="https://img.shields.io/badge/website-grok--app.com-0ea5e9" alt="Website" /></a>
+  <a href="https://boringlink.github.io/grok-app/"><img src="https://img.shields.io/badge/website-GitHub%20Pages-0ea5e9" alt="Website" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <a href="https://github.com/RongleCat/grok-app/stargazers"><img src="https://img.shields.io/github/stars/RongleCat/grok-app?style=social" alt="GitHub stars" /></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="Platforms" />
@@ -113,7 +113,7 @@
 
 ### 1. 下载预编译包
 
-从官网 [grok-app.com](https://grok-app.com) 或 [GitHub Releases](https://github.com/RongleCat/grok-app/releases) 下载适合当前操作系统的安装包：
+从官网 [boringlink.github.io/grok-app](https://boringlink.github.io/grok-app/) 或 [GitHub Releases](https://github.com/RongleCat/grok-app/releases) 下载适合当前操作系统的安装包：
 
 | 平台 | 安装包格式 | 说明 |
 |:---|:---|:---|

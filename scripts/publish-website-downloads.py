@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Stable installer aliases + downloads.json for grok-app.com.
+"""Stable installer aliases + downloads.json for the GitHub Pages site.
 
-The future official site must not host DMG/EXE (traffic cost). Buttons point at
+The site must not host DMG/EXE (traffic cost). Buttons point at
 GitHub Releases. Versioned asset names include the semver, so this script also
 publishes unchanging aliases:
 
@@ -28,7 +28,7 @@ from typing import Any
 
 SCHEMA_VERSION = 1
 PRODUCT = "Grok App"
-OFFICIAL_SITE = "https://grok-app.com"
+OFFICIAL_SITE = "https://boringlink.github.io/grok-app/"
 DOWNLOADS_JSON_NAME = "downloads.json"
 
 # Every official installer must exist or the job fails (no half-built Latest).

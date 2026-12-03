@@ -1,6 +1,6 @@
-# 官网下载对接（grok-app.com）
+# 官网下载对接（GitHub Pages）
 
-本文是 **grok-app.com** 与本仓库 GitHub Release 的下载契约。安装包永远留在 GitHub，官网只出页面和按钮。
+本文是 **GitHub Pages 官网**（`https://boringlink.github.io/grok-app/`）与本仓库 GitHub Release 的下载契约。安装包永远留在 GitHub，官网只出页面和按钮。
 
 > 站点源码现在位于本仓库 `site/`，由 `.github/workflows/pages.yml` 发布到 GitHub Pages；结构与部署见 [website.md](./website.md)。下文历史描述里的“官网另开仓库”不再适用，但下载 URL / 清单格式的约束不变。
 >
@@ -28,7 +28,7 @@
 ## 2. 拓扑
 
 ```
-用户点 grok-app.com 按钮
+用户点官网按钮
         │
         │  <a href> 或 302
         ▼
@@ -121,7 +121,7 @@ https://github.com/RongleCat/grok-app/releases/latest/download/downloads.json
 |------|------|------|
 | `schemaVersion` | number | 现为 `1`。官网遇到不认识的主版本应拒绝静默猜测 |
 | `product` | string | 固定 `Grok App` |
-| `officialSite` | string | `https://grok-app.com` |
+| `officialSite` | string | `https://boringlink.github.io/grok-app/` |
 | `version` | string | 无 `v` 前缀，如 `0.2.20` |
 | `tag` | string | 带 `v`，如 `v0.2.20` |
 | `releaseUrl` | string | 该版 GitHub Release 页 |
@@ -150,7 +150,7 @@ https://github.com/RongleCat/grok-app/releases/latest/download/downloads.json
 {
   "schemaVersion": 1,
   "product": "Grok App",
-  "officialSite": "https://grok-app.com",
+  "officialSite": "https://boringlink.github.io/grok-app/",
   "version": "0.2.20",
   "tag": "v0.2.20",
   "releaseUrl": "https://github.com/RongleCat/grok-app/releases/tag/v0.2.20",
@@ -263,7 +263,7 @@ https://github.com/RongleCat/grok-app/releases
 
 ### 5.4 短链（可选）
 
-若希望地址长成 `https://grok-app.com/download/mac-intel`：
+若希望地址长成 `https://boringlink.github.io/grok-app/download/mac-intel`：
 
 | 短路径 | 302 Location |
 |--------|----------------|
@@ -280,7 +280,7 @@ https://github.com/RongleCat/grok-app/releases
 
 ### 5.5 域名
 
-- 站点：`https://grok-app.com/`（已上线；GitHub About website 与 `package.json` `homepage` 指向此地址）
+- 站点：`https://boringlink.github.io/grok-app/`（已上线；GitHub About website 与 `package.json` `homepage` 指向此地址）
 - 皮肤目录 `OFFICIAL_SKIN_CATALOG_URL` 仍是空串；本文不覆盖皮肤 Apply
 
 ## 6. 校验与旁路文件

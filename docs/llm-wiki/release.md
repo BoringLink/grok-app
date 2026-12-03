@@ -197,11 +197,11 @@ GitHub → **Settings → Actions → General → Workflow permissions**
 
 未配置完整 `APPLE_CERTIFICATE` + App Store Connect API secrets 时 macOS 包**未公证**，属预期；README 保留 `xattr` 说明。Secrets 齐且 `release.yml` 已接线后，正式 tag 会 codesign + notarize。**v0.2.19** 是第一个公证成功的正式版；README 已改成「官方 Release 已公证，`xattr` 仅留给 fork / 旧包」。
 
-## 官网下载契约（grok-app.com）
+## 官网下载契约（GitHub Pages）
 
 对接细节（稳定 URL、`downloads.json` 字段、官网构建、短链、禁止事项）见 **[website-downloads.md](./website-downloads.md)**。
 
-摘要：官网另仓静态站，按钮 **302 / 直链** 到 `/releases/latest/download/Grok_mac_*.dmg` 等稳定别名；不要托管或反代安装包；不要用 `grok-desktop-latest`。生成脚本 `scripts/publish-website-downloads.py`。
+摘要：官网是本仓库 `site/` 的 GitHub Pages 站点，按钮 **302 / 直链** 到 `/releases/latest/download/Grok_mac_*.dmg` 等稳定别名；不要托管或反代安装包；不要用 `grok-desktop-latest`。生成脚本 `scripts/publish-website-downloads.py`。
 
 ## macOS「已损坏 / 无法打开」
 

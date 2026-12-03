@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://grok-app.com/sitemap.xml
+Sitemap: https://boringlink.github.io/grok-app/sitemap.xml

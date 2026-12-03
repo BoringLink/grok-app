@@ -466,7 +466,7 @@ jobs:
           # Re-assert before aliases — Windows setup/portable must be on disk.
           bash "${GITHUB_WORKSPACE}/scripts/assert-release-assets.sh" "$TAG" --repo "$GITHUB_REPOSITORY"
           # Stable aliases (Grok_mac_x64.dmg, Grok_windows_x64-setup.exe, …)
-          # + downloads.json for grok-app.com. Files stay on GitHub Releases.
+          # + downloads.json for the GitHub Pages site. Files stay on GitHub Releases.
           python3 "${GITHUB_WORKSPACE}/scripts/publish-website-downloads.py" \
             --dir /tmp/release-assets \
             --tag "$TAG" \

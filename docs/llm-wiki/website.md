@@ -12,9 +12,9 @@
 | 仓库 | 默认 `BoringLink/grok-app`；可用 `GROK_SITE_REPO=owner/name` 覆盖 |
 | 仓库说明 | [website-downloads.md](./website-downloads.md) 里的 `RongleCat/grok-app` 是上游仓库；本站按本仓库的 Release 发布。切回上游时设置 `GROK_SITE_REPO=RongleCat/grok-app`，并同步 `site/index.html` 的静态兜底链接 |
 | 语言 | 英文（默认）+ 简体中文，运行时切换，互不刷新页面 |
-| 域名 | 目标 `https://grok-app.com/`；**当前尚未完成域名切换** |
+| 站点地址 | `https://boringlink.github.io/grok-app/`（本项目官网；与上游的 `grok-app.com` 无关） |
 
-> 旧站 `grok-app.com` 由上游作者维护。只有当本项目的域名/DNS 控制权确认后，才按第 7 节切换。仓库代码里**不提交** `CNAME`，避免在 DNS 尚未指向 GitHub Pages 时把默认的 `*.github.io/grok-app/` 也重定向到旧站。
+> `grok-app.com` 是上游作者的站点，不属于本项目。本站不设置 `CNAME`，也不引用该域名；`canonical`、`og:url`、`og:image`、`sitemap.xml`、`robots.txt` 与 `downloads.json` 的 `officialSite` 全部指向 Pages 地址。
 
 ## 2. 设计来源
 
@@ -83,30 +83,25 @@ python3 -m http.server 4173 --directory dist-site
 1. 仓库 **Settings → Pages → Build and deployment → Source** 选 **GitHub Actions**。
 2. push 到 `main` 且改动命中 `site/**`、`scripts/build-site.mjs` 或 workflow 时自动部署；也可手动 `workflow_dispatch`。
 3. 每天 `04:17 UTC` 定时重建一次，刷新版本徽标。
-4. 首次部署地址：`https://<owner>.github.io/grok-app/`。
-5. 产物里没有 `CNAME`，所以默认 Pages 地址始终可用。
-6. **域名切换前**：`site/index.html` 的 `canonical`、`og:url`、`og:image` 与 `sitemap.xml` 已按最终域名 `https://grok-app.com/` 写好。此时用 `*.github.io/grok-app/` 预览，分享卡片和 SEO 归属会指向旧站；需要临时预览效果时，把这几处换成 Pages 地址，切换后再改回。
+4. 部署地址：`https://<owner>.github.io/grok-app/`，本项目为 `https://boringlink.github.io/grok-app/`。
+5. 产物里没有 `CNAME`，Pages 默认地址即官网正式地址。
+6. `site/index.html` 的 `canonical`、`og:url`、`og:image`、JSON-LD `url`，以及 `robots.txt`、`sitemap.xml` 都按 Pages 地址写死；它们不得再指向 `grok-app.com`。
 
 CI 的 `site` job 会做语法检查、构建和产物存在性检查。
 
-## 7. 替换 grok-app.com（域名切换清单）
+## 7. 自定义域名（可选）
 
-**前置条件：确认该域名与 DNS 已在本项目控制下。** 在此之前不要改 DNS，也不要在 Pages 设置里填自定义域名。
+本站目前直接使用 Pages 地址，与 `grok-app.com` 无任何关系。若以后为本项目接入自有域名：
 
-1. 在 Pages 设置里填 `grok-app.com`（或先填 `www.grok-app.com` 验证）。
-2. DNS：
-   - 根域 `A` → `185.199.108.153`、`185.199.109.153`、`185.199.110.153`、`185.199.111.153`
-   - `www` `CNAME` → `<owner>.github.io`
-   - 删除/停用指向旧站的旧记录
-3. 等证书签发后开启 **Enforce HTTPS**。
-4. 逐项验收：
-   - `https://grok-app.com/` 返回本站；
-   - 7 个安装包按钮 302 到 GitHub，不是本站吐文件；
-   - `robots.txt`、`sitemap.xml`、`og.jpg` 可访问；
-   - `https://www.grok-app.com/` 跳转一致；
-   - 旧站的 `/skins/`、`/features/`、`/opensource/`、`/install/` 若仍被外链引用，先在 Pages 侧决定重定向或保留 404；
-   - `README`、`package.json` 的 `homepage` 与 GitHub About 指向新站。
-5. 回滚：删除自定义域名与 DNS 记录，Pages 默认地址仍在。
+1. 先在 Pages 设置里填该域名并等证书签发，再开启 **Enforce HTTPS**。
+2. DNS：根域 `A` → `185.199.108.153`、`185.199.109.153`、`185.199.110.153`、`185.199.111.153`；`www` `CNAME` → `<owner>.github.io`。
+3. 提交 `site/CNAME`（或由 Pages 设置生成），并同步更新：
+   - `site/index.html`：`canonical`、`og:url`、`og:image`、`twitter:image`、JSON-LD `url`
+   - `site/robots.txt`、`site/sitemap.xml`
+   - `scripts/publish-website-downloads.py` 的 `OFFICIAL_SITE`（下一次发版后 `downloads.json` 才会带上新值）
+   - 各 README 顶部链接、`package.json` `homepage`、GitHub About
+4. 验收：首页、7 个安装包按钮 302 到 GitHub（不是本站吐文件）、`robots.txt`、`sitemap.xml`、`og.jpg`、404。
+5. 回滚：删除自定义域名与 DNS 记录，Pages 地址仍在。
 
 ## 8. 内容与合规
 

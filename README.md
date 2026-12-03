@@ -6,7 +6,7 @@
 
 <p align="center"><strong>Modern Desktop Workbench for Local Grok Build CLI</strong></p>
 <p align="center"><em>Multi-Project Spaces · Real-time Agent Streaming · Integrated File & Code Loop · Omnichannel Remote IM · Desktop Companion & Personalization</em></p>
-<p align="center"><a href="https://grok-app.com">https://grok-app.com</a></p>
+<p align="center"><a href="https://boringlink.github.io/grok-app/">https://boringlink.github.io/grok-app/</a></p>
 
 <p align="center">
   <a href="./README.md">English</a> ·
@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://grok-app.com"><img src="https://img.shields.io/badge/website-grok--app.com-0ea5e9" alt="Website" /></a>
+  <a href="https://boringlink.github.io/grok-app/"><img src="https://img.shields.io/badge/website-GitHub%20Pages-0ea5e9" alt="Website" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <a href="https://github.com/RongleCat/grok-app/stargazers"><img src="https://img.shields.io/github/stars/RongleCat/grok-app?style=social" alt="GitHub stars" /></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="Platforms" />
@@ -113,7 +113,7 @@
 
 ### 1. Download Prebuilt Packages
 
-Download installers directly from the official website [grok-app.com](https://grok-app.com) or [GitHub Releases](https://github.com/RongleCat/grok-app/releases):
+Download installers directly from the official site [boringlink.github.io/grok-app](https://boringlink.github.io/grok-app/) or [GitHub Releases](https://github.com/RongleCat/grok-app/releases):
 
 | Platform | Package Format | Details |
 |:---|:---|:---|
