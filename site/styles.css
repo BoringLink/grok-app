@@ -1424,6 +1424,26 @@ html:not(.js) .lang {
   color: var(--ink);
 }
 
+.footer__credit {
+  margin-top: 40px;
+}
+
+.footer__credit .fineprint {
+  max-width: 640px;
+}
+
+.footer__credit a {
+  color: var(--mute);
+  border-bottom: 1px solid var(--hairline-strong);
+  padding-bottom: 1px;
+  transition: color 0.2s var(--ease), border-color 0.2s var(--ease);
+}
+
+.footer__credit a:hover {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
 .footer__bottom {
   display: flex;
   align-items: flex-start;

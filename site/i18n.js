@@ -136,6 +136,8 @@
       "footer.changelog": "Changelog",
       "footer.license": "License",
       "footer.security": "Security",
+      "footer.credit":
+        'Built on the upstream <a href="https://github.com/RongleCat/grok-app" target="_blank" rel="noopener">RongleCat/grok-app</a> project with our own development and optimization. Thanks to its author and contributors.',
       "footer.disclaimer":
         "Grok App is an independent open-source project. It is not affiliated with, endorsed by, or sponsored by xAI. Grok and xAI are trademarks of their respective owners."
     },
@@ -274,6 +276,8 @@
       "footer.changelog": "更新日志",
       "footer.license": "许可证",
       "footer.security": "安全",
+      "footer.credit":
+        '本站基于上游 <a href="https://github.com/RongleCat/grok-app" target="_blank" rel="noopener">RongleCat/grok-app</a> 项目开发与优化，特此致谢上游作者与贡献者。',
       "footer.disclaimer":
         "Grok App 是独立的开源项目，与 xAI 无隶属、背书或赞助关系。Grok 与 xAI 是各自权利人的商标。"
     }
