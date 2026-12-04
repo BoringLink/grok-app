@@ -99,6 +99,9 @@ rand = "0.8"
 tracing-appender = "0.2"
 # Read-only import from CC Switch (`~/.cc-switch/cc-switch.db`).
 rusqlite = { version = "0.32", features = ["bundled"] }
+tree-sitter = "0.25"
+tree-sitter-typescript = "0.23"
+tree-sitter-javascript = "0.23"
 tauri-plugin-autostart = "2"
 portable-pty = "0.9.0"
 tauri-plugin-notification = "2"

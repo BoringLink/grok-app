@@ -55,6 +55,8 @@ mod batch_agents;
 
 mod cc_switch_import;
 
+mod code_intel;
+
 mod cli_install;
 
 mod cli_probe;
@@ -602,6 +604,7 @@ pub fn run() {
 
             crate::path_scope::refresh_from_store();
             crate::attachments::cleanup_legacy_media();
+            crate::code_intel::startup_cleanup();
 
             tauri::async_runtime::spawn(async {
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
