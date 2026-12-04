@@ -475,7 +475,7 @@ export const filSettings = {
   "settings.preferredAgent.source.bundled": "Naka-bundle",
   "settings.preferredAgent.source.builtin": "Built-in",
   "settings.codeGraphDesc": "Pinag-isang katapatan para sa codebase indexing (CLI code graph) at paghahanap ng proyekto ng App (keyword lang). Hindi kailanman gumagawa ng graph o embedding hit.",
-  "settings.lspToolsDesc": "Tapat na status para sa Grok Build `[features].lsp_tools` sa aktibong GROK_HOME config.toml. Inilalantad ang CLI agent lsp tools kapag naka-on — hindi nagpapatakbo ang App ng language server o nagpapakita ng live na diagnostics. Puwedeng magsulat ng bool + soft-respawn ang independent agent-home; read-only ang shared mode. Soft-fail kapag kilalang mas luma ang CLI.",
+  "settings.lspToolsDesc": "Naka-on bilang default ang semantic enhancement, maaari itong i-off sa Settings, at gumagamit ito ng .grok/lsp.json.",
   "settings.runtime.platformTip": "Plataforma",
   "settings.runtime.platformTipDesc": "Natukoy na OS para sa UI labels (file manager, day-use checklist). Nakakakuha ang Windows builds ng day-use acceptance card sa Doctor.",
   "settings.permissionRulesEmptyHint": "Magsimula sa allow para sa ligtas na git, deny para sa mapanirang shell, o ask para sa mga edit. Soft-respawn ang agent sa mga pagbabago.",

@@ -130,6 +130,47 @@ describe("settingsCatalog", () => {
     }
   });
 
+  it("registers searchable code intelligence settings with an Agent-tab deep link", () => {
+    const entry = SETTINGS_ENTRIES.find((e) => e.id === "general.codeIntel");
+    expect(entry).toMatchObject({
+      section: "general",
+      tab: "agent",
+      anchorId: "settings-anchor-codeIntel",
+      labelKey: "settings.codeIntel.title",
+      descKeys: [
+        "settings.codeIntel.description",
+        "settings.codeIntel.symbolIndexDesc",
+        "settings.codeIntel.semanticDesc",
+      ],
+    });
+    expect(buildSettingsHash({ section: "general", tab: entry?.tab })).toBe(
+      "#/settings/general/agent",
+    );
+    expect(parseSettingsHash("#/settings/general/agent")).toEqual({
+      section: "general",
+      tab: "agent",
+    });
+
+    const tZh = createT("zh");
+    const tEn = createT("en");
+    for (const query of [
+      "代码智能",
+      "索引",
+      "code intelligence",
+      "index",
+    ]) {
+      const hits = searchSettingsEntries(query, tZh, tEn);
+      expect(
+        hits.some(
+          (hit) =>
+            hit.entry.id === "general.codeIntel" &&
+            hit.entry.anchorId === "settings-anchor-codeIntel",
+        ),
+        `search miss for ${query}`,
+      ).toBe(true);
+    }
+  });
+
   it("parseSettingsHash handles section and tab", () => {
     expect(parseSettingsHash("settings")).toEqual({
       section: "general",

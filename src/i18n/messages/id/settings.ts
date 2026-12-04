@@ -475,7 +475,7 @@ export const idSettings = {
   "settings.preferredAgent.source.bundled": "Bundel",
   "settings.preferredAgent.source.builtin": "Bawaan",
   "settings.codeGraphDesc": "Kejujuran terpadu untuk pengindeksan basis kode (graf kode CLI) dan pencarian proyek App (hanya kata kunci). Tidak pernah mengada-ada hasil graf atau embedding.",
-  "settings.lspToolsDesc": "Status jujur untuk `[features].lsp_tools` Grok Build di config.toml GROK_HOME aktif. Mengekspos alat lsp agen CLI saat aktif — App tidak menjalankan language server atau menampilkan diagnostik langsung. Agent-home mandiri dapat menulis bool + respawn lunak; mode bersama hanya-baca. Gagal lunak saat CLI diketahui lebih lama.",
+  "settings.lspToolsDesc": "Peningkatan semantik aktif secara default, dapat dinonaktifkan di Pengaturan, dan menggunakan .grok/lsp.json.",
   "settings.runtime.platformTip": "Platform",
   "settings.runtime.platformTipDesc": "OS terdeteksi untuk label UI (pengelola berkas, daftar periksa pemakaian harian). Build Windows mendapat kartu penerimaan pemakaian harian di Doctor.",
   "settings.permissionRulesEmptyHint": "Mulai dengan izinkan untuk git aman, tolak untuk shell destruktif, atau tanya untuk suntingan. Perubahan me-respawn lunak agen.",
