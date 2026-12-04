@@ -4,10 +4,18 @@
  * Line-number gutter is always on for pane previews.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import hljs from "highlight.js/lib/core";
 import { normalizeFocusLine } from "@/lib/pathLineCitation";
 import { VirtualList } from "@/components/VirtualList";
+import { detectAppPlatform } from "@/lib/appPlatform";
+import { isModifierClick, type PlatformKind } from "@/lib/codeIntel/modifierClick";
+import {
+  caretFromPoint,
+  columnFromPoint,
+  lineElementFromNode,
+  rangeAtColumn,
+} from "@/lib/codeIntel/previewClick";
 import {
   CODE_PREVIEW_LINE_HEIGHT_PX,
   CODE_PREVIEW_OVERSCAN,
@@ -103,6 +111,14 @@ export interface CodePreviewProps {
   focusLine?: number | null;
   /** Find query; every literal occurrence in the rendered lines is marked. */
   findQuery?: string;
+  /**
+   * Cmd/Ctrl+Click asks the host for a definition at this 1-based position.
+   * Omit (or set `codeIntelEnabled` false) to keep the preview read-only.
+   */
+  onRequestDefinition?: (position: { line: number; column: number }) => void;
+  codeIntelEnabled?: boolean;
+  /** 1-based column to mark after scrolling to `focusLine`. */
+  focusColumn?: number | null;
 }
 
 function readDocTheme(): "light" | "dark" {
@@ -221,9 +237,13 @@ export function CodePreview({
   showLineNumbers = true,
   focusLine = null,
   findQuery = "",
+  onRequestDefinition,
+  codeIntelEnabled = false,
+  focusColumn = null,
 }: CodePreviewProps) {
   ensureLangs();
 
+  const rootRef = useRef<HTMLDivElement>(null);
   const [theme, setTheme] = useState<"light" | "dark">(readDocTheme);
 
   useEffect(() => {
@@ -275,18 +295,94 @@ export function CodePreview({
 
   const lines = sourceLines.length;
   const activeLine = normalizeFocusLine(focusLine, lines);
+  const platform: PlatformKind =
+    detectAppPlatform() === "mac" ? "mac" : "other";
+  const [modifierHeld, setModifierHeld] = useState(false);
+
+  useEffect(() => {
+    if (!codeIntelEnabled) {
+      setModifierHeld(false);
+      return;
+    }
+    const modifier = platform === "mac" ? "Meta" : "Control";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === modifier) setModifierHeld(true);
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key === modifier) setModifierHeld(false);
+    };
+    const onBlur = () => setModifierHeld(false);
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [codeIntelEnabled, platform]);
+
+  const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!codeIntelEnabled || !onRequestDefinition || event.button !== 0) return;
+    if (!isModifierClick(event, platform)) return;
+    const caret = caretFromPoint(event.clientX, event.clientY);
+    if (!caret) return;
+    const lineElement = lineElementFromNode(caret.node);
+    const row = lineElement?.closest<HTMLElement>("[data-line]");
+    const line = Number(row?.dataset.line);
+    if (!lineElement || !Number.isInteger(line) || line < 1) return;
+    event.preventDefault();
+    onRequestDefinition({ line, column: columnFromPoint(lineElement, caret) });
+  };
+
+  // Column marker: measure the character cell in the rendered line and overlay
+  // a caret, since highlighted HTML has no native caret to place.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (
+      !root ||
+      !codeIntelEnabled ||
+      !Number.isInteger(focusColumn) ||
+      (focusColumn ?? 0) < 1
+    ) {
+      return;
+    }
+    let caret: HTMLSpanElement | null = null;
+    const frame = requestAnimationFrame(() => {
+      const row = root.querySelector<HTMLElement>(`[data-line="${activeLine}"]`);
+      const lineElement = row?.querySelector<HTMLElement>(".rp-code__line");
+      if (!row || !lineElement) return;
+      const range = rangeAtColumn(lineElement, focusColumn ?? 1);
+      if (!range) return;
+      const rect = range.getBoundingClientRect();
+      const rowRect = row.getBoundingClientRect();
+      if (!rect.width && !rect.height) return;
+      caret = document.createElement("span");
+      caret.className = "rp-code__col-caret";
+      caret.style.left = `${rect.left - rowRect.left}px`;
+      row.appendChild(caret);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      caret?.remove();
+    };
+  }, [activeLine, codeIntelEnabled, focusColumn]);
 
   return (
     <div
+      ref={rootRef}
       className={cn(
         "rp-code",
         theme === "light" ? "rp-code--light" : "rp-code--dark",
         showLineNumbers && "rp-code--lines",
+        modifierHeld && "rp-code--codeintel",
         className,
       )}
       data-language={lang}
       data-focus-line={activeLine ?? undefined}
+      data-focus-column={focusColumn ?? undefined}
       data-virtualized={virtualize ? "1" : "0"}
+      onMouseDown={handleMouseDown}
     >
       <div className="rp-code__scroll" style={{ overflow: "auto" }}>
         <VirtualList

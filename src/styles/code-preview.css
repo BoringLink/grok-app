@@ -29,6 +29,7 @@
 }
 
 .rp-code__row {
+  position: relative;
   display: flex;
   flex-direction: row;
   align-items: stretch;
@@ -84,6 +85,21 @@
   color: var(--accent, #61afef);
   opacity: 1;
   font-weight: 600;
+}
+
+/* Mod held: preview tokens advertise that Cmd/Ctrl+Click jumps to a definition. */
+.rp-code--codeintel .rp-code__line {
+  cursor: pointer;
+}
+
+.rp-code__col-caret {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent, #61afef);
+  pointer-events: none;
 }
 
 .rp-code__footer {

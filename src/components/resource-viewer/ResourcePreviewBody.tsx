@@ -3,10 +3,11 @@
  * Presentational: all actions/state come from props (behavior freeze).
  */
 
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, type ReactNode } from "react";
 import * as api from "@/lib/api";
 import type { Locale, MessageKey } from "@/i18n";
 import type { CodeIntelEditorOptions } from "@/components/CodeFileEditor";
+import { codeIntelDefinition } from "@/lib/codeIntel/api";
 import {
   formatMediaLoadErrorMessage,
   mediaLoadErrorLabelMap,
@@ -206,6 +207,34 @@ export function ResourcePreviewBody({
   findRequest = 0,
   codeIntel,
 }: ResourcePreviewBodyProps): ReactNode {
+  const requestPreviewDefinition = useCallback(
+    async (position: { line: number; column: number }) => {
+      if (!codeIntel) return;
+      const from = {
+        path: codeIntel.path,
+        line: position.line,
+        column: position.column,
+      };
+      try {
+        const result = await codeIntelDefinition({
+          projectPath: codeIntel.projectPath,
+          path: codeIntel.path,
+          line: position.line,
+          column: position.column,
+        });
+        if (result.locations.length === 0) return;
+        if (result.locations.length === 1) {
+          codeIntel.onNavigationStart?.(from);
+          codeIntel.onOpenLocation(result.locations[0]);
+          return;
+        }
+        codeIntel.onDefinitionCandidates?.(result, from);
+      } catch {
+        // Soft-fail: the preview stays read-only when the index is unavailable.
+      }
+    },
+    [codeIntel],
+  );
   // Session / workspace change diff takes over the preview in Changes mode.
   if (sideMode === "changes" && diffView) {
     if (diffView.loading) {
@@ -771,6 +800,9 @@ export function ResourcePreviewBody({
                 fileName={preview.name}
                 language={preview.kind === "json" ? "json" : undefined}
                 focusLine={findFocusLine ?? activeTab.focusLine}
+                focusColumn={activeTab.focusColumn}
+                codeIntelEnabled={!!codeIntel?.enabled}
+                onRequestDefinition={requestPreviewDefinition}
                 footer={
                   preview.truncated ? tr("resources.truncated") : null
                 }
