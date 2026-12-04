@@ -47,6 +47,16 @@ import {
 import { activeFileFindLine, findFileTextMatches } from "@/lib/filesFind";
 import { matchGlobalShortcut } from "@/lib/shortcuts";
 import { useFindSession } from "@/hooks/useFindSession";
+import { useCodeIntelNavigation } from "@/hooks/useCodeIntelNavigation";
+import { DefinitionPicker } from "@/components/code-intel/DefinitionPicker";
+import { toAbsolutePath, toProjectRelative } from "@/lib/codeIntel/paths";
+import type {
+  CodeIntelConfidence,
+  CodeIntelLocation,
+  CodeIntelSource,
+} from "@/lib/codeIntel/types";
+import type { NavLocation } from "@/lib/codeIntel/navigation";
+import { detectAppPlatform } from "@/lib/appPlatform";
 import {
   pathBaseName,
   type SessionFileChange,
@@ -56,6 +66,15 @@ import { sshListDirShouldSetPaneError } from "@/lib/sshListDirHonesty";
 import { FilesToolbar } from "./FilesToolbar";
 import { FilesCloseModals } from "./FilesCloseModals";
 import { FilesTreePanel } from "./FilesTreePanel";
+
+type CodeIntelPick = {
+  title: string;
+  locations: CodeIntelLocation[];
+  kinds?: string[];
+  source?: CodeIntelSource;
+  confidence?: CodeIntelConfidence;
+  from: NavLocation;
+};
 
 export type FilesWorkspaceProps = {
   locale: Locale | string;
@@ -175,11 +194,129 @@ export function FilesWorkspace({
     reloadActiveFile,
   } = fileTabs;
 
+  const codeIntelNav = useCodeIntelNavigation(openAbsoluteFile);
+  const codeIntelNavRef = useRef(codeIntelNav);
+  codeIntelNavRef.current = codeIntelNav;
+  const pendingCodeIntelFrom = useRef<NavLocation | null>(null);
+  const [codeIntelPick, setCodeIntelPick] = useState<CodeIntelPick | null>(null);
+
+  const toNavLocation = useCallback(
+    (location: CodeIntelLocation): NavLocation => ({
+      path: projectPath
+        ? toAbsolutePath(projectPath, location.path)
+        : location.path,
+      line: location.line,
+      column: location.column,
+    }),
+    [projectPath],
+  );
+
+  const codeIntelConfig = useMemo(() => {
+    if (!projectPath || !activeTab?.absolutePath) return undefined;
+    const relativePath = toProjectRelative(projectPath, activeTab.absolutePath);
+    if (!relativePath) return undefined;
+    return {
+      projectPath,
+      path: relativePath,
+      enabled: true,
+      focusLine: activeTab.focusLine,
+      focusColumn: activeTab.focusColumn,
+      onOpenLocation: (location: CodeIntelLocation) => {
+        const from = pendingCodeIntelFrom.current;
+        pendingCodeIntelFrom.current = null;
+        setCodeIntelPick(null);
+        codeIntelNav.push(toNavLocation(location), from);
+      },
+      onNavigationStart: (location: NavLocation) => {
+        pendingCodeIntelFrom.current = toNavLocation(location);
+      },
+      onDefinitionCandidates: (
+        result: { locations: CodeIntelLocation[]; source: CodeIntelSource; confidence: CodeIntelConfidence },
+        from: NavLocation,
+      ) => {
+        setCodeIntelPick({
+          title: tr("codeIntel.pickerTitle"),
+          locations: result.locations,
+          source: result.source,
+          confidence: result.confidence,
+          from: toNavLocation(from),
+        });
+      },
+      onReferenceCandidates: (locations: CodeIntelLocation[], from: NavLocation) => {
+        setCodeIntelPick({
+          title: tr("codeIntel.referencesTitle"),
+          locations,
+          from: toNavLocation(from),
+        });
+      },
+      onOutlineCandidates: (
+        locations: CodeIntelLocation[],
+        kinds: string[],
+        from: NavLocation,
+      ) => {
+        setCodeIntelPick({
+          title: tr("codeIntel.outlineTitle"),
+          locations,
+          kinds,
+          from: toNavLocation(from),
+        });
+      },
+      onStatus: () => {
+        /* empty / unsupported states surface inside the editor itself */
+      },
+    };
+  }, [
+    activeTab?.absolutePath,
+    activeTab?.focusColumn,
+    activeTab?.focusLine,
+    codeIntelNav.push,
+    projectPath,
+    toNavLocation,
+    tr,
+  ]);
+
+  const selectCodeIntelPick = useCallback(
+    (location: CodeIntelLocation) => {
+      const pick = codeIntelPick;
+      setCodeIntelPick(null);
+      if (!pick) return;
+      codeIntelNavRef.current.push(toNavLocation(location), pick.from);
+    },
+    [codeIntelPick, toNavLocation],
+  );
+
+  // Alt+←/→ everywhere, Cmd+[ / ] on macOS. Skip Alt+arrows inside inputs so
+  // caret movement keeps working.
+  useEffect(() => {
+    const isMac = detectAppPlatform() === "mac";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      const target = event.target as HTMLElement | null;
+      const inEditable =
+        !!target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+      const altBack =
+        event.altKey && !event.metaKey && !event.ctrlKey && event.key === "ArrowLeft";
+      const altForward =
+        event.altKey && !event.metaKey && !event.ctrlKey && event.key === "ArrowRight";
+      const macBack = isMac && event.metaKey && !event.shiftKey && event.key === "[";
+      const macForward = isMac && event.metaKey && !event.shiftKey && event.key === "]";
+      const back = macBack || (altBack && !inEditable);
+      const forward = macForward || (altForward && !inEditable);
+      if (!back && !forward) return;
+      event.preventDefault();
+      if (back) codeIntelNavRef.current.back();
+      else codeIntelNavRef.current.forward();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const splitLayout = resolveFilesWorkbenchSplitLayout({ treeVisible });
   // Pathless「文件」chip is a tree-only workspace, not a preview target.
-  const previewTab = activePath?.trim() ? activeTab : null;
-
-  const previewText = previewTab?.draftText ?? previewTab?.preview?.text ?? "";
+  const previewTab = activePath?.trim() ? activeTab : null;  const previewText = previewTab?.draftText ?? previewTab?.preview?.text ?? "";
   const findFileMatches = useCallback(
     (query: string) => findFileTextMatches(previewText, query),
     [previewText],
@@ -799,6 +936,10 @@ export function FilesWorkspace({
         onReload={() => void reloadActiveFile()}
         onToggleTree={() => onTreeVisibleChange(!treeVisible)}
         onOpenError={setError}
+        canGoBack={codeIntelNav.canGoBack}
+        canGoForward={codeIntelNav.canGoForward}
+        onGoBack={codeIntelNav.back}
+        onGoForward={codeIntelNav.forward}
       />
 
       {error ? (
@@ -905,6 +1046,7 @@ export function FilesWorkspace({
                 findQuery={findOpen ? findQuery : ""}
                 findActive={findOpen ? findActive : -1}
                 findRequest={editorFindRequest}
+                codeIntel={codeIntelConfig}
               />
             );
           })()}
@@ -934,6 +1076,18 @@ export function FilesWorkspace({
           />
         ) : null}
       </div>
+
+      <DefinitionPicker
+        open={!!codeIntelPick}
+        title={codeIntelPick?.title}
+        locations={codeIntelPick?.locations ?? []}
+        kinds={codeIntelPick?.kinds}
+        source={codeIntelPick?.source}
+        confidence={codeIntelPick?.confidence}
+        tr={tr}
+        onSelect={selectCodeIntelPick}
+        onClose={() => setCodeIntelPick(null)}
+      />
 
       <FilesCloseModals
         tr={tr}

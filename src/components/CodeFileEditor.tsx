@@ -34,6 +34,11 @@ import { findFileTextMatches } from "@/lib/filesFind";
 import { useFindSession } from "@/hooks/useFindSession";
 import { ChatFindBar, type ChatFindBarLabels } from "@/components/ChatFindBar";
 import { matchGlobalShortcut } from "@/lib/shortcuts";
+import { codeIntelDefinition, codeIntelOutline, codeIntelReferences } from "@/lib/codeIntel/api";
+import { createCodeIntelExtension, type CodeIntelRequest } from "@/lib/codeIntel/cmExtension";
+import type { CodeIntelLocation, DefinitionResult, OutlineSymbol } from "@/lib/codeIntel/types";
+import type { NavLocation } from "@/lib/codeIntel/navigation";
+import { detectAppPlatform } from "@/lib/appPlatform";
 
 export type CodeFileEditorProps = {
   value: string;
@@ -47,6 +52,25 @@ export type CodeFileEditorProps = {
   findLabels?: ChatFindBarLabels;
   /** Bumped by the host to open the bar while focus is outside the editor. */
   findRequest?: number;
+  codeIntel?: CodeIntelEditorOptions;
+};
+
+export type CodeIntelEditorOptions = {
+  projectPath: string;
+  path: string;
+  enabled: boolean;
+  focusLine?: number | null;
+  focusColumn?: number | null;
+  onOpenLocation: (loc: CodeIntelLocation) => void;
+  onNavigationStart?: (location: NavLocation) => void;
+  onDefinitionCandidates?: (result: DefinitionResult, from: NavLocation) => void;
+  onReferenceCandidates?: (locations: CodeIntelLocation[], from: NavLocation) => void;
+  onOutlineCandidates?: (
+    locations: CodeIntelLocation[],
+    kinds: string[],
+    from: NavLocation,
+  ) => void;
+  onStatus?: (status: "building" | "unsupported") => void;
 };
 
 type EditorProbe = {
@@ -113,6 +137,7 @@ export function CodeFileEditor({
   ariaLabel,
   findLabels,
   findRequest = 0,
+  codeIntel,
 }: CodeFileEditorProps): ReactNode {
   const hostRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -121,11 +146,172 @@ export function CodeFileEditor({
   const themeComp = useRef(new Compartment());
   const editComp = useRef(new Compartment());
   const findComp = useRef(new Compartment());
+  const codeIntelComp = useRef(new Compartment());
+  const codeIntelRef = useRef(codeIntel);
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
   const [probe, setProbe] = useState<EditorProbe | null>(null);
   onChangeRef.current = onChange;
   onSaveRef.current = onSave;
+  codeIntelRef.current = codeIntel;
+
+  const codeIntelStatus = useCallback((error?: unknown) => {
+    const config = codeIntelRef.current;
+    if (!config) return;
+    const message = String(error ?? "").toLowerCase();
+    if (/unsupported|unknown language|language not/.test(message)) {
+      config.onStatus?.("unsupported");
+    } else if (/build|indexing|busy/.test(message)) {
+      config.onStatus?.("building");
+    } else if (error != null) {
+      console.error("[code-intel] editor request failed", error);
+    }
+  }, []);
+
+  const codeIntelFrom = useCallback((request: CodeIntelRequest): NavLocation => {
+    const config = codeIntelRef.current;
+    return { path: config?.path ?? "", line: request.line, column: request.column };
+  }, []);
+
+  const openCodeIntelLocation = useCallback(
+    (location: CodeIntelLocation, request: CodeIntelRequest) => {
+      const config = codeIntelRef.current;
+      if (!config) return;
+      config.onNavigationStart?.(codeIntelFrom(request));
+      config.onOpenLocation(location);
+    },
+    [codeIntelFrom],
+  );
+
+  const requestCodeIntelDefinition = useCallback(
+    async (request: CodeIntelRequest) => {
+      const config = codeIntelRef.current;
+      if (!config) return;
+      if (!config.enabled) {
+        config.onStatus?.("unsupported");
+        return;
+      }
+      try {
+        const result = await codeIntelDefinition({
+          projectPath: config.projectPath,
+          path: config.path,
+          line: request.line,
+          column: request.column,
+          text: viewRef.current?.state.doc.toString() ?? "",
+        });
+        if (result.locations.length === 1) {
+          openCodeIntelLocation(result.locations[0], request);
+        } else if (result.locations.length > 1) {
+          const from = codeIntelFrom(request);
+          if (config.onDefinitionCandidates) config.onDefinitionCandidates(result, from);
+          else openCodeIntelLocation(result.locations[0], request);
+        }
+      } catch (error) {
+        codeIntelStatus(error);
+      }
+    },
+    [codeIntelFrom, codeIntelStatus, openCodeIntelLocation],
+  );
+
+  const requestCodeIntelReferences = useCallback(
+    async (request: CodeIntelRequest) => {
+      const config = codeIntelRef.current;
+      if (!config) return;
+      if (!config.enabled) {
+        config.onStatus?.("unsupported");
+        return;
+      }
+      try {
+        const result = await codeIntelReferences({
+          projectPath: config.projectPath,
+          path: config.path,
+          line: request.line,
+          column: request.column,
+        });
+        if (result.locations.length === 1) {
+          openCodeIntelLocation(result.locations[0], request);
+        } else if (result.locations.length > 1) {
+          const from = codeIntelFrom(request);
+          if (config.onReferenceCandidates) config.onReferenceCandidates(result.locations, from);
+          else openCodeIntelLocation(result.locations[0], request);
+        }
+      } catch (error) {
+        codeIntelStatus(error);
+      }
+    },
+    [codeIntelFrom, codeIntelStatus, openCodeIntelLocation],
+  );
+
+  const requestCodeIntelOutline = useCallback(
+    async (request: CodeIntelRequest) => {
+      const config = codeIntelRef.current;
+      if (!config) return;
+      if (!config.enabled) {
+        config.onStatus?.("unsupported");
+        return;
+      }
+      try {
+        const result = await codeIntelOutline(config.projectPath, config.path);
+        const symbols: OutlineSymbol[] = [];
+        const collect = (entries: readonly OutlineSymbol[]) => {
+          entries.forEach((symbol) => {
+            symbols.push(symbol);
+            collect(symbol.children);
+          });
+        };
+        collect(result.symbols);
+        const locations = symbols.map((symbol) => ({
+          path: result.path,
+          line: symbol.line,
+          column: symbol.column,
+        }));
+        if (locations.length === 1) openCodeIntelLocation(locations[0], request);
+        else if (locations.length > 1) {
+          const from = codeIntelFrom(request);
+          if (config.onOutlineCandidates) {
+            config.onOutlineCandidates(locations, symbols.map((symbol) => symbol.kind), from);
+          } else openCodeIntelLocation(locations[0], request);
+        }
+      } catch (error) {
+        codeIntelStatus(error);
+      }
+    },
+    [codeIntelFrom, codeIntelStatus, openCodeIntelLocation],
+  );
+
+  const hoverCodeIntel = useCallback(
+    async (request: CodeIntelRequest): Promise<DefinitionResult | null> => {
+      const config = codeIntelRef.current;
+      if (!config?.enabled) return null;
+      try {
+        return await codeIntelDefinition({
+          projectPath: config.projectPath,
+          path: config.path,
+          line: request.line,
+          column: request.column,
+          text: viewRef.current?.state.doc.toString() ?? "",
+        });
+      } catch (error) {
+        codeIntelStatus(error);
+        return null;
+      }
+    },
+    [codeIntelStatus],
+  );
+
+  const codeIntelExtension = useCallback(
+    () =>
+      createCodeIntelExtension({
+        enabled: !!codeIntelRef.current?.enabled,
+        onRequestDefinition: requestCodeIntelDefinition,
+        onRequestReferences: requestCodeIntelReferences,
+        onRequestOutline: requestCodeIntelOutline,
+        onHover: hoverCodeIntel,
+        onUnsupported: () => codeIntelRef.current?.onStatus?.("unsupported"),
+        platform: detectAppPlatform() === "mac" ? "mac" : "other",
+      }),
+    [hoverCodeIntel, requestCodeIntelDefinition, requestCodeIntelOutline, requestCodeIntelReferences],
+  );
 
   const findMatchesFor = useCallback(
     (query: string) => findFileTextMatches(value, query),
@@ -188,6 +374,7 @@ export function CodeFileEditor({
           findActiveFacet.of(-1),
           findDecorationField,
         ]),
+        codeIntelComp.current.of(codeIntel ? codeIntelExtension() : []),
         // Theme extensions already provide Atom One dark/light highlighting.
         // Do not mount defaultHighlightStyle (light-theme ink).
         EditorView.updateListener.of((update) => {
@@ -229,6 +416,22 @@ export function CodeFileEditor({
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
+    view.dispatch({
+      effects: codeIntelComp.current.reconfigure(
+        codeIntel ? codeIntelExtension() : [],
+      ),
+    });
+  }, [
+    codeIntel != null,
+    codeIntel?.enabled,
+    codeIntel?.path,
+    codeIntel?.projectPath,
+    codeIntelExtension,
+  ]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
     const current = view.state.doc.toString();
     if (current === value) {
       setProbe(readProbe(view, value));
@@ -261,6 +464,25 @@ export function CodeFileEditor({
       ]),
     });
   }, [disabled]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    const lineNumber = codeIntel?.focusLine;
+    if (!view || !Number.isInteger(lineNumber) || lineNumber! < 1 || lineNumber! > view.state.doc.lines) {
+      return;
+    }
+    const line = view.state.doc.line(lineNumber!);
+    const column = codeIntel?.focusColumn;
+    const offset =
+      line.from +
+      (Number.isInteger(column) && column! > 0
+        ? Math.min(column! - 1, line.length)
+        : 0);
+    view.dispatch({
+      selection: { anchor: offset },
+      effects: EditorView.scrollIntoView(offset, { y: "center" }),
+    });
+  }, [codeIntel?.focusColumn, codeIntel?.focusLine]);
 
   useEffect(() => {
     const apply = () => {
