@@ -6,6 +6,7 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import * as api from "@/lib/api";
 import type { Locale, MessageKey } from "@/i18n";
+import type { CodeIntelEditorOptions } from "@/components/CodeFileEditor";
 import {
   formatMediaLoadErrorMessage,
   mediaLoadErrorLabelMap,
@@ -158,6 +159,8 @@ export type ResourcePreviewBodyProps = {
   findActive?: number;
   /** Bumped when the pane wants the mounted editor to open its find bar. */
   findRequest?: number;
+  /** Code navigation config supplied by the Files pane (host-owned state). */
+  codeIntel?: CodeIntelEditorOptions;
 };
 
 export function ResourcePreviewBody({
@@ -201,6 +204,7 @@ export function ResourcePreviewBody({
   findQuery = "",
   findActive = -1,
   findRequest = 0,
+  codeIntel,
 }: ResourcePreviewBodyProps): ReactNode {
   // Session / workspace change diff takes over the preview in Changes mode.
   if (sideMode === "changes" && diffView) {
@@ -728,6 +732,7 @@ export function ResourcePreviewBody({
                 ariaLabel={tr("resources.editorAria", { name: preview.name })}
                 findLabels={findBarLabelsFromT(tr)}
                 findRequest={findRequest}
+                codeIntel={codeIntel}
               />
             </Suspense>
           )
