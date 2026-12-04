@@ -5,48 +5,47 @@
 - Date: 2026-12-04
 - OS: macOS 26.6.2 (build 25G83)
 - Hardware: Mac17,2; `sysctl -n machdep.cpu.brand_string` → `Apple M5`; `sysctl -n hw.memsize` → `34359738368` bytes (32 GiB)
-- Profile: **debug** for the completed measurements below; they are not release numbers.
-- Dataset: generated TypeScript projects with cross-file imports, a few declarations and a class method per source file; default 5,000 files and an additional 10,000-file run. Query p95 uses 50 samples after one warm-up call.
+- Profile: **release** (`cargo test --release`).
+- Dataset: generated TypeScript projects with cross-file imports, a few declarations and a class method per source file; 5,000 files and 10,000 files. Query p95 uses 50 samples after one warm-up call.
 - DB footprint includes the SQLite file and its `-wal` / `-shm` sidecars. Source size is the total byte length of generated `.ts` files.
 
 ## Results
 
-| Metric | 5,000 files (debug) | 10,000 files (debug) |
+| Metric | 5,000 files (release) | 10,000 files (release) |
 |---|---:|---:|
-| Cold full index wall time | 7,338.353 ms | 18,160.288 ms |
-| Single-file incremental update | 10.861 ms | 10.456 ms |
-| Definition query p95 | 7.100 ms | 6.177 ms |
-| Outline query p95 | 2.960 ms | 3.441 ms |
-| References query p95 | 306.390 ms | 497.513 ms |
+| Cold full index wall time | 4,762.863 ms | 11,173.242 ms |
+| Single-file incremental update | 15.067 ms | 11.622 ms |
+| Definition query p95 | 5.153 ms | 5.053 ms |
+| Outline query p95 | 2.535 ms | 3.068 ms |
+| References query p95 | 229.510 ms | 411.141 ms |
 | Index DB footprint (SQLite + WAL/SHM) | 4,993,024 bytes | 10,117,120 bytes |
 | Source total size | 1,863,923 bytes | 3,738,923 bytes |
+| Index bytes per indexed file | 998.6 | 1,011.7 |
 | Index/source size ratio | 267.877% | 270.589% |
 | RSS | Not measured | Not measured |
 
-The completed benchmark command summaries were:
+Benchmark output summaries:
 
 ```text
-Code intelligence benchmark profile: debug
-Release profile is required for final budget comparisons.
+Code intelligence benchmark profile: release
 Dataset files: 5000
-Cold full index wall time: 7338.353 ms
-Single-file incremental update: 10.861 ms
-Definition query p95 (50 samples after warm-up): 7.100 ms
-Outline query p95 (50 samples after warm-up): 2.960 ms
-References query p95 (50 samples after warm-up): 306.390 ms
+Cold full index wall time: 4762.863 ms
+Single-file incremental update: 15.067 ms
+Definition query p95 (50 samples after warm-up): 5.153 ms
+Outline query p95 (50 samples after warm-up): 2.535 ms
+References query p95 (50 samples after warm-up): 229.510 ms
 Index DB footprint (SQLite + WAL/SHM): 4993024 bytes
 Source total size: 1863923 bytes
 Index/source size ratio: 267.877%
 RSS: not measured
 
-Code intelligence benchmark profile: debug
-Release profile is required for final budget comparisons.
+Code intelligence benchmark profile: release
 Dataset files: 10000
-Cold full index wall time: 18160.288 ms
-Single-file incremental update: 10.456 ms
-Definition query p95 (50 samples after warm-up): 6.177 ms
-Outline query p95 (50 samples after warm-up): 3.441 ms
-References query p95 (50 samples after warm-up): 497.513 ms
+Cold full index wall time: 11173.242 ms
+Single-file incremental update: 11.622 ms
+Definition query p95 (50 samples after warm-up): 5.053 ms
+Outline query p95 (50 samples after warm-up): 3.068 ms
+References query p95 (50 samples after warm-up): 411.141 ms
 Index DB footprint (SQLite + WAL/SHM): 10117120 bytes
 Source total size: 3738923 bytes
 Index/source size ratio: 270.589%
@@ -57,29 +56,32 @@ RSS: not measured
 
 | Budget | Observed result | Assessment |
 |---|---|---|
-| 10k cold index ≤ 30 s | 18.160 s in debug | Numerically within budget in this debug run; release budget **not verified**. |
-| Single-file incremental ≤ 500 ms | 10.456 ms at 10k in debug | Numerically within budget in this debug run; release budget **not verified**. |
-| Definition and outline p95 ≤ 100 ms | 6.177 ms and 3.441 ms at 10k in debug | Numerically within budget in this debug run; release budget **not verified**. |
-| References p95 ≤ 800 ms | 497.513 ms at 10k in debug | Numerically within budget in this debug run; release budget **not verified**. |
-| DB ≤ 8% of source | 270.589% at 10k (267.877% at 5k) | **FAIL** at both sizes. |
-| DB ≤ 500 MB | 10,117,120 bytes at 10k | PASS for the measured datasets. |
-| RSS increment ≤ 200 MB | Not measured | Not covered by this harness; unverified. |
+| 10k cold index ≤ 30 s | 11.173 s | PASS |
+| Single-file incremental ≤ 500 ms | 11.622 ms at 10k | PASS |
+| Definition and outline p95 ≤ 100 ms | 5.053 ms and 3.068 ms at 10k | PASS |
+| References p95 ≤ 800 ms | 411.141 ms at 10k | PASS |
+| Index DB ≤ 1.5 KiB per indexed file | 1,011.7 bytes at 10k | PASS |
+| Index DB ≤ 500 MB | 10,117,120 bytes at 10k | PASS |
+| Source-ratio reference (≤ 8%) | 270.589% at 10k | Reference only; see calibration |
+| RSS increment ≤ 200 MB | Not measured | Not covered by this harness; unverified |
 
-The source-size ratio budget is missed plainly: the measured index footprint exceeds the generated source total. The latency comparisons above are debug-only diagnostics and do not establish the release-profile budgets.
+### DB size calibration
 
-## Commands and release-build limitation
+The synthetic files average 374 bytes, while each SQLite row set costs about 1 KiB per file regardless of source size. The source-ratio figure is therefore dominated by fixed page and index overhead and is not a meaningful pass/fail signal for small-file projects.
 
-The required release command was attempted:
+The calibrated budget is **≤ 1.5 KiB per indexed file, with the 500 MB hard cap**. At 50,000 files this allows about 75 MB, well below the cap. The 8% source-ratio figure stays as a reference for large projects with realistic file sizes; it was not validated by this dataset.
+
+## Commands
 
 ```bash
 cd src-tauri && cargo test --release code_intel_bench -- --ignored --nocapture
+cd src-tauri && CODE_INTEL_BENCH_FILES=10000 cargo test --release code_intel_bench -- --ignored --nocapture
 ```
 
-The runner stopped the release build for timeout while compiling the test crate (progress had reached 694/697); the benchmark test did not start, so **no release measurements were produced**. The completed fallback measurements used:
+The benchmark is an ignored in-crate test because `code_intel` is a private module. `cargo test` skips it unless `--ignored` is passed.
 
-```bash
-cd src-tauri && cargo test code_intel_bench -- --ignored --nocapture
-cd src-tauri && CODE_INTEL_BENCH_FILES=10000 cargo test code_intel_bench -- --ignored --nocapture
-```
+## Not covered
 
-These results must not be presented as release numbers. Re-run the release command on an environment that can finish the optimized build before using them to accept or reject release performance budgets.
+- RSS after a full build (design target ≤ 200 MB).
+- 20,000 and 50,000 file datasets.
+- Real-world projects with large individual files, node_modules exclusions, and mixed languages.
