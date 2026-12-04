@@ -3,6 +3,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use tree_sitter::Node;
 
+struct PackageRoot {
+    prefix: String,
+    path: PathBuf,
+}
+
 #[derive(Clone, Copy)]
 enum Scope<'a> {
     Module,
@@ -37,11 +42,18 @@ fn visit_scope(
             return;
         }
         "class_definition" => {
+            if matches!(scope, Scope::Function) {
+                if let Some(body) = node.child_by_field_name("body") {
+                    visit_scope(body, source, Scope::Function, symbols, imports);
+                }
+                return;
+            }
             if let Some(name_node) = node.child_by_field_name("name") {
                 if let Ok(name) = name_node.utf8_text(source.as_bytes()) {
                     let container = match scope {
                         Scope::Class(parent) => Some(parent),
-                        Scope::Module | Scope::Function => None,
+                        Scope::Module => None,
+                        Scope::Function => unreachable!(),
                     };
                     push_symbol(node, name_node, name, "class", container, source, symbols);
                     if let Some(body) = node.child_by_field_name("body") {
@@ -87,16 +99,21 @@ fn collect_assignment_symbols(
     source: &str,
     symbols: &mut Vec<SymbolRecord>,
 ) {
-    if target.kind() == "identifier" {
-        if let Ok(name) = target.utf8_text(source.as_bytes()) {
-            push_symbol(declaration, target, name, "var", None, source, symbols);
+    match target.kind() {
+        "identifier" => {
+            if let Ok(name) = target.utf8_text(source.as_bytes()) {
+                push_symbol(declaration, target, name, "var", None, source, symbols);
+            }
         }
-        return;
+        "pattern_list" | "tuple_pattern" | "list_pattern" | "splat_pattern"
+        | "list_splat_pattern" => {
+            let mut cursor = target.walk();
+            target.children(&mut cursor).for_each(|child| {
+                collect_assignment_symbols(declaration, child, source, symbols);
+            });
+        }
+        _ => {}
     }
-    let mut cursor = target.walk();
-    target
-        .children(&mut cursor)
-        .for_each(|child| collect_assignment_symbols(declaration, child, source, symbols));
 }
 
 fn push_symbol(
@@ -198,7 +215,18 @@ fn import_records(node: Node<'_>, source: &str) -> Vec<ImportRecord> {
                     }
                     _ => {}
                 });
-            records.push(import_record(node, specifier, names, source));
+            if names.is_empty() {
+                records.push(import_record(node, specifier, names, source));
+            } else {
+                names.into_iter().for_each(|(local, remote)| {
+                    records.push(import_record(
+                        node,
+                        specifier,
+                        BTreeMap::from([(local, remote)]),
+                        source,
+                    ));
+                });
+            }
         }
         _ => {}
     }
@@ -232,17 +260,49 @@ pub(super) fn resolve_import_path(
     root: &Path,
     from_path: &Path,
     specifier: &str,
+    names: &BTreeMap<String, String>,
 ) -> Option<String> {
     let (relative, module) = relative_module(from_path, specifier)?;
-    let module_parts = module.split('.').filter(|part| !part.is_empty());
-    let roots = if relative {
-        vec![relative_package_root(root, from_path, specifier)?]
+    let module_parts = module
+        .split('.')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>();
+    let package_roots = if relative {
+        vec![PackageRoot {
+            prefix: String::new(),
+            path: relative_package_root(root, from_path, specifier)?,
+        }]
     } else {
         python_package_roots(root)
     };
-    roots
-        .into_iter()
-        .find_map(|package_root| resolve_module(root, &package_root, module_parts.clone()))
+    package_roots.into_iter().find_map(|package_root| {
+        let module_parts = strip_package_prefix(&module_parts, &package_root.prefix)?;
+        let module_base = module_parts
+            .iter()
+            .fold(package_root.path.clone(), |base, part| base.join(part));
+        let submodule = names
+            .values()
+            .find(|remote| remote.as_str() != "*")
+            .and_then(|remote| remote.split('.').next())
+            .and_then(|remote| resolve_module(root, &module_base, &[remote]));
+        submodule.or_else(|| resolve_module(root, &package_root.path, &module_parts))
+    })
+}
+
+fn strip_package_prefix<'a>(parts: &[&'a str], prefix: &str) -> Option<Vec<&'a str>> {
+    let prefix_parts = prefix
+        .split('.')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>();
+    if parts.len() < prefix_parts.len()
+        || !parts
+            .iter()
+            .zip(prefix_parts.iter())
+            .all(|(part, prefix)| part == prefix)
+    {
+        return None;
+    }
+    Some(parts[prefix_parts.len()..].to_vec())
 }
 
 fn relative_module<'a>(from_path: &Path, specifier: &'a str) -> Option<(bool, &'a str)> {
@@ -284,12 +344,7 @@ fn relative_package_root(root: &Path, from_path: &Path, specifier: &str) -> Opti
         .filter(|path| path.starts_with(root))
 }
 
-fn resolve_module<'a>(
-    root: &Path,
-    package_root: &Path,
-    module_parts: impl Iterator<Item = &'a str>,
-) -> Option<String> {
-    let module_parts = module_parts.collect::<Vec<_>>();
+fn resolve_module(root: &Path, package_root: &Path, module_parts: &[&str]) -> Option<String> {
     let mut base = package_root.to_path_buf();
     module_parts.iter().for_each(|part| base.push(part));
     let package_candidates = [base.join("__init__.py"), base.join("__init__.pyi")];
@@ -311,8 +366,11 @@ fn project_file(root: &Path, path: &Path) -> Option<String> {
         .map(|relative| relative.to_string_lossy().replace('\\', "/"))
 }
 
-fn python_package_roots(root: &Path) -> Vec<PathBuf> {
-    let mut roots = vec![root.to_path_buf()];
+fn python_package_roots(root: &Path) -> Vec<PackageRoot> {
+    let mut roots = vec![PackageRoot {
+        prefix: String::new(),
+        path: root.to_path_buf(),
+    }];
     let pyproject = root.join("pyproject.toml");
     if let Ok(contents) = std::fs::read_to_string(pyproject) {
         if let Ok(config) = toml::from_str::<toml::Value>(&contents) {
@@ -321,10 +379,14 @@ fn python_package_roots(root: &Path) -> Vec<PathBuf> {
                 .and_then(|setuptools| setuptools.get("package-dir"))
                 .and_then(toml::Value::as_table)
             {
-                package_dir
-                    .values()
-                    .filter_map(toml::Value::as_str)
-                    .for_each(|path| roots.push(root.join(path)));
+                package_dir.iter().for_each(|(prefix, path)| {
+                    if let Some(path) = path.as_str() {
+                        roots.push(PackageRoot {
+                            prefix: prefix.clone(),
+                            path: root.join(path),
+                        });
+                    }
+                });
             }
             if let Some(where_values) = setuptools
                 .and_then(|setuptools| setuptools.get("packages"))
@@ -335,7 +397,12 @@ fn python_package_roots(root: &Path) -> Vec<PathBuf> {
                 where_values
                     .iter()
                     .filter_map(toml::Value::as_str)
-                    .for_each(|path| roots.push(root.join(path)));
+                    .for_each(|path| {
+                        roots.push(PackageRoot {
+                            prefix: String::new(),
+                            path: root.join(path),
+                        });
+                    });
             }
             if let Some(packages) = config
                 .get("tool")
@@ -346,7 +413,12 @@ fn python_package_roots(root: &Path) -> Vec<PathBuf> {
                 packages
                     .iter()
                     .filter_map(|package| package.get("from").and_then(toml::Value::as_str))
-                    .for_each(|path| roots.push(root.join(path)));
+                    .for_each(|path| {
+                        roots.push(PackageRoot {
+                            prefix: String::new(),
+                            path: root.join(path),
+                        });
+                    });
             }
         }
     }
@@ -354,41 +426,80 @@ fn python_package_roots(root: &Path) -> Vec<PathBuf> {
     if let Ok(contents) = std::fs::read_to_string(setup_cfg) {
         roots.extend(setup_cfg_roots(root, &contents));
     }
-    roots
+    let mut roots = roots
         .into_iter()
-        .filter_map(|path| path.canonicalize().ok())
-        .filter(|path| path.starts_with(root) && path.is_dir())
-        .collect()
+        .filter_map(|root_mapping| {
+            let path = root_mapping.path.canonicalize().ok()?;
+            (path.starts_with(root) && path.is_dir()).then_some(PackageRoot {
+                prefix: root_mapping.prefix,
+                path,
+            })
+        })
+        .collect::<Vec<_>>();
+    roots.sort_by_key(|mapping| std::cmp::Reverse(mapping.prefix.len()));
+    roots
 }
 
-fn setup_cfg_roots(root: &Path, contents: &str) -> Vec<PathBuf> {
+fn setup_cfg_roots(root: &Path, contents: &str) -> Vec<PackageRoot> {
     let mut section = String::new();
     let mut roots = Vec::new();
+    let mut package_dir_continuation = false;
     contents.lines().for_each(|line| {
         let trimmed = line.trim();
         if trimmed.starts_with('[') && trimmed.ends_with(']') {
             section = trimmed[1..trimmed.len() - 1].to_ascii_lowercase();
-        } else if section == "options" && trimmed.to_ascii_lowercase().starts_with("package_dir") {
-            if let Some((_, value)) = trimmed.split_once('=') {
-                parse_config_paths(value)
-                    .into_iter()
-                    .for_each(|path| roots.push(root.join(path)));
+            package_dir_continuation = false;
+        } else if section == "options" {
+            if let Some((key, value)) = trimmed.split_once('=') {
+                if key.trim().eq_ignore_ascii_case("package_dir") {
+                    package_dir_continuation = value.trim().is_empty();
+                    if let Some(mapping) = parse_package_dir_mapping(root, value) {
+                        roots.push(mapping);
+                    }
+                } else if package_dir_continuation
+                    && line.chars().next().is_some_and(char::is_whitespace)
+                {
+                    if let Some(mapping) = parse_package_dir_mapping(root, trimmed) {
+                        roots.push(mapping);
+                    }
+                } else {
+                    package_dir_continuation = false;
+                }
+            } else if package_dir_continuation
+                && line.chars().next().is_some_and(char::is_whitespace)
+            {
+                if let Some(mapping) = parse_package_dir_mapping(root, trimmed) {
+                    roots.push(mapping);
+                }
             }
         } else if section == "options.packages.find"
             && trimmed.to_ascii_lowercase().starts_with("where")
         {
             if let Some((_, value)) = trimmed.split_once('=') {
-                parse_config_paths(value)
-                    .into_iter()
-                    .for_each(|path| roots.push(root.join(path)));
+                parse_config_paths(value).into_iter().for_each(|path| {
+                    roots.push(PackageRoot {
+                        prefix: String::new(),
+                        path: root.join(path),
+                    });
+                });
             }
-        } else if trimmed.starts_with('=') && section == "options" {
-            parse_config_paths(trimmed.trim_start_matches('='))
-                .into_iter()
-                .for_each(|path| roots.push(root.join(path)));
         }
     });
     roots
+}
+
+fn parse_package_dir_mapping(root: &Path, value: &str) -> Option<PackageRoot> {
+    let value = value.trim();
+    let (prefix, path) = value
+        .split_once('=')
+        .map(|(prefix, path)| (prefix.trim(), path.trim()))
+        .unwrap_or(("", value));
+    let prefix = prefix.trim_matches(['"', '\'']).to_owned();
+    let path = path.trim_matches(['"', '\'']);
+    (!path.is_empty()).then(|| PackageRoot {
+        prefix,
+        path: root.join(path),
+    })
 }
 
 fn parse_config_paths(value: &str) -> Vec<String> {

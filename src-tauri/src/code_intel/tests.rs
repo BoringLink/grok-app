@@ -215,21 +215,21 @@ fn python_pack_indexes_symbols_imports_and_project_package_roots() {
         .any(|symbol| { symbol.name == "_private_value" && !symbol.exported }));
 
     let consumer = parse_project_file(&project, "src/demo/consumer.py");
-    assert_eq!(consumer.imports.len(), 5);
+    assert_eq!(consumer.imports.len(), 6);
     let relative = consumer
         .imports
         .iter()
-        .find(|import| import.specifier == ".api")
+        .find(|import| import.specifier == ".api" && import.names.contains_key("say_hello"))
         .unwrap();
     assert_eq!(relative.resolved_path.as_deref(), Some("src/demo/api.py"));
     assert_eq!(
         relative.names.get("say_hello").map(String::as_str),
         Some("greet")
     );
-    assert_eq!(
-        relative.names.get("Runner").map(String::as_str),
-        Some("Runner")
-    );
+    assert!(consumer.imports.iter().any(|import| {
+        import.specifier == ".api"
+            && import.names.get("Runner").map(String::as_str) == Some("Runner")
+    }));
     let absolute_binding = consumer
         .imports
         .iter()
@@ -269,6 +269,43 @@ fn python_pack_indexes_symbols_imports_and_project_package_roots() {
         project.root().join("src/demo/api.py").to_string_lossy()
     );
     assert_eq!(definition.locations[0].line, 5);
+
+    let mapped_import = parse_project_file(&project, "mapped_consumer.py")
+        .imports
+        .remove(0);
+    assert_eq!(
+        mapped_import.resolved_path.as_deref(),
+        Some("lib/acme/widget.py")
+    );
+    let submodule = parse_project_file(&project, "src/demo/submodule_consumer.py");
+    assert_eq!(submodule.imports.len(), 2);
+    assert!(submodule
+        .imports
+        .iter()
+        .all(|import| { import.resolved_path.as_deref() == Some("src/demo/helper.py") }));
+    [4, 5].into_iter().for_each(|line| {
+        let definition = resolve::definition(
+            project.root(),
+            "src/demo/submodule_consumer.py".into(),
+            line,
+            18,
+            None,
+        )
+        .unwrap();
+        assert_eq!(definition.locations.len(), 1);
+        assert_eq!(
+            definition.locations[0].path,
+            project.root().join("src/demo/helper.py").to_string_lossy()
+        );
+    });
+    let mapped_definition =
+        resolve::definition(project.root(), "mapped_consumer.py".into(), 3, 16, None).unwrap();
+    assert_eq!(mapped_definition.locations.len(), 1);
+    assert_eq!(
+        mapped_definition.locations[0].path,
+        project.root().join("lib/acme/widget.py").to_string_lossy()
+    );
+
     let dependencies =
         resolve::dependency_tree(project.root(), "src/demo/consumer.py".into(), 1, "imports")
             .unwrap();
@@ -298,7 +335,7 @@ fn python_pack_indexes_symbols_imports_and_project_package_roots() {
 #[test]
 fn python_setup_cfg_declares_additional_package_roots() {
     let project = Project::new();
-    project.write("setup.cfg", "[options.packages.find]\nwhere = src\n");
+    project.write("setup.cfg", "[options]\npackage_dir =\n    =src\n");
     project.write("src/sample_pkg/api.py", "def exported() -> None: pass\n");
     project.write("consumer.py", "import sample_pkg.api\n");
     let consumer = parse_project_file(&project, "consumer.py");
@@ -306,6 +343,37 @@ fn python_setup_cfg_declares_additional_package_roots() {
         consumer.imports[0].resolved_path.as_deref(),
         Some("src/sample_pkg/api.py")
     );
+}
+
+#[test]
+fn python_symbols_exclude_local_classes_and_non_binding_assignment_targets() {
+    let project = Project::new();
+    let source = "object.field = 1\nitems[index] = 2\nfirst, (second, *rest) = (1, (2, 3))\ndef outer():\n    class Local:\n        def method(self):\n            pass\nclass Container:\n    class Nested:\n        def run(self):\n            pass\n";
+    let parsed = languages::parse_file(
+        project.root(),
+        "symbols.py".into(),
+        LanguageKind::Python,
+        source,
+        source.len(),
+        1,
+        "hash".into(),
+    )
+    .unwrap();
+    ["first", "second", "rest"].into_iter().for_each(|name| {
+        assert!(parsed.symbols.iter().any(|symbol| symbol.name == name));
+    });
+    ["object", "field", "items", "index", "Local", "method"]
+        .into_iter()
+        .for_each(|name| {
+            assert!(!parsed.symbols.iter().any(|symbol| symbol.name == name));
+        });
+    assert!(parsed.symbols.iter().any(|symbol| {
+        symbol.name == "Nested" && symbol.container.as_deref() == Some("Container")
+    }));
+    assert!(parsed
+        .symbols
+        .iter()
+        .any(|symbol| { symbol.name == "run" && symbol.container.as_deref() == Some("Nested") }));
 }
 
 #[test]
@@ -331,7 +399,7 @@ fn rust_pack_indexes_items_and_resolves_module_use_and_definition_edges() {
     assert!(api
         .symbols
         .iter()
-        .any(|symbol| symbol.name == "crate_only" && !symbol.exported));
+        .any(|symbol| symbol.name == "crate_only" && symbol.exported));
 
     let library = parse_project_file(&project, "src/lib.rs");
     assert!(library
@@ -377,6 +445,10 @@ fn rust_pack_indexes_items_and_resolves_module_use_and_definition_edges() {
             && import.resolved_path.as_deref() == Some("src/nested/child.rs")
     }));
 
+    project.write(
+        "src/consumer.rs",
+        "use crate::api::crate_only;\nfn call() { crate_only(); }\n",
+    );
     project.index();
     let definition = resolve::definition(project.root(), "src/lib.rs".into(), 17, 8, None).unwrap();
     assert_eq!(definition.locations.len(), 1);
@@ -385,6 +457,14 @@ fn rust_pack_indexes_items_and_resolves_module_use_and_definition_edges() {
         project.root().join("src/api.rs").to_string_lossy()
     );
     assert_eq!(definition.locations[0].line, 5);
+    let restricted_visibility =
+        resolve::definition(project.root(), "src/consumer.rs".into(), 2, 14, None).unwrap();
+    assert_eq!(restricted_visibility.locations.len(), 1);
+    assert_eq!(
+        restricted_visibility.locations[0].path,
+        project.root().join("src/api.rs").to_string_lossy()
+    );
+    assert_eq!(restricted_visibility.locations[0].line, 4);
     let dependencies =
         resolve::dependency_tree(project.root(), "src/lib.rs".into(), 1, "imports").unwrap();
     assert!(dependencies.edges.iter().any(|edge| edge.resolved));
@@ -467,6 +547,54 @@ fn go_pack_indexes_grouped_declarations_and_resolves_package_imports() {
         .unwrap()
         .languages
         .contains(&"go".to_owned()));
+}
+
+#[test]
+fn go_definition_prefers_symbols_in_the_current_package() {
+    let project = Project::from_fixture("go");
+    project.index();
+    let source = std::fs::read_to_string(project.root().join("pkg/consumer.go")).unwrap();
+    let line = source.lines().nth(3).unwrap();
+    let column = line.rfind("samePackage").unwrap() as u32 + 1;
+    let definition =
+        resolve::definition(project.root(), "pkg/consumer.go".into(), 4, column, None).unwrap();
+    assert_eq!(definition.locations.len(), 1);
+    assert_eq!(
+        definition.locations[0].path,
+        project.root().join("pkg/helpers.go").to_string_lossy()
+    );
+    assert!(matches!(definition.confidence, super::Confidence::Exact));
+}
+
+#[test]
+fn identifier_lookup_maps_utf16_columns_after_non_bmp_characters() {
+    let source = "const PREFIX: &str = \"🧭\"; fn needle() {}";
+    let identifier_start = source.find("needle").unwrap();
+    let column = source[..identifier_start].encode_utf16().count() as u32 + 1;
+    let identifier = languages::identifier_at(Path::new("sample.rs"), source, 1, column)
+        .unwrap()
+        .unwrap();
+    assert_eq!(identifier.name, "needle");
+    assert_eq!(identifier.column, column);
+}
+
+#[cfg(unix)]
+#[test]
+fn indexer_rejects_symlink_targets_outside_the_project() {
+    use std::os::unix::fs::symlink;
+
+    let project = Project::new();
+    let outside =
+        std::env::temp_dir().join(format!("grok-code-intel-outside-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&outside).unwrap();
+    let outside_file = outside.join("external.py");
+    std::fs::write(&outside_file, "external = True\n").unwrap();
+    symlink(&outside_file, project.root().join("linked.py")).unwrap();
+
+    project.index();
+    assert!(store::file(project.root(), "linked.py").unwrap().is_none());
+
+    std::fs::remove_dir_all(outside).unwrap();
 }
 
 #[test]

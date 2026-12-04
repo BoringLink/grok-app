@@ -146,9 +146,12 @@ pub(super) fn parse_file(
             | LanguageKind::Tsx
             | LanguageKind::JavaScript
             | LanguageKind::Jsx => resolve_import_path(root, Path::new(&path), &import.specifier),
-            LanguageKind::Python => {
-                python::resolve_import_path(root, Path::new(&path), &import.specifier)
-            }
+            LanguageKind::Python => python::resolve_import_path(
+                root,
+                Path::new(&path),
+                &import.specifier,
+                &import.names,
+            ),
             LanguageKind::Rust => {
                 rust::resolve_import_path(root, Path::new(&path), &import.specifier, &import.kind)
             }
@@ -413,13 +416,25 @@ pub(super) fn identifier_at(
         .map_err(|_| "unable to read identifier")?
         .to_owned();
     let (start_line, start_column) = source_position(source, node.start_byte());
-    let qualifier = (kind == LanguageKind::Go && node.kind() == "field_identifier")
-        .then(|| node.parent())
-        .flatten()
-        .filter(|parent| parent.kind() == "selector_expression")
-        .and_then(|parent| parent.child_by_field_name("operand"))
+    let qualifier_node = match (kind, node.kind()) {
+        (LanguageKind::Go, "field_identifier") => node
+            .parent()
+            .filter(|parent| parent.kind() == "selector_expression")
+            .and_then(|parent| parent.child_by_field_name("operand")),
+        (LanguageKind::Python, "identifier") => node
+            .parent()
+            .filter(|parent| parent.kind() == "attribute")
+            .filter(|parent| {
+                parent
+                    .child_by_field_name("attribute")
+                    .is_some_and(|attribute| attribute.start_byte() == node.start_byte())
+            })
+            .and_then(|parent| parent.child_by_field_name("object")),
+        _ => None,
+    };
+    let qualifier = qualifier_node
         .and_then(|operand| operand.utf8_text(source.as_bytes()).ok())
-        .map(str::to_owned);
+        .map(|operand| operand.split('.').next().unwrap_or(operand).to_owned());
     Ok(Some(IdentifierAt {
         name,
         qualifier,

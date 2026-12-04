@@ -162,8 +162,30 @@ pub(super) fn definition(
     }
 
     let candidates = store::symbols_named(root, &identifier.name)?;
+    let package_candidates = (languages::language_for_path(Path::new(&relative))
+        == Some(LanguageKind::Go))
+    .then(|| {
+        let directory = Path::new(&relative).parent();
+        candidates
+            .iter()
+            .filter(|symbol| {
+                Path::new(&symbol.path).parent() == directory
+                    && Path::new(&symbol.path)
+                        .extension()
+                        .is_some_and(|extension| extension == "go")
+            })
+            .cloned()
+            .collect::<Vec<_>>()
+    })
+    .filter(|matches| !matches.is_empty());
+    let same_package = package_candidates.is_some();
+    let candidates = package_candidates.unwrap_or(candidates);
     let confidence = if candidates.len() == 1 {
-        Confidence::NameMatch
+        if same_package {
+            Confidence::Exact
+        } else {
+            Confidence::NameMatch
+        }
     } else if candidates.len() > 1 {
         Confidence::Ambiguous
     } else {

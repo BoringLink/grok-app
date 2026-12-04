@@ -100,6 +100,7 @@ fn visit_node(
                     .and_then(|visibility| text(visibility, source));
                 let (line, column) = super::source_position(source, node.start_byte());
                 let (end_line, end_column) = super::source_position(source, node.end_byte());
+                // 索引按 crate 可见性处理，不细分 pub 的作用域限制。
                 symbols.push(SymbolRecord {
                     name: name.to_owned(),
                     kind: kind.to_owned(),
@@ -108,7 +109,7 @@ fn visit_node(
                     column,
                     end_line,
                     end_column,
-                    exported: visibility == Some("pub"),
+                    exported: visibility.is_some_and(|value| value.starts_with("pub")),
                 });
                 if node.kind() == "trait_item" {
                     if let Some(body) = node.child_by_field_name("body") {
