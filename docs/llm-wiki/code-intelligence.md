@@ -26,6 +26,8 @@ LSP 宿主命令为 `lsp_status`、`lsp_start`、`lsp_stop`、`lsp_send`；`lsp_
 
 索引状态、显式重建及其他查询通过 `src/lib/codeIntel/*` 的 API 封装访问；新增宿主命令时同步维护前端类型与测试。索引进度事件为 `code-intel://index-progress`，负载包含 `projectPath`、`phase`、`scannedFiles`、`indexedFiles`、`totalEstimate`、`cancelled`。
 
+路径口径：宿主返回的绝对路径已 canonicalize（macOS 上 `/var`、`/tmp` 会变成 `/private/var`、`/private/tmp`），而项目记录可能保留符号链接拼写。前端一律先转换为项目相对路径再比较，`src/lib/codeIntel/paths.ts` 与依赖树同时接受两种拼写；否则符号链接项目会丢失跳转、依赖面板与编辑器绑定。
+
 ## SQLite 数据表
 
 数据库位于 `<app_data>/code-intel/<project-hash>.sqlite`，启用 WAL；路径键使用项目相对 POSIX 路径。

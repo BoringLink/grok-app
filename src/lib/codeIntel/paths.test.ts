@@ -23,6 +23,25 @@ describe("toProjectRelative", () => {
     expect(toProjectRelative(null, "/repo/main.ts")).toBeNull();
     expect(toProjectRelative(null, "src/main.ts")).toBe("src/main.ts");
   });
+
+  it("matches canonical /private spellings of symlinked roots", () => {
+    // macOS: /var → /private/var, the host canonicalizes read results.
+    expect(
+      toProjectRelative("/var/folders/t/repo", "/private/var/folders/t/repo/src/main.ts"),
+    ).toBe("src/main.ts");
+    expect(
+      toProjectRelative("/private/var/folders/t/repo", "/var/folders/t/repo/src/main.ts"),
+    ).toBe("src/main.ts");
+    expect(toProjectRelative("/tmp/repo", "/private/tmp/repo/a.ts")).toBe("a.ts");
+    expect(toProjectRelative("/tmp/repo", "/tmp/repo/a.ts")).toBe("a.ts");
+  });
+
+  it("still rejects unrelated roots that only share a symlink prefix", () => {
+    expect(
+      toProjectRelative("/var/folders/t/repo", "/private/var/folders/u/repo/a.ts"),
+    ).toBeNull();
+    expect(toProjectRelative("/private/repo", "/tmp/repo/a.ts")).toBeNull();
+  });
 });
 
 describe("toAbsolutePath", () => {

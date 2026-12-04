@@ -3,7 +3,7 @@ import { IconClose, IconGitBranch, IconSearch } from "@/components/icons";
 import { Tip } from "@/components/ui/tooltip";
 import type { MessageKey } from "@/i18n";
 import * as codeIntelApi from "@/lib/codeIntel/api";
-import { toAbsolutePath } from "@/lib/codeIntel/paths";
+import { toProjectRelative } from "@/lib/codeIntel/paths";
 import type {
   CodeIntelLocation,
   DependencyDirection,
@@ -71,14 +71,32 @@ function isUnsupportedError(error: unknown): boolean {
   return /unsupported|unknown language|language not/i.test(String(error ?? ""));
 }
 
-function dependencyCount(tree: DependencyTree | null, root: string): number | null {
+/**
+ * Host dependency edges carry absolute paths in the host's canonical spelling,
+ * while the project root may keep a symlinked spelling (macOS `/var` vs
+ * `/private/var`). Compare project-relative keys instead of absolute strings.
+ */
+type PathKey = (path: string | null | undefined) => string;
+
+function projectPathKey(projectPath: string): PathKey {
+  return (path) => {
+    if (!path) return "";
+    const relative = toProjectRelative(projectPath, path);
+    return normalizePath(relative ?? path);
+  };
+}
+
+function dependencyCount(
+  tree: DependencyTree | null,
+  root: string,
+  key: PathKey,
+): number | null {
   if (!tree) return null;
-  const normalizedRoot = normalizePath(root);
   const imports = tree.edges.filter(
-    (edge) => normalizePath(edge.fromPath) === normalizedRoot,
+    (edge) => key(edge.fromPath) === root,
   ).length;
   const importedBy = tree.edges.filter(
-    (edge) => normalizePath(edge.toPath ?? "") === normalizedRoot,
+    (edge) => key(edge.toPath) === root,
   ).length;
   return imports || importedBy;
 }
@@ -87,23 +105,21 @@ function adjacentEdges(
   path: string,
   edges: readonly DependencyEdge[],
   direction: DependencyDirection,
+  key: PathKey,
 ): TraversedEdge[] {
   const normalizedPath = normalizePath(path);
   const outgoing =
     direction === "both" || direction === "imports"
       ? edges
           .filter(
-            (edge) =>
-              normalizePath(edge.fromPath) === normalizedPath && edge.toPath,
+            (edge) => key(edge.fromPath) === normalizedPath && edge.toPath,
           )
           .map((edge) => ({ edge, targetPath: edge.toPath }))
       : [];
   const incoming =
     direction === "both" || direction === "importedBy"
       ? edges
-          .filter(
-            (edge) => normalizePath(edge.toPath ?? "") === normalizedPath,
-          )
+          .filter((edge) => key(edge.toPath) === normalizedPath)
           .map((edge) => ({ edge, targetPath: edge.fromPath }))
       : [];
   return [...outgoing, ...incoming];
@@ -114,6 +130,7 @@ function dependencyLayers(
   tree: DependencyTree,
   depth: number,
   direction: DependencyDirection,
+  key: PathKey,
 ): DependencyLayer[] {
   const visited = new Set([normalizePath(root)]);
   let frontier = [root];
@@ -121,9 +138,9 @@ function dependencyLayers(
 
   for (let layerDepth = 1; layerDepth <= depth; layerDepth += 1) {
     const candidates = frontier.flatMap((path) =>
-      adjacentEdges(path, tree.edges, direction).filter(
+      adjacentEdges(path, tree.edges, direction, key).filter(
         ({ targetPath }) =>
-          targetPath != null && !visited.has(normalizePath(targetPath)),
+          targetPath != null && !visited.has(key(targetPath)),
       ),
     );
     const nextPaths = [
@@ -131,7 +148,7 @@ function dependencyLayers(
         candidates
           .map(({ targetPath }) => targetPath)
           .filter((targetPath): targetPath is string => targetPath != null)
-          .map(normalizePath),
+          .map(key),
       ),
     ];
     nextPaths.forEach((path) => visited.add(path));
@@ -143,23 +160,28 @@ function dependencyLayers(
 }
 
 function relativeDisplayPath(projectPath: string, path: string): string {
-  const root = normalizePath(projectPath);
-  const candidate = normalizePath(path);
-  return root && candidate.startsWith(`${root}/`)
-    ? candidate.slice(root.length + 1)
-    : path;
+  const relative = toProjectRelative(projectPath, path);
+  return relative ? relative : normalizePath(path);
 }
 
-function targetForEdge(edge: DependencyEdge, currentPath: string): string | null {
-  if (normalizePath(edge.fromPath) === normalizePath(currentPath)) {
+function targetForEdge(
+  edge: DependencyEdge,
+  currentPathKey: string,
+  key: PathKey,
+): string | null {
+  if (key(edge.fromPath) === normalizePath(currentPathKey)) {
     return edge.toPath;
   }
   return edge.fromPath;
 }
 
-function locationForEdge(edge: DependencyEdge, targetPath: string): CodeIntelLocation {
+function locationForEdge(
+  edge: DependencyEdge,
+  targetPath: string,
+  key: PathKey,
+): CodeIntelLocation {
   const opensResolvedTarget =
-    edge.toPath != null && normalizePath(edge.toPath) === normalizePath(targetPath);
+    edge.toPath != null && key(edge.toPath) === key(targetPath);
   return {
     path: targetPath,
     line: opensResolvedTarget ? 1 : edge.line,
@@ -174,7 +196,11 @@ export function FileDependencyTree({
   onOpenLocation,
   onSearchInProject,
 }: FileDependencyTreeProps) {
-  const rootPath = toAbsolutePath(projectPath, path);
+  const key = useMemo(() => projectPathKey(projectPath), [projectPath]);
+  const rootKey = useMemo(
+    () => key(toProjectRelative(projectPath, path) ?? path),
+    [key, path, projectPath],
+  );
   const identity = `${projectPath}\u0000${path}`;
   const requestSequence = useRef(0);
   const statusSequence = useRef(0);
@@ -323,19 +349,17 @@ export function FileDependencyTree({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open]);
 
-  const count = useMemo(() => dependencyCount(tree, rootPath), [rootPath, tree]);
+  const count = useMemo(
+    () => dependencyCount(tree, rootKey, key),
+    [key, rootKey, tree],
+  );
   const rootImports = useMemo(
-    () =>
-      tree?.edges.filter(
-        (edge) => normalizePath(edge.fromPath) === normalizePath(rootPath),
-      ) ?? [],
-    [rootPath, tree],
+    () => tree?.edges.filter((edge) => key(edge.fromPath) === rootKey) ?? [],
+    [key, rootKey, tree],
   );
   const importedBy = useMemo(() => {
     const matches =
-      tree?.edges.filter(
-        (edge) => normalizePath(edge.toPath ?? "") === normalizePath(rootPath),
-      ) ?? [];
+      tree?.edges.filter((edge) => key(edge.toPath) === rootKey) ?? [];
     const grouped = new Map<string, DependencyEdge[]>();
     matches.forEach((edge) => {
       const current = grouped.get(edge.fromPath) ?? [];
@@ -345,23 +369,23 @@ export function FileDependencyTree({
     return [...grouped.entries()].sort(([left], [right]) =>
       left.localeCompare(right),
     );
-  }, [rootPath, tree]);
+  }, [key, rootKey, tree]);
   const layers = useMemo(
     () =>
       tree
-        ? dependencyLayers(rootPath, tree, depth, direction).filter(
+        ? dependencyLayers(rootKey, tree, depth, direction, key).filter(
             (layer) => layer.depth > 1 && layer.edges.length > 0,
           )
         : [],
-    [depth, direction, rootPath, tree],
+    [depth, direction, key, rootKey, tree],
   );
   const showImports = direction !== "importedBy";
   const showImportedBy = direction !== "imports";
   const unresolved = rootImports.filter((edge) => !edge.resolved);
   const openEdgeLocation = (edge: DependencyEdge) => {
-    const targetPath = targetForEdge(edge, rootPath);
+    const targetPath = targetForEdge(edge, rootKey, key);
     if (!targetPath) return;
-    onOpenLocation(locationForEdge(edge, targetPath));
+    onOpenLocation(locationForEdge(edge, targetPath, key));
   };
 
   const directionLabel = (value: DependencyDirection): MessageKey => {
@@ -610,7 +634,9 @@ export function FileDependencyTree({
                                   className="rp-dependency-row__open"
                                   title={targetPath}
                                   onClick={() =>
-                                    onOpenLocation(locationForEdge(edge, targetPath))
+                                    onOpenLocation(
+                                      locationForEdge(edge, targetPath, key),
+                                    )
                                   }
                                 >
                                   <span className="rp-dependency-row__path">

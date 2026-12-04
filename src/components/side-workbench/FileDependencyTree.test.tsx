@@ -223,6 +223,48 @@ describe("FileDependencyTree", () => {
     });
   });
 
+  it("matches host edges that use the canonical spelling of a symlinked root", async () => {
+    // macOS: the host canonicalizes /var → /private/var before returning edges.
+    apiMocks.codeIntelDependencyTree.mockImplementation(async () => ({
+      root: "/private/var/folders/t/repo/src/main.ts",
+      nodes: [],
+      edges: [
+        {
+          fromPath: "/private/var/folders/t/repo/src/main.ts",
+          toPath: "/private/var/folders/t/repo/src/shared.ts",
+          specifier: "./shared",
+          kind: "static" as const,
+          line: 1,
+          resolved: true,
+        },
+        {
+          fromPath: "/private/var/folders/t/repo/src/consumer.ts",
+          toPath: "/private/var/folders/t/repo/src/main.ts",
+          specifier: "./main",
+          kind: "static" as const,
+          line: 2,
+          resolved: true,
+        },
+      ],
+      truncated: false,
+    }));
+    const { onOpenLocation } = renderTree({
+      projectPath: "/var/folders/t/repo",
+      path: "src/main.ts",
+    });
+    await openDrawer();
+
+    expect(screen.getByText("./shared")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /src\/shared\.ts/ })).toBeInTheDocument();
+    expect(screen.getByText("1 imports")).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("files-dependency-imported-by"));
+    expect(onOpenLocation).toHaveBeenCalledWith({
+      path: "/private/var/folders/t/repo/src/consumer.ts",
+      line: 2,
+      column: 1,
+    });
+  });
+
   it("shows unresolved imports and delegates project search for the specifier", async () => {
     const { onSearchInProject } = renderTree();
     await openDrawer();

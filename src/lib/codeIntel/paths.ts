@@ -14,6 +14,18 @@ function isAbsolutePath(value: string): boolean {
   return value.startsWith("/") || /^[A-Za-z]:\//.test(value);
 }
 
+/**
+ * macOS keeps `/var`, `/tmp` and `/etc` as symlinks of `/private/*`. The host
+ * canonicalizes absolute paths before returning them, while a project root can
+ * keep the symlinked spelling, so a plain prefix check misses every file.
+ * Compare both spellings before treating the path as outside the project.
+ */
+function rootSpellings(root: string): string[] {
+  if (!root.startsWith("/") || root === "/private") return [root];
+  if (root.startsWith("/private/")) return [root, root.slice("/private".length)];
+  return [root, `/private${root}`];
+}
+
 export function toProjectRelative(
   projectPath: string | null | undefined,
   absolutePath: string,
@@ -22,9 +34,12 @@ export function toProjectRelative(
   const abs = normalizePath(absolutePath);
   if (!abs) return null;
   if (!root) return isAbsolutePath(abs) ? null : abs;
-  if (abs === root) return "";
-  if (abs.startsWith(`${root}/`)) return abs.slice(root.length + 1);
-  return isAbsolutePath(abs) ? null : abs;
+  if (!isAbsolutePath(abs)) return abs;
+  for (const candidate of rootSpellings(root)) {
+    if (abs === candidate) return "";
+    if (abs.startsWith(`${candidate}/`)) return abs.slice(candidate.length + 1);
+  }
+  return null;
 }
 
 export function toAbsolutePath(
