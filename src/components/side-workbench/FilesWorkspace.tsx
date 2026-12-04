@@ -49,6 +49,10 @@ import { matchGlobalShortcut } from "@/lib/shortcuts";
 import { useFindSession } from "@/hooks/useFindSession";
 import { useCodeIntelNavigation } from "@/hooks/useCodeIntelNavigation";
 import { DefinitionPicker } from "@/components/code-intel/DefinitionPicker";
+import {
+  FileDependencyTree,
+  isCodeIntelDependencyPathSupported,
+} from "./FileDependencyTree";
 import { toAbsolutePath, toProjectRelative } from "@/lib/codeIntel/paths";
 import type {
   CodeIntelConfidence,
@@ -135,7 +139,8 @@ export function FilesWorkspace({
   const [loadingTree, setLoadingTree] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  /** Host-wide file name search (project root). Empty → tree filter fallback. */
+  const [searchMode, setSearchMode] = useState<"files" | "content">("files");
+  /** Host-wide path/name search plus unresolved-specifier content search. */
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [projectHits, setProjectHits] = useState<api.FileIndexHit[]>([]);
   const [searchingProject, setSearchingProject] = useState(false);
@@ -539,6 +544,7 @@ export function FilesWorkspace({
     void refresh();
     setExpanded(loadTreeExpanded(projectPath || ""));
     setQuery("");
+    setSearchMode("files");
     setDebouncedQuery("");
     setProjectHits([]);
     resetFind();
@@ -572,13 +578,32 @@ export function FilesWorkspace({
     let cancelled = false;
     setSearchingProject(true);
     setSearchFailed(false);
-    void api
-      .projectFileIndexSearch({
-        projectPath: projectPath || "",
-        query: debouncedQuery,
-        limit: clampCodebaseSearchLimit(100),
-      })
-      .then((res) => {
+    void (async () => {
+      try {
+        const res =
+          searchMode === "content"
+            ? await api.projectCodebaseSearch({
+                projectPath: projectPath || "",
+                query: debouncedQuery,
+                mode: "content",
+                limit: clampCodebaseSearchLimit(100),
+              }).then((result) => ({
+                hits: (result.hits || []).map((hit) => ({
+                  path: hit.path,
+                  name: hit.name,
+                  relativePath: hit.relativePath,
+                  size: hit.size,
+                  mtimeMs: hit.mtimeMs,
+                })),
+                truncated: result.truncated,
+                indexTruncated: false,
+                softFail: result.softFail,
+              }))
+            : await api.projectFileIndexSearch({
+                projectPath: projectPath || "",
+                query: debouncedQuery,
+                limit: clampCodebaseSearchLimit(100),
+              });
         if (cancelled) return;
         setProjectHits(res.hits || []);
         setSearchTruncated(!!res.truncated);
@@ -586,22 +611,21 @@ export function FilesWorkspace({
         // Untrusted / missing roots surface as softFail — do not report them
         // as an empty result.
         setSearchFailed(!!res.softFail);
-      })
-      .catch((e) => {
+      } catch (e) {
         if (cancelled) return;
         console.error("[files] project file search failed", e);
         setProjectHits([]);
         setSearchTruncated(false);
         setSearchIndexTruncated(false);
         setSearchFailed(true);
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setSearchingProject(false);
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };
-  }, [debouncedQuery, hostSearchEnabled, projectPath]);
+  }, [debouncedQuery, hostSearchEnabled, projectPath, searchMode]);
 
   // Persist expand map when it changes (per project).
   useEffect(() => {
@@ -840,6 +864,47 @@ export function FilesWorkspace({
   const selectedTreeKey =
     activeTab?.relativePath || activeTab?.absolutePath || null;
 
+  const dependencyPath = useMemo(() => {
+    if (
+      sshAlias ||
+      !previewTab ||
+      previewTab.tabKind !== "file" ||
+      previewTab.loading ||
+      !previewTab.absolutePath ||
+      !api.isTauri()
+    ) {
+      return null;
+    }
+    const relativePath = toProjectRelative(projectPath, previewTab.absolutePath);
+    return relativePath && isCodeIntelDependencyPathSupported(relativePath)
+      ? relativePath
+      : null;
+  }, [previewTab, projectPath, sshAlias]);
+
+  const openDependencyLocation = useCallback(
+    (location: CodeIntelLocation) => {
+      if (!activeTab?.absolutePath) return;
+      codeIntelNavRef.current.push(toNavLocation(location), {
+        path: activeTab.absolutePath,
+        line: activeTab.focusLine ?? activeLine ?? 1,
+        column: activeTab.focusColumn ?? activeColumn ?? 1,
+      });
+    },
+    [activeColumn, activeLine, activeTab?.absolutePath, activeTab?.focusColumn, activeTab?.focusLine, toNavLocation],
+  );
+
+  const searchInProject = useCallback(
+    (specifier: string) => {
+      const search = specifier.trim();
+      if (!search) return;
+      setSearchMode("content");
+      setQuery(search);
+      setDebouncedQuery(search);
+      onTreeVisibleChange(true);
+    },
+    [onTreeVisibleChange],
+  );
+
   // Tree resize — persist final width via functional update (no stale width).
   useEffect(() => {
     if (!resizingTree) return;
@@ -940,6 +1005,18 @@ export function FilesWorkspace({
         canGoForward={codeIntelNav.canGoForward}
         onGoBack={codeIntelNav.back}
         onGoForward={codeIntelNav.forward}
+        dependencyControl={
+          dependencyPath ? (
+            <FileDependencyTree
+              key={`${projectPath}:${dependencyPath}`}
+              tr={tr}
+              projectPath={projectPath}
+              path={dependencyPath}
+              onOpenLocation={openDependencyLocation}
+              onSearchInProject={searchInProject}
+            />
+          ) : null
+        }
       />
 
       {error ? (
@@ -1056,7 +1133,10 @@ export function FilesWorkspace({
             tr={tr}
             width={treeWidth}
             query={query}
-            onQueryChange={setQuery}
+            onQueryChange={(value) => {
+              setSearchMode("files");
+              setQuery(value);
+            }}
             hostSearchEnabled={hostSearchEnabled}
             showProjectHits={showProjectHits}
             projectSearchPending={projectSearchPending}

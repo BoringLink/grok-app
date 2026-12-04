@@ -3,6 +3,7 @@
  * reload / tree-toggle / open-location actions.
  */
 
+import type { ReactNode } from "react";
 import type { MessageKey } from "@/i18n";
 import { OpenLocationButton } from "@/components/OpenLocationButton";
 import { ResourceEditorActions } from "@/components/resource-viewer/ResourceEditorActions";
@@ -37,6 +38,7 @@ export type FilesToolbarProps = {
   onOpenError: (message: string) => void;
   canGoBack?: boolean;
   canGoForward?: boolean;
+  dependencyControl?: ReactNode;
   onGoBack?: () => void;
   onGoForward?: () => void;
 };
@@ -63,6 +65,7 @@ export function FilesToolbar({
   onOpenError,
   canGoBack = false,
   canGoForward = false,
+  dependencyControl,
   onGoBack,
   onGoForward,
 }: FilesToolbarProps) {
@@ -127,6 +130,7 @@ export function FilesToolbar({
         </div>
       )}
       <div className="rp-files-toolbar__actions">
+        {dependencyControl}
         {onGoBack ? (
           <Tip label={tr("codeIntel.navBack")}>
             <button

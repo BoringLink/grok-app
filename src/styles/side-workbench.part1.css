@@ -333,6 +333,7 @@ html:not([data-wallpaper="1"])
 /* Files workspace fills the host and shares the aside plate. */
 .sw__files-host,
 .sw-files {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -608,6 +609,245 @@ html:not([data-wallpaper="1"])
   gap: 4px;
   flex-shrink: 0;
   margin-left: auto;
+}
+
+.rp-dependency-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.rp-dependency-trigger__count {
+  min-width: 12px;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.rp-dependency-overlay {
+  position: absolute;
+  z-index: 30;
+  inset: 36px 0 0;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.rp-dependency-overlay__scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: rgba(0, 0, 0, 0.22);
+  cursor: default;
+}
+
+.rp-dependency-drawer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 0 0 min(320px, 100%);
+  flex-direction: column;
+  width: min(320px, 100%);
+  min-width: 0;
+  height: 100%;
+  box-sizing: border-box;
+  border-left: 1px solid var(--border-subtle);
+  background: var(--bg-elevated, var(--bg-card, #202124));
+  color: var(--text-primary);
+  box-shadow: -12px 0 28px rgba(0, 0, 0, 0.22);
+}
+
+.rp-dependency-drawer__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 auto;
+  min-height: 42px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.rp-dependency-drawer__header h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rp-dependency-drawer__directions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.rp-dependency-drawer__directions button {
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.rp-dependency-drawer__directions button:hover,
+.rp-dependency-drawer__directions button:focus-visible {
+  background: var(--bg-hover, var(--menu-hover));
+  color: var(--text-primary);
+  outline: none;
+}
+
+.rp-dependency-drawer__directions button.is-active {
+  border-color: var(--border-subtle);
+  background: var(--bg-hover, var(--menu-hover));
+  color: var(--text-primary);
+}
+
+.rp-dependency-drawer__directions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.rp-dependency-drawer__content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 10px 12px;
+}
+
+.rp-dependency-drawer__message,
+.rp-dependency-group__empty {
+  padding: 10px 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.rp-dependency-drawer__message p {
+  margin: 0 0 8px;
+}
+
+.rp-dependency-drawer__notice {
+  margin: 12px 0 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--bg-hover, var(--menu-hover));
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.rp-dependency-drawer__footer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.rp-dependency-group + .rp-dependency-group {
+  margin-top: 14px;
+}
+
+.rp-dependency-group h3 {
+  margin: 4px 4px 6px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.rp-dependency-row {
+  min-width: 0;
+  margin: 2px 0;
+  border-radius: 6px;
+}
+
+.rp-dependency-row__open,
+.rp-dependency-row__static {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.rp-dependency-row__open {
+  cursor: pointer;
+}
+
+.rp-dependency-row__open:hover,
+.rp-dependency-row__open:focus-visible {
+  background: var(--bg-hover, var(--menu-hover));
+  outline: none;
+}
+
+.rp-dependency-row__path {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rp-dependency-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 3px;
+  color: var(--text-tertiary, var(--text-secondary));
+  font-size: 10px;
+}
+
+.rp-dependency-row--unresolved {
+  padding: 7px 8px;
+}
+
+.rp-dependency-row__search {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent, var(--text-primary));
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.rp-dependency-row__search:hover,
+.rp-dependency-row__search:focus-visible {
+  text-decoration: underline;
+  outline: none;
+}
+
+.rp-dependency-layer + .rp-dependency-layer {
+  margin-top: 8px;
+}
+
+.rp-dependency-layer h4 {
+  margin: 8px 4px 4px;
+  color: var(--text-tertiary, var(--text-secondary));
+  font-size: 10px;
+  font-weight: 600;
 }
 
 /* Browser / terminal — fill pane; chrome from embedded-browser / rp-tree-search */

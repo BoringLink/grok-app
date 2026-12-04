@@ -18,6 +18,16 @@ const tabMocks = vi.hoisted(() => ({
   hideToolbarSeen: null as boolean | null,
 }));
 
+const codeIntelMocks = vi.hoisted(() => ({
+  codeIntelStatus: vi.fn(async () => ({ building: false, indexedFiles: 1 })),
+  codeIntelDependencyTree: vi.fn(async (input: { path: string }) => ({
+    root: input.path,
+    nodes: [],
+    edges: [],
+    truncated: false,
+  })),
+}));
+
 vi.mock("@/lib/api", () => ({
   isTauri: () => true,
   projectFileIndexSearch: vi.fn(async () => ({
@@ -26,12 +36,19 @@ vi.mock("@/lib/api", () => ({
     indexTruncated: false,
   })),
   fsListDir: vi.fn(async () => []),
+  sshListDir: vi.fn(async () => ({ ok: true, entries: [] })),
   settingsGet: vi.fn(),
   settingsSet: vi.fn(),
 }));
 
 vi.mock("@/components/OpenLocationButton", () => ({
   OpenLocationButton: () => <span data-testid="files-open-location" />,
+}));
+
+vi.mock("@/lib/codeIntel/api", () => ({
+  codeIntelStatus: codeIntelMocks.codeIntelStatus,
+  codeIntelDependencyTree: codeIntelMocks.codeIntelDependencyTree,
+  DEPENDENCY_DEPTH_MAX: 3,
 }));
 
 vi.mock("@/components/ui/tooltip", () => ({
@@ -154,6 +171,7 @@ describe("FilesWorkspace editor chrome", () => {
         error: null,
       } as FileTab["preview"],
       relativePath: "shot.png",
+      absolutePath: "/repo/shot.png",
       name: "shot.png",
       draftText: null,
       baselineText: null,
@@ -166,5 +184,19 @@ describe("FilesWorkspace editor chrome", () => {
     expect(screen.queryByTestId("files-editor-save")).not.toBeInTheDocument();
     expect(toolbar).toHaveTextContent("shot.png");
     expect(tabMocks.hideToolbarSeen).toBe(false);
+    expect(screen.queryByTestId("files-dependency-toggle")).not.toBeInTheDocument();
+  });
+
+  it("omits dependency controls for SSH files", () => {
+    tabMocks.activeTab = codeTab();
+    render(
+      <FilesWorkspace
+        {...baseProps}
+        activePath="organize_by_type.py"
+        sshAlias="build-host"
+      />,
+    );
+
+    expect(screen.queryByTestId("files-dependency-toggle")).not.toBeInTheDocument();
   });
 });
