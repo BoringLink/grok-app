@@ -6,10 +6,12 @@
 
 | 区域 | 路径 | 职责 |
 |---|---|---|
-| Rust 索引宿主 | `src-tauri/src/code_intel/*` | tree-sitter 语言解析、SQLite 存储、查询解析、索引生命周期与 LSP 进程管理 |
-| 前端 API | `src/lib/codeIntel/*` | Tauri invoke、结果类型、代码智能查询与导航逻辑 |
+| Rust 索引宿主 | `src-tauri/src/code_intel/*` | tree-sitter 语言解析、SQLite 存储、查询解析与索引生命周期 |
+| Rust LSP 宿主 | `src-tauri/src/lsp/*` | `.grok/lsp.json` 合并校验、语言服务器进程与 JSON-RPC 帧传输 |
+| 前端 API | `src/lib/codeIntel/*` | Tauri invoke、结果类型、代码智能查询、LSP 桥接与导航逻辑 |
 | 编辑器 | `src/components/CodeFileEditor.tsx` | CodeMirror 定义跳转、引用与 LSP 接入 |
 | 只读预览 | `src/components/CodePreview.tsx` | 点击行列映射及定义跳转 |
+| 依赖面板 | `src/components/side-workbench/FileDependencyTree.tsx` | imports / imported-by 抽屉与 1–3 层子树 |
 | 设置登记 | `src/lib/settingsCatalog/` | 登记代码智能可搜索设置项 |
 | 本地化 | `src/i18n/` | 所有可见文案及 16 个 locale 的完整翻译 |
 
@@ -20,7 +22,7 @@
 - `code_intel_definition({ projectPath, path, line, column, text?, textVersion? })`：按文件与位置查询定义。`path` 为项目相对 POSIX 路径；`line`、`column` 从 1 开始，列按 UTF-16 code unit 计。提供 `text` 时按编辑器草稿查询，`textVersion` 用于标识草稿版本。
 - `code_intel_dependency_tree({ projectPath, path, depth = 1..3, direction = "both" })`：查询文件依赖关系；返回 `nodes[]`、`edges[]`、`truncated`，节点上限 200、边上限 400。
 
-LSP 宿主命令为 `lsp_status`、`lsp_start`、`lsp_stop`、`lsp_send`；`lsp_send` 参数为 `{ sessionId, message }`，消息经 `lsp://message` Channel 返回。保持命令和事件名与设计一致，不在前端直接启动进程。
+LSP 宿主命令为 `lsp_status`、`lsp_start`、`lsp_stop`、`lsp_send`；`lsp_send` 参数为 `{ sessionId, message }`，消息经 `lsp://message/{sessionId}` 事件返回，进程退出经 `lsp://exit/{sessionId}` 事件通知。前端通过 `src/lib/codeIntel/lspTransport.ts` 把这组事件桥接成 CodeMirror `Transport`；不在前端直接启动进程。
 
 索引状态、显式重建及其他查询通过 `src/lib/codeIntel/*` 的 API 封装访问；新增宿主命令时同步维护前端类型与测试。索引进度事件为 `code-intel://index-progress`，负载包含 `projectPath`、`phase`、`scannedFiles`、`indexedFiles`、`totalEstimate`、`cancelled`。
 
@@ -61,6 +63,15 @@ LSP 宿主命令为 `lsp_status`、`lsp_start`、`lsp_stop`、`lsp_send`；`lsp_
 - LSP 结果优先。定义请求超时 1.5 秒；无结果、异常或超时都回退到索引，并标记来源。引用结果合并去重，大纲在 LSP 无结果时用索引。
 - 只使用已配置且 PATH 可找到的命令，不经过 shell，不自动安装或下载服务器。每个项目最多 4 个活动服务器；切换项目或关闭文件时按设计停止对应进程，应用退出时回收。
 - 项目未信任时不读取项目级 `.grok/lsp.json`，不启动项目声明的服务器。
+
+## 已支持语言
+
+| 语言 | 扩展名 | 模块解析要点 |
+|---|---|---|
+| TypeScript / TSX / JavaScript / JSX | `.ts .tsx .mts .cts .js .jsx .mjs .cjs` | 相对路径、扩展名候选、`index.*`、`tsconfig` 的 `baseUrl` / `paths` |
+| Python | `.py .pyi` | 项目根与 `pyproject.toml` / `setup.cfg` 的包根、相对导入、`__init__.py` 入口 |
+| Rust | `.rs` | `mod foo;` → `foo.rs` / `foo/mod.rs`、`crate` / `super` / `self` 映射，不展开宏 |
+| Go | `.go` | 读取 `go.mod` 的 module 路径，同目录文件视为同一 package |
 
 ## 新增一门语言
 
