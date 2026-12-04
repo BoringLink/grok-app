@@ -10,6 +10,7 @@
    - [ssh-remote.md](docs/llm-wiki/ssh-remote.md) — **SSH remote hosts** (wave 1: list/test/probe; no tmux; later waves open folders / remote agent)  
    - [dialogs.md](docs/llm-wiki/dialogs.md) — **no `window.confirm` / `prompt` / `alert`**; **no OS-default controls**; reuse `Select` / `ContextMenu` / panel CSS; **no transparent menus**; **no stacking bugs**
    - [composer-markdown.md](docs/llm-wiki/composer-markdown.md) — **Markdown composer**: paste decision (HTML vs Markdown source), closing markers, leading/trailing newlines
+   - [code-intelligence.md](docs/llm-wiki/code-intelligence.md) — code intelligence index, LSP fallback, language extensions, and test constraints
    - [catalog.md](docs/llm-wiki/catalog.md) — models / effort / YOLO  
    - [automations.md](docs/llm-wiki/automations.md) — automation design (Build `/loop` / scheduler; non-blocking)  
    - [account.md](docs/llm-wiki/account.md) — official login, membership, quota, heatmap  
