@@ -5,6 +5,8 @@ mod resolve;
 mod store;
 
 #[cfg(test)]
+mod bench;
+#[cfg(test)]
 mod tests;
 
 use serde::Serialize;
