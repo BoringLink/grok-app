@@ -1,0 +1,3 @@
+package blank
+
+func Init() {}

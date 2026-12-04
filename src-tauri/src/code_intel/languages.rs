@@ -3,12 +3,19 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use tree_sitter::{Language, Node, Parser};
 
+mod go;
+mod python;
+mod rust;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum LanguageKind {
     TypeScript,
     Tsx,
     JavaScript,
     Jsx,
+    Python,
+    Rust,
+    Go,
 }
 
 impl LanguageKind {
@@ -18,6 +25,9 @@ impl LanguageKind {
             Self::Tsx => "tsx",
             Self::JavaScript => "javascript",
             Self::Jsx => "jsx",
+            Self::Python => "python",
+            Self::Rust => "rust",
+            Self::Go => "go",
         }
     }
 
@@ -27,6 +37,9 @@ impl LanguageKind {
             Self::Tsx => tree_sitter_typescript::LANGUAGE_TSX.into(),
             Self::JavaScript => tree_sitter_javascript::LANGUAGE.into(),
             Self::Jsx => tree_sitter_javascript::LANGUAGE.into(),
+            Self::Python => tree_sitter_python::LANGUAGE.into(),
+            Self::Rust => tree_sitter_rust::LANGUAGE.into(),
+            Self::Go => tree_sitter_go::LANGUAGE.into(),
         }
     }
 }
@@ -38,6 +51,9 @@ pub(super) fn language_for_path(path: &Path) -> Option<LanguageKind> {
         "tsx" => Some(LanguageKind::Tsx),
         "js" | "mjs" | "cjs" => Some(LanguageKind::JavaScript),
         "jsx" => Some(LanguageKind::Jsx),
+        "py" | "pyi" => Some(LanguageKind::Python),
+        "rs" => Some(LanguageKind::Rust),
+        "go" => Some(LanguageKind::Go),
         _ => None,
     }
 }
@@ -78,6 +94,7 @@ pub(super) struct ParsedFile {
 #[serde(rename_all = "camelCase")]
 pub(super) struct IdentifierAt {
     pub name: String,
+    pub qualifier: Option<String>,
     pub line: u32,
     pub column: u32,
 }
@@ -105,16 +122,38 @@ pub(super) fn parse_file(
         .ok_or_else(|| "unable to parse source file".to_string())?;
     let mut symbols = Vec::new();
     let mut imports = Vec::new();
-    visit_nodes(
-        tree.root_node(),
-        source,
-        None,
-        false,
-        &mut symbols,
-        &mut imports,
-    );
+    match kind {
+        LanguageKind::TypeScript
+        | LanguageKind::Tsx
+        | LanguageKind::JavaScript
+        | LanguageKind::Jsx => {
+            visit_nodes(
+                tree.root_node(),
+                source,
+                None,
+                false,
+                &mut symbols,
+                &mut imports,
+            );
+        }
+        LanguageKind::Python => python::visit(tree.root_node(), source, &mut symbols, &mut imports),
+        LanguageKind::Rust => rust::visit(tree.root_node(), source, &mut symbols, &mut imports),
+        LanguageKind::Go => go::visit(tree.root_node(), source, &mut symbols, &mut imports),
+    }
     imports.iter_mut().for_each(|import| {
-        import.resolved_path = resolve_import_path(root, Path::new(&path), &import.specifier);
+        import.resolved_path = match kind {
+            LanguageKind::TypeScript
+            | LanguageKind::Tsx
+            | LanguageKind::JavaScript
+            | LanguageKind::Jsx => resolve_import_path(root, Path::new(&path), &import.specifier),
+            LanguageKind::Python => {
+                python::resolve_import_path(root, Path::new(&path), &import.specifier)
+            }
+            LanguageKind::Rust => {
+                rust::resolve_import_path(root, Path::new(&path), &import.specifier, &import.kind)
+            }
+            LanguageKind::Go => go::resolve_import_path(root, &import.specifier),
+        };
     });
     Ok(ParsedFile {
         path,
@@ -363,13 +402,27 @@ pub(super) fn identifier_at(
         };
         node = parent;
     }
+    if kind == LanguageKind::Rust
+        && std::iter::successors(Some(node), Node::parent)
+            .any(|ancestor| ancestor.kind() == "lifetime")
+    {
+        return Ok(None);
+    }
     let name = node
         .utf8_text(source.as_bytes())
         .map_err(|_| "unable to read identifier")?
         .to_owned();
     let (start_line, start_column) = source_position(source, node.start_byte());
+    let qualifier = (kind == LanguageKind::Go && node.kind() == "field_identifier")
+        .then(|| node.parent())
+        .flatten()
+        .filter(|parent| parent.kind() == "selector_expression")
+        .and_then(|parent| parent.child_by_field_name("operand"))
+        .and_then(|operand| operand.utf8_text(source.as_bytes()).ok())
+        .map(str::to_owned);
     Ok(Some(IdentifierAt {
         name,
+        qualifier,
         line: start_line,
         column: start_column,
     }))
@@ -385,6 +438,9 @@ fn is_identifier(kind: &str) -> bool {
             | "shorthand_property_identifier"
             | "shorthand_property_identifier_pattern"
             | "jsx_identifier"
+            | "scoped_identifier"
+            | "scoped_type_identifier"
+            | "package_identifier"
     )
 }
 

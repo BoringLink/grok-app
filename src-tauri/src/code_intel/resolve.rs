@@ -109,17 +109,44 @@ pub(super) fn definition(
     } else {
         store::imports_from(root, &relative)?
     };
-    if let Some(import) = imports
-        .iter()
-        .find(|import| import.names.contains_key(&identifier.name))
-    {
+    let qualified_import = identifier.qualifier.as_ref().and_then(|qualifier| {
+        imports
+            .iter()
+            .find(|import| import.names.contains_key(qualifier))
+    });
+    let import = qualified_import
+        .or_else(|| {
+            imports
+                .iter()
+                .find(|import| import.names.contains_key(&identifier.name))
+        })
+        .or_else(|| imports.iter().find(|import| import.names.contains_key("*")));
+    if let Some(import) = import {
         if let Some(target_path) = import.resolved_path.as_deref() {
+            let package_qualified = identifier
+                .qualifier
+                .as_ref()
+                .is_some_and(|qualifier| import.names.contains_key(qualifier));
             let remote = import
                 .names
                 .get(&identifier.name)
+                .filter(|name| name.as_str() != "*")
                 .map(String::as_str)
                 .unwrap_or(&identifier.name);
-            let locations = store::symbols_for_path(root, target_path)?
+            let go_package = Path::new(target_path)
+                .extension()
+                .is_some_and(|extension| extension == "go")
+                && (package_qualified || import.names.contains_key("*"));
+            let symbols = if go_package {
+                let parent = Path::new(target_path).parent();
+                store::symbols_named(root, remote)?
+                    .into_iter()
+                    .filter(|symbol| Path::new(&symbol.path).parent() == parent)
+                    .collect()
+            } else {
+                store::symbols_for_path(root, target_path)?
+            };
+            let locations = symbols
                 .into_iter()
                 .filter(|symbol| symbol.name == remote && symbol.exported)
                 .map(|symbol| location(root, &symbol))
@@ -339,7 +366,10 @@ fn collect_identifier_nodes(
     wanted: &str,
     output: &mut Vec<(u32, u32)>,
 ) {
+    let is_rust_lifetime = std::iter::successors(Some(node), Node::parent)
+        .any(|ancestor| ancestor.kind() == "lifetime");
     if is_identifier(node.kind())
+        && !is_rust_lifetime
         && node
             .utf8_text(source.as_bytes())
             .is_ok_and(|name| name == wanted)
@@ -361,6 +391,9 @@ fn is_identifier(kind: &str) -> bool {
             | "shorthand_property_identifier"
             | "shorthand_property_identifier_pattern"
             | "jsx_identifier"
+            | "scoped_identifier"
+            | "scoped_type_identifier"
+            | "package_identifier"
     )
 }
 
