@@ -157,6 +157,16 @@ function targetForEdge(edge: DependencyEdge, currentPath: string): string | null
   return edge.fromPath;
 }
 
+function locationForEdge(edge: DependencyEdge, targetPath: string): CodeIntelLocation {
+  const opensResolvedTarget =
+    edge.toPath != null && normalizePath(edge.toPath) === normalizePath(targetPath);
+  return {
+    path: targetPath,
+    line: opensResolvedTarget ? 1 : edge.line,
+    column: 1,
+  };
+}
+
 export function FileDependencyTree({
   tr,
   projectPath,
@@ -351,7 +361,7 @@ export function FileDependencyTree({
   const openEdgeLocation = (edge: DependencyEdge) => {
     const targetPath = targetForEdge(edge, rootPath);
     if (!targetPath) return;
-    onOpenLocation({ path: targetPath, line: edge.line, column: 1 });
+    onOpenLocation(locationForEdge(edge, targetPath));
   };
 
   const directionLabel = (value: DependencyDirection): MessageKey => {
@@ -600,11 +610,7 @@ export function FileDependencyTree({
                                   className="rp-dependency-row__open"
                                   title={targetPath}
                                   onClick={() =>
-                                    onOpenLocation({
-                                      path: targetPath,
-                                      line: edge.line,
-                                      column: 1,
-                                    })
+                                    onOpenLocation(locationForEdge(edge, targetPath))
                                   }
                                 >
                                   <span className="rp-dependency-row__path">

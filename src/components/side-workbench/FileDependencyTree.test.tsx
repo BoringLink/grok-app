@@ -195,7 +195,7 @@ describe("FileDependencyTree", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("renders imports and imported-by hit counts and opens a target at its import line and column", async () => {
+  it("opens import targets at their start and imported-by sources at the import line", async () => {
     const { onOpenLocation } = renderTree();
     await openDrawer();
 
@@ -206,10 +206,19 @@ describe("FileDependencyTree", () => {
     expect(screen.getByRole("heading", { name: "Imported by" })).toBeInTheDocument();
     expect(screen.getByText("2 imports")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: /src\/util\.ts/ }));
+    const importTarget = screen.getByRole("button", { name: /src\/util\.ts/ });
+    expect(importTarget).toHaveAttribute("title", "/repo/src/util.ts");
+    await userEvent.click(importTarget);
     expect(onOpenLocation).toHaveBeenCalledWith({
       path: "/repo/src/util.ts",
-      line: 3,
+      line: 1,
+      column: 1,
+    });
+
+    await userEvent.click(screen.getByTestId("files-dependency-imported-by"));
+    expect(onOpenLocation).toHaveBeenLastCalledWith({
+      path: "/repo/src/consumer.ts",
+      line: 4,
       column: 1,
     });
   });
@@ -226,7 +235,7 @@ describe("FileDependencyTree", () => {
   });
 
   it("expands up to three layers, reports truncation, and collapses to one layer", async () => {
-    renderTree();
+    const { onOpenLocation } = renderTree();
     await openDrawer();
 
     await userEvent.click(screen.getByRole("button", { name: "Expand dependencies" }));
@@ -236,6 +245,14 @@ describe("FileDependencyTree", () => {
       path: "src/main.ts",
       depth: 2,
       direction: "both",
+    });
+    const expandedTarget = screen.getByRole("button", { name: /src\/leaf\.ts/ });
+    expect(expandedTarget).toHaveAttribute("title", "/repo/src/leaf.ts");
+    await userEvent.click(expandedTarget);
+    expect(onOpenLocation).toHaveBeenCalledWith({
+      path: "/repo/src/leaf.ts",
+      line: 1,
+      column: 1,
     });
 
     await userEvent.click(screen.getByRole("button", { name: "Expand to 3 layers" }));
