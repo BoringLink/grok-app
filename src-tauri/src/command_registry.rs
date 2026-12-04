@@ -4,7 +4,7 @@
 //! new `// ── Domain ──` section rather than appending at a random spot.
 
 use crate::{
-    cli_worktrees, code_intel, commands, desktop_notify, git_pr_hub, leader, mirror, os_theme,
+    cli_worktrees, code_intel, commands, desktop_notify, git_pr_hub, leader, lsp, mirror, os_theme,
     pet_quick, pet_window, pr_monitor, remote_im, serve, session_api, ssh_remote, system_fonts,
     theme_editor_window, tray, updater, voice_host, wallpaper_grok_album,
     wallpaper_remote_commands, window_min,
@@ -333,6 +333,11 @@ pub fn app_invoke_handler(
         code_intel::code_intel_definition,
         code_intel::code_intel_references,
         code_intel::code_intel_dependency_tree,
+        // ── Language server transport ──
+        lsp::lsp_status,
+        lsp::lsp_start,
+        lsp::lsp_stop,
+        lsp::lsp_send,
         // ── Tray, OS theme, fonts & notifications ──
         tray::tray_refresh,
         tray::tray_set_busy_count,

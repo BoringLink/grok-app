@@ -56,6 +56,7 @@ mod batch_agents;
 mod cc_switch_import;
 
 mod code_intel;
+mod lsp;
 
 mod cli_install;
 
@@ -1166,6 +1167,7 @@ pub fn run() {
                 pet_window::persist_pet_window_pos(app);
 
                 crate::host_runtime::on_process_shutdown();
+                crate::lsp::shutdown_all();
 
                 if let Some(host) = app.try_state::<Arc<MirrorHost>>() {
 
