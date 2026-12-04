@@ -204,7 +204,7 @@ export const zhTWSettingsCode = {
   "settings.codeIntel.symbolIndex": "啟用符號索引",
   "settings.codeIntel.symbolIndexDesc": "為支援的原始碼檔案建立本機索引，以供程式碼導覽。",
   "settings.codeIntel.semantic": "啟用語意增強（語言伺服器）",
-  "settings.codeIntel.semanticDesc": "預設開啟。語言伺服器使用 .grok/lsp.json；伺服器設定開放前，此控制項為唯讀。",
+  "settings.codeIntel.semanticDesc": "預設開啟。使用已設定的語言伺服器進行語意導覽；本機符號索引仍可作為備援。",
   "settings.codeIntel.loading": "正在載入程式碼索引狀態…",
   "settings.codeIntel.noProject": "選取專案以檢視其程式碼索引。",
   "settings.codeIntel.needTauri": "程式碼索引狀態僅能在桌面應用程式中使用。",

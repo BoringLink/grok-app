@@ -224,6 +224,7 @@ export function FilesWorkspace({
       projectPath,
       path: relativePath,
       enabled: true,
+      remote: !!sshAlias,
       focusLine: activeTab.focusLine,
       focusColumn: activeTab.focusColumn,
       onOpenLocation: (location: CodeIntelLocation) => {
@@ -276,6 +277,7 @@ export function FilesWorkspace({
     activeTab?.focusLine,
     codeIntelNav.push,
     projectPath,
+    sshAlias,
     toNavLocation,
     tr,
   ]);

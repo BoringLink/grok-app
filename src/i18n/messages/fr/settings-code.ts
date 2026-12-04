@@ -204,7 +204,7 @@ export const frSettingsCode = {
   "settings.codeIntel.symbolIndex": "Activer l’index des symboles",
   "settings.codeIntel.symbolIndexDesc": "Crée un index local des fichiers source pris en charge pour la navigation dans le code.",
   "settings.codeIntel.semantic": "Activer l’amélioration sémantique (serveurs de langage)",
-  "settings.codeIntel.semanticDesc": "Activée par défaut. Les serveurs utilisent .grok/lsp.json ; ce contrôle reste en lecture seule jusqu’à la disponibilité des paramètres de serveur.",
+  "settings.codeIntel.semanticDesc": "Activée par défaut. Utilise les serveurs configurés pour la navigation sémantique ; l’index local des symboles reste disponible en secours.",
   "settings.codeIntel.loading": "Chargement de l’état de l’index de code…",
   "settings.codeIntel.noProject": "Sélectionnez un projet pour afficher son index de code.",
   "settings.codeIntel.needTauri": "L’état de l’index de code est disponible dans l’application de bureau.",

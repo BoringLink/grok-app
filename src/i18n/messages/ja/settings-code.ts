@@ -204,7 +204,7 @@ export const jaSettingsCode = {
   "settings.codeIntel.symbolIndex": "シンボル索引を有効にする",
   "settings.codeIntel.symbolIndexDesc": "対応するソースファイルのローカル索引を作成し、コードナビゲーションに使用します。",
   "settings.codeIntel.semantic": "セマンティック強化を有効にする（言語サーバー）",
-  "settings.codeIntel.semanticDesc": "既定で有効です。言語サーバーは .grok/lsp.json を使用します。サーバー設定が利用可能になるまでは読み取り専用です。",
+  "settings.codeIntel.semanticDesc": "既定で有効です。設定済みの言語サーバーで意味的なコード移動を行い、ローカルのシンボル索引は代替手段として利用できます。",
   "settings.codeIntel.loading": "コード索引の状態を読み込み中…",
   "settings.codeIntel.noProject": "コード索引を表示するプロジェクトを選択してください。",
   "settings.codeIntel.needTauri": "コード索引の状態はデスクトップアプリで確認できます。",

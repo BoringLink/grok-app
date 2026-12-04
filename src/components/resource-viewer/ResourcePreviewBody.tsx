@@ -761,7 +761,7 @@ export function ResourcePreviewBody({
                 ariaLabel={tr("resources.editorAria", { name: preview.name })}
                 findLabels={findBarLabelsFromT(tr)}
                 findRequest={findRequest}
-                codeIntel={codeIntel}
+                codeIntel={codeIntel ? { ...codeIntel, truncated: preview.truncated } : undefined}
               />
             </Suspense>
           )

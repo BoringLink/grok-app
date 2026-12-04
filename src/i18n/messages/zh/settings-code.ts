@@ -204,7 +204,7 @@ export const zhSettingsCode = {
   "settings.codeIntel.symbolIndex": "启用符号索引",
   "settings.codeIntel.symbolIndexDesc": "为受支持的源文件构建本地索引，用于代码导航。",
   "settings.codeIntel.semantic": "启用语义增强（语言服务器）",
-  "settings.codeIntel.semanticDesc": "默认开启。语言服务器使用 .grok/lsp.json；服务器设置开放前，此控件为只读。",
+  "settings.codeIntel.semanticDesc": "默认开启。使用已配置的语言服务器进行语义导航；本地符号索引仍可作为回退方案。",
   "settings.codeIntel.loading": "正在加载代码索引状态…",
   "settings.codeIntel.noProject": "选择一个项目以查看其代码索引。",
   "settings.codeIntel.needTauri": "代码索引状态仅在桌面应用中可用。",

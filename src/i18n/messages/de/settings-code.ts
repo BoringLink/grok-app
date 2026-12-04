@@ -204,7 +204,7 @@ export const deSettingsCode = {
   "settings.codeIntel.symbolIndex": "Symbolindex aktivieren",
   "settings.codeIntel.symbolIndexDesc": "Erstellt einen lokalen Index unterstützter Quelldateien für die Codenavigation.",
   "settings.codeIntel.semantic": "Semantische Erweiterung aktivieren (Sprachserver)",
-  "settings.codeIntel.semanticDesc": "Standardmäßig aktiviert. Sprachserver verwenden .grok/lsp.json; diese Option ist bis zur Verfügbarkeit der Serversteuerung schreibgeschützt.",
+  "settings.codeIntel.semanticDesc": "Standardmäßig aktiviert. Nutzt konfigurierte Sprachserver für die semantische Navigation; der lokale Symbolindex bleibt als Fallback verfügbar.",
   "settings.codeIntel.loading": "Codeindexstatus wird geladen…",
   "settings.codeIntel.noProject": "Wähle ein Projekt aus, um seinen Codeindex anzuzeigen.",
   "settings.codeIntel.needTauri": "Der Codeindexstatus ist in der Desktop-App verfügbar.",

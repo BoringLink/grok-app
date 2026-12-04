@@ -204,7 +204,7 @@ export const enSettingsCode = {
   "settings.codeIntel.symbolIndex": "Enable symbol index",
   "settings.codeIntel.symbolIndexDesc": "Build a local index of supported source files for code navigation.",
   "settings.codeIntel.semantic": "Enable semantic enhancement (language servers)",
-  "settings.codeIntel.semanticDesc": "On by default. Language servers use .grok/lsp.json; this control is read-only until server controls are available.",
+  "settings.codeIntel.semanticDesc": "On by default. Uses configured language servers for semantic navigation; the local symbol index remains available as a fallback.",
   "settings.codeIntel.loading": "Loading code index status…",
   "settings.codeIntel.noProject": "Select a project to view its code index.",
   "settings.codeIntel.needTauri": "Code index status is available in the desktop app.",

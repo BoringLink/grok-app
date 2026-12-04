@@ -204,7 +204,7 @@ export const filSettingsCode = {
   "settings.codeIntel.symbolIndex": "I-enable ang symbol index",
   "settings.codeIntel.symbolIndexDesc": "Gumawa ng lokal na index ng mga sinusuportahang source file para sa code navigation.",
   "settings.codeIntel.semantic": "I-enable ang semantic enhancement (language server)",
-  "settings.codeIntel.semanticDesc": "Naka-on bilang default. .grok/lsp.json ang ginagamit ng mga language server; read-only ang kontrol na ito hanggang maging available ang mga setting ng server.",
+  "settings.codeIntel.semanticDesc": "Naka-on bilang default. Ginagamit ang mga naka-configure na language server para sa semantic navigation; nananatiling fallback ang lokal na symbol index.",
   "settings.codeIntel.loading": "Nilo-load ang status ng code index…",
   "settings.codeIntel.noProject": "Pumili ng project para makita ang code index nito.",
   "settings.codeIntel.needTauri": "Available ang status ng code index sa desktop app.",

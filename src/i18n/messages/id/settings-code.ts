@@ -204,7 +204,7 @@ export const idSettingsCode = {
   "settings.codeIntel.symbolIndex": "Aktifkan indeks simbol",
   "settings.codeIntel.symbolIndexDesc": "Buat indeks lokal untuk file sumber yang didukung demi navigasi kode.",
   "settings.codeIntel.semantic": "Aktifkan peningkatan semantik (server bahasa)",
-  "settings.codeIntel.semanticDesc": "Aktif secara default. Server bahasa menggunakan .grok/lsp.json; kontrol ini hanya-baca hingga pengaturan server tersedia.",
+  "settings.codeIntel.semanticDesc": "Aktif secara default. Menggunakan server bahasa yang dikonfigurasi untuk navigasi semantik; indeks simbol lokal tetap tersedia sebagai cadangan.",
   "settings.codeIntel.loading": "Memuat status indeks kode…",
   "settings.codeIntel.noProject": "Pilih proyek untuk melihat indeks kodenya.",
   "settings.codeIntel.needTauri": "Status indeks kode tersedia di aplikasi desktop.",

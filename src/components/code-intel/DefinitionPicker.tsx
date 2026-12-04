@@ -85,10 +85,11 @@ export function DefinitionPicker({
         >
           {locations.map((location, index) => {
             const kind = kinds[index] || tr("codeIntel.kindDefinition");
+            const locationSource = location.source ?? source;
             const sourceLabel =
-              source === "lsp"
+              locationSource === "lsp"
                 ? tr("codeIntel.sourceLsp")
-                : source === "index"
+                : locationSource === "index"
                   ? tr("codeIntel.sourceIndex")
                   : null;
             const confidenceLabel = confidence

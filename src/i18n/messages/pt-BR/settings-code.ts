@@ -204,7 +204,7 @@ export const ptBRSettingsCode = {
   "settings.codeIntel.symbolIndex": "Ativar índice de símbolos",
   "settings.codeIntel.symbolIndexDesc": "Cria um índice local dos arquivos de código compatíveis para navegação.",
   "settings.codeIntel.semantic": "Ativar aprimoramento semântico (servidores de linguagem)",
-  "settings.codeIntel.semanticDesc": "Ativado por padrão. Os servidores usam .grok/lsp.json; este controle é somente leitura até que as configurações dos servidores estejam disponíveis.",
+  "settings.codeIntel.semanticDesc": "Ativado por padrão. Usa servidores de linguagem configurados para navegação semântica; o índice local de símbolos continua disponível como alternativa.",
   "settings.codeIntel.loading": "Carregando o status do índice de código…",
   "settings.codeIntel.noProject": "Selecione um projeto para ver seu índice de código.",
   "settings.codeIntel.needTauri": "O status do índice de código está disponível no aplicativo para desktop.",

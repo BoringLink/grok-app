@@ -13,6 +13,7 @@ import {
 } from "@codemirror/language";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState, Facet, StateField } from "@codemirror/state";
+import { lintGutter, linter, setDiagnostics } from "@codemirror/lint";
 import {
   Decoration,
   drawSelection,
@@ -35,10 +36,25 @@ import { useFindSession } from "@/hooks/useFindSession";
 import { ChatFindBar, type ChatFindBarLabels } from "@/components/ChatFindBar";
 import { matchGlobalShortcut } from "@/lib/shortcuts";
 import { codeIntelDefinition, codeIntelOutline, codeIntelReferences } from "@/lib/codeIntel/api";
-import { createCodeIntelExtension, type CodeIntelRequest } from "@/lib/codeIntel/cmExtension";
+import {
+  createCodeIntelExtension,
+  type CodeIntelHover,
+  type CodeIntelRequest,
+} from "@/lib/codeIntel/cmExtension";
 import type { CodeIntelLocation, DefinitionResult, OutlineSymbol } from "@/lib/codeIntel/types";
 import type { NavLocation } from "@/lib/codeIntel/navigation";
 import { detectAppPlatform } from "@/lib/appPlatform";
+import { LSPPlugin } from "@codemirror/lsp-client";
+import { useCodeIntelSemanticEnabled } from "@/hooks/useCodeIntelSemanticEnabled";
+import { useLspSession } from "@/hooks/useLspSession";
+import { isLspDocumentOversized } from "@/lib/codeIntel/lspSession";
+import {
+  flattenOutline,
+  lspDefinition,
+  lspHover,
+  lspOutline,
+  lspReferences,
+} from "@/lib/codeIntel/lspRequests";
 
 export type CodeFileEditorProps = {
   value: string;
@@ -59,6 +75,8 @@ export type CodeIntelEditorOptions = {
   projectPath: string;
   path: string;
   enabled: boolean;
+  remote?: boolean;
+  truncated?: boolean;
   focusLine?: number | null;
   focusColumn?: number | null;
   onOpenLocation: (loc: CodeIntelLocation) => void;
@@ -147,13 +165,38 @@ export function CodeFileEditor({
   const editComp = useRef(new Compartment());
   const findComp = useRef(new Compartment());
   const codeIntelComp = useRef(new Compartment());
+  const lspComp = useRef(new Compartment());
   const codeIntelRef = useRef(codeIntel);
+  const lspLeaseRef = useRef<ReturnType<typeof useLspSession>>(null);
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
   const [probe, setProbe] = useState<EditorProbe | null>(null);
+  const semanticEnabled = useCodeIntelSemanticEnabled();
+  const lspLease = useLspSession({
+    projectPath: codeIntel?.projectPath ?? "",
+    path: codeIntel?.path ?? "",
+    enabled: !!codeIntel?.enabled && semanticEnabled,
+    remote: codeIntel?.remote,
+    truncated: codeIntel?.truncated,
+    oversized: isLspDocumentOversized(value),
+  });
   onChangeRef.current = onChange;
   onSaveRef.current = onSave;
   codeIntelRef.current = codeIntel;
+  lspLeaseRef.current = lspLease;
+
+  const lspContext = useCallback(() => {
+    const lease = lspLeaseRef.current;
+    const config = codeIntelRef.current;
+    const view = viewRef.current;
+    if (!lease || !config || !view || !LSPPlugin.get(view)) return null;
+    return {
+      client: lease.client,
+      onFailure: lease.onFailure,
+      projectPath: config.projectPath,
+      uri: lease.uri,
+    };
+  }, []);
 
   const codeIntelStatus = useCallback((error?: unknown) => {
     const config = codeIntelRef.current;
@@ -191,6 +234,24 @@ export function CodeFileEditor({
         config.onStatus?.("unsupported");
         return;
       }
+      const lsp = lspContext();
+      if (lsp) {
+        try {
+          const result = await lspDefinition(lsp, request.line, request.column);
+          if (result?.locations.length) {
+            if (result.locations.length === 1) {
+              openCodeIntelLocation(result.locations[0], request);
+            } else {
+              const from = codeIntelFrom(request);
+              if (config.onDefinitionCandidates) config.onDefinitionCandidates(result, from);
+              else openCodeIntelLocation(result.locations[0], request);
+            }
+            return;
+          }
+        } catch (error) {
+          codeIntelStatus(error);
+        }
+      }
       try {
         const result = await codeIntelDefinition({
           projectPath: config.projectPath,
@@ -210,7 +271,7 @@ export function CodeFileEditor({
         codeIntelStatus(error);
       }
     },
-    [codeIntelFrom, codeIntelStatus, openCodeIntelLocation],
+    [codeIntelFrom, codeIntelStatus, lspContext, openCodeIntelLocation],
   );
 
   const requestCodeIntelReferences = useCallback(
@@ -221,6 +282,16 @@ export function CodeFileEditor({
         config.onStatus?.("unsupported");
         return;
       }
+      let semanticLocations: CodeIntelLocation[] = [];
+      const lsp = lspContext();
+      if (lsp) {
+        try {
+          semanticLocations = await lspReferences(lsp, request.line, request.column);
+        } catch (error) {
+          codeIntelStatus(error);
+        }
+      }
+      let indexLocations: CodeIntelLocation[] = [];
       try {
         const result = await codeIntelReferences({
           projectPath: config.projectPath,
@@ -228,18 +299,28 @@ export function CodeFileEditor({
           line: request.line,
           column: request.column,
         });
-        if (result.locations.length === 1) {
-          openCodeIntelLocation(result.locations[0], request);
-        } else if (result.locations.length > 1) {
-          const from = codeIntelFrom(request);
-          if (config.onReferenceCandidates) config.onReferenceCandidates(result.locations, from);
-          else openCodeIntelLocation(result.locations[0], request);
-        }
+        indexLocations = result.locations.map((location) => ({ ...location, source: "index" }));
       } catch (error) {
-        codeIntelStatus(error);
+        if (!semanticLocations.length) codeIntelStatus(error);
+      }
+      const mergedLocations = new Map<string, CodeIntelLocation>();
+      semanticLocations.forEach((location) => {
+        mergedLocations.set(`${location.path}:${location.line}:${location.column}`, location);
+      });
+      indexLocations.forEach((location) => {
+        const key = `${location.path}:${location.line}:${location.column}`;
+        if (!mergedLocations.has(key)) mergedLocations.set(key, location);
+      });
+      const locations = Array.from(mergedLocations.values());
+      if (locations.length === 1) {
+        openCodeIntelLocation(locations[0], request);
+      } else if (locations.length > 1) {
+        const from = codeIntelFrom(request);
+        if (config.onReferenceCandidates) config.onReferenceCandidates(locations, from);
+        else openCodeIntelLocation(locations[0], request);
       }
     },
-    [codeIntelFrom, codeIntelStatus, openCodeIntelLocation],
+    [codeIntelFrom, codeIntelStatus, lspContext, openCodeIntelLocation],
   );
 
   const requestCodeIntelOutline = useCallback(
@@ -250,39 +331,58 @@ export function CodeFileEditor({
         config.onStatus?.("unsupported");
         return;
       }
-      try {
-        const result = await codeIntelOutline(config.projectPath, config.path);
-        const symbols: OutlineSymbol[] = [];
-        const collect = (entries: readonly OutlineSymbol[]) => {
-          entries.forEach((symbol) => {
-            symbols.push(symbol);
-            collect(symbol.children);
-          });
-        };
-        collect(result.symbols);
-        const locations = symbols.map((symbol) => ({
-          path: result.path,
-          line: symbol.line,
-          column: symbol.column,
-        }));
-        if (locations.length === 1) openCodeIntelLocation(locations[0], request);
-        else if (locations.length > 1) {
-          const from = codeIntelFrom(request);
-          if (config.onOutlineCandidates) {
-            config.onOutlineCandidates(locations, symbols.map((symbol) => symbol.kind), from);
-          } else openCodeIntelLocation(locations[0], request);
+      const lsp = lspContext();
+      let symbols: OutlineSymbol[] = [];
+      let path = config.path;
+      let source: "lsp" | "index" = "lsp";
+      if (lsp) {
+        try {
+          symbols = flattenOutline(await lspOutline(lsp));
+        } catch (error) {
+          codeIntelStatus(error);
         }
-      } catch (error) {
-        codeIntelStatus(error);
+      }
+      if (!symbols.length) {
+        source = "index";
+        try {
+          const result = await codeIntelOutline(config.projectPath, config.path);
+          path = result.path;
+          symbols = flattenOutline(result.symbols);
+        } catch (error) {
+          codeIntelStatus(error);
+          return;
+        }
+      }
+      const locations = symbols.map((symbol) => ({
+        path,
+        line: symbol.line,
+        column: symbol.column,
+        source,
+      }));
+      if (locations.length === 1) openCodeIntelLocation(locations[0], request);
+      else if (locations.length > 1) {
+        const from = codeIntelFrom(request);
+        if (config.onOutlineCandidates) {
+          config.onOutlineCandidates(locations, symbols.map((symbol) => symbol.kind), from);
+        } else openCodeIntelLocation(locations[0], request);
       }
     },
-    [codeIntelFrom, codeIntelStatus, openCodeIntelLocation],
+    [codeIntelFrom, codeIntelStatus, lspContext, openCodeIntelLocation],
   );
 
   const hoverCodeIntel = useCallback(
-    async (request: CodeIntelRequest): Promise<DefinitionResult | null> => {
+    async (request: CodeIntelRequest): Promise<CodeIntelHover | null> => {
       const config = codeIntelRef.current;
       if (!config?.enabled) return null;
+      const lsp = lspContext();
+      if (lsp) {
+        try {
+          const content = await lspHover(lsp, request.line, request.column);
+          if (content) return { content };
+        } catch (error) {
+          codeIntelStatus(error);
+        }
+      }
       try {
         return await codeIntelDefinition({
           projectPath: config.projectPath,
@@ -296,7 +396,7 @@ export function CodeFileEditor({
         return null;
       }
     },
-    [codeIntelStatus],
+    [codeIntelStatus, lspContext],
   );
 
   const codeIntelExtension = useCallback(
@@ -375,6 +475,7 @@ export function CodeFileEditor({
           findDecorationField,
         ]),
         codeIntelComp.current.of(codeIntel ? codeIntelExtension() : []),
+        lspComp.current.of([]),
         // Theme extensions already provide Atom One dark/light highlighting.
         // Do not mount defaultHighlightStyle (light-theme ink).
         EditorView.updateListener.of((update) => {
@@ -428,6 +529,23 @@ export function CodeFileEditor({
     codeIntel?.projectPath,
     codeIntelExtension,
   ]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch(setDiagnostics(view.state, []));
+    view.dispatch({
+      effects: lspComp.current.reconfigure(
+        lspLease
+          ? [
+              linter(null),
+              lintGutter(),
+              LSPPlugin.create(lspLease.client, lspLease.uri, lspLease.languageId),
+            ]
+          : [],
+      ),
+    });
+  }, [lspLease]);
 
   useEffect(() => {
     const view = viewRef.current;

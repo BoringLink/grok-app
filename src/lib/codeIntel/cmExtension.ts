@@ -25,12 +25,14 @@ export type CodeIntelRequest = {
   text: string;
 };
 
+export type CodeIntelHover = DefinitionResult | { content: string };
+
 export type CodeIntelExtensionOptions = {
   enabled: boolean;
   onRequestDefinition?: (request: CodeIntelRequest) => void;
   onRequestReferences?: (request: CodeIntelRequest) => void;
   onRequestOutline?: (request: CodeIntelRequest) => void;
-  onHover?: (request: CodeIntelRequest) => Promise<DefinitionResult | null> | DefinitionResult | null;
+  onHover?: (request: CodeIntelRequest) => Promise<CodeIntelHover | null> | CodeIntelHover | null;
   onUnsupported?: () => void;
   platform?: PlatformKind;
 };
@@ -189,7 +191,7 @@ export function createCodeIntelExtension(
   }
   if (options.onRequestOutline) {
     bindings.push({
-      key: "Mod-Shift-o",
+      key: "Mod-Shift-O",
       run: (view: EditorView) => {
         if (!options.enabled) options.onUnsupported?.();
         else options.onRequestOutline?.(requestAtSelection(view));
@@ -213,8 +215,10 @@ export function createCodeIntelExtension(
           const request = codeIntelRequestAt(view.state, pos);
           if (!request.text) return null;
           const result = await options.onHover?.(request);
-          const location = result?.locations[0];
-          if (!location) return null;
+          if (!result) return null;
+          const location = "locations" in result ? result.locations[0] : null;
+          const content = "content" in result ? result.content : null;
+          if (!location && !content) return null;
           const word = view.state.wordAt(pos);
           return {
             pos: word?.from ?? pos,
@@ -224,7 +228,7 @@ export function createCodeIntelExtension(
               const dom = document.createElement("div");
               dom.className = "cm-tooltip cm-code-intel-tooltip";
               dom.setAttribute("role", "status");
-              dom.textContent = `${location.path}:${location.line}`;
+              dom.textContent = content ?? `${location!.path}:${location!.line}`;
               return { dom };
             },
           };

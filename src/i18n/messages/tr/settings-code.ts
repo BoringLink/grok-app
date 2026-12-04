@@ -204,7 +204,7 @@ export const trSettingsCode = {
   "settings.codeIntel.symbolIndex": "Sembol dizinini etkinleştir",
   "settings.codeIntel.symbolIndexDesc": "Kod gezinmesi için desteklenen kaynak dosyaların yerel dizinini oluşturur.",
   "settings.codeIntel.semantic": "Anlamsal geliştirmeyi etkinleştir (dil sunucuları)",
-  "settings.codeIntel.semanticDesc": "Varsayılan olarak açık. Dil sunucuları .grok/lsp.json kullanır; sunucu denetimleri sunulana kadar bu ayar salt okunurdur.",
+  "settings.codeIntel.semanticDesc": "Varsayılan olarak açık. Anlamsal gezinme için yapılandırılmış dil sunucularını kullanır; yerel simge dizini yedek olarak kullanılabilir.",
   "settings.codeIntel.loading": "Kod dizini durumu yükleniyor…",
   "settings.codeIntel.noProject": "Kod dizinini görmek için bir proje seçin.",
   "settings.codeIntel.needTauri": "Kod dizini durumu masaüstü uygulamasında kullanılabilir.",

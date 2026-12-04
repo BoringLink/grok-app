@@ -3,11 +3,14 @@ import { UiSwitch } from "@/components/settings/shared";
 import * as hostApi from "@/lib/api";
 import * as codeIntelApi from "@/lib/codeIntel/api";
 import {
+  loadCodeIntelSemanticEnabled,
   loadCodeIntelSymbolIndexEnabled,
+  saveCodeIntelSemanticEnabled,
   saveCodeIntelSymbolIndexEnabled,
 } from "@/lib/codeIntel/settingsPref";
 import { createT, intlLocale, type Locale, type MessageKey } from "@/i18n";
 import type { CodeIntelStatus } from "@/lib/codeIntel/types";
+import { lspStatus, type LspServerState, type LspServerStatus } from "@/lib/codeIntel/lspSession";
 
 const INDEX_POLL_INTERVAL_MS = 1_000;
 const INDEX_POLL_TIMEOUT_MS = 60_000;
@@ -27,7 +30,12 @@ export function CodeIntelSettingsCard({
   const [symbolIndexEnabled, setSymbolIndexEnabled] = useState(
     loadCodeIntelSymbolIndexEnabled,
   );
+  const [semanticEnabled, setSemanticEnabled] = useState(loadCodeIntelSemanticEnabled);
   const [status, setStatus] = useState<CodeIntelStatus | null>(null);
+  const [lspServers, setLspServers] = useState<LspServerStatus[]>([]);
+  const [lspConfigErrors, setLspConfigErrors] = useState<string[]>([]);
+  const [lspLoading, setLspLoading] = useState(true);
+  const [lspError, setLspError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [requestError, setRequestError] = useState<MessageKey | null>(null);
@@ -135,10 +143,51 @@ export function CodeIntelSettingsCard({
     };
   }, [isDesktop, projectPath, stopPolling]);
 
+  useEffect(() => {
+    let active = true;
+    const path = projectPath?.trim();
+    setLspServers([]);
+    setLspConfigErrors([]);
+    setLspLoading(!!path && isDesktop);
+    setLspError(false);
+    if (!path || !isDesktop) return () => {
+      active = false;
+    };
+
+    void lspStatus(path)
+      .then((nextStatus) => {
+        if (!active) return;
+        setLspServers(nextStatus.servers);
+        setLspConfigErrors(nextStatus.configErrors);
+      })
+      .catch(() => {
+        if (active) setLspError(true);
+      })
+      .finally(() => {
+        if (active) setLspLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isDesktop, projectPath]);
+
   const onSymbolIndexChange = (enabled: boolean) => {
     setSymbolIndexEnabled(enabled);
     saveCodeIntelSymbolIndexEnabled(enabled);
   };
+
+  const onSemanticChange = (enabled: boolean) => {
+    setSemanticEnabled(enabled);
+    saveCodeIntelSemanticEnabled(enabled);
+  };
+
+  const lspStateLabel = (state: LspServerState): MessageKey => ({
+    ready: "codeIntel.lsp.stateReady",
+    stopped: "codeIntel.lsp.stateStopped",
+    starting: "codeIntel.lsp.stateStarting",
+    failed: "codeIntel.lsp.stateFailed",
+  } satisfies Record<LspServerState, MessageKey>)[state];
 
   const rebuild = async () => {
     const path = projectPath?.trim();
@@ -240,11 +289,48 @@ export function CodeIntelSettingsCard({
           </div>
         </div>
         <UiSwitch
-          checked
-          disabled
+          checked={semanticEnabled}
           label={t("settings.codeIntel.semantic")}
-          onChange={() => {}}
+          onChange={onSemanticChange}
         />
+      </div>
+
+      <div className="settings-row__hint" aria-label={t("codeIntel.lsp.title")}>
+        <div className="settings-row__label">{t("codeIntel.lsp.title")}</div>
+        {lspLoading ? (
+          <p role="status">{t("codeIntel.lsp.loading")}</p>
+        ) : null}
+        {lspError ? (
+          <p role="alert">{t("codeIntel.lsp.unavailable")}</p>
+        ) : null}
+        {!lspLoading && !lspError && projectPath?.trim() && isDesktop &&
+        lspServers.length === 0 && lspConfigErrors.length === 0 ? (
+          <p role="status">{t("codeIntel.lsp.empty")}</p>
+        ) : null}
+        {lspServers.map((server) => (
+          <div className="settings-config-edit__badges" key={server.id}>
+            <strong>{server.name}</strong>
+            <span className="ext-badge">
+              {t(server.source === "project" ? "codeIntel.lsp.sourceProject" : "codeIntel.lsp.sourceUser")}
+            </span>
+            <span className="ext-badge ext-badge--muted">{t(lspStateLabel(server.state))}</span>
+            {server.reason ? (
+              <p className="settings-row__hint">
+                {t("codeIntel.lsp.failureReason", { reason: server.reason })}
+              </p>
+            ) : null}
+          </div>
+        ))}
+        {lspConfigErrors.length ? (
+          <div>
+            <div className="settings-row__label">{t("codeIntel.lsp.configurationErrors")}</div>
+            {lspConfigErrors.map((reason, index) => (
+              <p className="settings-row__hint" key={`${reason}:${index}`}>
+                {t("codeIntel.lsp.failureReason", { reason })}
+              </p>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {loading ? (

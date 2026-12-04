@@ -204,7 +204,7 @@ export const koSettingsCode = {
   "settings.codeIntel.symbolIndex": "심볼 인덱스 사용",
   "settings.codeIntel.symbolIndexDesc": "코드 탐색을 위해 지원되는 소스 파일의 로컬 인덱스를 만듭니다.",
   "settings.codeIntel.semantic": "시맨틱 향상 사용 (언어 서버)",
-  "settings.codeIntel.semanticDesc": "기본적으로 켜져 있습니다. 언어 서버는 .grok/lsp.json을 사용하며 서버 설정을 사용할 수 있을 때까지 이 제어는 읽기 전용입니다.",
+  "settings.codeIntel.semanticDesc": "기본적으로 켜져 있습니다. 구성된 언어 서버로 시맨틱 탐색을 제공하며 로컬 심볼 인덱스도 대체 경로로 계속 사용할 수 있습니다.",
   "settings.codeIntel.loading": "코드 인덱스 상태를 불러오는 중…",
   "settings.codeIntel.noProject": "코드 인덱스를 보려면 프로젝트를 선택하세요.",
   "settings.codeIntel.needTauri": "코드 인덱스 상태는 데스크톱 앱에서 확인할 수 있습니다.",

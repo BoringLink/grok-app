@@ -204,7 +204,7 @@ export const ukSettingsCode = {
   "settings.codeIntel.symbolIndex": "Увімкнути індекс символів",
   "settings.codeIntel.symbolIndexDesc": "Створює локальний індекс підтримуваних вихідних файлів для навігації кодом.",
   "settings.codeIntel.semantic": "Увімкнути семантичне розширення (мовні сервери)",
-  "settings.codeIntel.semanticDesc": "Увімкнено за замовчуванням. Мовні сервери використовують .grok/lsp.json; цей елемент лише для читання, доки керування серверами недоступне.",
+  "settings.codeIntel.semanticDesc": "Увімкнено за замовчуванням. Використовує налаштовані мовні сервери для семантичної навігації; локальний індекс символів залишається резервним варіантом.",
   "settings.codeIntel.loading": "Завантаження стану індексу коду…",
   "settings.codeIntel.noProject": "Виберіть проєкт, щоб переглянути його індекс коду.",
   "settings.codeIntel.needTauri": "Стан індексу коду доступний у настільному застосунку.",

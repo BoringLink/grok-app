@@ -14,6 +14,7 @@ export type CodeIntelLocation = {
   path: string;
   line: number;
   column: number;
+  source?: CodeIntelSource;
   endLine?: number;
   endColumn?: number;
 };
