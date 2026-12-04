@@ -414,6 +414,11 @@ fn spawn_process(
             child_command.env(name, value);
         });
     crate::process_util::apply_process_group_no_window_std(&mut child_command);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        child_command.process_group(0);
+    }
     let mut child = child_command
         .spawn()
         .map_err(|_| "language server failed to start".to_string())?;
@@ -555,6 +560,7 @@ fn monitor_process(session: Arc<ProcessSession>) {
         let status = child_try_wait(&session);
         match status {
             Ok(Some(status)) => {
+                terminate_child(&session);
                 finish_process(&session, status.code());
                 return;
             }
@@ -697,8 +703,8 @@ fn stop_session(session_id: &str) -> bool {
             Err(_) => break,
         }
     }
+    terminate_child(&session);
     if exit_code.is_none() {
-        terminate_child(&session);
         exit_code = child_try_wait(&session)
             .ok()
             .flatten()
@@ -708,6 +714,24 @@ fn stop_session(session_id: &str) -> bool {
     true
 }
 
+#[cfg(unix)]
+fn terminate_child(session: &ProcessSession) {
+    if let Some(group_id) = unix_process_group_id(session) {
+        if process_group_exists(group_id) {
+            signal_process_group(group_id, libc::SIGTERM);
+            let deadline = Instant::now() + Duration::from_millis(150);
+            while Instant::now() < deadline && process_group_exists(group_id) {
+                thread::sleep(MONITOR_INTERVAL);
+            }
+            if process_group_exists(group_id) {
+                signal_process_group(group_id, libc::SIGKILL);
+            }
+        }
+    }
+    reap_child(session);
+}
+
+#[cfg(not(unix))]
 fn terminate_child(session: &ProcessSession) {
     let mut child = session.child.lock().unwrap_or_else(|error| {
         tracing::error!("LSP child process lock poisoned during cleanup");
@@ -719,6 +743,51 @@ fn terminate_child(session: &ProcessSession) {
     let _ = child.wait();
 }
 
+#[cfg(unix)]
+fn unix_process_group_id(session: &ProcessSession) -> Option<libc::pid_t> {
+    let child = session.child.lock().unwrap_or_else(|error| {
+        tracing::error!("LSP child process lock poisoned during cleanup");
+        error.into_inner()
+    });
+    libc::pid_t::try_from(child.id()).ok()
+}
+
+#[cfg(unix)]
+fn process_group_exists(group_id: libc::pid_t) -> bool {
+    if unsafe { libc::kill(-group_id, 0) } == 0 {
+        return true;
+    }
+    std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+}
+
+#[cfg(unix)]
+fn signal_process_group(group_id: libc::pid_t, signal: libc::c_int) {
+    if unsafe { libc::kill(-group_id, signal) } == 0 {
+        return;
+    }
+    if std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH) {
+        tracing::warn!("LSP process group signal failed");
+    }
+}
+
+#[cfg(unix)]
+fn reap_child(session: &ProcessSession) {
+    let mut child = session.child.lock().unwrap_or_else(|error| {
+        tracing::error!("LSP child process lock poisoned during reap");
+        error.into_inner()
+    });
+    if child.try_wait().ok().flatten().is_none() {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+}
+
+#[cfg(unix)]
+fn kill_child(session: &ProcessSession) {
+    terminate_child(session);
+}
+
+#[cfg(not(unix))]
 fn kill_child(session: &ProcessSession) {
     let mut child = session.child.lock().unwrap_or_else(|error| {
         tracing::error!("LSP child process lock poisoned during kill");
@@ -794,6 +863,7 @@ impl<R: Read> Read for TestHarnessOutput<R> {
 mod tests {
     use super::*;
     use crate::lsp::config::ConfigSource;
+    use std::io::Write;
     use std::sync::mpsc;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -807,17 +877,111 @@ mod tests {
         path
     }
 
-    fn config(command: String, args: Vec<String>) -> ServerConfig {
+    static PROCESS_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn config(
+        command: String,
+        args: Vec<String>,
+        mode: &str,
+        startup_timeout_ms: u64,
+    ) -> ServerConfig {
         ServerConfig {
             name: "mock".into(),
             source: ConfigSource::User,
             command: Some(command),
             args,
             extension_to_language: BTreeMap::from([("rs".into(), "rust".into())]),
-            startup_timeout_ms: 5_000,
-            env: BTreeMap::from([("LSP_HOST_TEST_SERVER".into(), "1".into())]),
+            startup_timeout_ms,
+            env: BTreeMap::from([("LSP_HOST_TEST_SERVER".into(), mode.into())]),
             reason: None,
         }
+    }
+
+    struct MockSession {
+        root: PathBuf,
+        session: Arc<ProcessSession>,
+        events: mpsc::Receiver<(String, Value)>,
+    }
+
+    impl Drop for MockSession {
+        fn drop(&mut self) {
+            if !stop_session(&self.session.id) {
+                terminate_child(&self.session);
+            }
+            let mut registry = recover_registry();
+            registry.sessions.remove(&self.session.id);
+            registry.statuses.remove(&self.session.key);
+            if registry.selected_root.as_deref() == Some(self.root.as_path()) {
+                registry.selected_root = None;
+            }
+            drop(registry);
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn start_mock_session(mode: &str, startup_timeout_ms: u64) -> MockSession {
+        let root = temp_dir(mode);
+        let executable = std::env::current_exe().expect("current test executable");
+        let args = vec![
+            "--exact".into(),
+            "lsp::tests::mock_stdio_server".into(),
+            "--quiet".into(),
+        ];
+        let server = config(
+            executable.to_string_lossy().into_owned(),
+            args,
+            mode,
+            startup_timeout_ms,
+        );
+        let key = ServerKey {
+            root: root.clone(),
+            name: server.name.clone(),
+        };
+        let (event_tx, event_rx) = mpsc::channel();
+        let events: EventSink = Arc::new(move |event, payload| {
+            let _ = event_tx.send((event.to_string(), payload));
+        });
+        let command = PathBuf::from(server.command.as_deref().expect("mock binary"));
+        let session = spawn_process(&key, &server, command, events).expect("spawn mock server");
+        {
+            let mut registry = recover_registry();
+            registry.selected_root = Some(root.clone());
+            registry.statuses.insert(
+                key,
+                RuntimeStatus {
+                    state: "starting",
+                    reason: None,
+                },
+            );
+            registry
+                .sessions
+                .insert(session.id.clone(), session.clone());
+        }
+        start_workers(&session).expect("start workers");
+        MockSession {
+            root,
+            session,
+            events: event_rx,
+        }
+    }
+
+    fn wait_for_exit(events: &mpsc::Receiver<(String, Value)>, session_id: &str) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let (event, payload) = events.recv_timeout(remaining).expect("server exit event");
+            if event == format!("lsp://exit/{session_id}") {
+                return payload;
+            }
+        }
+    }
+
+    fn send_initialize(session: &ProcessSession) {
+        send_message(
+            session,
+            &serde_json::json!({"jsonrpc":"2.0","id":42,"method":"initialize","params":{}}),
+        )
+        .expect("send initialize");
     }
 
     #[test]
@@ -869,9 +1033,9 @@ mod tests {
 
     #[test]
     fn mock_stdio_server() {
-        if std::env::var("LSP_HOST_TEST_SERVER").as_deref() != Ok("1") {
+        let Ok(mode) = std::env::var("LSP_HOST_TEST_SERVER") else {
             return;
-        }
+        };
         let stdin = std::io::stdin();
         let stdout = std::io::stdout();
         let mut input = stdin.lock();
@@ -879,7 +1043,45 @@ mod tests {
         loop {
             match framing::read_message(&mut input) {
                 Ok(Some(message)) if message["method"] == "exit" => std::process::exit(0),
+                Ok(Some(_message)) if mode == "timeout" => continue,
+                Ok(Some(message)) if mode == "malformed" => {
+                    if message["method"] == "initialize" {
+                        output
+                            .write_all(b"Content-Length: invalid\r\n\r\n")
+                            .expect("write malformed frame");
+                        output.flush().expect("flush malformed frame");
+                    }
+                    thread::sleep(Duration::from_secs(30));
+                }
                 Ok(Some(message)) => {
+                    if mode == "tree" && message["method"] == "initialize" {
+                        let worker =
+                            Command::new(std::env::current_exe().expect("test executable"))
+                                .args(["--exact", "lsp::tests::mock_worker_server", "--quiet"])
+                                .env("LSP_HOST_TEST_WORKER", "1")
+                                .stdin(Stdio::null())
+                                .stdout(Stdio::null())
+                                .stderr(Stdio::null())
+                                .spawn()
+                                .expect("spawn worker");
+                        let worker_pid = worker.id();
+                        thread::Builder::new()
+                            .name("lsp-mock-worker-reaper".into())
+                            .spawn(move || {
+                                let mut worker = worker;
+                                let _ = worker.wait();
+                            })
+                            .expect("start worker reaper");
+                        framing::write_message(
+                            &mut output,
+                            &serde_json::json!({
+                                "jsonrpc":"2.0",
+                                "method":"$/mock/childPid",
+                                "params":{"pid":worker_pid}
+                            }),
+                        )
+                        .expect("write child pid");
+                    }
                     if message.get("id").is_some() {
                         let response = serde_json::json!({
                             "jsonrpc":"2.0",
@@ -898,63 +1100,45 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn mock_worker_server() {
+        if std::env::var("LSP_HOST_TEST_WORKER").as_deref() != Ok("1") {
+            return;
+        }
+        unsafe {
+            libc::signal(libc::SIGTERM, libc::SIG_IGN);
+        }
+        loop {
+            thread::sleep(Duration::from_secs(30));
+        }
+    }
+
     #[test]
     fn mock_initialize_round_trip_and_project_switch_reaps_child() {
-        let root = temp_dir("lifecycle");
-        let other_root = temp_dir("switch");
-        let executable = std::env::current_exe().expect("current test executable");
-        let test_args = vec![
-            "--exact".into(),
-            "lsp::tests::mock_stdio_server".into(),
-            "--quiet".into(),
-        ];
-        let server = config(executable.to_string_lossy().into_owned(), test_args);
-        let key = ServerKey {
-            root: root.clone(),
-            name: server.name.clone(),
-        };
-        let (event_tx, event_rx) = mpsc::channel();
-        let events: EventSink = Arc::new(move |event, payload| {
-            let _ = event_tx.send((event.to_string(), payload));
-        });
-        let command = PathBuf::from(server.command.as_deref().expect("mock binary"));
-        let session = spawn_process(&key, &server, command, events).expect("spawn mock server");
-        let session_id = session.id.clone();
-        {
-            let mut registry = recover_registry();
-            registry.selected_root = Some(root.clone());
-            registry.statuses.insert(
-                key.clone(),
-                RuntimeStatus {
-                    state: "starting",
-                    reason: None,
-                },
-            );
-            registry
-                .sessions
-                .insert(session_id.clone(), session.clone());
-        }
-        start_workers(&session).expect("start workers");
-        let request =
-            serde_json::json!({"jsonrpc":"2.0","id":42,"method":"initialize","params":{}});
-        send_message(&session, &request).expect("send initialize");
-        let deadline = Instant::now() + Duration::from_secs(4);
-        let (message_event, response) = loop {
+        let _guard = PROCESS_TEST_LOCK.lock().expect("process-test lock");
+        let mock = start_mock_session("echo", 5_000);
+        let session_id = mock.session.id.clone();
+        send_initialize(&mock.session);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let response = loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
-            let event = event_rx
+            let (event, message) = mock
+                .events
                 .recv_timeout(remaining)
-                .expect("server response event");
-            if event.0.starts_with("lsp://message/") {
-                break event;
+                .expect("server response");
+            if event == format!("lsp://message/{session_id}") && message["id"] == 42 {
+                break message;
             }
         };
-        assert_eq!(message_event, format!("lsp://message/{session_id}"));
         assert_eq!(response["id"], 42);
         assert!(response["result"]["capabilities"].is_object());
-        assert_eq!(session_state(&session).state, "ready");
+        assert_eq!(session_state(&mock.session).state, "ready");
 
+        let other_root = temp_dir("switch");
         switch_project(&other_root).expect("switch project");
-        assert!(session
+        assert!(mock
+            .session
             .child
             .lock()
             .expect("child lock")
@@ -962,16 +1146,102 @@ mod tests {
             .expect("child wait")
             .is_some());
         assert!(!recover_registry().sessions.contains_key(&session_id));
-        let deadline = Instant::now() + Duration::from_secs(1);
-        let exit = loop {
+        let exit = wait_for_exit(&mock.events, &session_id);
+        assert!(exit["code"].is_number());
+        let _ = std::fs::remove_dir_all(other_root);
+        mock.session.stop_requested.store(true, Ordering::Release);
+        recover_registry().selected_root = None;
+    }
+
+    #[cfg(unix)]
+    fn process_exists(pid: u32) -> bool {
+        let Ok(pid) = libc::pid_t::try_from(pid) else {
+            return false;
+        };
+        if unsafe { libc::kill(pid, 0) } == 0 {
+            return true;
+        }
+        std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_reaps_mock_server_and_its_grandchild() {
+        let _guard = PROCESS_TEST_LOCK.lock().expect("process-test lock");
+        let mock = start_mock_session("tree", 5_000);
+        let session_id = mock.session.id.clone();
+        send_initialize(&mock.session);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut worker_pid = None;
+        let response = loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
-            let event = event_rx.recv_timeout(remaining).expect("server exit event");
-            if event.0 == format!("lsp://exit/{session_id}") {
-                break event;
+            let (_, message) = mock.events.recv_timeout(remaining).expect("server message");
+            if message["method"] == "$/mock/childPid" {
+                worker_pid = message["params"]["pid"].as_u64().map(|pid| pid as u32);
+            }
+            if message["id"] == 42 {
+                break message;
             }
         };
-        assert!(exit.1["code"].is_number());
-        let _ = std::fs::remove_dir_all(root);
-        let _ = std::fs::remove_dir_all(other_root);
+        let worker_pid = worker_pid.expect("mock server must report its worker PID");
+        assert_eq!(response["id"], 42);
+        assert!(
+            process_exists(worker_pid),
+            "worker should be alive before stop"
+        );
+        assert!(stop_session(&session_id));
+        assert!(mock
+            .session
+            .child
+            .lock()
+            .expect("parent child lock")
+            .try_wait()
+            .expect("parent child wait")
+            .is_some());
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while process_exists(worker_pid) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            !process_exists(worker_pid),
+            "worker process survived group kill"
+        );
+        wait_for_exit(&mock.events, &session_id);
+    }
+
+    #[test]
+    fn malformed_server_frame_fails_and_reaps_process() {
+        let _guard = PROCESS_TEST_LOCK.lock().expect("process-test lock");
+        let mock = start_mock_session("malformed", 5_000);
+        let session_id = mock.session.id.clone();
+        send_initialize(&mock.session);
+        let exit = wait_for_exit(&mock.events, &session_id);
+        assert_eq!(exit["reason"], "invalid server message");
+        assert!(mock
+            .session
+            .child
+            .lock()
+            .expect("child lock")
+            .try_wait()
+            .expect("child wait")
+            .is_some());
+    }
+
+    #[test]
+    fn startup_timeout_fails_and_reaps_server() {
+        let _guard = PROCESS_TEST_LOCK.lock().expect("process-test lock");
+        let mock = start_mock_session("timeout", 300);
+        let session_id = mock.session.id.clone();
+        send_initialize(&mock.session);
+        let exit = wait_for_exit(&mock.events, &session_id);
+        assert_eq!(exit["reason"], "language server startup timed out");
+        assert!(mock
+            .session
+            .child
+            .lock()
+            .expect("child lock")
+            .try_wait()
+            .expect("child wait")
+            .is_some());
     }
 }
