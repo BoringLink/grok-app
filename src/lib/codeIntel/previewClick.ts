@@ -61,27 +61,74 @@ export function columnFromPoint(line: HTMLElement, point: CaretPoint): number {
 /** Range covering the character at a 1-based column, for caret placement. */
 export function rangeAtColumn(line: HTMLElement, column: number): Range | null {
   const target = Math.max(0, column - 1);
+  return rangeForOffsets(line, target, target + 1, { collapseAtEnd: true });
+}
+
+/**
+ * Identifier boundaries around a 1-based column, as 0-based text offsets.
+ * Returns null when the column sits outside any identifier so the hover mark
+ * only appears over jumpable-looking text.
+ */
+export function wordOffsetsAt(
+  text: string,
+  column: number,
+): { start: number; end: number } | null {
+  if (!text) return null;
+  const isWord = (char: string) => /[$_\p{L}\p{N}]/u.test(char);
+  const index = Math.min(Math.max(column - 1, 0), text.length - 1);
+  let probe = index;
+  if (!isWord(text[probe] ?? "")) {
+    // The pointer usually lands between glyphs; accept the word just before.
+    if (probe > 0 && isWord(text[probe - 1] ?? "")) probe -= 1;
+    else return null;
+  }
+  let start = probe;
+  while (start > 0 && isWord(text[start - 1] ?? "")) start -= 1;
+  let end = probe + 1;
+  while (end < text.length && isWord(text[end] ?? "")) end += 1;
+  return { start, end };
+}
+
+/**
+ * Range spanning 0-based text offsets across the line's nested highlight spans.
+ * `collapseAtEnd` keeps a caret-style collapsed range at the line end instead of
+ * returning null (the edit-mark path wants a zero-width anchor).
+ */
+export function rangeForOffsets(
+  line: HTMLElement,
+  start: number,
+  end: number,
+  options: { collapseAtEnd?: boolean } = {},
+): Range | null {
   const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
   let total = 0;
+  let startNode: Node | null = null;
+  let startOffset = 0;
+  let endNode: Node | null = null;
+  let endOffset = 0;
   let lastNode: Node | null = null;
   let lastLength = 0;
-  // Manual walk: Range offsets must be resolved per text node.
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const length = textLength(node);
-    // Strict `<` keeps a boundary at the end of one span and the start of the
-    // next anchored to the next character.
-    if (target < total + length) {
-      const offset = target - total;
-      const range = document.createRange();
-      range.setStart(node, offset);
-      range.setEnd(node, Math.min(length, offset + 1));
-      return range;
+    if (!startNode && start < total + length) {
+      startNode = node;
+      startOffset = start - total;
+    }
+    if (!endNode && end <= total + length) {
+      endNode = node;
+      endOffset = Math.min(length, end - total);
     }
     lastNode = node;
     lastLength = length;
     total += length;
   }
-  if (lastNode && target === total) {
+  if (startNode && endNode) {
+    const range = document.createRange();
+    range.setStart(startNode, startOffset);
+    range.setEnd(endNode, endOffset);
+    return range;
+  }
+  if (options.collapseAtEnd && lastNode && start === total) {
     const range = document.createRange();
     range.setStart(lastNode, lastLength);
     range.collapse(true);

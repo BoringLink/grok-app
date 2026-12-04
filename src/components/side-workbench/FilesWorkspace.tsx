@@ -98,7 +98,11 @@ export type FilesWorkspaceProps = {
   activeLine?: number | null;
   activeColumn?: number | null;
   /** Report file open from tree so parent can create/focus a SideTab. */
-  onFileOpen?: (path: string, name: string) => void;
+  onFileOpen?: (
+    path: string,
+    name: string,
+    focus?: { line?: number | null; column?: number | null },
+  ) => void;
   /** Dirty path keys for side-tab dirty markers / close honesty. */
   onDirtyPathsChange?: (paths: string[]) => void;
   /**
@@ -199,7 +203,33 @@ export function FilesWorkspace({
     reloadActiveFile,
   } = fileTabs;
 
-  const codeIntelNav = useCodeIntelNavigation(openAbsoluteFile);
+  // Code-intel jumps must reach the side-tab registry the strip renders from;
+  // opening only the local FileTab leaves the strip and tree on the old file.
+  const openCodeIntelPath = useCallback(
+    async (
+      absolutePath: string,
+      title?: string,
+      opts?: { line?: number | null; column?: number | null },
+    ) => {
+      const relative = projectPath
+        ? toProjectRelative(projectPath, absolutePath)
+        : null;
+      if (relative && onFileOpen) {
+        onFileOpen(relative, title || pathBaseName(relative), {
+          line: opts?.line ?? null,
+          column: opts?.column ?? null,
+        });
+        // Same project-relative key the parent sync uses, so both paths
+        // resolve to one FileTab instead of an absolute/relative duplicate.
+        await openAbsoluteFile(relative, title, opts);
+        return;
+      }
+      await openAbsoluteFile(absolutePath, title, opts);
+    },
+    [onFileOpen, openAbsoluteFile, projectPath],
+  );
+
+  const codeIntelNav = useCodeIntelNavigation(openCodeIntelPath);
   const codeIntelNavRef = useRef(codeIntelNav);
   codeIntelNavRef.current = codeIntelNav;
   const pendingCodeIntelFrom = useRef<NavLocation | null>(null);

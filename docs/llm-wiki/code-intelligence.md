@@ -10,7 +10,7 @@
 | Rust LSP 宿主 | `src-tauri/src/lsp/*` | `.grok/lsp.json` 合并校验、语言服务器进程与 JSON-RPC 帧传输 |
 | 前端 API | `src/lib/codeIntel/*` | Tauri invoke、结果类型、代码智能查询、LSP 桥接与导航逻辑 |
 | 编辑器 | `src/components/CodeFileEditor.tsx` | CodeMirror 定义跳转、引用与 LSP 接入 |
-| 只读预览 | `src/components/CodePreview.tsx` | 点击行列映射及定义跳转 |
+| 只读预览 | `src/components/CodePreview.tsx` | 点击行列映射、定义跳转与 Mod 悬停下划线 |
 | 依赖面板 | `src/components/side-workbench/FileDependencyTree.tsx` | imports / imported-by 抽屉与 1–3 层子树 |
 | 设置登记 | `src/lib/settingsCatalog/` | 登记代码智能可搜索设置项 |
 | 本地化 | `src/i18n/` | 所有可见文案及 16 个 locale 的完整翻译 |
@@ -65,6 +65,12 @@ LSP 宿主命令为 `lsp_status`、`lsp_start`、`lsp_stop`、`lsp_send`；`lsp_
 - LSP 结果优先。定义请求超时 1.5 秒；无结果、异常或超时都回退到索引，并标记来源。引用结果合并去重，大纲在 LSP 无结果时用索引。
 - 只使用已配置且 PATH 可找到的命令，不经过 shell，不自动安装或下载服务器。每个项目最多 4 个活动服务器；切换项目或关闭文件时按设计停止对应进程，应用退出时回收。
 - 项目未信任时不读取项目级 `.grok/lsp.json`，不启动项目声明的服务器。
+
+## 交互与状态一致性
+
+- 编辑器与只读预览的 Cmd/Ctrl+Click、F12、Shift+F12 共用同一套导航栈；跨文件跳转必须同时更新侧边标签（`SideTab`）与预览内容。只打开 Files 面板内部 FileTab 会让标签条、文件树与预览指向不同文件，属于缺陷。
+- 跳转统一使用项目相对路径作为标签键；绝对路径只在导航栈与宿主请求中使用，避免同一文件出现绝对/相对两个标签。
+- 只读预览在按住 Cmd/Ctrl 且指针停在标识符上时，给命中行加 `is-link`，并用定位覆盖层给该标识符画点线下划线（高亮 HTML 没有 token DOM，按 Range 测量）。松开修饰键、移出预览或行被虚拟列表回收后必须清除覆盖层。
 
 ## 已支持语言
 

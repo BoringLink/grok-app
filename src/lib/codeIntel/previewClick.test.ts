@@ -6,6 +6,8 @@ import {
   columnFromPoint,
   lineElementFromNode,
   rangeAtColumn,
+  rangeForOffsets,
+  wordOffsetsAt,
 } from "./previewClick";
 
 function buildLine(html: string): HTMLElement {
@@ -72,6 +74,40 @@ describe("previewClick", () => {
     const line = buildLine("ab");
 
     expect(rangeAtColumn(line, 99)).toBeNull();
+    line.parentElement?.remove();
+  });
+});
+
+describe("preview word hover", () => {
+  it("finds the identifier around a column inside it", () => {
+    // "  return sharedTarget();"
+    expect(wordOffsetsAt("  return sharedTarget();", 12)).toEqual({
+      start: 9,
+      end: 21,
+    });
+  });
+
+  it("accepts the word just before a boundary column", () => {
+    expect(wordOffsetsAt("const value = 1;", 7)).toEqual({ start: 6, end: 11 });
+    // caretRangeFromPoint often lands after the hovered glyph's last char.
+    expect(wordOffsetsAt("const value = 1;", 6)).toEqual({ start: 0, end: 5 });
+  });
+
+  it("returns null on punctuation and empty lines", () => {
+    expect(wordOffsetsAt("value = 1", 7)).toBeNull();
+    expect(wordOffsetsAt("", 1)).toBeNull();
+  });
+
+  it("keeps unicode identifiers intact", () => {
+    expect(wordOffsetsAt("const 变量 = 1;", 8)).toEqual({ start: 6, end: 8 });
+  });
+
+  it("spans highlight spans for the hovered identifier range", () => {
+    const line = buildLine('const <span class="hljs-string">value</span> = 1;');
+
+    const range = rangeForOffsets(line, 6, 11);
+
+    expect(range?.toString()).toBe("value");
     line.parentElement?.remove();
   });
 });

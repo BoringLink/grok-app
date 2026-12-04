@@ -15,6 +15,8 @@ import {
   columnFromPoint,
   lineElementFromNode,
   rangeAtColumn,
+  rangeForOffsets,
+  wordOffsetsAt,
 } from "@/lib/codeIntel/previewClick";
 import {
   CODE_PREVIEW_LINE_HEIGHT_PX,
@@ -335,6 +337,75 @@ export function CodePreview({
     onRequestDefinition({ line, column: columnFromPoint(lineElement, caret) });
   };
 
+  // Mod-hover affordance: mark the hovered row and underline the identifier
+  // under the pointer. The preview has no per-token DOM, so the underline is a
+  // positioned overlay measured from the text Range (mirrors the column caret).
+  const linkMarkRef = useRef<HTMLSpanElement | null>(null);
+  const hoverRowRef = useRef<HTMLElement | null>(null);
+
+  const clearLinkMark = () => {
+    linkMarkRef.current?.remove();
+    linkMarkRef.current = null;
+    hoverRowRef.current?.classList.remove("is-link");
+    hoverRowRef.current = null;
+  };
+
+  useEffect(() => {
+    if (!modifierHeld) clearLinkMark();
+  }, [modifierHeld]);
+
+  const handleMouseMove = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!codeIntelEnabled || !modifierHeld) {
+      if (linkMarkRef.current || hoverRowRef.current) clearLinkMark();
+      return;
+    }
+    const caret = caretFromPoint(event.clientX, event.clientY);
+    if (!caret) {
+      clearLinkMark();
+      return;
+    }
+    const lineElement = lineElementFromNode(caret.node);
+    const row = lineElement?.closest<HTMLElement>("[data-line]");
+    if (!lineElement || !row) {
+      clearLinkMark();
+      return;
+    }
+    const offsets = wordOffsetsAt(
+      lineElement.textContent ?? "",
+      columnFromPoint(lineElement, caret),
+    );
+    const range = offsets
+      ? rangeForOffsets(lineElement, offsets.start, offsets.end)
+      : null;
+    const rect = range?.getClientRects()[0];
+    if (!rect) {
+      clearLinkMark();
+      return;
+    }
+    if (hoverRowRef.current !== row) {
+      hoverRowRef.current?.classList.remove("is-link");
+      row.classList.add("is-link");
+      hoverRowRef.current = row;
+    }
+    const rowRect = row.getBoundingClientRect();
+    let mark = linkMarkRef.current;
+    if (!mark) {
+      mark = document.createElement("span");
+      mark.className = "rp-code__link-mark";
+      row.appendChild(mark);
+      linkMarkRef.current = mark;
+    }
+    mark.style.left = `${rect.left - rowRect.left}px`;
+    mark.style.width = `${Math.max(rect.width, 1)}px`;
+    mark.style.top = `${rect.bottom - rowRect.top - 1}px`;
+  };
+
+  const handleMouseLeave = () => {
+    if (linkMarkRef.current || hoverRowRef.current) clearLinkMark();
+  };
+
+  useEffect(() => () => clearLinkMark(), []);
+
   // Column marker: measure the character cell in the rendered line and overlay
   // a caret, since highlighted HTML has no native caret to place.
   useEffect(() => {
@@ -383,6 +454,8 @@ export function CodePreview({
       data-focus-column={focusColumn ?? undefined}
       data-virtualized={virtualize ? "1" : "0"}
       onMouseDown={handleMouseDown}
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
     >
       <div className="rp-code__scroll" style={{ overflow: "auto" }}>
         <VirtualList

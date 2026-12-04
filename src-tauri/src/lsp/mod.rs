@@ -237,6 +237,7 @@ pub(crate) fn lsp_start(
     project_path: String,
     server_id: String,
 ) -> Result<LspSessionDto, String> {
+    tracing::info!(project = %project_path, server = %server_id, "LSP start requested");
     let root = validate_project_root(&project_path)?;
     switch_project(&root)?;
     let loaded = load_for_root(&root);
@@ -308,6 +309,7 @@ pub(crate) fn lsp_start(
             return Err(reason);
         }
     };
+    tracing::info!(project = %key.root.display(), server = %key.name, "LSP server started");
     let session_id = session.id.clone();
     let inserted = {
         let mut registry = match lock_registry() {
@@ -645,6 +647,15 @@ fn finish_process(session: &ProcessSession, code: Option<i32>) {
 }
 
 fn remove_session(session: &ProcessSession, status: RuntimeStatus, code: Option<i32>) {
+    tracing::info!(
+        session = %session.id,
+        project = %session.key.root.display(),
+        server = %session.key.name,
+        state = %status.state,
+        reason = status.reason.as_deref().unwrap_or("-"),
+        code = ?code,
+        "LSP session removed"
+    );
     {
         let mut registry = recover_registry();
         registry.sessions.remove(&session.id);

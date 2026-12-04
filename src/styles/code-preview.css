@@ -92,6 +92,19 @@
   cursor: pointer;
 }
 
+/* Hovered row while Mod is held: the identifier under the pointer gets a
+   dotted underline drawn as an overlay (highlighted HTML has no token DOM). */
+.rp-code__row.is-link {
+  background: color-mix(in srgb, var(--accent, #61afef) 8%, transparent);
+}
+
+.rp-code__link-mark {
+  position: absolute;
+  height: 0;
+  border-bottom: 1px dotted var(--accent, #61afef);
+  pointer-events: none;
+}
+
 .rp-code__col-caret {
   position: absolute;
   top: 2px;

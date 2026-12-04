@@ -348,9 +348,24 @@ export function SideWorkbench({
   );
 
   const onTreeFileOpen = useCallback(
-    (path: string, name: string) => {
+    (
+      path: string,
+      name: string,
+      focus?: { line?: number | null; column?: number | null },
+    ) => {
       setState(
-        openSideTab(state, "file", { path, name }, undefined, terminalScope),
+        openSideTab(
+          state,
+          "file",
+          {
+            path,
+            name,
+            line: focus?.line ?? null,
+            column: focus?.column ?? null,
+          },
+          undefined,
+          terminalScope,
+        ),
       );
     },
     [state, setState, terminalScope],
