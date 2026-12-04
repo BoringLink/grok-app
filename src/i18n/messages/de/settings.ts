@@ -475,7 +475,7 @@ export const deSettings = {
   "settings.preferredAgent.source.bundled": "Mitgeliefert",
   "settings.preferredAgent.source.builtin": "Integriert",
   "settings.codeGraphDesc": "Vereinte Ehrlichkeit für Codebase-Indexierung (CLI-Code-Graph) und App-Projektsuche (nur Keyword). Erfindet nie Graph- oder Embedding-Treffer.",
-  "settings.lspToolsDesc": "Ehrlicher Status für Grok Build `[features].lsp_tools` in der aktiven GROK_HOME config.toml. Stellt CLI-Agent-lsp-Werkzeuge bereit, wenn an — die App führt keine Language Server aus und zeigt keine Live-Diagnosen. Independent-agent-home kann das Bool schreiben + Soft-Respawn; Shared-Modus ist nur lesen. Soft-Fail, wenn CLI bekanntermaßen älter ist.",
+  "settings.lspToolsDesc": "Die semantische Erweiterung ist standardmäßig aktiviert, kann in den Einstellungen ausgeschaltet werden und verwendet .grok/lsp.json.",
   "settings.runtime.platformTip": "Plattform",
   "settings.runtime.platformTipDesc": "Erkanntes OS für UI-Labels (Dateimanager, Alltag-Checkliste). Windows-Builds bekommen die Alltag-Acceptance-Karte im Doctor.",
   "settings.permissionRulesEmptyHint": "Mit einem Allow für sicheres git, einem Deny für destruktive Shell oder einem Ask für Edits starten. Änderungen starten den Agenten per Soft-Respawn.",

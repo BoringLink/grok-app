@@ -498,7 +498,7 @@ export const trSettings = {
   "settings.preferredAgent.source.bundled": "Paketle gelen",
   "settings.preferredAgent.source.builtin": "Yerleşik",
   "settings.codeGraphDesc": "Kod tabanı dizinleme (CLI kod grafiği) ve uygulama proje araması (yalnızca anahtar kelime) için ortak, dürüst durum. Asla grafik ya da gömme sonucu uydurmaz.",
-  "settings.lspToolsDesc": "Etkin GROK_HOME config.toml içindeki Grok Build `[features].lsp_tools` için gerçek durum. Açıkken CLI ajanının lsp araçlarını sunar; uygulama dil sunucusu çalıştırmaz ya da canlı tanılama göstermez. Bağımsız ajan dizini bool yazıp yumuşak yeniden başlatabilir; paylaşımlı mod salt okunurdur. CLI'nin eski olduğu biliniyorsa sessizce atlanır.",
+  "settings.lspToolsDesc": "Anlamsal geliştirme varsayılan olarak açıktır, Ayarlar'dan kapatılabilir ve .grok/lsp.json kullanır.",
   "settings.runtime.platformTip": "Platform",
   "settings.runtime.platformTipDesc": "Arayüz etiketleri için algılanan işletim sistemi (dosya yöneticisi, günlük kullanım listesi). Windows derlemeleri Tanılama'da günlük kullanım kabul kartını alır.",
   "settings.permissionRulesEmptyHint": "Güvenli git için bir izin ver, yıkıcı kabuk komutları için bir reddet ya da düzenlemeler için bir sor kuralıyla başlayın. Değişiklikler ajanı yumuşak şekilde yeniden başlatır.",

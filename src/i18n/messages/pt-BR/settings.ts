@@ -475,7 +475,7 @@ export const ptBRSettings = {
   "settings.preferredAgent.source.bundled": "Empacotado",
   "settings.preferredAgent.source.builtin": "Embutido",
   "settings.codeGraphDesc": "Honestidade unificada para indexação da base de código (grafo de código da CLI) e busca de projeto do App (só palavra-chave). Nunca inventa ocorrências de grafo ou embedding.",
-  "settings.lspToolsDesc": "Status honesto de `[features].lsp_tools` do Grok Build no config.toml do GROK_HOME ativo. Expõe ferramentas lsp do agente da CLI quando ligado — o App não executa language servers nem mostra diagnósticos ao vivo. O agent-home independente pode gravar o bool + respawn suave; o modo compartilhado é somente leitura. Falha suave quando a CLI é conhecida como mais antiga.",
+  "settings.lspToolsDesc": "O aprimoramento semântico vem ativado por padrão, pode ser desativado em Configurações e usa .grok/lsp.json.",
   "settings.runtime.platformTip": "Plataforma",
   "settings.runtime.platformTipDesc": "SO detectado para rótulos da UI (gerenciador de arquivos, checklist de uso diário). Builds Windows recebem o cartão de aceitação de uso diário no Doctor.",
   "settings.permissionRulesEmptyHint": "Comece com um allow para git seguro, um deny para shell destrutivo, ou um ask para edições. As mudanças fazem respawn suave do agente.",

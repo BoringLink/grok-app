@@ -475,7 +475,7 @@ export const ruSettings = {
   "settings.preferredAgent.source.bundled": "Встроенный",
   "settings.preferredAgent.source.builtin": "Встроенный",
   "settings.codeGraphDesc": "Единая честность индексации кодовой базы (граф кода CLI) и поиска проекта в приложении (только ключевые слова). Попадания графа или embeddings никогда не выдумываются.",
-  "settings.lspToolsDesc": "Честный статус `[features].lsp_tools` Grok Build в активном config.toml GROK_HOME. Открывает инструменты lsp агента CLI, если вкл. — приложение не запускает языковые серверы и не показывает живую диагностику. Независимый agent-home может писать bool + мягкий перезапуск; общий режим только для чтения. Мягкий сбой, если CLI заведомо старше.",
+  "settings.lspToolsDesc": "Семантическое расширение включено по умолчанию, его можно отключить в настройках; используется .grok/lsp.json.",
   "settings.runtime.platformTip": "Платформа",
   "settings.runtime.platformTipDesc": "Обнаруженная ОС для меток UI (файловый менеджер, чеклист повседневной работы). Сборки Windows получают карточку приёмки повседневной работы в Doctor.",
   "settings.permissionRulesEmptyHint": "Начните с allow для безопасного git, deny для разрушительной оболочки или ask для правок. Изменения мягко перезапускают агента.",
