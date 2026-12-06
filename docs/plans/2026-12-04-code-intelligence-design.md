@@ -1,15 +1,15 @@
-# Grok App 代码智能系统设计（BOR-203 文件与语言系统）
+# Grok App 文件与代码智能系统设计
 
-- 状态：设计已定稿；Sub-issues 已拆分（BOR-204 … BOR-213），可按第 13 节顺序进入实现
+- 状态：设计已定稿；实施按第 13 节里程碑推进
 - 日期：2026-12-04
-- 关联：Linear `BOR-203`；项目 `Grok App`
+- 项目：Grok App
 - 涉及模块：`src/components/side-workbench/*`、`src/components/resource-viewer/*`、`src/components/CodeFileEditor.tsx`、`src/components/CodePreview.tsx`、`src-tauri/src/code_intel/*`（新增）、`src/lib/codeIntel/*`（新增）
 
 ## 1. 结论
 
 采用**混合方案 C**，分两层交付：
 
-1. **语法索引层（始终可用）**：Rust 宿主用 tree-sitter 解析项目文件，SQLite 持久化符号与 import 关系，提供定义、引用、文档大纲、文件依赖树。不启动外部进程，离线可用，覆盖 TypeScript/JavaScript/TSX、Python、Rust、Go。
+1. **语法索引层（默认开启）**：Rust 宿主用 tree-sitter 解析项目文件，SQLite 持久化符号与 import 关系，提供定义、引用、文档大纲、文件依赖树与项目符号搜索。用户可在设置中关闭索引；离线时索引可独立工作，覆盖 TypeScript/JavaScript/TSX、Python、Rust、Go。
 2. **语义增强层（默认开启）**：复用 Grok Build 已有的 `~/.grok/lsp.json` 与项目 `.grok/lsp.json`，由宿主按项目惰性启动语言服务器，前端用 CodeMirror 官方 `@codemirror/lsp-client` 接入。LSP 结果优先，索引结果兜底，UI 明确标注来源。没有可用服务器时两层都回落到索引。
 
 远端（SSH）项目整体不在本期范围，本文不做方案设计，也不为它预留代码路径。
@@ -20,6 +20,7 @@
 
 | 决策 | 取值 |
 |------|------|
+| 符号索引默认状态 | 默认开启；用户可在设置中关闭 |
 | 语义增强默认状态 | 默认开启；用户可在设置中关闭 |
 | “依赖图”的产品语义 | 索引层构建的文件依赖树（imports / imported-by 邻接结构），供定义跳转、反向依赖查询与增量失效使用；不产出图形化图表 |
 | 索引清理 | 自动管理（失效项目、过期库、总量上限）；不提供手动“清理索引”入口，保留“重建索引” |
@@ -56,9 +57,9 @@
 
 ### 3.1 目标
 
-1. `Cmd/Ctrl+Click`（以及 F12）在编辑器和只读预览中跳到定义；跨文件打开到目标行/列。
+1. 源码文件直接在 CodeMirror 编辑器打开；`Cmd/Ctrl+Click` 与 F12 跳到定义并在跨文件后定位目标行/列。静态只读预览保留给 diff、截断内容和不可编辑文本，不负责代码跳转。
 2. `Shift+F12` 查找引用，结果按文件分组，可点击跳转。
-3. 文档大纲：当前文件符号树；项目符号搜索（`Cmd/Ctrl+Shift+O` 或面板）。
+3. 当前文件大纲使用 `Cmd/Ctrl+Shift+P`；项目符号搜索使用 `Cmd/Ctrl+Shift+O`。
 4. 文件依赖树：当前文件的 imports / imported-by 作为索引内置关系，可展开 1–3 层子树。
 5. 导航历史：前进/后退（`Alt+←/→`，macOS 同时支持 `Cmd+[` / `Cmd+]`）。
 6. 结果分级：`lsp`（语义）与 `index`（语法）两种来源可见；多候选时弹出选择器。
@@ -81,7 +82,7 @@
 | 索引存储 | SQLite（`rusqlite` bundled，WAL） | 已是依赖；支持增量、事务、索引与版本迁移 |
 | 语义增强 | LSP over stdio + `@codemirror/lsp-client` | 官方客户端；复用用户已有 `.grok/lsp.json`，与 CLI 配置一致 |
 | 编辑器交互 | CodeMirror 扩展（自绘 Cmd+Click/hover） | 与现有 `Compartment` 结构兼容；不破坏 find/theme |
-| 预览交互 | 自绘 click→line/col 映射 | `CodePreview` 是 highlight.js HTML，无法直接复用 CM 语法树 |
+| 只读预览 | 保持静态渲染 | 源码文件直接以 CodeMirror 编辑器打开；diff、截断和不可编辑文本保留纯渲染预览 |
 | 依赖树 | 索引内置邻接表（imports / imported-by），查询返回子树 | 关系在索引层复用（跳转、增量失效、反向依赖）；无新依赖 |
 | 持久化位置 | App data 下按项目根 hash 分库 | 不写项目目录；不污染仓库；共享/独立模式都可用 |
 
@@ -104,8 +105,8 @@
 │  ├─ useResourceFileTabs（文件读取/保存/草稿）                              │
 │  ├─ useCodeIntelNavigation（前进/后退栈）                                  │
 │  ├─ ResourcePreviewBody                                                   │
-│  │   ├─ CodePreview（只读）── Cmd+Click / focusColumn                     │
-│  │   └─ CodeFileEditor（CodeMirror）── codeIntel 扩展 / LSP 扩展           │
+│  │   ├─ CodePreview（纯渲染：diff / 截断 / 不可编辑文本）                  │
+│  │   └─ CodeFileEditor（源码直接编辑）── codeIntel 扩展 / LSP 扩展         │
 │  ├─ CodeIntelDependencyTree（imports / imported-by，可展开）               │
 │                                                                           │
 │ src/lib/codeIntel/api.ts ── Tauri invoke ──┐                              │
@@ -126,7 +127,7 @@
 ### 5.1 数据流：Cmd+Click
 
 1. 编辑器扩展识别 `Mod+Click`（macOS `Meta`，其他平台 `Ctrl`），从 CodeMirror 位置取 `line/col` 与当前文档文本。
-2. 前端调用 `code_intel_definition({ projectPath, path, line, column, text?, textVersion? })`。
+2. 前端调用 `code_intel_definition({ projectPath, path, line, column, text? })`；提供 `text` 时按未保存草稿解析。
 3. 宿主索引查询：若带 `text` 则解析内存草稿；否则读磁盘。定位 identifier 节点 → 解析 import 绑定/同文件作用域 → 查符号表 → 返回 `Location[]`。
 4. 前端按来源合并：已 attach 的 LSP 优先（`textDocument/definition`），1.5s 超时、报错或空结果时用索引结果；单结果直接 `openLocation`，多结果弹 `DefinitionPicker`。
 5. `openLocation` 走 `useResourceFileTabs.openAbsoluteFile(path, line, column)`，同时 push 导航栈。
@@ -138,8 +139,12 @@
 3. 前端 `Transport` 实现把 JSON 消息经 `lsp_send` 发送；宿主通过 `Channel` 推送 `lsp_message`。
 4. `@codemirror/lsp-client` 管理 `didOpen/didChange`、definition、references、hover、diagnostics；`Workspace.displayFile` 把跨文件结果交给 Files 面板打开。
 5. 结果与索引结果合并：LSP 优先；超时（默认 1.5s）或报错则使用索引结果，并在 UI 标 `index`。
-4. `@codemirror/lsp-client` 管理 `didOpen/didChange`、definition、references、hover、diagnostics；`Workspace.displayFile` 把跨文件结果交给 Files 面板打开。
-5. 结果与索引结果合并：LSP 优先；超时（默认 1.5s）或报错则使用索引结果，并在 UI 标 `index`。
+
+### 5.3 项目符号搜索
+
+1. `Cmd/Ctrl+Shift+O` 打开可搜索的工作区符号选择器，并以编辑器指针下的标识符预填查询。
+2. 前端通过 `code_intel_workspace_symbols({ projectPath, query, limit })` 查询索引；冷索引或过期索引在后台启动构建。
+3. 搜索结果按名称匹配度、路径与位置稳定排序，最多返回 200 项，并报告构建与截断状态；选择结果后打开并定位目标文件。
 
 ## 6. 索引数据模型
 
@@ -195,10 +200,10 @@ CREATE INDEX imports_resolved ON imports(resolved_path);
 ### 7.1 构建
 
 - 触发：首次代码智能查询、项目打开后后台预热、显式“重建索引”、保存文件后定向刷新、窗口重新聚焦且超过 TTL。
-- 枚举：复用 `rg --files`（尊重 `.gitignore`），失败回退 `ProjectWalk`；上限 50,000 文件。
+- 枚举：使用尊重 `.gitignore` 的有界 walker；上限 50,000 文件，跳过隐藏目录、依赖目录与构建产物。
 - 过滤：只解析已知语言；跳过 `node_modules`、`dist`、`build`、`target`、`.venv`、`vendor`、生成文件（`*.min.js`、`*.map`、lockfile）；单文件 > 1 MiB 跳过；含 NUL 视为二进制跳过。
-- 并发：固定 2–4 个解析 worker（`spawn_blocking` 或专用线程池），SQLite 单写线程批量事务（每 200 文件或 2 秒提交）。
-- 取消：项目切换、重建请求、应用退出时设置取消令牌；旧任务结果丢弃。
+- 并发：固定 2–4 个解析 worker 与有界结果队列；SQLite 单写线程每 200 个文件或 2 秒提交到 staging 表，完成后原子切换到新索引。
+- 取消：项目切换、重建请求、关闭符号索引或应用退出时设置取消令牌；旧任务结果丢弃。
 - 进度事件：`code-intel://index-progress`，字段 `projectPath/phase/scannedFiles/indexedFiles/totalEstimate/cancelled`。
 
 ### 7.2 增量
@@ -228,7 +233,7 @@ CREATE INDEX imports_resolved ON imports(resolved_path);
 | 引用查询 p95 | ≤ 800ms（含 rg + 候选解析） |
 | 索引库大小 | ≤ 1.5 KiB × 索引文件数，且 ≤ 500MB 软上限 |
 
-2026-12-04 校准：release 基准下每文件约 1.0 KiB；小文件合成数据集的源文件比例被固定页开销放大，因此以每文件绝对上限作为通过条件，源文件比例仅作大文件项目的参考。
+2026-12-06 基准结果见 `docs/plans/2026-12-04-code-intel-bench.md`。索引库 500 MB 是单库预算软上限；自动回收仍按所有索引库合计 1 GiB 的阈值执行。小文件合成数据集的源文件比例被固定页开销放大，因此以每文件绝对上限作为通过条件，源文件比例仅作大文件项目的参考。
 | 常驻内存增量 | ≤ 200MB（索引器空闲后释放解析器） |
 
 ## 8. 语言解析与解析规则
@@ -291,7 +296,7 @@ type CodeIntelProps = {
 
 - CodeMirror 扩展：
   - `Mod+Click`：`mousedown` 捕获阶段识别 `metaKey/ctrlKey`，阻止默认选择，按位置查询定义。
-  - `F12`：`jumpToDefinition` 等价命令；`Shift+F12`：引用；`Cmd/Ctrl+Shift+O`：大纲。
+  - `F12`：定义跳转；`Shift+F12`：引用；`Cmd/Ctrl+Shift+O`：项目符号搜索；`Cmd/Ctrl+Shift+P`：当前文件大纲。
   - Hover：300ms 延迟，显示符号名/类型/文件:行；无结果不弹。
   - `Mod` 按下时对可跳转 token 加下划线（CSS class，按可视范围节流，不对全文逐 token 装饰）。
 - `focusLine/focusColumn`：新增 compartment 或 effect，打开文件后滚动并放置光标；编辑器按 tab id 重挂载时也要生效。
@@ -299,10 +304,7 @@ type CodeIntelProps = {
 
 ### 9.2 只读预览（CodePreview）
 
-- `CodePreview` 增加 `onOpenLocation?`、`focusColumn?`、`codeIntelEnabled?`。
-- 点击映射：`caretRangeFromPoint` / `caretPositionFromPoint` 取 `.rp-code__line` 内的文本偏移；结合 `data-line` 得到行列；再调用同一宿主 API。
-- `Mod` 悬停时给命中行加 `is-link` 样式；不做全文 token 装饰。
-- 虚拟列表只渲染可视行，点击映射天然按行工作，不受影响。
+`CodePreview` 只用于 diff、截断内容和不可编辑文本，保持纯渲染；源码文件在 Files 面板直接打开 CodeMirror 编辑器，代码跳转、引用、hover 和符号搜索只在编辑器中提供。
 
 ### 9.3 导航历史
 
@@ -390,7 +392,7 @@ const transport: Transport = {
 
 Settings → Code 新增“代码智能”卡片：
 
-- `启用符号索引`（默认 on）：说明数据只存本地 App data。
+- `启用符号索引`（默认 on）：说明数据只存本地 App data；关闭后停止索引查询并请求取消后台构建，语义增强可单独继续使用。
 - `启用语义增强（语言服务器）`（默认 on）：展示检测到的服务器、配置来源、运行命令与当前状态；可整体关闭。
 - `索引范围`：排除 glob（默认继承 `.gitignore`）、单文件大小上限（默认 1 MiB）、最大文件数（只读展示 50k）。
 - `索引状态`：文件数、符号数、上次构建、耗时、库大小；“重建索引”。清理由宿主自动完成，不提供清理按钮。
@@ -424,7 +426,7 @@ Settings → Code 新增“代码智能”卡片：
 - `DefinitionPicker` 键盘行为、无结果态。
 - 依赖树面板展开/收起、截断态与跳转。
 - i18n completeness（现有测试会校验 16 locale）。
-- 组件测试：`CodeFileEditor` Cmd+Click 触发回调；`CodePreview` 点击行列换算。
+- 组件测试：`CodeFileEditor` Cmd/Ctrl+Click 与快捷键触发回调；`CodePreview` 保持纯渲染且不触发代码智能请求。
 
 ### 12.3 端到端
 
@@ -438,28 +440,27 @@ Settings → Code 新增“代码智能”卡片：
 
 ### 12.4 性能基准
 
-- 生成 5k / 20k / 50k 文件的合成 TS 项目；记录冷/热索引时间、查询 p50/p95、RSS、库大小；写入 `docs/plans/2026-12-04-code-intel-bench.md`。
+- 生成 5k / 10k / 20k / 50k 文件的合成 TS 项目；记录冷/热索引时间、查询 p50/p95、RSS、库大小；写入 `docs/plans/2026-12-04-code-intel-bench.md`。
 - CI 只跑小 fixture 的确定性测试；大基准手动/夜间执行，避免拖慢 PR。
 
 ## 13. 里程碑与 Sub-issues
 
-| 编号 | 标题 | 范围 | 依赖 | 规模 |
+| 阶段 | 标题 | 范围 | 依赖 | 规模 |
 |------|------|------|------|------|
-| BOR-204 | 设计定稿与文档落地 | ADR、`docs/llm-wiki/code-intelligence.md`、settings-ia/testing 更新、fixture 规划 | 无 | S |
-| BOR-205 | 索引内核与存储 | tree-sitter 依赖、SQLite schema、枚举/过滤/增量/取消/进度、状态命令 | BOR-204 | L |
-| BOR-206 | TS/JS 语言包与查询 API | 符号/import 抽取、模块解析、定义/引用/大纲/依赖树命令 | BOR-205 | L |
-| BOR-207 | Python / Rust / Go 语言包 | 三语言抽取与模块解析、依赖边、测试 | BOR-205 | L |
-| BOR-208 | 编辑器跳转交互 | Cmd+Click/F12/hover、focusLine/Column、导航栈、候选选择器 | BOR-206 | M |
-| BOR-209 | 只读预览跳转 | CodePreview 点击行列映射、focusColumn、链接样式 | BOR-208 | S |
-| BOR-210 | 文件依赖树面板 | imports/imported-by、可展开子树、截断态；不含图形化视图 | BOR-206, BOR-207 | M |
-| BOR-211 | 设置、状态与 i18n | 代码智能设置卡（语义增强默认开启）、索引状态/重建、自动清理说明、16 locale、settingsCatalog | BOR-205 | M |
-| BOR-212 | LSP 语义增强（默认开启） | lsp.json 合并、进程管理、JSON-RPC、CM LSP 接入、合并策略、无服务器降级 | BOR-206, BOR-208 | L |
-| BOR-213 | E2E 与性能验收 | agent-desktop 用例、基准、CI 守护 | BOR-208, BOR-209, BOR-210 | M |
+| Design | 设计与文档 | ADR、代码智能文档、测试计划与 fixtures | 无 | S |
+| Index | 索引内核与存储 | tree-sitter、SQLite schema、忽略规则、增量、取消、进度与状态 | Design | L |
+| TS/JS | TypeScript / JavaScript 查询 | 符号/import 抽取、模块解析、定义/引用/大纲/工作区符号/依赖树 | Index | L |
+| Languages | Python / Rust / Go | 三语言抽取、模块解析与测试 | Index | L |
+| Editor | 编辑器导航 | Cmd/Ctrl+Click、F12、hover、focusLine/Column、导航栈与选择器 | TS/JS | M |
+| Dependencies | 文件依赖树面板 | imports/imported-by、可展开子树与截断态；不绘制图形化视图 | TS/JS, Languages | M |
+| Settings | 设置、状态与 i18n | 索引与语义开关、索引状态/重建、自动清理说明、16 locale、settingsCatalog | Index | M |
+| LSP | 语义增强 | lsp.json 合并、进程管理、JSON-RPC、CodeMirror 接入与降级 | TS/JS, Editor | L |
+| Validation | 端到端与性能验收 | 桌面流程、基准与 CI 守卫 | Editor, Dependencies | M |
 
 交付顺序：
-- M1 = BOR-204 → BOR-205 → BOR-206 → BOR-208 → BOR-209（TS/JS 端到端可用，纯索引即可跳转）。
-- M2 = BOR-207 + BOR-210 + BOR-211 + BOR-212（多语言、依赖树面板、设置面、默认开启的语义增强）。
-- M3 = BOR-213（E2E 与性能验收）。
+- M1 = Design → Index → TS/JS → Editor（TypeScript/JavaScript 端到端可用，纯索引即可跳转）。
+- M2 = Languages + Dependencies + Settings + LSP（多语言、依赖树、设置与语义增强）。
+- M3 = Validation（桌面验收与性能基准）。
 
 ## 14. 风险与开放问题
 
@@ -471,17 +472,15 @@ Settings → Code 新增“代码智能”卡片：
 | SQLite 库膨胀 | 磁盘占用 | 只存符号/import；90 天过期回收 + 1 GiB 总量上限自动清理；重建时 VACUUM |
 | 项目 `.grok/lsp.json` 执行任意命令 | 安全 | trusted 限制、命令与来源在设置页可见、无 shell、env 白名单、每项目进程上限 |
 | 默认开启语义增强导致进程过多 | 资源占用 | 按需启动、每项目最多 4 个、只查 PATH 已存在命令、切项目即回收 |
-| 预览点击映射在复杂高亮/代理对下偏移 | 跳错列 | 用 `caretRangeFromPoint` + 文本偏移，不依赖 HTML 结构；单测覆盖 |
+| TS/JS 路径别名配置复杂 | 定义跳转漏解析 | 解析 `baseUrl` / `paths`，无效配置回退相对路径；用 JSONC fixtures 覆盖 |
 | AppWorkbench 冻结 | 违反仓库规则 | 新状态全部在 `src/hooks`、`src/lib`、`src/components` 域模块 |
 
-开放问题（需拍板）：
-
-1. 首期是否把 Python/Rust/Go 一并发布，还是 TS/JS 先行、其余语言紧随？（当前计划 BOR-207 与 BOR-206 并行）
+首期交付 TypeScript/JavaScript 端到端能力；Python、Rust 与 Go 随后并行补齐，并复用同一索引接口。
 
 ## 15. 交付定义（Definition of Done）
 
-- TS/JS 项目在无任何外部安装时，编辑器和预览的 Cmd/Ctrl+Click 均能跳转到定义；多候选可选择。
-- 文档大纲、引用列表、文件依赖树（列表 + 可展开子树）可用；所有跳转进入导航历史。
+- TS/JS 项目在无任何外部安装时，源码编辑器的 Cmd/Ctrl+Click 能跳转到定义；项目符号搜索、大纲、引用列表与文件依赖树可用；所有跳转进入导航历史。
+- `CodePreview` 仅保留静态渲染职责；源码文件在 Files 面板直接以编辑器打开。
 - 语义增强默认开启；存在服务器配置时 LSP 结果优先，缺失/失败时索引层兜底且标注来源。
 - 设置页可查看索引状态并重建；索引库由宿主自动回收；16 locale 完整；无硬编码文案。
 - Rust 单测 + 前端单测 + 集成测试通过；`cargo fmt/clippy/test` 与 `pnpm test` 通过。
