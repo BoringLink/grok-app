@@ -18,9 +18,11 @@ const INDEX_POLL_TIMEOUT_MS = 60_000;
 export function CodeIntelSettingsCard({
   locale,
   projectPath,
+  remote = false,
 }: {
   locale: Locale;
   projectPath?: string | null;
+  remote?: boolean;
 }) {
   const tr = useMemo(() => createT(locale), [locale]);
   const t = useCallback(
@@ -118,7 +120,7 @@ export function CodeIntelSettingsCard({
     setRebuildSucceeded(false);
     setLastRebuildDurationMs(null);
 
-    if (!path || !isDesktop) {
+    if (!path || !isDesktop || !symbolIndexEnabled || remote) {
       setLoading(false);
       return () => {
         active = false;
@@ -141,16 +143,16 @@ export function CodeIntelSettingsCard({
       active = false;
       stopPolling();
     };
-  }, [isDesktop, projectPath, stopPolling]);
+  }, [isDesktop, projectPath, remote, stopPolling, symbolIndexEnabled]);
 
   useEffect(() => {
     let active = true;
     const path = projectPath?.trim();
     setLspServers([]);
     setLspConfigErrors([]);
-    setLspLoading(!!path && isDesktop);
+    setLspLoading(!!path && isDesktop && !remote);
     setLspError(false);
-    if (!path || !isDesktop) return () => {
+    if (!path || !isDesktop || remote) return () => {
       active = false;
     };
 
@@ -170,11 +172,17 @@ export function CodeIntelSettingsCard({
     return () => {
       active = false;
     };
-  }, [isDesktop, projectPath]);
+  }, [isDesktop, projectPath, remote]);
 
   const onSymbolIndexChange = (enabled: boolean) => {
     setSymbolIndexEnabled(enabled);
     saveCodeIntelSymbolIndexEnabled(enabled);
+    const path = projectPath?.trim();
+    if (!enabled && isDesktop && path) {
+      void codeIntelApi.codeIntelCancel(path).catch((error) => {
+        console.error("[code-intel] failed to cancel index build", error);
+      });
+    }
   };
 
   const onSemanticChange = (enabled: boolean) => {
@@ -191,7 +199,7 @@ export function CodeIntelSettingsCard({
 
   const rebuild = async () => {
     const path = projectPath?.trim();
-    if (!path || !isDesktop || !symbolIndexEnabled || busy) return;
+    if (!path || !isDesktop || !symbolIndexEnabled || remote || busy) return;
 
     const startedAt = Date.now();
     setBusy(true);
@@ -245,6 +253,7 @@ export function CodeIntelSettingsCard({
 
   const buttonDisabled =
     !projectPath?.trim() ||
+    remote ||
     !isDesktop ||
     loading ||
     busy ||
@@ -262,6 +271,12 @@ export function CodeIntelSettingsCard({
           {t("settings.codeIntel.description")}
         </div>
       </div>
+
+      {remote ? (
+        <div className="ext-alert ext-alert--warn" role="status">
+          <p className="ext-alert__body">{t("settings.codeIntel.remoteUnavailable")}</p>
+        </div>
+      ) : null}
 
       <div className="settings-row">
         <div className="settings-row__text">
@@ -314,6 +329,14 @@ export function CodeIntelSettingsCard({
               {t(server.source === "project" ? "codeIntel.lsp.sourceProject" : "codeIntel.lsp.sourceUser")}
             </span>
             <span className="ext-badge ext-badge--muted">{t(lspStateLabel(server.state))}</span>
+            {server.command ? (
+              <code
+                className="settings-code-intel-card__command"
+                title={[server.command, ...(server.args ?? [])].join(" ")}
+              >
+                {[server.command, ...(server.args ?? [])].join(" ")}
+              </code>
+            ) : null}
             {server.reason ? (
               <p className="settings-row__hint">
                 {t("codeIntel.lsp.failureReason", { reason: server.reason })}

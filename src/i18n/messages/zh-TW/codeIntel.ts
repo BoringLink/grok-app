@@ -52,4 +52,10 @@ export const zhTWCodeIntel = {
   "codeIntel.lsp.stateStarting": "正在啟動",
   "codeIntel.lsp.stateFailed": "失敗",
   "codeIntel.lsp.failureReason": "原因：{reason}",
+  "codeIntel.workspaceSymbolsTitle": "工作區符號",
+  "codeIntel.workspaceSymbolsSearch": "搜尋符號…",
+  "codeIntel.workspaceSymbolsEmpty": "找不到相符的符號。",
+  "codeIntel.workspaceSymbolsFailed": "無法搜尋工作區符號。",
+  "codeIntel.workspaceSymbolsTruncated": "結果數量有限，請縮小搜尋範圍。",
+  "codeIntel.referencesTruncated": "引用結果已達索引上限，僅顯示部分結果。",
 };

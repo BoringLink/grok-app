@@ -4,14 +4,17 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 import { invoke } from "@tauri-apps/api/core";
 import {
+  codeIntelCancel,
   codeIntelDefinition,
   codeIntelDependencyTree,
   codeIntelOutline,
   codeIntelReferences,
   codeIntelStatus,
+  codeIntelWorkspaceSymbols,
   normalizeDependencyTreeInput,
   normalizeDependencyTree,
   normalizeStatus,
+  normalizeWorkspaceSymbolsResult,
 } from "./api";
 
 const invokeMock = vi.mocked(invoke);
@@ -123,6 +126,69 @@ describe("normalizeDependencyTree", () => {
   });
 });
 
+describe("code index cancellation", () => {
+  it("validates the project root and calls the host cancellation command", async () => {
+    invokeMock.mockResolvedValue(undefined);
+
+    await codeIntelCancel("/repo");
+
+    expect(invokeMock).toHaveBeenCalledWith("code_intel_cancel", {
+      projectPath: "/repo",
+    });
+  });
+});
+
+describe("workspace symbol search", () => {
+  it("clamps the result limit and normalizes symbols", async () => {
+    invokeMock.mockResolvedValue({
+      symbols: [{
+        name: "sharedTarget",
+        kind: "function",
+        path: "src/shared.ts",
+        line: 4,
+        column: 1,
+        endLine: 6,
+        endColumn: 2,
+        exported: true,
+      }],
+      building: false,
+      truncated: true,
+    });
+
+    const result = await codeIntelWorkspaceSymbols({
+      projectPath: "/repo",
+      query: " shared ",
+      limit: 500,
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith("code_intel_workspace_symbols", {
+      projectPath: "/repo",
+      query: "shared",
+      limit: 200,
+    });
+    expect(result).toMatchObject({
+      building: false,
+      truncated: true,
+      symbols: [{ name: "sharedTarget", path: "src/shared.ts", exported: true }],
+    });
+  });
+
+  it("rejects overlong queries before invoking the host", async () => {
+    await expect(
+      codeIntelWorkspaceSymbols({ projectPath: "/repo", query: "x".repeat(201) }),
+    ).rejects.toThrow("query must be a string of at most 200 characters");
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("normalizes malformed host results to an empty list", () => {
+    expect(normalizeWorkspaceSymbolsResult({ symbols: "invalid" })).toEqual({
+      symbols: [],
+      building: false,
+      truncated: false,
+    });
+  });
+});
+
 describe("invoke wrappers", () => {
   it("sends camelCase args and normalizes the definition result", async () => {
     invokeMock.mockResolvedValue({
@@ -137,7 +203,6 @@ describe("invoke wrappers", () => {
       line: 3,
       column: 1,
       text: "import { b } from './b';",
-      textVersion: 2,
     });
 
     expect(invokeMock).toHaveBeenCalledWith("code_intel_definition", {
@@ -146,7 +211,6 @@ describe("invoke wrappers", () => {
       line: 3,
       column: 1,
       text: "import { b } from './b';",
-      textVersion: 2,
     });
     expect(result.locations).toEqual([{ path: "src/b.ts", line: 4, column: 2 }]);
     expect(result.confidence).toBe("import");

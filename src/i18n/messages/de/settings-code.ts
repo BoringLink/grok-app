@@ -208,6 +208,7 @@ export const deSettingsCode = {
   "settings.codeIntel.loading": "Codeindexstatus wird geladen…",
   "settings.codeIntel.noProject": "Wähle ein Projekt aus, um seinen Codeindex anzuzeigen.",
   "settings.codeIntel.needTauri": "Der Codeindexstatus ist in der Desktop-App verfügbar.",
+  "settings.codeIntel.remoteUnavailable": "Code-Intelligenz ist für SSH-Projekte nicht verfügbar.",
   "settings.codeIntel.loadFailed": "Der Codeindexstatus konnte nicht geladen werden.",
   "settings.codeIntel.recentError": "Letzter Indexierungsfehler",
   "settings.codeIntel.rebuildFailed": "Der Codeindex konnte nicht neu erstellt werden.",

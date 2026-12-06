@@ -208,6 +208,7 @@ export const taSettingsCode = {
   "settings.codeIntel.loading": "குறியீட்டு அட்டவணை நிலை ஏற்றப்படுகிறது…",
   "settings.codeIntel.noProject": "குறியீட்டு அட்டவணையைப் பார்க்க ஒரு திட்டத்தைத் தேர்ந்தெடுக்கவும்.",
   "settings.codeIntel.needTauri": "குறியீட்டு அட்டவணை நிலை டெஸ்க்டாப் பயன்பாட்டில் கிடைக்கும்.",
+  "settings.codeIntel.remoteUnavailable": "SSH திட்டங்களுக்கு code intelligence கிடைக்காது.",
   "settings.codeIntel.loadFailed": "குறியீட்டு அட்டவணை நிலையை ஏற்ற முடியவில்லை.",
   "settings.codeIntel.recentError": "சமீபத்திய அட்டவணையாக்கப் பிழை",
   "settings.codeIntel.rebuildFailed": "குறியீட்டு அட்டவணையை மீண்டும் உருவாக்க முடியவில்லை.",

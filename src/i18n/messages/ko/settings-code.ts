@@ -208,6 +208,7 @@ export const koSettingsCode = {
   "settings.codeIntel.loading": "코드 인덱스 상태를 불러오는 중…",
   "settings.codeIntel.noProject": "코드 인덱스를 보려면 프로젝트를 선택하세요.",
   "settings.codeIntel.needTauri": "코드 인덱스 상태는 데스크톱 앱에서 확인할 수 있습니다.",
+  "settings.codeIntel.remoteUnavailable": "SSH 원격 프로젝트에서는 코드 인텔리전스를 사용할 수 없습니다.",
   "settings.codeIntel.loadFailed": "코드 인덱스 상태를 불러오지 못했습니다.",
   "settings.codeIntel.recentError": "최근 인덱싱 오류",
   "settings.codeIntel.rebuildFailed": "코드 인덱스를 다시 만들지 못했습니다.",

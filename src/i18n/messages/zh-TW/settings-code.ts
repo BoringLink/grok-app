@@ -208,6 +208,7 @@ export const zhTWSettingsCode = {
   "settings.codeIntel.loading": "正在載入程式碼索引狀態…",
   "settings.codeIntel.noProject": "選取專案以檢視其程式碼索引。",
   "settings.codeIntel.needTauri": "程式碼索引狀態僅能在桌面應用程式中使用。",
+  "settings.codeIntel.remoteUnavailable": "SSH 遠端專案暫不支援程式碼智慧。",
   "settings.codeIntel.loadFailed": "無法載入程式碼索引狀態。",
   "settings.codeIntel.recentError": "最近一次索引錯誤",
   "settings.codeIntel.rebuildFailed": "無法重建程式碼索引。",

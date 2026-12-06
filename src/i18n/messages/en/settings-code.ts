@@ -208,6 +208,7 @@ export const enSettingsCode = {
   "settings.codeIntel.loading": "Loading code index status…",
   "settings.codeIntel.noProject": "Select a project to view its code index.",
   "settings.codeIntel.needTauri": "Code index status is available in the desktop app.",
+  "settings.codeIntel.remoteUnavailable": "Code intelligence is unavailable for SSH projects.",
   "settings.codeIntel.loadFailed": "Could not load code index status.",
   "settings.codeIntel.recentError": "Most recent indexing error",
   "settings.codeIntel.rebuildFailed": "Could not rebuild the code index.",

@@ -52,4 +52,10 @@ export const ruCodeIntel = {
   "codeIntel.lsp.stateStarting": "Запускается",
   "codeIntel.lsp.stateFailed": "Ошибка",
   "codeIntel.lsp.failureReason": "Причина: {reason}",
+  "codeIntel.workspaceSymbolsTitle": "Символы рабочего пространства",
+  "codeIntel.workspaceSymbolsSearch": "Поиск символов…",
+  "codeIntel.workspaceSymbolsEmpty": "Совпадающие символы не найдены.",
+  "codeIntel.workspaceSymbolsFailed": "Не удалось выполнить поиск символов рабочего пространства.",
+  "codeIntel.workspaceSymbolsTruncated": "Результаты ограничены; уточните поиск.",
+  "codeIntel.referencesTruncated": "Результаты ссылок обрезаны по лимиту индекса.",
 };

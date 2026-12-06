@@ -24,6 +24,9 @@ import type {
   OutlineSymbol,
   ReferenceInput,
   ReferenceResult,
+  WorkspaceSymbol,
+  WorkspaceSymbolsInput,
+  WorkspaceSymbolsResult,
 } from "./types";
 
 export const DEPENDENCY_DEPTH_MIN = 1;
@@ -115,6 +118,33 @@ function asSymbols(value: unknown): OutlineSymbol[] {
   });
 }
 
+function asWorkspaceSymbol(value: unknown): WorkspaceSymbol | null {
+  const raw = asRecord(value);
+  const name = asString(raw.name);
+  const path = asString(raw.path);
+  const line = asNumber(raw.line);
+  const column = asNumber(raw.column);
+  if (!name || !path || line < 1 || column < 1) return null;
+  return {
+    name,
+    kind: asString(raw.kind, "unknown"),
+    path,
+    line,
+    column,
+    endLine: asNumber(raw.endLine, line),
+    endColumn: asNumber(raw.endColumn, column),
+    exported: asBoolean(raw.exported),
+  };
+}
+
+function asWorkspaceSymbols(value: unknown): WorkspaceSymbol[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const symbol = asWorkspaceSymbol(entry);
+    return symbol ? [symbol] : [];
+  });
+}
+
 function asNode(value: unknown): DependencyNode | null {
   const raw = asRecord(value);
   const path = asString(raw.path);
@@ -171,7 +201,6 @@ function normalizeDefinitionInput(
     column: position.column,
   };
   if (typeof input.text === "string") payload.text = input.text;
-  if (typeof input.textVersion === "number") payload.textVersion = input.textVersion;
   return payload;
 }
 
@@ -230,6 +259,15 @@ export function normalizeOutlineResult(value: unknown, path: string): OutlineRes
   return { path: asString(raw.path, path), symbols: asSymbols(raw.symbols) };
 }
 
+export function normalizeWorkspaceSymbolsResult(value: unknown): WorkspaceSymbolsResult {
+  const raw = asRecord(value);
+  return {
+    symbols: asWorkspaceSymbols(raw.symbols),
+    building: asBoolean(raw.building),
+    truncated: asBoolean(raw.truncated),
+  };
+}
+
 export function normalizeDependencyTree(
   value: unknown,
   root: string,
@@ -267,6 +305,11 @@ export async function codeIntelReindex(projectPath: string): Promise<CodeIntelSt
   return normalizeStatus(raw, project);
 }
 
+export async function codeIntelCancel(projectPath: string): Promise<void> {
+  const project = requireNonEmpty(projectPath, "projectPath");
+  await invoke("code_intel_cancel", { projectPath: project });
+}
+
 export async function codeIntelOutline(
   projectPath: string,
   path: string,
@@ -278,6 +321,24 @@ export async function codeIntelOutline(
     path: relativePath,
   });
   return normalizeOutlineResult(raw, relativePath);
+}
+
+export async function codeIntelWorkspaceSymbols(
+  input: WorkspaceSymbolsInput,
+): Promise<WorkspaceSymbolsResult> {
+  const projectPath = requireNonEmpty(input.projectPath, "projectPath");
+  if (typeof input.query !== "string" || input.query.length > 200) {
+    throw new Error("codeIntel: query must be a string of at most 200 characters");
+  }
+  const limit = Number.isInteger(input.limit)
+    ? Math.min(200, Math.max(1, input.limit as number))
+    : 100;
+  const raw = await invoke<unknown>("code_intel_workspace_symbols", {
+    projectPath,
+    query: input.query.trim(),
+    limit,
+  });
+  return normalizeWorkspaceSymbolsResult(raw);
 }
 
 export async function codeIntelDefinition(

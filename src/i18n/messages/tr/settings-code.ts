@@ -208,6 +208,7 @@ export const trSettingsCode = {
   "settings.codeIntel.loading": "Kod dizini durumu yükleniyor…",
   "settings.codeIntel.noProject": "Kod dizinini görmek için bir proje seçin.",
   "settings.codeIntel.needTauri": "Kod dizini durumu masaüstü uygulamasında kullanılabilir.",
+  "settings.codeIntel.remoteUnavailable": "SSH projelerinde kod zekâsı kullanılamaz.",
   "settings.codeIntel.loadFailed": "Kod dizini durumu yüklenemedi.",
   "settings.codeIntel.recentError": "En son dizin oluşturma hatası",
   "settings.codeIntel.rebuildFailed": "Kod dizini yeniden oluşturulamadı.",

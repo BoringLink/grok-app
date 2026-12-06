@@ -52,4 +52,10 @@ export const enCodeIntel = {
   "codeIntel.lsp.stateStarting": "Starting",
   "codeIntel.lsp.stateFailed": "Failed",
   "codeIntel.lsp.failureReason": "Reason: {reason}",
+  "codeIntel.workspaceSymbolsTitle": "Workspace symbols",
+  "codeIntel.workspaceSymbolsSearch": "Search symbols…",
+  "codeIntel.workspaceSymbolsEmpty": "No matching symbols found.",
+  "codeIntel.workspaceSymbolsFailed": "Could not search workspace symbols.",
+  "codeIntel.workspaceSymbolsTruncated": "Results are limited; refine your search.",
+  "codeIntel.referencesTruncated": "Reference results were truncated at the index limit.",
 };

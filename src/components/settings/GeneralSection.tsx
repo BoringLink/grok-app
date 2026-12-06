@@ -210,6 +210,7 @@ export function GeneralSection() {
     planEnabled,
     policy,
     projectPath,
+    projectIsSshRemote = false,
     preferredAgent,
     prefsScope = "global",
     reopenLastSession = true,
@@ -1342,6 +1343,7 @@ export function GeneralSection() {
                 <CodeIntelSettingsCard
                   locale={resolveLocale(locale)}
                   projectPath={projectPath ?? workspaceCwd}
+                  remote={projectIsSshRemote}
                 />
               </div>
               <div

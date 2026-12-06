@@ -208,6 +208,7 @@ export const esSettingsCode = {
   "settings.codeIntel.loading": "Cargando el estado del índice de código…",
   "settings.codeIntel.noProject": "Selecciona un proyecto para ver su índice de código.",
   "settings.codeIntel.needTauri": "El estado del índice de código está disponible en la aplicación de escritorio.",
+  "settings.codeIntel.remoteUnavailable": "La inteligencia de código no está disponible para proyectos SSH.",
   "settings.codeIntel.loadFailed": "No se pudo cargar el estado del índice de código.",
   "settings.codeIntel.recentError": "Error de indexación más reciente",
   "settings.codeIntel.rebuildFailed": "No se pudo reconstruir el índice de código.",

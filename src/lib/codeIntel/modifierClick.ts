@@ -1,9 +1,4 @@
-/**
- * Modifier-click and keyboard decisions for code-intelligence jumps.
- *
- * Kept platform-agnostic so the CodeMirror extension and the read-only preview
- * share one definition of "jump", and tests can pin macOS vs other platforms.
- */
+/** 代码智能导航使用的修饰键与位置校验工具。 */
 
 export type PlatformKind = "mac" | "other";
 
@@ -12,27 +7,12 @@ export type ModifierClickEvent = {
   ctrlKey: boolean;
 };
 
-export type CodeIntelKeyEvent = {
-  key: string;
-  shiftKey?: boolean;
-};
-
-export type CodeIntelCommand = "definition" | "references";
-
 /** Cmd+Click on macOS; Ctrl+Click elsewhere. */
 export function isModifierClick(
   event: ModifierClickEvent,
   platform: PlatformKind,
 ): boolean {
   return platform === "mac" ? event.metaKey : event.ctrlKey;
-}
-
-/** F12 jumps to the definition; Shift+F12 finds references. */
-export function codeIntelCommandFor(
-  event: CodeIntelKeyEvent,
-): CodeIntelCommand | null {
-  if (event.key !== "F12") return null;
-  return event.shiftKey ? "references" : "definition";
 }
 
 /**

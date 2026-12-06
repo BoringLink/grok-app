@@ -1,15 +1,90 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "@/test/jsdomStubs";
 import { CodePreview } from "./CodePreview";
 import { CODE_PREVIEW_VIRTUALIZE_THRESHOLD } from "@/lib/codePreviewWindow";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const MANY_LINES = Array.from(
+  { length: 160 },
+  (_, i) => `const n${i} = ${i};`,
+).join("\n");
+
+/** Give the scroller a viewport and the list its rendered height in jsdom. */
+function stubScrollGeometry(
+  container: HTMLElement,
+  lineCount: number,
+): HTMLElement {
+  const scroller = container.querySelector<HTMLElement>(".rp-code__scroll");
+  const list = container.querySelector<HTMLElement>(".rp-code__list");
+  if (!scroller || !list) throw new Error("preview scroller not mounted");
+  // jsdom does not expand the `overflow` shorthand for computed styles.
+  scroller.style.overflowY = "auto";
+  Object.defineProperty(scroller, "clientHeight", {
+    configurable: true,
+    value: 300,
+  });
+  vi.spyOn(list, "getBoundingClientRect").mockReturnValue({
+    top: 0,
+    bottom: lineCount * 20,
+    left: 0,
+    right: 0,
+    width: 400,
+    height: lineCount * 20,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  } as DOMRect);
+  return scroller;
+}
 
 describe("CodePreview", () => {
+  it("centers the focus line instead of parking it at the viewport edge", () => {
+    const { container, rerender } = render(
+      <CodePreview code={MANY_LINES} fileName="a.ts" focusLine={1} />,
+    );
+    const scroller = stubScrollGeometry(container, 160);
+
+    rerender(<CodePreview code={MANY_LINES} fileName="a.ts" focusLine={150} />);
+
+    // Center math: top of row 150 minus half the viewport minus half a row.
+    expect(scroller.scrollTop).toBe(149 * 20 - (300 - 20) / 2);
+  });
+
+  it("drops the previous document's scroll when the tab changes", () => {
+    const { container, rerender } = render(
+      <CodePreview
+        code={MANY_LINES}
+        fileName="a.ts"
+        focusLine={null}
+        documentKey="tab-a"
+      />,
+    );
+    const scroller = container.querySelector<HTMLElement>(".rp-code__scroll");
+    if (!scroller) throw new Error("preview scroller not mounted");
+    scroller.scrollTop = 500;
+
+    rerender(
+      <CodePreview
+        code={MANY_LINES}
+        fileName="b.ts"
+        focusLine={null}
+        documentKey="tab-b"
+      />,
+    );
+
+    expect(
+      container.querySelector<HTMLElement>(".rp-code__scroll")?.scrollTop,
+    ).toBe(0);
+  });
+
   it("renders every line for a short file", () => {
     render(
       <CodePreview code={"const a = 1;\nconst b = 2;\n"} fileName="a.ts" />,
@@ -45,62 +120,5 @@ describe("CodePreview", () => {
     expect(document.querySelector(".rp-code")?.getAttribute("data-virtualized")).toBe(
       "1",
     );
-  });
-
-  it("underlines the hovered identifier while the modifier is held", () => {
-    render(
-      <CodePreview
-        code={"const value = 1;\n"}
-        fileName="a.ts"
-        codeIntelEnabled
-        onRequestDefinition={() => {}}
-      />,
-    );
-    const line = document.querySelector<HTMLElement>(".rp-code__line")!;
-    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
-    let text: Text | null = null;
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if ((node.textContent ?? "").includes("value")) {
-        text = node as Text;
-        break;
-      }
-    }
-    const caret = document.createRange();
-    caret.setStart(text!, 2);
-    caret.collapse(true);
-    Object.defineProperty(document, "caretRangeFromPoint", {
-      configurable: true,
-      value: () => caret,
-    });
-    vi.spyOn(Range.prototype, "getClientRects").mockReturnValue([
-      {
-        left: 10,
-        top: 0,
-        right: 42,
-        bottom: 16,
-        width: 32,
-        height: 16,
-        x: 10,
-        y: 0,
-        toJSON: () => ({}),
-      } as DOMRect,
-    ] as unknown as DOMRectList);
-
-    fireEvent.keyDown(window, { key: "Control" });
-    fireEvent.mouseMove(document.querySelector(".rp-code")!, {
-      clientX: 20,
-      clientY: 8,
-    });
-
-    const row = document.querySelector<HTMLElement>(".rp-code__row")!;
-    expect(row.classList.contains("is-link")).toBe(true);
-    const mark = row.querySelector<HTMLElement>(".rp-code__link-mark");
-    expect(mark).not.toBeNull();
-    expect(mark?.style.width).toBe("32px");
-
-    fireEvent.keyUp(window, { key: "Control" });
-    expect(row.classList.contains("is-link")).toBe(false);
-    expect(row.querySelector(".rp-code__link-mark")).toBeNull();
-    vi.restoreAllMocks();
   });
 });

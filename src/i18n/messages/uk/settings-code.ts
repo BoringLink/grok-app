@@ -208,6 +208,7 @@ export const ukSettingsCode = {
   "settings.codeIntel.loading": "Завантаження стану індексу коду…",
   "settings.codeIntel.noProject": "Виберіть проєкт, щоб переглянути його індекс коду.",
   "settings.codeIntel.needTauri": "Стан індексу коду доступний у настільному застосунку.",
+  "settings.codeIntel.remoteUnavailable": "Інтелект коду недоступний для SSH-проєктів.",
   "settings.codeIntel.loadFailed": "Не вдалося завантажити стан індексу коду.",
   "settings.codeIntel.recentError": "Остання помилка індексування",
   "settings.codeIntel.rebuildFailed": "Не вдалося перебудувати індекс коду.",

@@ -52,4 +52,10 @@ export const deCodeIntel = {
   "codeIntel.lsp.stateStarting": "Wird gestartet",
   "codeIntel.lsp.stateFailed": "Fehlgeschlagen",
   "codeIntel.lsp.failureReason": "Grund: {reason}",
+  "codeIntel.workspaceSymbolsTitle": "Arbeitsbereichssymbole",
+  "codeIntel.workspaceSymbolsSearch": "Symbole suchen…",
+  "codeIntel.workspaceSymbolsEmpty": "Keine passenden Symbole gefunden.",
+  "codeIntel.workspaceSymbolsFailed": "Arbeitsbereichssymbole konnten nicht durchsucht werden.",
+  "codeIntel.workspaceSymbolsTruncated": "Die Ergebnisse sind begrenzt. Verfeinere deine Suche.",
+  "codeIntel.referencesTruncated": "Referenzergebnisse wurden am Indexlimit gekürzt.",
 };

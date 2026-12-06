@@ -208,6 +208,7 @@ export const filSettingsCode = {
   "settings.codeIntel.loading": "Nilo-load ang status ng code index…",
   "settings.codeIntel.noProject": "Pumili ng project para makita ang code index nito.",
   "settings.codeIntel.needTauri": "Available ang status ng code index sa desktop app.",
+  "settings.codeIntel.remoteUnavailable": "Hindi available ang code intelligence para sa mga SSH project.",
   "settings.codeIntel.loadFailed": "Hindi ma-load ang status ng code index.",
   "settings.codeIntel.recentError": "Pinakabagong error sa pag-index",
   "settings.codeIntel.rebuildFailed": "Hindi mabuo muli ang code index.",

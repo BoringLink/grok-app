@@ -52,4 +52,10 @@ export const zhCodeIntel = {
   "codeIntel.lsp.stateStarting": "正在启动",
   "codeIntel.lsp.stateFailed": "失败",
   "codeIntel.lsp.failureReason": "原因：{reason}",
+  "codeIntel.workspaceSymbolsTitle": "工作区符号",
+  "codeIntel.workspaceSymbolsSearch": "搜索符号…",
+  "codeIntel.workspaceSymbolsEmpty": "没有找到匹配的符号。",
+  "codeIntel.workspaceSymbolsFailed": "无法搜索工作区符号。",
+  "codeIntel.workspaceSymbolsTruncated": "结果数量有限，请缩小搜索范围。",
+  "codeIntel.referencesTruncated": "引用结果已达到索引上限，仅显示部分结果。",
 };

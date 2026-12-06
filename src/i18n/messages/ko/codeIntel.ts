@@ -52,4 +52,10 @@ export const koCodeIntel = {
   "codeIntel.lsp.stateStarting": "시작 중",
   "codeIntel.lsp.stateFailed": "실패",
   "codeIntel.lsp.failureReason": "이유: {reason}",
+  "codeIntel.workspaceSymbolsTitle": "작업 공간 기호",
+  "codeIntel.workspaceSymbolsSearch": "기호 검색…",
+  "codeIntel.workspaceSymbolsEmpty": "일치하는 기호가 없습니다.",
+  "codeIntel.workspaceSymbolsFailed": "작업 공간 기호를 검색할 수 없습니다.",
+  "codeIntel.workspaceSymbolsTruncated": "결과가 제한되었습니다. 검색 범위를 좁히세요.",
+  "codeIntel.referencesTruncated": "참조 결과가 인덱스 한도에 도달하여 일부만 표시합니다.",
 };

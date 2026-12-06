@@ -145,18 +145,43 @@ describe("FilesWorkspace editor chrome", () => {
 
     const toolbar = screen.getByTestId("files-toolbar");
     expect(screen.getByTestId("files-editor-save")).toBeInTheDocument();
-    expect(screen.getByTestId("files-editor-edit")).toBeInTheDocument();
+    // Source files are always editable, so there is no preview to go back to.
+    expect(screen.queryByTestId("files-editor-edit")).not.toBeInTheDocument();
     expect(toolbar).toHaveTextContent("Save");
-    expect(toolbar).toHaveTextContent("Edit");
+    expect(toolbar).not.toHaveTextContent("Edit");
     expect(toolbar).not.toHaveTextContent("organize_by_type.py");
     expect(tabMocks.hideToolbarSeen).toBe(true);
 
-    await userEvent.click(screen.getByTestId("files-editor-edit"));
-    expect(tabMocks.toggleActiveEditMode).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByTestId("files-editor-save"));
     expect(tabMocks.saveActiveFile).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByTestId("files-editor-revert"));
     expect(tabMocks.revertActiveDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the Edit toggle for rendered markdown", async () => {
+    tabMocks.activeTab = codeTab({
+      name: "notes.md",
+      relativePath: "notes.md",
+      absolutePath: "/repo/notes.md",
+      preview: {
+        kind: "markdown",
+        text: "# hi\n",
+        name: "notes.md",
+        relativePath: "notes.md",
+        absolutePath: "/repo/notes.md",
+        truncated: false,
+        error: null,
+      } as FileTab["preview"],
+      draftText: "# hi\n",
+      baselineText: "# hi\n",
+    });
+    tabMocks.activeTabEditable = true;
+
+    render(<FilesWorkspace {...baseProps} activePath="notes.md" />);
+
+    expect(screen.getByTestId("files-editor-edit")).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("files-editor-edit"));
+    expect(tabMocks.toggleActiveEditMode).toHaveBeenCalledTimes(1);
   });
 
   it("keeps breadcrumbs for non-editable files", () => {

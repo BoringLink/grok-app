@@ -52,4 +52,10 @@ export const trCodeIntel = {
   "codeIntel.lsp.stateStarting": "Başlatılıyor",
   "codeIntel.lsp.stateFailed": "Başarısız",
   "codeIntel.lsp.failureReason": "Neden: {reason}",
+  "codeIntel.workspaceSymbolsTitle": "Çalışma alanı sembolleri",
+  "codeIntel.workspaceSymbolsSearch": "Sembol ara…",
+  "codeIntel.workspaceSymbolsEmpty": "Eşleşen sembol bulunamadı.",
+  "codeIntel.workspaceSymbolsFailed": "Çalışma alanı sembolleri aranamadı.",
+  "codeIntel.workspaceSymbolsTruncated": "Sonuçlar sınırlı; aramanızı daraltın.",
+  "codeIntel.referencesTruncated": "Başvuru sonuçları dizin sınırında kesildi.",
 };

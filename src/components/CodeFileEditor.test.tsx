@@ -196,6 +196,40 @@ describe("CodeFileEditor LSP fallback", () => {
     expect(lspRequest).toHaveBeenCalledWith("textDocument/references", expect.any(Object));
   });
 
+  it("forwards truncated reference results to the picker callback", async () => {
+    mocks.lease = makeLease(vi.fn().mockResolvedValue([]));
+    mocks.references.mockResolvedValue({
+      symbol: "item",
+      locations: [
+        { path: "src/a.ts", line: 1, column: 1 },
+        { path: "src/b.ts", line: 2, column: 1 },
+      ],
+      truncated: true,
+    });
+    const onReferenceCandidates = vi.fn();
+    const { container } = renderEditor({ onReferenceCandidates });
+
+    await waitFor(() => expect(mocks.pluginCreate).toHaveBeenCalled());
+    await pressCodeKey(container, "F12", { shiftKey: true });
+    await waitFor(() => expect(onReferenceCandidates).toHaveBeenCalled());
+
+    expect(onReferenceCandidates.mock.calls[0]?.[2]).toBe(true);
+  });
+
+  it("reports building state, then clears it after a successful request", async () => {
+    mocks.definition
+      .mockRejectedValueOnce(new Error("index is building"))
+      .mockResolvedValue(indexDefinition);
+    const onStatus = vi.fn();
+    const { container } = renderEditor({ onStatus });
+
+    await pressCodeKey(container, "F12");
+    await waitFor(() => expect(onStatus).toHaveBeenLastCalledWith("building"));
+
+    await pressCodeKey(container, "F12");
+    await waitFor(() => expect(onStatus).toHaveBeenLastCalledWith(null));
+  });
+
   it("prefers LSP document symbols and falls back when they are empty", async () => {
     const lspRequest = vi.fn().mockResolvedValue([{
       name: "main",
@@ -213,7 +247,7 @@ describe("CodeFileEditor LSP fallback", () => {
     const { container } = renderEditor({ onOutlineCandidates });
 
     await waitFor(() => expect(mocks.pluginCreate).toHaveBeenCalled());
-    await pressCodeKey(container, "O", { ctrlKey: true, shiftKey: true });
+    await pressCodeKey(container, "P", { ctrlKey: true, shiftKey: true });
     await waitFor(() => expect(onOutlineCandidates).toHaveBeenCalled());
     expect(onOutlineCandidates.mock.calls[0]?.[0][0]).toMatchObject({
       path: "src/main.ts",
@@ -248,12 +282,23 @@ describe("CodeFileEditor LSP fallback", () => {
     });
     const fallbackView = renderEditor({ onOutlineCandidates });
     await waitFor(() => expect(mocks.pluginCreate).toHaveBeenCalled());
-    await pressCodeKey(fallbackView.container, "O", { ctrlKey: true, shiftKey: true });
+    await pressCodeKey(fallbackView.container, "P", { ctrlKey: true, shiftKey: true });
     await waitFor(() => expect(mocks.outline).toHaveBeenCalled());
     expect(onOutlineCandidates.mock.calls.at(-1)?.[0][0]).toMatchObject({
       line: 6,
       source: "index",
     });
+  });
+
+  it("requests workspace symbols from Mod+Shift+O", async () => {
+    const onWorkspaceSymbolsRequest = vi.fn();
+    const { container } = renderEditor({ onWorkspaceSymbolsRequest });
+
+    await pressCodeKey(container, "O", { ctrlKey: true, shiftKey: true });
+
+    expect(onWorkspaceSymbolsRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ line: 1, column: expect.any(Number) }),
+    );
   });
 
   it("does not attach the diagnostic-capable plugin until a ready session is available", async () => {
@@ -275,6 +320,39 @@ describe("CodeFileEditor LSP fallback", () => {
     await waitFor(() => expect(mocks.pluginCreate).toHaveBeenCalledTimes(1));
   });
 
+  it("keeps LSP navigation available when the symbol index is disabled", async () => {
+    const lspRequest = vi.fn().mockResolvedValue([{
+      uri: "file:///repo/src/semantic.ts",
+      range: { start: { line: 1, character: 2 }, end: { line: 1, character: 7 } },
+    }]);
+    mocks.lease = makeLease(lspRequest);
+    const { container, onOpenLocation } = renderEditor({ indexEnabled: false });
+
+    await pressCodeKey(container, "F12");
+
+    expect(lspRequest).toHaveBeenCalledWith("textDocument/definition", expect.any(Object));
+    expect(mocks.definition).not.toHaveBeenCalled();
+    expect(onOpenLocation).toHaveBeenCalledWith(expect.objectContaining({ source: "lsp" }));
+  });
+
+  it("skips index queries for disabled or remote code-intel configurations", async () => {
+    const onWorkspaceSymbolsRequest = vi.fn();
+    const disabled = renderEditor({
+      indexEnabled: false,
+      onWorkspaceSymbolsRequest,
+    });
+    await pressCodeKey(disabled.container, "O", { ctrlKey: true, shiftKey: true });
+    await pressCodeKey(disabled.container, "F12");
+    expect(onWorkspaceSymbolsRequest).not.toHaveBeenCalled();
+    expect(mocks.definition).not.toHaveBeenCalled();
+    cleanup();
+
+    mocks.pluginCreate.mockClear();
+    const remote = renderEditor({ remote: true });
+    await pressCodeKey(remote.container, "F12");
+    expect(mocks.definition).not.toHaveBeenCalled();
+  });
+
   it("keeps the index-only path when there is no LSP session", async () => {
     const { container, onOpenLocation } = renderEditor();
 
@@ -283,5 +361,25 @@ describe("CodeFileEditor LSP fallback", () => {
     expect(mocks.definition).toHaveBeenCalled();
     expect(onOpenLocation).toHaveBeenCalledWith(indexDefinition.locations[0]);
     expect(mocks.pluginCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe("code-intel request payload", () => {
+  it("omits the draft for a clean buffer so the host answers from the index", async () => {
+    const { container } = renderEditor();
+
+    await pressCodeKey(container, "F12");
+    await waitFor(() => expect(mocks.definition).toHaveBeenCalled());
+
+    expect(mocks.definition.mock.calls[0][0].text).toBeUndefined();
+  });
+
+  it("sends the live buffer while it has unsaved edits", async () => {
+    const { container } = renderEditor({ dirty: true });
+
+    await pressCodeKey(container, "F12");
+    await waitFor(() => expect(mocks.definition).toHaveBeenCalled());
+
+    expect(mocks.definition.mock.calls[0][0].text).toBe("const item = 1;");
   });
 });

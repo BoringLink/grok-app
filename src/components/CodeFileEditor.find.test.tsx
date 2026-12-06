@@ -63,8 +63,36 @@ describe("CodeFileEditor find", () => {
     expect(screen.getByText("2 / 2")).toBeInTheDocument();
   });
 
-  it("closes on Escape and returns focus to the editor", async () => {
+  it("seeds the query from the selected word", async () => {
     const { container } = render(
+      <CodeFileEditor
+        value={"sharedTarget = value\nother()\n"}
+        fileName="alpha.ts"
+        onChange={() => {}}
+        ariaLabel="Edit alpha.ts"
+        findLabels={findLabels}
+      />,
+    );
+
+    const content = container.querySelector(".cm-content");
+    await waitFor(() => expect(content).not.toBeNull());
+    (content as HTMLElement).focus();
+    await userEvent.keyboard(
+      "{Shift>}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}" +
+        "{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}" +
+        "{ArrowRight}{ArrowRight}{/Shift}",
+    );
+
+    await userEvent.keyboard("{Meta>}f{/Meta}");
+
+    const input = await screen.findByRole("searchbox", {
+      name: "Find in file…",
+    });
+    expect(input).toHaveValue("sharedTarget");
+    expect(screen.getByText("1 / 1")).toBeInTheDocument();
+  });
+
+  it("closes on Escape and returns focus to the editor", async () => {    const { container } = render(
       <CodeFileEditor
         value={"alpha\nbeta\n"}
         fileName="alpha.ts"

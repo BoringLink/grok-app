@@ -47,6 +47,29 @@ export type OutlineResult = {
   symbols: OutlineSymbol[];
 };
 
+export type WorkspaceSymbol = {
+  name: string;
+  kind: string;
+  path: string;
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+  exported: boolean;
+};
+
+export type WorkspaceSymbolsResult = {
+  symbols: WorkspaceSymbol[];
+  building: boolean;
+  truncated: boolean;
+};
+
+export type WorkspaceSymbolsInput = {
+  projectPath: string;
+  query: string;
+  limit?: number;
+};
+
 export type DependencyDirection = "both" | "imports" | "importedBy";
 
 export type DependencyNode = {
@@ -94,7 +117,6 @@ export type DefinitionInput = {
   column: number;
   /** In-memory editor draft; omitted means the host reads the file from disk. */
   text?: string;
-  textVersion?: number;
 };
 
 export type ReferenceInput = {

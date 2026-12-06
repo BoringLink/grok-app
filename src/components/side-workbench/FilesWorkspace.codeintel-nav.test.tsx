@@ -7,6 +7,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@/test/jsdomStubs";
 import type { CodeIntelEditorOptions } from "@/components/CodeFileEditor";
+import { CODE_INTEL_SYMBOL_INDEX_PREF_KEY } from "@/lib/codeIntel/settingsPref";
 import { FilesWorkspace } from "./FilesWorkspace";
 
 const apiMocks = vi.hoisted(() => ({
@@ -78,18 +79,44 @@ vi.mock("@/components/resource-viewer/ResourcePreviewBody", () => ({
   ResourcePreviewBody: (props: { codeIntel?: CodeIntelEditorOptions }) => {
     codeIntelMocks.config = props.codeIntel ?? null;
     return (
-      <button
-        type="button"
-        onClick={() =>
-          props.codeIntel?.onOpenLocation({
-            path: "src/shared.ts",
-            line: 3,
-            column: 5,
-          })
-        }
-      >
-        jump
-      </button>
+      <>
+        <button
+          type="button"
+          onClick={() =>
+            props.codeIntel?.onOpenLocation({
+              path: "src/shared.ts",
+              line: 3,
+              column: 5,
+            })
+          }
+        >
+          jump
+        </button>
+        <button
+          type="button"
+          data-testid="report-code-intel-building"
+          onClick={() => props.codeIntel?.onStatus?.("building")}
+        />
+        <button
+          type="button"
+          data-testid="clear-code-intel-status"
+          onClick={() => props.codeIntel?.onStatus?.(null)}
+        />
+        <button
+          type="button"
+          data-testid="report-truncated-references"
+          onClick={() =>
+            props.codeIntel?.onReferenceCandidates?.(
+              [
+                { path: "src/a.ts", line: 2, column: 1 },
+                { path: "src/b.ts", line: 4, column: 1 },
+              ],
+              { path: "src/main.ts", line: 1, column: 1 },
+              true,
+            )
+          }
+        />
+      </>
     );
   },
 }));
@@ -128,6 +155,7 @@ const baseProps = {
 };
 
 beforeEach(() => {
+  localStorage.clear();
   codeIntelMocks.codeIntelStatus.mockResolvedValue({
     building: false,
     indexedFiles: 1,
@@ -148,6 +176,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.clearAllMocks();
   codeIntelMocks.config = null;
 });
@@ -172,5 +201,44 @@ describe("FilesWorkspace code-intel navigation", () => {
       undefined,
       { line: 3, column: 5 },
     );
+  });
+
+  it("skips dependency queries when the symbol index is disabled", async () => {
+    localStorage.setItem(CODE_INTEL_SYMBOL_INDEX_PREF_KEY, "0");
+    render(<FilesWorkspace {...baseProps} />);
+
+    await waitFor(() => expect(codeIntelMocks.config?.indexEnabled).toBe(false));
+    expect(codeIntelMocks.codeIntelStatus).not.toHaveBeenCalled();
+    expect(codeIntelMocks.codeIntelDependencyTree).not.toHaveBeenCalled();
+  });
+
+  it("shows localized editor status and clears it when requested", async () => {
+    localStorage.setItem(CODE_INTEL_SYMBOL_INDEX_PREF_KEY, "0");
+    render(<FilesWorkspace {...baseProps} />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("report-code-intel-building")).toBeInTheDocument(),
+    );
+    await userEvent.click(screen.getByTestId("report-code-intel-building"));
+    expect(screen.getByTestId("files-code-intel-status")).toHaveTextContent(
+      "Indexing project…",
+    );
+    await userEvent.click(screen.getByTestId("clear-code-intel-status"));
+    expect(screen.queryByTestId("files-code-intel-status")).not.toBeInTheDocument();
+  });
+
+  it("groups truncated reference candidates and shows the index limit notice", async () => {
+    localStorage.setItem(CODE_INTEL_SYMBOL_INDEX_PREF_KEY, "0");
+    render(<FilesWorkspace {...baseProps} />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("report-truncated-references")).toBeInTheDocument(),
+    );
+    await userEvent.click(screen.getByTestId("report-truncated-references"));
+    expect(
+      await screen.findByText("Reference results were truncated at the index limit."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "src/a.ts" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "src/b.ts" })).toBeInTheDocument();
   });
 });

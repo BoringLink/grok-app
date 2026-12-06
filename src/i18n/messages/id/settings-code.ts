@@ -208,6 +208,7 @@ export const idSettingsCode = {
   "settings.codeIntel.loading": "Memuat status indeks kode…",
   "settings.codeIntel.noProject": "Pilih proyek untuk melihat indeks kodenya.",
   "settings.codeIntel.needTauri": "Status indeks kode tersedia di aplikasi desktop.",
+  "settings.codeIntel.remoteUnavailable": "Kecerdasan kode tidak tersedia untuk proyek SSH.",
   "settings.codeIntel.loadFailed": "Status indeks kode tidak dapat dimuat.",
   "settings.codeIntel.recentError": "Kesalahan pengindeksan terbaru",
   "settings.codeIntel.rebuildFailed": "Indeks kode tidak dapat dibuat ulang.",

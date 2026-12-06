@@ -208,6 +208,7 @@ export const ptBRSettingsCode = {
   "settings.codeIntel.loading": "Carregando o status do índice de código…",
   "settings.codeIntel.noProject": "Selecione um projeto para ver seu índice de código.",
   "settings.codeIntel.needTauri": "O status do índice de código está disponível no aplicativo para desktop.",
+  "settings.codeIntel.remoteUnavailable": "A inteligência de código não está disponível para projetos SSH.",
   "settings.codeIntel.loadFailed": "Não foi possível carregar o status do índice de código.",
   "settings.codeIntel.recentError": "Erro de indexação mais recente",
   "settings.codeIntel.rebuildFailed": "Não foi possível reconstruir o índice de código.",

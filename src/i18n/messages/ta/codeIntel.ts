@@ -52,4 +52,10 @@ export const taCodeIntel = {
   "codeIntel.lsp.stateStarting": "தொடங்குகிறது",
   "codeIntel.lsp.stateFailed": "தோல்வி",
   "codeIntel.lsp.failureReason": "காரணம்: {reason}",
+  "codeIntel.workspaceSymbolsTitle": "பணியிடச் சின்னங்கள்",
+  "codeIntel.workspaceSymbolsSearch": "சின்னங்களைத் தேடு…",
+  "codeIntel.workspaceSymbolsEmpty": "பொருந்தும் சின்னங்கள் எதுவும் இல்லை.",
+  "codeIntel.workspaceSymbolsFailed": "பணியிடச் சின்னங்களைத் தேட முடியவில்லை.",
+  "codeIntel.workspaceSymbolsTruncated": "முடிவுகள் வரம்பிடப்பட்டுள்ளன; தேடலைச் சுருக்கவும்.",
+  "codeIntel.referencesTruncated": "குறிப்பு முடிவுகள் குறியீட்டு வரம்பில் துண்டிக்கப்பட்டன.",
 };

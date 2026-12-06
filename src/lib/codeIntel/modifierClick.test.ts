@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  codeIntelCommandFor,
-  isModifierClick,
-  toOneBasedLocation,
-} from "./modifierClick";
+import { isModifierClick, toOneBasedLocation } from "./modifierClick";
 
 describe("isModifierClick", () => {
   it("uses Meta on macOS", () => {
@@ -14,18 +10,6 @@ describe("isModifierClick", () => {
   it("uses Ctrl on other platforms", () => {
     expect(isModifierClick({ metaKey: false, ctrlKey: true }, "other")).toBe(true);
     expect(isModifierClick({ metaKey: true, ctrlKey: false }, "other")).toBe(false);
-  });
-});
-
-describe("codeIntelCommandFor", () => {
-  it("maps F12 to definition and Shift+F12 to references", () => {
-    expect(codeIntelCommandFor({ key: "F12" })).toBe("definition");
-    expect(codeIntelCommandFor({ key: "F12", shiftKey: true })).toBe("references");
-  });
-
-  it("ignores other keys", () => {
-    expect(codeIntelCommandFor({ key: "F11" })).toBeNull();
-    expect(codeIntelCommandFor({ key: "F12", shiftKey: false })).toBe("definition");
   });
 });
 

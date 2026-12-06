@@ -208,6 +208,7 @@ export const jaSettingsCode = {
   "settings.codeIntel.loading": "コード索引の状態を読み込み中…",
   "settings.codeIntel.noProject": "コード索引を表示するプロジェクトを選択してください。",
   "settings.codeIntel.needTauri": "コード索引の状態はデスクトップアプリで確認できます。",
+  "settings.codeIntel.remoteUnavailable": "SSH リモートプロジェクトではコードインテリジェンスを利用できません。",
   "settings.codeIntel.loadFailed": "コード索引の状態を読み込めませんでした。",
   "settings.codeIntel.recentError": "直近の索引作成エラー",
   "settings.codeIntel.rebuildFailed": "コード索引を再構築できませんでした。",

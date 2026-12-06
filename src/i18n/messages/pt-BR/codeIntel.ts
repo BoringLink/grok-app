@@ -52,4 +52,10 @@ export const ptBRCodeIntel = {
   "codeIntel.lsp.stateStarting": "Iniciando",
   "codeIntel.lsp.stateFailed": "Falhou",
   "codeIntel.lsp.failureReason": "Motivo: {reason}",
+  "codeIntel.workspaceSymbolsTitle": "Símbolos do espaço de trabalho",
+  "codeIntel.workspaceSymbolsSearch": "Pesquisar símbolos…",
+  "codeIntel.workspaceSymbolsEmpty": "Nenhum símbolo correspondente encontrado.",
+  "codeIntel.workspaceSymbolsFailed": "Não foi possível pesquisar símbolos do espaço de trabalho.",
+  "codeIntel.workspaceSymbolsTruncated": "Os resultados são limitados; refine sua pesquisa.",
+  "codeIntel.referencesTruncated": "Os resultados de referências foram truncados no limite do índice.",
 };

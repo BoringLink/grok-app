@@ -52,4 +52,10 @@ export const filCodeIntel = {
   "codeIntel.lsp.stateStarting": "Nagsisimula",
   "codeIntel.lsp.stateFailed": "Nabigo",
   "codeIntel.lsp.failureReason": "Dahilan: {reason}",
+  "codeIntel.workspaceSymbolsTitle": "Mga simbolo sa workspace",
+  "codeIntel.workspaceSymbolsSearch": "Maghanap ng simbolo…",
+  "codeIntel.workspaceSymbolsEmpty": "Walang nahanap na katugmang simbolo.",
+  "codeIntel.workspaceSymbolsFailed": "Hindi mahanap ang mga simbolo sa workspace.",
+  "codeIntel.workspaceSymbolsTruncated": "Limitado ang mga resulta; pinuhin ang paghahanap.",
+  "codeIntel.referencesTruncated": "Naputol ang mga resulta ng reference sa limitasyon ng index.",
 };

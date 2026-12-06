@@ -52,4 +52,10 @@ export const frCodeIntel = {
   "codeIntel.lsp.stateStarting": "Démarrage",
   "codeIntel.lsp.stateFailed": "Échec",
   "codeIntel.lsp.failureReason": "Raison : {reason}",
+  "codeIntel.workspaceSymbolsTitle": "Symboles de l’espace de travail",
+  "codeIntel.workspaceSymbolsSearch": "Rechercher des symboles…",
+  "codeIntel.workspaceSymbolsEmpty": "Aucun symbole correspondant trouvé.",
+  "codeIntel.workspaceSymbolsFailed": "Impossible de rechercher les symboles de l’espace de travail.",
+  "codeIntel.workspaceSymbolsTruncated": "Les résultats sont limités ; précisez votre recherche.",
+  "codeIntel.referencesTruncated": "Les résultats de références ont été tronqués à la limite de l'index.",
 };

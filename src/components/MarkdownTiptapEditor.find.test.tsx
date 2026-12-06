@@ -79,4 +79,38 @@ describe("MarkdownTiptapEditor find", () => {
     expect(active).toHaveLength(1);
     expect(active[0]).toHaveTextContent("beta");
   });
+
+  it("seeds the query from the selected text", async () => {
+    const { container } = render(
+      <MarkdownTiptapEditor
+        value={"sharedTarget and other"}
+        onChange={() => {}}
+        labels={labels}
+        findLabels={findLabels}
+      />,
+    );
+
+    const prose = container.querySelector(".ProseMirror");
+    await waitFor(() => expect(prose).not.toBeNull());
+    (prose as HTMLElement).focus();
+    // jsdom has no layout, so select the leading paragraph text through the
+    // DOM selection and let ProseMirror sync it into editor state.
+    const text = prose!.querySelector("p")!.firstChild!;
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, "sharedTarget".length);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+    await waitFor(() =>
+      expect(selection.toString()).toBe("sharedTarget"),
+    );
+
+    await userEvent.keyboard("{Meta>}f{/Meta}");
+
+    const input = await screen.findByRole("searchbox", { name: "Find in file…" });
+    expect(input).toHaveValue("sharedTarget");
+    expect(screen.getByText("1 / 1")).toBeInTheDocument();
+  });
 });

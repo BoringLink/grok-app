@@ -16,7 +16,11 @@ afterEach(() => {
 
 const items = (n: number) => Array.from({ length: n }, (_, i) => `row-${i}`);
 
-const listAt = (list: string[], scrollToKey?: string | null): ReactElement => (
+const listAt = (
+  list: string[],
+  scrollToKey?: string | null,
+  scrollAlign: "nearest" | "center" = "nearest",
+): ReactElement => (
   <OverlayScroll syncTreeReveal>
     <VirtualList
       items={list}
@@ -24,6 +28,7 @@ const listAt = (list: string[], scrollToKey?: string | null): ReactElement => (
       renderItem={(s) => <div>{s}</div>}
       rowHeight={30}
       scrollToKey={scrollToKey}
+      scrollAlign={scrollAlign}
     />
   </OverlayScroll>
 );
@@ -124,6 +129,50 @@ describe("VirtualList inside OverlayScroll", () => {
 
     rerender(listAt(items(60), "row-30"));
     expect(viewport.scrollTop).toBeGreaterThan(0);
+  });
+
+  it("retries alignment after a fresh virtual window clamps the target", async () => {
+    // A newly mounted list only has its first window in the DOM, so the
+    // scroller cannot reach a deep target until React commits the spacers.
+    const { container, rerender } = render(listAt(items(100), null, "center"));
+    const viewport = mockViewport(container, 100 * 30);
+    let maxTop = 100;
+    let top = 0;
+    Object.defineProperty(viewport, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => {
+        top = Math.min(Math.max(0, value), maxTop);
+      },
+    });
+    // The list top moves with the scroll offset, as it does in a browser.
+    const root = container.querySelector(".virtual-list") as HTMLElement;
+    vi.spyOn(root, "getBoundingClientRect").mockImplementation(
+      () =>
+        ({
+          top: -top,
+          bottom: -top + 100 * 30,
+          left: 0,
+          right: 0,
+          width: 200,
+          height: 100 * 30,
+          x: 0,
+          y: -top,
+          toJSON: () => ({}),
+        }) as DOMRect,
+    );
+
+    rerender(listAt(items(100), "row-60", "center"));
+    expect(top).toBe(100);
+
+    // The spacer commit makes the full height scrollable before the retry.
+    maxTop = 100 * 30;
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+
+    // Center math: row 60 top minus half the viewport minus half a row.
+    expect(top).toBe(60 * 30 - (300 - 30) / 2);
   });
 
   it("re-aligns when the key reappears after being absent from items", () => {

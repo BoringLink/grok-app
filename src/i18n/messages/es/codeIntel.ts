@@ -52,4 +52,10 @@ export const esCodeIntel = {
   "codeIntel.lsp.stateStarting": "Iniciando",
   "codeIntel.lsp.stateFailed": "Error",
   "codeIntel.lsp.failureReason": "Motivo: {reason}",
+  "codeIntel.workspaceSymbolsTitle": "Símbolos del proyecto",
+  "codeIntel.workspaceSymbolsSearch": "Buscar símbolos…",
+  "codeIntel.workspaceSymbolsEmpty": "No se encontraron símbolos coincidentes.",
+  "codeIntel.workspaceSymbolsFailed": "No se pudieron buscar los símbolos del proyecto.",
+  "codeIntel.workspaceSymbolsTruncated": "Los resultados son limitados; afina la búsqueda.",
+  "codeIntel.referencesTruncated": "Los resultados de referencias se truncaron en el límite del índice.",
 };

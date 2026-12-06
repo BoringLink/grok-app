@@ -23,6 +23,8 @@ export type FilesToolbarProps = {
   crumbs: string[];
   projectName?: string | null;
   showEditorChrome: boolean;
+  /** Show the Edit⇄Preview toggle (rendered kinds only). */
+  showEditToggle: boolean;
   previewDirty: boolean;
   canReloadPreview: boolean;
   treeVisible: boolean;
@@ -50,6 +52,7 @@ export function FilesToolbar({
   crumbs,
   projectName,
   showEditorChrome,
+  showEditToggle,
   previewDirty,
   canReloadPreview,
   treeVisible,
@@ -82,6 +85,7 @@ export function FilesToolbar({
         <ResourceEditorActions
           tr={tr}
           editMode={!!previewTab?.editMode}
+          canToggleEdit={showEditToggle}
           saving={!!previewTab?.saving}
           dirty={previewDirty}
           onToggleEdit={onToggleEdit}

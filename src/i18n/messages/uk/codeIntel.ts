@@ -52,4 +52,10 @@ export const ukCodeIntel = {
   "codeIntel.lsp.stateStarting": "Запускається",
   "codeIntel.lsp.stateFailed": "Помилка",
   "codeIntel.lsp.failureReason": "Причина: {reason}",
+  "codeIntel.workspaceSymbolsTitle": "Символи робочого простору",
+  "codeIntel.workspaceSymbolsSearch": "Пошук символів…",
+  "codeIntel.workspaceSymbolsEmpty": "Відповідні символи не знайдено.",
+  "codeIntel.workspaceSymbolsFailed": "Не вдалося шукати символи робочого простору.",
+  "codeIntel.workspaceSymbolsTruncated": "Кількість результатів обмежена. Уточніть пошук.",
+  "codeIntel.referencesTruncated": "Результати посилань обрізано через ліміт індексу.",
 };

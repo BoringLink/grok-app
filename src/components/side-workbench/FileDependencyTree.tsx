@@ -3,6 +3,11 @@ import { IconClose, IconGitBranch, IconSearch } from "@/components/icons";
 import { Tip } from "@/components/ui/tooltip";
 import type { MessageKey } from "@/i18n";
 import * as codeIntelApi from "@/lib/codeIntel/api";
+import {
+  dependencyCount,
+  dependencyLayers,
+  prepareDependencyTree,
+} from "@/lib/codeIntel/dependencyTree";
 import { toProjectRelative } from "@/lib/codeIntel/paths";
 import type {
   CodeIntelLocation,
@@ -19,16 +24,6 @@ type FileDependencyTreeProps = {
   path: string;
   onOpenLocation: (location: CodeIntelLocation) => void;
   onSearchInProject: (specifier: string) => void;
-};
-
-type TraversedEdge = {
-  edge: DependencyEdge;
-  targetPath: string | null;
-};
-
-type DependencyLayer = {
-  depth: number;
-  edges: TraversedEdge[];
 };
 
 const INDEX_POLL_INTERVAL_MS = 1_000;
@@ -84,79 +79,6 @@ function projectPathKey(projectPath: string): PathKey {
     const relative = toProjectRelative(projectPath, path);
     return normalizePath(relative ?? path);
   };
-}
-
-function dependencyCount(
-  tree: DependencyTree | null,
-  root: string,
-  key: PathKey,
-): number | null {
-  if (!tree) return null;
-  const imports = tree.edges.filter(
-    (edge) => key(edge.fromPath) === root,
-  ).length;
-  const importedBy = tree.edges.filter(
-    (edge) => key(edge.toPath) === root,
-  ).length;
-  return imports || importedBy;
-}
-
-function adjacentEdges(
-  path: string,
-  edges: readonly DependencyEdge[],
-  direction: DependencyDirection,
-  key: PathKey,
-): TraversedEdge[] {
-  const normalizedPath = normalizePath(path);
-  const outgoing =
-    direction === "both" || direction === "imports"
-      ? edges
-          .filter(
-            (edge) => key(edge.fromPath) === normalizedPath && edge.toPath,
-          )
-          .map((edge) => ({ edge, targetPath: edge.toPath }))
-      : [];
-  const incoming =
-    direction === "both" || direction === "importedBy"
-      ? edges
-          .filter((edge) => key(edge.toPath) === normalizedPath)
-          .map((edge) => ({ edge, targetPath: edge.fromPath }))
-      : [];
-  return [...outgoing, ...incoming];
-}
-
-function dependencyLayers(
-  root: string,
-  tree: DependencyTree,
-  depth: number,
-  direction: DependencyDirection,
-  key: PathKey,
-): DependencyLayer[] {
-  const visited = new Set([normalizePath(root)]);
-  let frontier = [root];
-  const layers: DependencyLayer[] = [];
-
-  for (let layerDepth = 1; layerDepth <= depth; layerDepth += 1) {
-    const candidates = frontier.flatMap((path) =>
-      adjacentEdges(path, tree.edges, direction, key).filter(
-        ({ targetPath }) =>
-          targetPath != null && !visited.has(key(targetPath)),
-      ),
-    );
-    const nextPaths = [
-      ...new Set(
-        candidates
-          .map(({ targetPath }) => targetPath)
-          .filter((targetPath): targetPath is string => targetPath != null)
-          .map(key),
-      ),
-    ];
-    nextPaths.forEach((path) => visited.add(path));
-    layers.push({ depth: layerDepth, edges: candidates });
-    frontier = nextPaths;
-  }
-
-  return layers;
 }
 
 function relativeDisplayPath(projectPath: string, path: string): string {
@@ -349,17 +271,21 @@ export function FileDependencyTree({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open]);
 
-  const count = useMemo(
-    () => dependencyCount(tree, rootKey, key),
+  const preparedTree = useMemo(
+    () => (tree ? prepareDependencyTree(tree, rootKey, key) : null),
     [key, rootKey, tree],
+  );
+  const edges = preparedTree?.edges ?? [];
+  const count = useMemo(
+    () => (preparedTree ? dependencyCount(edges, rootKey, key) : null),
+    [edges, key, preparedTree, rootKey],
   );
   const rootImports = useMemo(
-    () => tree?.edges.filter((edge) => key(edge.fromPath) === rootKey) ?? [],
-    [key, rootKey, tree],
+    () => edges.filter((edge) => key(edge.fromPath) === rootKey),
+    [edges, key, rootKey],
   );
   const importedBy = useMemo(() => {
-    const matches =
-      tree?.edges.filter((edge) => key(edge.toPath) === rootKey) ?? [];
+    const matches = edges.filter((edge) => key(edge.toPath) === rootKey);
     const grouped = new Map<string, DependencyEdge[]>();
     matches.forEach((edge) => {
       const current = grouped.get(edge.fromPath) ?? [];
@@ -369,15 +295,15 @@ export function FileDependencyTree({
     return [...grouped.entries()].sort(([left], [right]) =>
       left.localeCompare(right),
     );
-  }, [key, rootKey, tree]);
+  }, [edges, key, rootKey]);
   const layers = useMemo(
     () =>
-      tree
-        ? dependencyLayers(rootKey, tree, depth, direction, key).filter(
+      preparedTree
+        ? dependencyLayers(rootKey, edges, depth, direction, key).filter(
             (layer) => layer.depth > 1 && layer.edges.length > 0,
           )
         : [],
-    [depth, direction, key, rootKey, tree],
+    [depth, direction, edges, key, preparedTree, rootKey],
   );
   const showImports = direction !== "importedBy";
   const showImportedBy = direction !== "imports";
@@ -669,7 +595,7 @@ export function FileDependencyTree({
                     </section>
                   ) : null}
 
-                  {tree.truncated ? (
+                  {preparedTree?.truncated ? (
                     <p className="rp-dependency-drawer__notice" role="status">
                       {tr("codeIntel.dependencies.truncated")}
                     </p>

@@ -208,6 +208,7 @@ export const frSettingsCode = {
   "settings.codeIntel.loading": "Chargement de l’état de l’index de code…",
   "settings.codeIntel.noProject": "Sélectionnez un projet pour afficher son index de code.",
   "settings.codeIntel.needTauri": "L’état de l’index de code est disponible dans l’application de bureau.",
+  "settings.codeIntel.remoteUnavailable": "L'intelligence de code n'est pas disponible pour les projets SSH.",
   "settings.codeIntel.loadFailed": "Impossible de charger l’état de l’index de code.",
   "settings.codeIntel.recentError": "Dernière erreur d’indexation",
   "settings.codeIntel.rebuildFailed": "Impossible de reconstruire l’index de code.",

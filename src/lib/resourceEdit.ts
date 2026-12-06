@@ -52,13 +52,28 @@ export function isFsWriteConflict(err: unknown): boolean {
 }
 
 /**
- * Editable kinds open in **preview** first (syntax highlight + line numbers for
- * code; rendered markdown for .md). User toggles Edit for the highlighted
- * source editor (CodeMirror) or the markdown TipTap editor.
+ * Kinds that render a document instead of showing its source. Only these keep
+ * a read-only preview with an explicit Edit toggle; source files open in the
+ * editor directly.
+ */
+const RENDERED_PREVIEW_KINDS = new Set(["markdown", "html"]);
+
+/** True when the kind renders (markdown/HTML) instead of showing source. */
+export function keepsRenderedPreview(kind: string | null | undefined): boolean {
+  return RENDERED_PREVIEW_KINDS.has((kind || "text").toLowerCase());
+}
+
+/**
+ * Editable source kinds open directly in the editor; rendered kinds
+ * (markdown/HTML) open in preview and switch to their editor on demand.
  */
 export function defaultResourceEditMode(
-  _kind: string | null | undefined,
+  kind: string | null | undefined,
 ): boolean {
-  void _kind;
-  return false;
+  return !keepsRenderedPreview(kind);
+}
+
+/** The Edit⇄Preview toggle only exists where a rendered preview exists. */
+export function showsEditModeToggle(kind: string | null | undefined): boolean {
+  return keepsRenderedPreview(kind);
 }

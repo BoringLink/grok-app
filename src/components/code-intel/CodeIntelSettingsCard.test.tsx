@@ -29,8 +29,10 @@ const STATUS: CodeIntelStatus = {
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
-function renderCard(projectPath: string | null = "/repo") {
-  return render(<CodeIntelSettingsCard locale="en" projectPath={projectPath} />);
+function renderCard(projectPath: string | null = "/repo", remote = false) {
+  return render(
+    <CodeIntelSettingsCard locale="en" projectPath={projectPath} remote={remote} />,
+  );
 }
 
 beforeEach(() => {
@@ -38,6 +40,7 @@ beforeEach(() => {
   vi.spyOn(hostApi, "isTauri").mockReturnValue(true);
   vi.spyOn(codeIntelApi, "codeIntelStatus").mockResolvedValue(STATUS);
   vi.spyOn(codeIntelApi, "codeIntelReindex").mockResolvedValue(STATUS);
+  vi.spyOn(codeIntelApi, "codeIntelCancel").mockResolvedValue();
   vi.mocked(invoke).mockResolvedValue({
     projectPath: "/repo",
     projectConfigUsed: false,
@@ -106,6 +109,40 @@ describe("CodeIntelSettingsCard", () => {
     expect(screen.getByText("Reason: command was not found on PATH")).toBeInTheDocument();
   });
 
+  it("shows the resolved language-server command and arguments", async () => {
+    vi.mocked(invoke).mockResolvedValue({
+      projectPath: "/repo",
+      projectConfigUsed: false,
+      servers: [{
+        id: "typescript",
+        name: "TypeScript",
+        source: "user",
+        extensionToLanguage: { ts: "typescript" },
+        state: "ready",
+        command: "/usr/local/bin/typescript-language-server",
+        args: ["--stdio"],
+      }],
+      configErrors: [],
+    });
+    renderCard();
+
+    expect(await screen.findByText("TypeScript")).toBeInTheDocument();
+    expect(
+      screen.getByText("/usr/local/bin/typescript-language-server --stdio"),
+    ).toBeInTheDocument();
+  });
+
+  it("skips index and language-server queries for SSH projects", async () => {
+    renderCard("/repo", true);
+
+    expect(
+      await screen.findByText("Code intelligence is unavailable for SSH projects."),
+    ).toBeInTheDocument();
+    expect(codeIntelApi.codeIntelStatus).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Rebuild index" })).toBeDisabled();
+  });
+
   it("persists a changed symbol-index preference", async () => {
     renderCard();
     const toggle = await screen.findByRole("switch", { name: "Enable symbol index" });
@@ -113,6 +150,21 @@ describe("CodeIntelSettingsCard", () => {
 
     expect(toggle).toHaveAttribute("aria-checked", "false");
     expect(localStorage.getItem(CODE_INTEL_SYMBOL_INDEX_PREF_KEY)).toBe("0");
+    await waitFor(() =>
+      expect(codeIntelApi.codeIntelCancel).toHaveBeenCalledWith("/repo"),
+    );
+  });
+
+  it("does not query or rebuild the index when symbol indexing is disabled", async () => {
+    localStorage.setItem(CODE_INTEL_SYMBOL_INDEX_PREF_KEY, "0");
+    renderCard();
+
+    expect(await screen.findByRole("switch", { name: "Enable symbol index" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    expect(codeIntelApi.codeIntelStatus).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Rebuild index" })).toBeDisabled();
   });
 
   it("keeps rebuild busy until the host reports building=false and refreshes status", async () => {

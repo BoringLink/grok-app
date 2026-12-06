@@ -208,6 +208,7 @@ export const ruSettingsCode = {
   "settings.codeIntel.loading": "Загрузка состояния индекса кода…",
   "settings.codeIntel.noProject": "Выберите проект, чтобы просмотреть его индекс кода.",
   "settings.codeIntel.needTauri": "Состояние индекса кода доступно в настольном приложении.",
+  "settings.codeIntel.remoteUnavailable": "Интеллект кода недоступен для SSH-проектов.",
   "settings.codeIntel.loadFailed": "Не удалось загрузить состояние индекса кода.",
   "settings.codeIntel.recentError": "Последняя ошибка индексирования",
   "settings.codeIntel.rebuildFailed": "Не удалось перестроить индекс кода.",

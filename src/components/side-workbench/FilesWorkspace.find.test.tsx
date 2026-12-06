@@ -127,6 +127,7 @@ const baseProps = {
 
 afterEach(() => {
   cleanup();
+  window.getSelection()?.removeAllRanges();
   vi.restoreAllMocks();
   tabMocks.activeTab = null;
   tabMocks.previewFindFocusLine = undefined;
@@ -312,6 +313,59 @@ describe("FilesWorkspace in-file find", () => {
     await userEvent.type(findInput, "beta");
     expect(screen.getByText("1 / 1")).toBeInTheDocument();
     await waitFor(() => expect(tabMocks.previewFindQuery).toBe("beta"));
+  });
+
+  it("seeds the find bar from a selection inside the preview", async () => {
+    tabMocks.activeTab = codeTab("alpha beta beta\n");
+    apiMocks.fsListDir.mockResolvedValue([]);
+
+    render(<FilesWorkspace {...baseProps} />);
+    const body = await screen.findByTestId("preview-body");
+    // The preview body is stubbed here; a text node inside it still exercises
+    // the pane's "selection must live in the preview" gate.
+    const text = document.createTextNode("beta beta");
+    body.appendChild(text);
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, 4);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    (document.activeElement as HTMLElement | null)?.blur();
+
+    await userEvent.keyboard("{Meta>}f{/Meta}");
+
+    const findInput = await screen.findByRole("searchbox", {
+      name: "Find in file…",
+    });
+    expect(findInput).toHaveValue("beta");
+    await waitFor(() => expect(tabMocks.previewFindQuery).toBe("beta"));
+  });
+
+  it("ignores selections outside the preview surface", async () => {
+    tabMocks.activeTab = codeTab("alpha beta\n");
+    apiMocks.fsListDir.mockResolvedValue([]);
+
+    render(<FilesWorkspace {...baseProps} />);
+    await screen.findByTestId("preview-body");
+    const outside = document.createElement("p");
+    outside.textContent = "sidebar text";
+    document.body.appendChild(outside);
+    const range = document.createRange();
+    range.setStart(outside.firstChild!, 0);
+    range.setEnd(outside.firstChild!, 7);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    (document.activeElement as HTMLElement | null)?.blur();
+
+    await userEvent.keyboard("{Meta>}f{/Meta}");
+
+    const findInput = await screen.findByRole("searchbox", {
+      name: "Find in file…",
+    });
+    expect(findInput).toHaveValue("");
+    outside.remove();
   });
 
   it("routes edit-mode find to the mounted editor bar", async () => {

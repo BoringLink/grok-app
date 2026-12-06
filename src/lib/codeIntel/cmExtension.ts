@@ -4,8 +4,8 @@ import {
   StateEffect,
   type EditorState,
   type Extension,
-  type Range,
 } from "@codemirror/state";
+import { syntaxTree } from "@codemirror/language";
 import {
   Decoration,
   EditorView,
@@ -17,7 +17,12 @@ import {
   type ViewUpdate,
 } from "@codemirror/view";
 import type { DefinitionResult } from "./types";
-import { isModifierClick, toOneBasedLocation, type PlatformKind } from "./modifierClick";
+import { isBuiltinTypeName } from "./builtinTypes";
+import {
+  isModifierClick,
+  toOneBasedLocation,
+  type PlatformKind,
+} from "./modifierClick";
 
 export type CodeIntelRequest = {
   line: number;
@@ -29,16 +34,45 @@ export type CodeIntelHover = DefinitionResult | { content: string };
 
 export type CodeIntelExtensionOptions = {
   enabled: boolean;
+  /** Highlight.js language id of the document, used to skip predeclared types. */
+  language?: string | null;
   onRequestDefinition?: (request: CodeIntelRequest) => void;
   onRequestReferences?: (request: CodeIntelRequest) => void;
   onRequestOutline?: (request: CodeIntelRequest) => void;
+  onRequestWorkspaceSymbols?: (request: CodeIntelRequest) => void;
   onHover?: (request: CodeIntelRequest) => Promise<CodeIntelHover | null> | CodeIntelHover | null;
   onUnsupported?: () => void;
   platform?: PlatformKind;
 };
 
-const refreshModifierMarks = StateEffect.define<boolean>();
-const identifier = /[$_\p{L}][$_\p{L}\p{N}]*/gu;
+type LinkMark = { from: number; to: number } | null;
+/** Word under the pointer, resolved on pointer movement (never on keydown). */
+type PointerWord = { from: number; to: number; text: string } | null;
+
+// The mark is resolved before dispatch: reading layout inside `update` is
+// forbidden by CodeMirror ("Reading the editor layout isn't allowed during an
+// update"), so the pointer target travels with the effect.
+const refreshModifierMarks = StateEffect.define<{ held: boolean; mark: LinkMark }>();
+
+const identifier = /^[$_\p{L}][$_\p{L}\p{N}]*$/u;
+// Token families that must never advertise definition jumps: a keyword or a
+// literal is not a symbol, and a fragment inside a string/comment has no
+// definition to open.
+const nonLinkableNode = /Comment|String|RegExp|Number|Boolean|Literal|Meta|Escape|Character|DocString/;
+// Legacy stream parsers name tree nodes after the token style instead of the
+// source text. `keyword` also covers predeclared Go types, `atom` the Rust
+// scalar types, and `variableName.standard` Dart's built-in types.
+const nonLinkableTokenStyle = new Set([
+  "keyword",
+  "atom",
+  "meta",
+  "string",
+  "comment",
+  "number",
+  "bool",
+  "regexp",
+  "variableName.standard",
+]);
 
 export function codeIntelRequestAt(state: EditorState, pos: number): CodeIntelRequest {
   const offset = Math.max(0, Math.min(pos, state.doc.length));
@@ -56,64 +90,135 @@ function isMacPlatform(): boolean {
   return typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.userAgent);
 }
 
-function createLinkDecorations(view: EditorView): DecorationSet {
-  const ranges = view.visibleRanges.flatMap(({ from, to }) => {
-    const marks: Range<Decoration>[] = [];
-    let line = view.state.doc.lineAt(from);
-    while (line.from < to) {
-      for (const match of line.text.matchAll(identifier)) {
-        const start = line.from + (match.index ?? 0);
-        const end = start + match[0].length;
-        marks.push(Decoration.mark({ class: "cm-code-intel-link" }).range(start, end));
-      }
-      if (line.number >= view.state.doc.lines) break;
-      line = view.state.doc.line(line.number + 1);
-    }
-    return marks;
-  });
-  return Decoration.set(ranges, true);
+/**
+ * Identifier under `pos` when it is a symbol worth jumping to. The syntax tree
+ * filters keywords, literals, and text inside strings/comments; `languageId`
+ * filters predeclared type names such as `string` or `int`. A language without
+ * a parser (plain text) keeps every identifier linkable.
+ */
+export function linkableWordAt(
+  state: EditorState,
+  pos: number,
+  languageId?: string | null,
+): { from: number; to: number } | null {
+  const offset = Math.max(0, Math.min(pos, state.doc.length));
+  const word = state.wordAt(offset);
+  if (!word) return null;
+  return isLinkableRange(
+    state,
+    word.from,
+    state.doc.sliceString(word.from, word.to),
+    languageId,
+  )
+    ? { from: word.from, to: word.to }
+    : null;
+}
+
+/** Classification shared by the modifier pill and the hover tooltip. */
+export function isLinkableRange(
+  state: EditorState,
+  from: number,
+  text: string,
+  languageId?: string | null,
+): boolean {
+  if (!identifier.test(text)) return false;
+  if (isBuiltinTypeName(languageId, text)) return false;
+  const node = syntaxTree(state).resolveInner(from, 1);
+  if (nonLinkableNode.test(node.name)) return false;
+  if (nonLinkableTokenStyle.has(node.name)) return false;
+  // Keywords such as `const` or `return` are their own tree node named after
+  // the literal token; they are not identifiers even though they are words.
+  if (node.name === text) return false;
+  return true;
+}
+
+/**
+ * Hover/definition request for `pos`, or null when the token is not a symbol.
+ * Returning null keeps keywords, strings, and builtins from paying for a full
+ * host-side parse just to show "no definition".
+ */
+export function codeIntelHoverRequest(
+  state: EditorState,
+  pos: number,
+  languageId?: string | null,
+): CodeIntelRequest | null {
+  if (!linkableWordAt(state, pos, languageId)) return null;
+  return codeIntelRequestAt(state, pos);
+}
+
+function createLinkDecoration(mark: LinkMark): DecorationSet {
+  if (!mark) return Decoration.none;
+  return Decoration.set(
+    [Decoration.mark({ class: "cm-code-intel-link" }).range(mark.from, mark.to)],
+    true,
+  );
+}
+
+const MAX_CLASSIFICATION_CACHE = 512;
+
+function sameMark(a: LinkMark, b: LinkMark): boolean {
+  return a == null || b == null ? a === b : a.from === b.from && a.to === b.to;
 }
 
 class ModifierLinkPlugin {
   decorations: DecorationSet = Decoration.none;
   private modifierHeld = false;
-  private queuedModifier = false;
+  private pointer: { x: number; y: number } | null = null;
+  private pointerWord: PointerWord = null;
+  private pointerMark: LinkMark = null;
+  private pointerDirty = false;
+  private shown: LinkMark = null;
+  /** `${docVersion}:${from}:${to}` → linkable. A word keeps its verdict while
+   *  the pointer sweeps back and forth over it. */
+  private linkable = new Map<string, boolean>();
+  private docVersion = 0;
+  private listening = false;
   private frame: number | null = null;
   private destroyed = false;
 
   constructor(private readonly view: EditorView, private readonly options: CodeIntelExtensionOptions) {
-    window.addEventListener("keydown", this.onKeyDown, true);
-    window.addEventListener("keyup", this.onKeyUp, true);
-    window.addEventListener("blur", this.onWindowBlur);
-    view.dom.addEventListener("blur", this.onEditorBlur, true);
+    // Window-level modifier keys are attached only while the pointer is over
+    // this editor, so idle editors do no work when Cmd is pressed elsewhere.
+    view.dom.addEventListener("mouseenter", this.onMouseEnter, true);
+    view.dom.addEventListener("mousemove", this.onMouseMove, true);
+    view.dom.addEventListener("mouseleave", this.onMouseLeave, true);
     view.dom.addEventListener("mousedown", this.onMouseDown, true);
+    view.scrollDOM.addEventListener("scroll", this.onScroll, { passive: true });
   }
 
   update(update: ViewUpdate) {
-    let modifierChanged = false;
     for (const transaction of update.transactions) {
       for (const effect of transaction.effects) {
         if (!effect.is(refreshModifierMarks)) continue;
-        this.modifierHeld = effect.value;
-        modifierChanged = true;
+        this.modifierHeld = effect.value.held;
+        this.shown = effect.value.mark;
+        this.decorations = this.options.enabled
+          ? createLinkDecoration(effect.value.mark)
+          : Decoration.none;
       }
     }
-    if (modifierChanged || update.docChanged || update.viewportChanged) {
-      this.decorations =
-        this.options.enabled && this.modifierHeld
-          ? createLinkDecorations(this.view)
-          : Decoration.none;
+    if (update.docChanged) {
+      this.docVersion += 1;
+      this.linkable.clear();
+      this.pointerDirty = true;
+      this.pointerMark = null;
+      if (this.shown) {
+        this.shown = null;
+        this.decorations = Decoration.none;
+      }
+      if (this.pointer) this.scheduleRefresh();
     }
   }
 
   destroy() {
     this.destroyed = true;
     if (this.frame != null) window.cancelAnimationFrame(this.frame);
-    window.removeEventListener("keydown", this.onKeyDown, true);
-    window.removeEventListener("keyup", this.onKeyUp, true);
-    window.removeEventListener("blur", this.onWindowBlur);
-    this.view.dom.removeEventListener("blur", this.onEditorBlur, true);
+    this.view.dom.removeEventListener("mouseenter", this.onMouseEnter, true);
+    this.view.dom.removeEventListener("mousemove", this.onMouseMove, true);
+    this.view.dom.removeEventListener("mouseleave", this.onMouseLeave, true);
     this.view.dom.removeEventListener("mousedown", this.onMouseDown, true);
+    this.view.scrollDOM.removeEventListener("scroll", this.onScroll);
+    this.detachModifierListeners();
   }
 
   private modifierName(): string {
@@ -122,15 +227,101 @@ class ModifierLinkPlugin {
       : "Control";
   }
 
-  private setModifierHeld(held: boolean) {
-    if (this.queuedModifier === held && this.modifierHeld === held) return;
-    this.queuedModifier = held;
+  private isHeld(event: { metaKey: boolean; ctrlKey: boolean }): boolean {
+    return this.modifierName() === "Meta" ? event.metaKey : event.ctrlKey;
+  }
+
+  /** Word under the pointer. This is the only layout read, and it happens on
+   *  pointer frames, never in the modifier keydown path. */
+  private resolvePointerWord(): PointerWord {
+    const pointer = this.pointer;
+    if (!pointer) return null;
+    const content = this.view.contentDOM.getBoundingClientRect();
+    if (
+      pointer.x < content.left ||
+      pointer.x > content.right ||
+      pointer.y < content.top ||
+      pointer.y > content.bottom
+    ) {
+      return null;
+    }
+    const pos = this.view.posAtCoords({ x: pointer.x, y: pointer.y });
+    if (pos == null) return null;
+    const word = this.view.state.wordAt(pos);
+    if (!word) return null;
+    return {
+      from: word.from,
+      to: word.to,
+      text: this.view.state.doc.sliceString(word.from, word.to),
+    };
+  }
+
+  private syncPointerWord() {
+    if (!this.pointerDirty) return;
+    this.pointerDirty = false;
+    this.pointerWord = this.resolvePointerWord();
+    const word = this.pointerWord;
+    if (!word) {
+      this.pointerMark = null;
+      return;
+    }
+    const key = `${this.docVersion}:${word.from}:${word.to}`;
+    let linkable = this.linkable.get(key);
+    if (linkable === undefined) {
+      linkable = isLinkableRange(
+        this.view.state,
+        word.from,
+        word.text,
+        this.options.language,
+      );
+      if (this.linkable.size >= MAX_CLASSIFICATION_CACHE) this.linkable.clear();
+      this.linkable.set(key, linkable);
+    }
+    this.pointerMark = linkable ? { from: word.from, to: word.to } : null;
+  }
+
+  private currentMark(): LinkMark {
+    return this.pointerMark;
+  }
+
+  private scheduleRefresh() {
     if (this.frame != null) return;
     this.frame = window.requestAnimationFrame(() => {
       this.frame = null;
       if (this.destroyed) return;
-      this.view.dispatch({ effects: refreshModifierMarks.of(this.queuedModifier) });
+      this.syncPointerWord();
+      this.applyMark(this.modifierHeld ? this.currentMark() : null);
     });
+  }
+
+  private applyMark(mark: LinkMark) {
+    if (sameMark(this.shown, mark)) return;
+    this.shown = mark;
+    this.view.dispatch({
+      effects: refreshModifierMarks.of({ held: this.modifierHeld, mark }),
+    });
+  }
+
+  private attachModifierListeners() {
+    if (this.listening) return;
+    this.listening = true;
+    window.addEventListener("keydown", this.onKeyDown, true);
+    window.addEventListener("keyup", this.onKeyUp, true);
+    window.addEventListener("blur", this.onWindowBlur);
+  }
+
+  private detachModifierListeners() {
+    if (!this.listening) return;
+    this.listening = false;
+    window.removeEventListener("keydown", this.onKeyDown, true);
+    window.removeEventListener("keyup", this.onKeyUp, true);
+    window.removeEventListener("blur", this.onWindowBlur);
+  }
+
+  private setModifierHeld(held: boolean) {
+    if (this.modifierHeld === held) return;
+    this.modifierHeld = held;
+    this.scheduleRefresh();
   }
 
   private onKeyDown = (event: KeyboardEvent) => {
@@ -142,7 +333,37 @@ class ModifierLinkPlugin {
   };
 
   private onWindowBlur = () => this.setModifierHeld(false);
-  private onEditorBlur = () => this.setModifierHeld(false);
+
+  private onMouseEnter = () => {
+    this.attachModifierListeners();
+    this.pointerDirty = true;
+  };
+
+  private onMouseMove = (event: MouseEvent) => {
+    this.pointer = { x: event.clientX, y: event.clientY };
+    this.pointerDirty = true;
+    // Pointer events carry the live modifier state, so holding Cmd before
+    // moving into the editor reveals the pill without a keypress.
+    if (this.isHeld(event) && !this.modifierHeld) this.modifierHeld = true;
+    this.scheduleRefresh();
+  };
+
+  private onMouseLeave = () => {
+    this.detachModifierListeners();
+    if (!this.pointer && !this.modifierHeld && !this.shown) return;
+    this.pointer = null;
+    this.pointerWord = null;
+    this.pointerMark = null;
+    this.pointerDirty = false;
+    this.modifierHeld = false;
+    this.scheduleRefresh();
+  };
+
+  private onScroll = () => {
+    if (!this.pointer) return;
+    this.pointerDirty = true;
+    this.scheduleRefresh();
+  };
 
   private onMouseDown = (event: MouseEvent) => {
     if (event.button !== 0) return;
@@ -189,9 +410,20 @@ export function createCodeIntelExtension(
       preventDefault: true,
     });
   }
-  if (options.onRequestOutline) {
+  if (options.onRequestWorkspaceSymbols) {
     bindings.push({
       key: "Mod-Shift-O",
+      run: (view: EditorView) => {
+        if (!options.enabled) options.onUnsupported?.();
+        else options.onRequestWorkspaceSymbols?.(requestAtSelection(view));
+        return true;
+      },
+      preventDefault: true,
+    });
+  }
+  if (options.onRequestOutline) {
+    bindings.push({
+      key: "Mod-Shift-P",
       run: (view: EditorView) => {
         if (!options.enabled) options.onUnsupported?.();
         else options.onRequestOutline?.(requestAtSelection(view));
@@ -212,8 +444,8 @@ export function createCodeIntelExtension(
     extensions.push(
       hoverTooltip(
         async (view, pos) => {
-          const request = codeIntelRequestAt(view.state, pos);
-          if (!request.text) return null;
+          const request = codeIntelHoverRequest(view.state, pos, options.language);
+          if (!request) return null;
           const result = await options.onHover?.(request);
           if (!result) return null;
           const location = "locations" in result ? result.locations[0] : null;

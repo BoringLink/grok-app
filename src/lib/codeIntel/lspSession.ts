@@ -11,6 +11,8 @@ export type LspServerStatus = {
   extensionToLanguage: Record<string, string>;
   state: LspServerState;
   reason?: string;
+  command?: string;
+  args?: string[];
 };
 
 export type LspStatus = {
@@ -137,7 +139,12 @@ function normalizeServer(value: unknown): LspServerStatus | null {
     source: raw.source === "project" ? "project" : "user",
     extensionToLanguage,
     state,
+    args: Array.isArray(raw.args)
+      ? raw.args.filter((arg): arg is string => typeof arg === "string").slice(0, 64)
+      : [],
   };
+  const command = typeof raw.command === "string" ? raw.command.trim() : "";
+  if (command) server.command = command.slice(0, 2048);
   const reason = safeReason(raw.reason);
   if (reason) server.reason = reason;
   return server;

@@ -52,4 +52,10 @@ export const jaCodeIntel = {
   "codeIntel.lsp.stateStarting": "起動中",
   "codeIntel.lsp.stateFailed": "失敗",
   "codeIntel.lsp.failureReason": "理由: {reason}",
+  "codeIntel.workspaceSymbolsTitle": "ワークスペースのシンボル",
+  "codeIntel.workspaceSymbolsSearch": "シンボルを検索…",
+  "codeIntel.workspaceSymbolsEmpty": "一致するシンボルが見つかりません。",
+  "codeIntel.workspaceSymbolsFailed": "ワークスペースのシンボルを検索できませんでした。",
+  "codeIntel.workspaceSymbolsTruncated": "結果は上限に達しました。検索を絞り込んでください。",
+  "codeIntel.referencesTruncated": "参照結果がインデックスの上限に達したため、一部のみ表示しています。",
 };

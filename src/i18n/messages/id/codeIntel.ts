@@ -52,4 +52,10 @@ export const idCodeIntel = {
   "codeIntel.lsp.stateStarting": "Memulai",
   "codeIntel.lsp.stateFailed": "Gagal",
   "codeIntel.lsp.failureReason": "Alasan: {reason}",
+  "codeIntel.workspaceSymbolsTitle": "Simbol ruang kerja",
+  "codeIntel.workspaceSymbolsSearch": "Cari simbol…",
+  "codeIntel.workspaceSymbolsEmpty": "Tidak ada simbol yang cocok.",
+  "codeIntel.workspaceSymbolsFailed": "Simbol ruang kerja tidak dapat dicari.",
+  "codeIntel.workspaceSymbolsTruncated": "Hasil dibatasi; persempit pencarian Anda.",
+  "codeIntel.referencesTruncated": "Hasil referensi dipotong pada batas indeks.",
 };

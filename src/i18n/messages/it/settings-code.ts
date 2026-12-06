@@ -208,6 +208,7 @@ export const itSettingsCode = {
   "settings.codeIntel.loading": "Caricamento dello stato dell’indice del codice…",
   "settings.codeIntel.noProject": "Seleziona un progetto per visualizzarne l’indice del codice.",
   "settings.codeIntel.needTauri": "Lo stato dell’indice del codice è disponibile nell’app desktop.",
+  "settings.codeIntel.remoteUnavailable": "L'intelligenza del codice non è disponibile per i progetti SSH.",
   "settings.codeIntel.loadFailed": "Impossibile caricare lo stato dell’indice del codice.",
   "settings.codeIntel.recentError": "Errore di indicizzazione più recente",
   "settings.codeIntel.rebuildFailed": "Impossibile ricostruire l’indice del codice.",

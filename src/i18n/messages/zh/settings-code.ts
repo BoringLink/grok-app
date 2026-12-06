@@ -208,6 +208,7 @@ export const zhSettingsCode = {
   "settings.codeIntel.loading": "正在加载代码索引状态…",
   "settings.codeIntel.noProject": "选择一个项目以查看其代码索引。",
   "settings.codeIntel.needTauri": "代码索引状态仅在桌面应用中可用。",
+  "settings.codeIntel.remoteUnavailable": "SSH 远端项目暂不支持代码智能。",
   "settings.codeIntel.loadFailed": "无法加载代码索引状态。",
   "settings.codeIntel.recentError": "最近一次索引错误",
   "settings.codeIntel.rebuildFailed": "无法重建代码索引。",
