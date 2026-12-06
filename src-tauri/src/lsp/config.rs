@@ -284,13 +284,20 @@ pub(super) fn resolve_command(command: &str) -> Result<PathBuf, String> {
     if !crate::process_util::looks_runnable(&resolved) {
         return Err("command on PATH is not runnable".into());
     }
-    let resolved = resolved
-        .canonicalize()
-        .map_err(|_| "command on PATH is unavailable".to_string())?;
-    if is_node_modules_bin(&resolved) {
+    resolve_executable_path(resolved)
+}
+
+fn resolve_executable_path(path: PathBuf) -> Result<PathBuf, String> {
+    if is_node_modules_bin(&path) {
         return Err("commands from node_modules/.bin are not allowed".into());
     }
-    Ok(resolved)
+    let canonical = path
+        .canonicalize()
+        .map_err(|_| "command on PATH is unavailable".to_string())?;
+    if is_node_modules_bin(&canonical) {
+        return Err("commands from node_modules/.bin are not allowed".into());
+    }
+    Ok(canonical)
 }
 
 fn is_node_modules_bin(path: &Path) -> bool {
@@ -550,6 +557,26 @@ mod tests {
         assert!(!is_node_modules_bin(Path::new(
             "/usr/local/bin/language-server"
         )));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn node_modules_bin_symlink_is_rejected_before_canonicalization() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_dir("node-modules-bin-link");
+        let bin = root.join("node_modules/.bin");
+        std::fs::create_dir_all(&bin).expect("bin dir");
+        let shim = bin.join("language-server");
+        symlink("/bin/sh", &shim).expect("shim");
+
+        let result = resolve_executable_path(shim);
+
+        assert_eq!(
+            result.unwrap_err(),
+            "commands from node_modules/.bin are not allowed"
+        );
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

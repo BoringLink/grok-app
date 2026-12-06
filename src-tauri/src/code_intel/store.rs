@@ -8,6 +8,24 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 const DB_LIMIT_BYTES: u64 = 1024 * 1024 * 1024;
 
+#[derive(Clone, Copy)]
+struct IndexTables {
+    files: &'static str,
+    symbols: &'static str,
+    imports: &'static str,
+}
+
+const LIVE_TABLES: IndexTables = IndexTables {
+    files: "files",
+    symbols: "symbols",
+    imports: "imports",
+};
+const BUILD_TABLES: IndexTables = IndexTables {
+    files: "files_build",
+    symbols: "symbols_build",
+    imports: "imports_build",
+};
+
 #[derive(Debug, Default)]
 pub(super) struct Snapshot {
     pub indexed_files: usize,
@@ -295,9 +313,79 @@ pub(super) fn touch(root: &Path) -> Result<(), String> {
     touch_connection(&connection)
 }
 
-pub(super) fn replace_index(
+// 暂存表保留上一份完整索引，直到最终事务原子切换。
+pub(super) fn begin_index_replacement(root: &Path) -> Result<(), String> {
+    let mut connection = open(root)?;
+    let tx = connection
+        .transaction()
+        .map_err(|_| "unable to start code index transaction")?;
+    tx.execute_batch(
+        "DROP TABLE IF EXISTS imports_build;
+         DROP TABLE IF EXISTS symbols_build;
+         DROP TABLE IF EXISTS files_build;
+         CREATE TABLE files_build (
+           path TEXT PRIMARY KEY,
+           language TEXT NOT NULL,
+           size INTEGER NOT NULL,
+           mtime_ms INTEGER NOT NULL,
+           content_hash TEXT NOT NULL,
+           parsed_at_ms INTEGER NOT NULL,
+           symbol_count INTEGER NOT NULL,
+           import_count INTEGER NOT NULL
+         );
+         CREATE TABLE symbols_build (
+           id INTEGER PRIMARY KEY,
+           path TEXT NOT NULL,
+           name TEXT NOT NULL,
+           kind TEXT NOT NULL,
+           container TEXT,
+           start_line INTEGER NOT NULL,
+           start_col INTEGER NOT NULL,
+           end_line INTEGER NOT NULL,
+           end_col INTEGER NOT NULL,
+           exported INTEGER NOT NULL DEFAULT 0
+         );
+         CREATE TABLE imports_build (
+           id INTEGER PRIMARY KEY,
+           from_path TEXT NOT NULL,
+           specifier TEXT NOT NULL,
+           resolved_path TEXT,
+           kind TEXT NOT NULL,
+           line INTEGER NOT NULL,
+           names TEXT NOT NULL
+         );",
+    )
+    .map_err(|_| "unable to create code index staging tables")?;
+    tx.commit()
+        .map_err(|_| "unable to commit code index staging tables")?;
+    Ok(())
+}
+
+pub(super) fn append_index_batch(
     root: &Path,
     parsed: &[ParsedFile],
+    cancel: &AtomicBool,
+) -> Result<bool, String> {
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(true);
+    }
+    let mut connection = open(root)?;
+    let tx = connection
+        .transaction()
+        .map_err(|_| "unable to start code index batch")?;
+    parsed
+        .iter()
+        .try_for_each(|file| insert_file_into(&tx, file, BUILD_TABLES))?;
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(true);
+    }
+    tx.commit()
+        .map_err(|_| "unable to commit code index batch")?;
+    Ok(false)
+}
+
+pub(super) fn finish_index_replacement(
+    root: &Path,
     truncated: bool,
     cancel: &AtomicBool,
 ) -> Result<bool, String> {
@@ -307,12 +395,23 @@ pub(super) fn replace_index(
     let mut connection = open(root)?;
     let tx = connection
         .transaction()
-        .map_err(|_| "unable to start code index transaction")?;
-    tx.execute("DELETE FROM imports", [])
-        .and_then(|_| tx.execute("DELETE FROM symbols", []))
-        .and_then(|_| tx.execute("DELETE FROM files", []))
-        .map_err(|_| "unable to clear previous code index")?;
-    parsed.iter().try_for_each(|file| insert_file(&tx, file))?;
+        .map_err(|_| "unable to start code index replacement")?;
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(true);
+    }
+    tx.execute_batch(
+        "DROP TABLE imports;
+         DROP TABLE symbols;
+         DROP TABLE files;
+         ALTER TABLE files_build RENAME TO files;
+         ALTER TABLE symbols_build RENAME TO symbols;
+         ALTER TABLE imports_build RENAME TO imports;
+         CREATE INDEX symbols_name ON symbols(name COLLATE NOCASE);
+         CREATE INDEX symbols_path ON symbols(path, start_line);
+         CREATE INDEX imports_from ON imports(from_path);
+         CREATE INDEX imports_resolved ON imports(resolved_path);",
+    )
+    .map_err(|_| "unable to replace code index tables")?;
     let build_time = now_ms().to_string();
     tx.execute(
         "UPDATE meta SET value=?1 WHERE key='last_build_ms'",
@@ -336,6 +435,18 @@ pub(super) fn replace_index(
     }
     tx.commit().map_err(|_| "unable to commit code index")?;
     Ok(false)
+}
+
+pub(super) fn abort_index_replacement(root: &Path) -> Result<(), String> {
+    let connection = open(root)?;
+    connection
+        .execute_batch(
+            "DROP TABLE IF EXISTS imports_build;
+             DROP TABLE IF EXISTS symbols_build;
+             DROP TABLE IF EXISTS files_build;",
+        )
+        .map_err(|_| "unable to discard code index staging tables")?;
+    Ok(())
 }
 
 pub(super) fn file_metadata(root: &Path, path: &str) -> Result<Option<(u64, u64)>, String> {
@@ -385,9 +496,21 @@ pub(super) fn replace_file(
 }
 
 fn insert_file(tx: &Transaction<'_>, file: &ParsedFile) -> Result<(), String> {
-    tx.execute(
-        "INSERT INTO files(path, language, size, mtime_ms, content_hash, parsed_at_ms, symbol_count, import_count)
+    insert_file_into(tx, file, LIVE_TABLES)
+}
+
+fn insert_file_into(
+    tx: &Transaction<'_>,
+    file: &ParsedFile,
+    tables: IndexTables,
+) -> Result<(), String> {
+    let file_insert = format!(
+        "INSERT INTO {}(path, language, size, mtime_ms, content_hash, parsed_at_ms, symbol_count, import_count)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        tables.files,
+    );
+    tx.execute(
+        &file_insert,
         params![
             file.path,
             file.language,
@@ -400,11 +523,13 @@ fn insert_file(tx: &Transaction<'_>, file: &ParsedFile) -> Result<(), String> {
         ],
     )
     .map_err(|_| "unable to insert indexed file")?;
+    let symbol_insert_sql = format!(
+        "INSERT INTO {}(path, name, kind, container, start_line, start_col, end_line, end_col, exported)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        tables.symbols,
+    );
     let mut symbol_insert = tx
-        .prepare(
-            "INSERT INTO symbols(path, name, kind, container, start_line, start_col, end_line, end_col, exported)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-        )
+        .prepare(&symbol_insert_sql)
         .map_err(|_| "unable to prepare symbol insertion")?;
     file.symbols.iter().try_for_each(|symbol: &SymbolRecord| {
         symbol_insert
@@ -423,11 +548,13 @@ fn insert_file(tx: &Transaction<'_>, file: &ParsedFile) -> Result<(), String> {
             .map_err(|_| "unable to insert indexed symbol".to_string())
     })?;
     drop(symbol_insert);
+    let import_insert_sql = format!(
+        "INSERT INTO {}(from_path, specifier, resolved_path, kind, line, names)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        tables.imports,
+    );
     let mut import_insert = tx
-        .prepare(
-            "INSERT INTO imports(from_path, specifier, resolved_path, kind, line, names)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        )
+        .prepare(&import_insert_sql)
         .map_err(|_| "unable to prepare import insertion")?;
     file.imports.iter().try_for_each(|import| {
         import_insert
@@ -479,6 +606,39 @@ pub(super) fn symbols_named(root: &Path, name: &str) -> Result<Vec<StoredSymbol>
         .into_iter()
         .filter(|symbol| symbol.name == name)
         .collect())
+}
+
+pub(super) fn workspace_symbols(
+    root: &Path,
+    query: &str,
+    limit: usize,
+) -> Result<(Vec<StoredSymbol>, bool), String> {
+    let connection = open(root)?;
+    touch_connection(&connection)?;
+    let query = query.trim();
+    let limit = limit.clamp(1, 200);
+    let fetch_limit = limit + 1;
+    let mut statement = connection
+        .prepare(
+            "SELECT path, name, kind, container, start_line, start_col, end_line, end_col, exported
+             FROM symbols
+             WHERE (?1 = '' OR instr(lower(name), lower(?1)) > 0)
+             ORDER BY CASE
+               WHEN lower(name) = lower(?1) THEN 0
+               WHEN lower(name) LIKE lower(?1) || '%' THEN 1
+               ELSE 2
+             END, path, start_line, start_col
+             LIMIT ?2",
+        )
+        .map_err(|_| "unable to query workspace symbols")?;
+    let mut symbols = statement
+        .query_map(params![query, fetch_limit as i64], row_symbol)
+        .map_err(|_| "unable to query workspace symbols")?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|_| "unable to read workspace symbols")?;
+    let truncated = symbols.len() > limit;
+    symbols.truncate(limit);
+    Ok((symbols, truncated))
 }
 
 fn row_symbol(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredSymbol> {

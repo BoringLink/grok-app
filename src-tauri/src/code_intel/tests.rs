@@ -73,9 +73,11 @@ fn parse_project_file(project: &Project, path: &str) -> languages::ParsedFile {
         path.to_owned(),
         kind,
         &source,
-        source.len(),
-        1,
-        "fixture".into(),
+        languages::FileMetadata {
+            size: source.len(),
+            mtime_ms: 1,
+            content_hash: "fixture".into(),
+        },
     )
     .unwrap()
 }
@@ -110,6 +112,79 @@ fn cancelled_index_build_does_not_commit_partial_data() {
 }
 
 #[test]
+fn indexer_honors_project_gitignore_without_a_git_checkout() {
+    let project = Project::new();
+    project.write(".gitignore", "ignored/\n*.generated.ts\n");
+    project.write("src/keep.ts", "export const keep = true;");
+    project.write("ignored/secret.ts", "export const secret = true;");
+    project.write(
+        "src/generated.generated.ts",
+        "export const generated = true;",
+    );
+
+    project.index();
+
+    assert!(store::file(project.root(), "src/keep.ts")
+        .unwrap()
+        .is_some());
+    assert!(store::file(project.root(), "ignored/secret.ts")
+        .unwrap()
+        .is_none());
+    assert!(store::file(project.root(), "src/generated.generated.ts")
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn cancelled_rebuild_keeps_the_previous_index_visible() {
+    let project = Project::new();
+    project.write("old.ts", "export const previous = true;");
+    project.index();
+    (0..250).for_each(|index| {
+        project.write(
+            &format!("src/file-{index}.ts"),
+            "export const current = true;",
+        );
+    });
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+
+    let cancelled = indexer::build(project.root(), true, &cancel, |scanned, _, _, _| {
+        if scanned >= 200 {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    })
+    .unwrap();
+
+    assert!(cancelled);
+    assert!(store::file(project.root(), "old.ts").unwrap().is_some());
+    assert_eq!(store::status(project.root()).unwrap().indexed_files, 1);
+}
+
+#[test]
+fn cancelling_a_project_build_sets_its_token_and_drops_a_pending_rebuild() {
+    let project = Project::new();
+    let root = project.root().to_path_buf();
+    let cancellation = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let mut registry = super::build_registry().lock().unwrap();
+        registry.active.insert(root.clone(), cancellation.clone());
+        registry.pending.insert(root.clone());
+    }
+
+    super::cancel_build(&root).unwrap();
+
+    let was_cancelled = cancellation.load(std::sync::atomic::Ordering::Relaxed);
+    let has_pending = super::build_registry()
+        .lock()
+        .unwrap()
+        .pending
+        .contains(&root);
+    super::clear_build(&root);
+    assert!(was_cancelled);
+    assert!(!has_pending);
+}
+
+#[test]
 fn schema_is_created_and_mismatched_version_is_rebuilt() {
     let project = Project::new();
     store::prepare(project.root()).unwrap();
@@ -134,9 +209,11 @@ fn typescript_symbols_capture_declarations_and_exports() {
         "src/index.ts".into(),
         LanguageKind::TypeScript,
         "export function run() {}\nexport class Runner { execute() {} }\nexport interface Options {}\nexport const count = 1;",
-        100,
-        1,
-        "hash".into(),
+        languages::FileMetadata {
+            size: 100,
+            mtime_ms: 1,
+            content_hash: "hash".into(),
+        },
     )
     .unwrap();
     let symbols = parsed
@@ -165,9 +242,11 @@ fn imports_resolve_relative_paths_and_directory_indexes() {
         "src/main.ts".into(),
         LanguageKind::TypeScript,
         &source,
-        source.len(),
-        1,
-        "hash".into(),
+        languages::FileMetadata {
+            size: source.len(),
+            mtime_ms: 1,
+            content_hash: "hash".into(),
+        },
     )
     .unwrap();
     assert_eq!(parsed.imports.len(), 3);
@@ -354,9 +433,11 @@ fn python_symbols_exclude_local_classes_and_non_binding_assignment_targets() {
         "symbols.py".into(),
         LanguageKind::Python,
         source,
-        source.len(),
-        1,
-        "hash".into(),
+        languages::FileMetadata {
+            size: source.len(),
+            mtime_ms: 1,
+            content_hash: "hash".into(),
+        },
     )
     .unwrap();
     ["first", "second", "rest"].into_iter().for_each(|name| {
@@ -661,9 +742,11 @@ fn typescript_pack_and_command_independent_dto_behavior_remain_unchanged() {
         "src/main.ts".into(),
         LanguageKind::TypeScript,
         "import { value as localValue } from './value';\nexport function run() { return localValue; }",
-        88,
-        1,
-        "hash".into(),
+        languages::FileMetadata {
+            size: 88,
+            mtime_ms: 1,
+            content_hash: "hash".into(),
+        },
     )
     .unwrap();
     assert_eq!(parsed.language, "typescript");
@@ -700,6 +783,99 @@ fn definition_follows_import_binding_to_target_file() {
     assert!(matches!(result.confidence, super::Confidence::Import));
 }
 
+#[cfg(unix)]
+#[test]
+fn indexer_never_parses_oversized_symlink_targets() {
+    use std::os::unix::fs::symlink;
+
+    let project = Project::new();
+    let oversized_source = format!(
+        "export const oversized = true;\n{}",
+        " ".repeat(1024 * 1024),
+    );
+    project.write("large.ts", &oversized_source);
+    symlink(
+        project.root().join("large.ts"),
+        project.root().join("alias.ts"),
+    )
+    .unwrap();
+
+    project.index();
+
+    assert!(store::file(project.root(), "large.ts").unwrap().is_none());
+    assert!(store::file(project.root(), "alias.ts").unwrap().is_none());
+}
+
+#[test]
+fn definition_resolves_default_imports_to_the_default_export() {
+    let project = Project::new();
+    project.write(
+        "src/main.ts",
+        "import Component from '../ui/widget';\nComponent();",
+    );
+    project.write("ui/widget.ts", "export default function Widget() {}\n");
+    project.index();
+    let target_source = std::fs::read_to_string(project.root().join("ui/widget.ts")).unwrap();
+    let imports = store::imports_from(project.root(), "src/main.ts").unwrap();
+    assert_eq!(
+        imports[0].names.get("Component").map(String::as_str),
+        Some("default")
+    );
+    assert_eq!(
+        languages::default_export_position(Path::new("ui/widget.ts"), &target_source),
+        Some((1, 16)),
+    );
+
+    let result = resolve::definition(project.root(), "src/main.ts".into(), 2, 3, None).unwrap();
+
+    assert_eq!(result.locations.len(), 1);
+    assert!(result.locations[0].path.ends_with("ui/widget.ts"));
+    assert_eq!(result.locations[0].line, 1);
+}
+
+#[test]
+fn definition_resolves_tsconfig_paths_with_comments_and_trailing_commas() {
+    let project = Project::new();
+    project.write(
+        "tsconfig.json",
+        r#"{
+          // Shared source aliases.
+          "compilerOptions": {
+            "baseUrl": ".",
+            "paths": { "@/*": ["src/*",], },
+          },
+        }"#,
+    );
+    project.write(
+        "src/main.ts",
+        "import { greet } from '@/lib/greet';\ngreet();",
+    );
+    project.write("src/lib/greet.ts", "export function greet() {}\n");
+    project.index();
+
+    let result = resolve::definition(project.root(), "src/main.ts".into(), 2, 3, None).unwrap();
+
+    assert_eq!(result.locations.len(), 1);
+    assert!(result.locations[0].path.ends_with("src/lib/greet.ts"));
+}
+
+#[test]
+fn workspace_symbol_search_ranks_exact_matches_and_reports_truncation() {
+    let project = Project::new();
+    project.write(
+        "src/a.ts",
+        "export function Shared() {}\nexport function SharedHelper() {}",
+    );
+    project.write("src/b.ts", "export const SharedElsewhere = true;");
+    project.index();
+
+    let (symbols, truncated) = store::workspace_symbols(project.root(), "shared", 1).unwrap();
+
+    assert_eq!(symbols.len(), 1);
+    assert_eq!(symbols[0].name, "Shared");
+    assert!(truncated);
+}
+
 #[test]
 fn references_only_return_tree_sitter_identifier_occurrences() {
     let project = Project::new();
@@ -719,6 +895,24 @@ fn references_only_return_tree_sitter_identifier_occurrences() {
         vec![1, 2]
     );
     assert!(!result.truncated);
+}
+
+#[test]
+fn reference_search_skips_oversized_candidate_files() {
+    let project = Project::new();
+    project.write("refs.ts", "const target = 1;\ntarget();");
+    project.write(
+        "large.ts",
+        &format!("const target = 2;\n{}", " ".repeat(1024 * 1024)),
+    );
+
+    let result = resolve::references(project.root(), "refs.ts".into(), 2, 2).unwrap();
+
+    assert_eq!(result.locations.len(), 2);
+    assert!(result
+        .locations
+        .iter()
+        .all(|location| location.path.ends_with("refs.ts")));
 }
 
 #[test]
@@ -763,6 +957,27 @@ fn dependency_tree_traverses_outgoing_incoming_and_depth_limits() {
         .nodes
         .iter()
         .any(|node| node.path == project.root().join("a.ts").to_string_lossy()));
+}
+
+#[test]
+fn dependency_tree_deduplicates_edges_seen_from_both_ends() {
+    let project = Project::new();
+    project.write("a.ts", "import './b';\n");
+    project.write("b.ts", "export const b = true;\n");
+    project.index();
+
+    let both = resolve::dependency_tree(project.root(), "a.ts".into(), 2, "both").unwrap();
+    let matching = both
+        .edges
+        .iter()
+        .filter(|edge| {
+            edge.from_path == project.root().join("a.ts").to_string_lossy()
+                && edge.to_path.as_deref()
+                    == Some(project.root().join("b.ts").to_string_lossy().as_ref())
+        })
+        .count();
+    assert_eq!(matching, 1);
+    assert!(!both.truncated);
 }
 
 #[test]

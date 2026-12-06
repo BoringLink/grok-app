@@ -225,14 +225,36 @@ fn status_for_config(root: &Path, loaded: LoadedConfig) -> Result<LspStatusDto, 
 }
 
 #[tauri::command]
-pub(crate) fn lsp_status(project_path: String) -> Result<LspStatusDto, String> {
+pub(crate) async fn lsp_status(project_path: String) -> Result<LspStatusDto, String> {
+    tauri::async_runtime::spawn_blocking(move || lsp_status_blocking(project_path))
+        .await
+        .map_err(|error| {
+            tracing::error!(error = %error, "LSP status worker failed");
+            "language server status failed".to_string()
+        })?
+}
+
+fn lsp_status_blocking(project_path: String) -> Result<LspStatusDto, String> {
     let root = validate_project_root(&project_path)?;
     switch_project(&root)?;
     status_for_config(&root, load_for_root(&root))
 }
 
 #[tauri::command]
-pub(crate) fn lsp_start(
+pub(crate) async fn lsp_start(
+    app: AppHandle,
+    project_path: String,
+    server_id: String,
+) -> Result<LspSessionDto, String> {
+    tauri::async_runtime::spawn_blocking(move || lsp_start_blocking(app, project_path, server_id))
+        .await
+        .map_err(|error| {
+            tracing::error!(error = %error, "LSP start worker failed");
+            "language server startup failed".to_string()
+        })?
+}
+
+fn lsp_start_blocking(
     app: AppHandle,
     project_path: String,
     server_id: String,
@@ -349,7 +371,16 @@ pub(crate) fn lsp_start(
 }
 
 #[tauri::command]
-pub(crate) fn lsp_stop(session_id: String) -> Result<(), String> {
+pub(crate) async fn lsp_stop(session_id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || lsp_stop_blocking(session_id))
+        .await
+        .map_err(|error| {
+            tracing::error!(error = %error, "LSP stop worker failed");
+            "language server stop failed".to_string()
+        })?
+}
+
+fn lsp_stop_blocking(session_id: String) -> Result<(), String> {
     if !stop_session(&session_id) {
         return Err("language server session was not found".into());
     }
@@ -357,7 +388,16 @@ pub(crate) fn lsp_stop(session_id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub(crate) fn lsp_send(session_id: String, message: Value) -> Result<(), String> {
+pub(crate) async fn lsp_send(session_id: String, message: Value) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || lsp_send_blocking(session_id, message))
+        .await
+        .map_err(|error| {
+            tracing::error!(error = %error, "LSP send worker failed");
+            "language server send failed".to_string()
+        })?
+}
+
+fn lsp_send_blocking(session_id: String, message: Value) -> Result<(), String> {
     let session = lock_registry()?
         .sessions
         .get(&session_id)

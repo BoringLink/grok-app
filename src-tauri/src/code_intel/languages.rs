@@ -1,6 +1,8 @@
 use serde::Serialize;
+use serde_json::Value;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 use tree_sitter::{Language, Node, Parser};
 
 mod go;
@@ -90,6 +92,172 @@ pub(super) struct ParsedFile {
     pub imports: Vec<ImportRecord>,
 }
 
+#[derive(Debug, Default)]
+pub(super) struct TypeScriptConfig {
+    base_url: Option<PathBuf>,
+    paths: Vec<PathMapping>,
+}
+
+#[derive(Debug)]
+struct PathMapping {
+    pattern: String,
+    targets: Vec<String>,
+}
+
+impl TypeScriptConfig {
+    pub(super) fn load(root: &Path) -> Self {
+        const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
+        let config_path = root.join("tsconfig.json");
+        let Ok(metadata) = fs::metadata(&config_path) else {
+            return Self::default();
+        };
+        if metadata.len() > MAX_CONFIG_BYTES {
+            return Self::default();
+        }
+        let Ok(source) = fs::read_to_string(config_path) else {
+            return Self::default();
+        };
+        let Some(config) = parse_jsonc(&source) else {
+            return Self::default();
+        };
+        let Some(compiler_options) = config.get("compilerOptions") else {
+            return Self::default();
+        };
+        let base_url = compiler_options
+            .get("baseUrl")
+            .and_then(Value::as_str)
+            .map(|path| root.join(path));
+        let mut paths = compiler_options
+            .get("paths")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flat_map(|mappings| mappings.iter())
+            .filter_map(|(pattern, targets)| {
+                let targets = targets
+                    .as_array()?
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
+                (!targets.is_empty()).then(|| PathMapping {
+                    pattern: pattern.clone(),
+                    targets,
+                })
+            })
+            .collect::<Vec<_>>();
+        paths.sort_by(|left, right| {
+            let left_wildcard = left.pattern.find('*');
+            let right_wildcard = right.pattern.find('*');
+            left_wildcard
+                .is_some()
+                .cmp(&right_wildcard.is_some())
+                .then_with(|| {
+                    right_wildcard
+                        .unwrap_or(right.pattern.len())
+                        .cmp(&left_wildcard.unwrap_or(left.pattern.len()))
+                })
+        });
+        Self { base_url, paths }
+    }
+}
+
+fn parse_jsonc(source: &str) -> Option<Value> {
+    let without_comments = strip_json_comments(source)?;
+    let without_trailing_commas = strip_trailing_commas(&without_comments)?;
+    serde_json::from_str(&without_trailing_commas).ok()
+}
+
+fn strip_json_comments(source: &str) -> Option<String> {
+    let bytes = source.as_bytes();
+    let mut output = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if in_string {
+            output.push(byte);
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+            index += 1;
+            continue;
+        }
+        if byte == b'"' {
+            in_string = true;
+            output.push(byte);
+            index += 1;
+            continue;
+        }
+        if byte == b'/' && bytes.get(index + 1) == Some(&b'/') {
+            index += 2;
+            while index < bytes.len() && bytes[index] != b'\n' {
+                index += 1;
+            }
+            continue;
+        }
+        if byte == b'/' && bytes.get(index + 1) == Some(&b'*') {
+            index += 2;
+            while index + 1 < bytes.len() && !(bytes[index] == b'*' && bytes[index + 1] == b'/') {
+                if bytes[index] == b'\n' {
+                    output.push(b'\n');
+                }
+                index += 1;
+            }
+            index = (index + 2).min(bytes.len());
+            continue;
+        }
+        output.push(byte);
+        index += 1;
+    }
+    String::from_utf8(output).ok()
+}
+
+fn strip_trailing_commas(source: &str) -> Option<String> {
+    let bytes = source.as_bytes();
+    let mut output = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if in_string {
+            output.push(byte);
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+            index += 1;
+            continue;
+        }
+        if byte == b'"' {
+            in_string = true;
+        } else if byte == b',' {
+            let mut next = index + 1;
+            while next < bytes.len() && bytes[next].is_ascii_whitespace() {
+                next += 1;
+            }
+            if bytes
+                .get(next)
+                .is_some_and(|next| matches!(*next, b']' | b'}'))
+            {
+                index += 1;
+                continue;
+            }
+        }
+        output.push(byte);
+        index += 1;
+    }
+    String::from_utf8(output).ok()
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct IdentifierAt {
@@ -107,14 +275,30 @@ fn parser(kind: LanguageKind) -> Result<Parser, String> {
     Ok(parser)
 }
 
+pub(super) struct FileMetadata {
+    pub size: usize,
+    pub mtime_ms: u64,
+    pub content_hash: String,
+}
+
 pub(super) fn parse_file(
     root: &Path,
     path: String,
     kind: LanguageKind,
     source: &str,
-    size: usize,
-    mtime_ms: u64,
-    content_hash: String,
+    metadata: FileMetadata,
+) -> Result<ParsedFile, String> {
+    let ts_config = TypeScriptConfig::load(root);
+    parse_file_with_config(root, path, kind, source, metadata, &ts_config)
+}
+
+pub(super) fn parse_file_with_config(
+    root: &Path,
+    path: String,
+    kind: LanguageKind,
+    source: &str,
+    metadata: FileMetadata,
+    ts_config: &TypeScriptConfig,
 ) -> Result<ParsedFile, String> {
     let mut parser = parser(kind)?;
     let tree = parser
@@ -145,7 +329,12 @@ pub(super) fn parse_file(
             LanguageKind::TypeScript
             | LanguageKind::Tsx
             | LanguageKind::JavaScript
-            | LanguageKind::Jsx => resolve_import_path(root, Path::new(&path), &import.specifier),
+            | LanguageKind::Jsx => resolve_import_path_with_config(
+                root,
+                Path::new(&path),
+                &import.specifier,
+                ts_config,
+            ),
             LanguageKind::Python => python::resolve_import_path(
                 root,
                 Path::new(&path),
@@ -161,9 +350,9 @@ pub(super) fn parse_file(
     Ok(ParsedFile {
         path,
         language: kind.name().into(),
-        size,
-        mtime_ms,
-        content_hash,
+        size: metadata.size,
+        mtime_ms: metadata.mtime_ms,
+        content_hash: metadata.content_hash,
         symbols,
         imports,
     })
@@ -309,7 +498,14 @@ fn import_bindings(node: Node<'_>, source: &str) -> BTreeMap<String, String> {
     node.children(&mut cursor).for_each(|child| {
         walk_import_nodes(child, &mut visit);
     });
-    if let Some(clause) = node.child_by_field_name("import_clause") {
+    let import_clause = node.child_by_field_name("import_clause").or_else(|| {
+        let mut cursor = node.walk();
+        let clause = node
+            .named_children(&mut cursor)
+            .find(|child| child.kind() == "import_clause");
+        clause
+    });
+    if let Some(clause) = import_clause {
         let mut cursor = clause.walk();
         clause.children(&mut cursor).for_each(|child| {
             if child.kind() == "identifier" {
@@ -359,6 +555,42 @@ fn source_position(source: &str, byte: usize) -> (u32, u32) {
     let column_start = prefix.rfind('\n').map_or(0, |index| index + 1);
     let column = source[column_start..prefix.len()].encode_utf16().count() as u32 + 1;
     (line, column)
+}
+
+pub(super) fn default_export_position(path: &Path, source: &str) -> Option<(u32, u32)> {
+    let kind = language_for_path(path)?;
+    if !matches!(
+        kind,
+        LanguageKind::TypeScript | LanguageKind::Tsx | LanguageKind::JavaScript | LanguageKind::Jsx
+    ) {
+        return None;
+    }
+    let tree = parser(kind).ok()?.parse(source, None)?;
+    fn find_default_export(node: Node<'_>, source: &str) -> Option<usize> {
+        if node.kind() == "export_statement" {
+            let mut cursor = node.walk();
+            let exported = node.named_children(&mut cursor).find_map(|child| {
+                let prefix = source.get(node.start_byte()..child.start_byte())?;
+                (prefix.split_whitespace().last() == Some("default")).then_some(child)
+            });
+            if let Some(child) = exported {
+                return Some(
+                    declaration(child, source)
+                        .map(|(_, _, declaration)| declaration.start_byte())
+                        .unwrap_or_else(|| child.start_byte()),
+                );
+            }
+        }
+        let mut cursor = node.walk();
+        let result = node
+            .children(&mut cursor)
+            .find_map(|child| find_default_export(child, source));
+        result
+    }
+    Some(source_position(
+        source,
+        find_default_export(tree.root_node(), source)?,
+    ))
 }
 
 pub(super) fn identifier_at(
@@ -459,40 +691,103 @@ fn is_identifier(kind: &str) -> bool {
     )
 }
 
+#[cfg(test)]
 pub(super) fn resolve_import_path(
     root: &Path,
     from_path: &Path,
     specifier: &str,
 ) -> Option<String> {
+    let config = TypeScriptConfig::load(root);
+    resolve_import_path_with_config(root, from_path, specifier, &config)
+}
+
+fn resolve_import_path_with_config(
+    root: &Path,
+    from_path: &Path,
+    specifier: &str,
+    config: &TypeScriptConfig,
+) -> Option<String> {
     let specifier_path = Path::new(specifier);
-    if !specifier.starts_with('.') || specifier_path.is_absolute() {
-        return None;
-    }
-    let parent = from_path.parent().unwrap_or_else(|| Path::new(""));
-    let target = root.join(parent).join(specifier_path);
-    let candidates = [
-        target.clone(),
-        target.with_extension("ts"),
-        target.with_extension("tsx"),
-        target.with_extension("js"),
-        target.with_extension("jsx"),
-        target.with_extension("mts"),
-        target.with_extension("cts"),
-        target.join("index.ts"),
-        target.join("index.tsx"),
-        target.join("index.js"),
-        target.join("index.jsx"),
-    ];
-    candidates.into_iter().find_map(|candidate| {
-        let canonical = candidate.canonicalize().ok()?;
-        if !canonical.starts_with(root) || !canonical.is_file() {
+    let mut targets = Vec::new();
+    if specifier.starts_with('.') {
+        if specifier_path.is_absolute() {
             return None;
         }
-        canonical
-            .strip_prefix(root)
-            .ok()
-            .map(|relative| relative.to_string_lossy().replace('\\', "/"))
-    })
+        let parent = from_path.parent().unwrap_or_else(|| Path::new(""));
+        targets.push(root.join(parent).join(specifier_path));
+    } else {
+        let base = config.base_url.as_deref().unwrap_or(root);
+        config.paths.iter().for_each(|mapping| {
+            if let Some(capture) = path_pattern_capture(&mapping.pattern, specifier) {
+                mapping.targets.iter().for_each(|target| {
+                    targets.push(base.join(apply_path_target(target, &capture)));
+                });
+            }
+        });
+        if config.base_url.is_some() {
+            targets.push(base.join(specifier_path));
+        }
+    }
+    targets
+        .into_iter()
+        .flat_map(module_candidates)
+        .find_map(|candidate| {
+            let canonical = candidate.canonicalize().ok()?;
+            if !canonical.starts_with(root) || !canonical.is_file() {
+                return None;
+            }
+            canonical
+                .strip_prefix(root)
+                .ok()
+                .map(|relative| relative.to_string_lossy().replace('\\', "/"))
+        })
+}
+
+fn path_pattern_capture(pattern: &str, specifier: &str) -> Option<String> {
+    let Some(wildcard) = pattern.find('*') else {
+        return (pattern == specifier).then(String::new);
+    };
+    if pattern[wildcard + 1..].contains('*') {
+        return None;
+    }
+    let prefix = &pattern[..wildcard];
+    let suffix = &pattern[wildcard + 1..];
+    if !specifier.starts_with(prefix)
+        || !specifier.ends_with(suffix)
+        || specifier.len() < prefix.len() + suffix.len()
+    {
+        return None;
+    }
+    Some(specifier[prefix.len()..specifier.len() - suffix.len()].to_owned())
+}
+
+fn apply_path_target(target: &str, capture: &str) -> String {
+    target
+        .find('*')
+        .map(|wildcard| {
+            format!(
+                "{}{}{}",
+                &target[..wildcard],
+                capture,
+                &target[wildcard + 1..]
+            )
+        })
+        .unwrap_or_else(|| target.to_owned())
+}
+
+fn module_candidates(target: PathBuf) -> Vec<PathBuf> {
+    let mut candidates = vec![target.clone()];
+    candidates.extend(
+        ["ts", "tsx", "js", "jsx", "mts", "cts"]
+            .into_iter()
+            .map(|extension| target.with_extension(extension)),
+    );
+    candidates.extend(
+        ["index.ts", "index.tsx", "index.js", "index.jsx"]
+            .into_iter()
+            .map(|name| target.join(name)),
+    );
+    candidates
 }
 
 #[cfg(test)]

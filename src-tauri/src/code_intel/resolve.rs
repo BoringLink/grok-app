@@ -1,4 +1,5 @@
 use super::languages::{self, IdentifierAt, LanguageKind, ParsedFile};
+use super::source::{ProjectFs, MAX_FILE_BYTES};
 use super::store::{self, StoredImport, StoredSymbol};
 use super::{
     Confidence, DefinitionDto, DependencyEdge, DependencyNode, DependencyTreeDto, Location,
@@ -9,7 +10,18 @@ use std::collections::{HashSet, VecDeque};
 use std::path::{Component, Path, PathBuf};
 use tree_sitter::{Node, Parser};
 
-const MAX_SOURCE_BYTES: usize = 1024 * 1024;
+fn read_source(project_fs: &ProjectFs, relative: &Path) -> Result<String, String> {
+    project_fs
+        .read_source_limited(relative)
+        .map(|source| source.content)
+        .map_err(|error| match error {
+            super::source::ReadError::TooLarge => "source exceeds code index size limit".into(),
+            super::source::ReadError::Binary => "source is binary".into(),
+            super::source::ReadError::Unavailable | super::source::ReadError::InvalidUtf8 => {
+                "unable to read project source".into()
+            }
+        })
+}
 
 pub(super) fn validate_project_path(root: &Path, raw: &str) -> Result<String, String> {
     let requested = Path::new(raw);
@@ -77,20 +89,33 @@ pub(super) fn definition(
     draft: Option<&str>,
 ) -> Result<DefinitionDto, String> {
     let abs = root.join(&relative);
+    let project_fs = ProjectFs::open(root)?;
     let content = match draft {
         Some(content) => content.to_owned(),
-        None => std::fs::read_to_string(&abs).map_err(|_| "unable to read project source")?,
+        None => read_source(&project_fs, Path::new(&relative))?,
     };
-    if content.len() > MAX_SOURCE_BYTES {
+    if content.len() > MAX_FILE_BYTES as usize {
         return Err("source exceeds code index size limit".into());
     }
+    if content.contains('\0') {
+        return Err("source is binary".into());
+    }
+    // A dirty buffer is parsed once here; both symbols and imports come from
+    // the same tree. Parsing a large file twice costs seconds in debug builds.
+    let parsed_draft = match draft {
+        Some(_) => draft_parsed(root, &relative, &content)?,
+        None => None,
+    };
     let Some(identifier) = languages::identifier_at(&abs, &content, line, column)? else {
         return Ok(empty_definition());
     };
 
-    let same_file = match draft {
-        Some(_) => draft_symbols(root, &relative, &content)?,
-        None => store::symbols_for_path(root, &relative)?,
+    // An unsupported language still means "no draft symbols", not a fallback to
+    // whatever the index happened to store for this path.
+    let same_file = match (&parsed_draft, draft.is_some()) {
+        (Some(file), _) => stored_symbols(file, &relative),
+        (None, true) => Vec::new(),
+        (None, false) => store::symbols_for_path(root, &relative)?,
     };
     let local_match = same_file
         .iter()
@@ -104,10 +129,10 @@ pub(super) fn definition(
         });
     }
 
-    let imports = if draft.is_some() {
-        draft_imports(root, &relative, &content)?
-    } else {
-        store::imports_from(root, &relative)?
+    let imports = match (&parsed_draft, draft.is_some()) {
+        (Some(file), _) => stored_imports(file, &relative),
+        (None, true) => Vec::new(),
+        (None, false) => store::imports_from(root, &relative)?,
     };
     let qualified_import = identifier.qualifier.as_ref().and_then(|qualifier| {
         imports
@@ -133,6 +158,23 @@ pub(super) fn definition(
                 .filter(|name| name.as_str() != "*")
                 .map(String::as_str)
                 .unwrap_or(&identifier.name);
+            if remote == "default" {
+                if let Ok(source) = read_source(&project_fs, Path::new(target_path)) {
+                    if let Some((line, column)) =
+                        languages::default_export_position(Path::new(target_path), &source)
+                    {
+                        return Ok(DefinitionDto {
+                            locations: vec![Location {
+                                path: absolute_path(root, target_path),
+                                line,
+                                column,
+                            }],
+                            confidence: Confidence::Import,
+                            source: "index",
+                        });
+                    }
+                }
+            }
             let go_package = Path::new(target_path)
                 .extension()
                 .is_some_and(|extension| extension == "go")
@@ -225,44 +267,43 @@ fn absolute_path(root: &Path, relative: &str) -> String {
     root.join(relative).to_string_lossy().into_owned()
 }
 
-fn draft_symbols(root: &Path, relative: &str, source: &str) -> Result<Vec<StoredSymbol>, String> {
+/// Parse an unsaved buffer once; `None` for languages the index does not read.
+fn draft_parsed(root: &Path, relative: &str, source: &str) -> Result<Option<ParsedFile>, String> {
     let Some(kind) = languages::language_for_path(Path::new(relative)) else {
-        return Ok(Vec::new());
+        return Ok(None);
     };
-    let file = draft_file(root, relative, source, kind)?;
-    Ok(file
-        .symbols
-        .into_iter()
+    draft_file(root, relative, source, kind).map(Some)
+}
+
+fn stored_symbols(file: &ParsedFile, relative: &str) -> Vec<StoredSymbol> {
+    file.symbols
+        .iter()
         .map(|symbol| StoredSymbol {
             path: relative.into(),
-            name: symbol.name,
-            kind: symbol.kind,
-            container: symbol.container,
+            name: symbol.name.clone(),
+            kind: symbol.kind.clone(),
+            container: symbol.container.clone(),
             line: symbol.line,
             column: symbol.column,
             end_line: symbol.end_line,
             end_column: symbol.end_column,
             exported: symbol.exported,
         })
-        .collect())
+        .collect()
 }
 
-fn draft_imports(root: &Path, relative: &str, source: &str) -> Result<Vec<StoredImport>, String> {
-    let Some(kind) = languages::language_for_path(Path::new(relative)) else {
-        return Ok(Vec::new());
-    };
-    Ok(draft_file(root, relative, source, kind)?
-        .imports
-        .into_iter()
+fn stored_imports(file: &ParsedFile, relative: &str) -> Vec<StoredImport> {
+    file.imports
+        .iter()
         .map(|import| StoredImport {
             from_path: relative.into(),
-            specifier: import.specifier,
-            resolved_path: import.resolved_path,
-            kind: import.kind,
+            specifier: import.specifier.clone(),
+            resolved_path: import.resolved_path.clone(),
+            kind: import.kind.clone(),
             line: import.line,
-            names: import.names,
+            names: import.names.clone(),
         })
-        .collect())
+        .collect()
 }
 
 fn draft_file(
@@ -276,9 +317,11 @@ fn draft_file(
         relative.into(),
         kind,
         source,
-        source.len(),
-        0,
-        hex::encode(Sha256::digest(source.as_bytes())),
+        languages::FileMetadata {
+            size: source.len(),
+            mtime_ms: 0,
+            content_hash: hex::encode(Sha256::digest(source.as_bytes())),
+        },
     )
 }
 
@@ -289,10 +332,8 @@ pub(super) fn references(
     column: u32,
 ) -> Result<ReferencesDto, String> {
     let abs = root.join(&relative);
-    let source = std::fs::read_to_string(&abs).map_err(|_| "unable to read project source")?;
-    if source.len() > MAX_SOURCE_BYTES {
-        return Err("source exceeds code index size limit".into());
-    }
+    let project_fs = ProjectFs::open(root)?;
+    let source = read_source(&project_fs, Path::new(&relative))?;
     let Some(identifier) = languages::identifier_at(&abs, &source, line, column)? else {
         return Ok(ReferencesDto {
             symbol: String::new(),
@@ -306,6 +347,8 @@ pub(super) fn references(
         .arg("--word-regexp")
         .arg("--fixed-strings")
         .arg("--no-messages")
+        .arg("--max-filesize")
+        .arg(MAX_FILE_BYTES.to_string())
         .arg("--glob")
         .arg("!*.min.js")
         .arg("--glob")
@@ -343,7 +386,10 @@ pub(super) fn references(
         let Some(kind) = languages::language_for_path(&canonical) else {
             return;
         };
-        let Ok(content) = std::fs::read_to_string(&canonical) else {
+        let Some(relative) = canonical.strip_prefix(root).ok() else {
+            return;
+        };
+        let Ok(content) = read_source(&project_fs, relative) else {
             return;
         };
         if let Ok(found) = identifier_occurrences(kind, &content, &identifier.name) {
@@ -440,6 +486,7 @@ pub(super) fn dependency_tree(
     let mut edges = Vec::new();
     let mut visited = HashSet::new();
     let mut queued = HashSet::new();
+    let mut seen_edges = HashSet::new();
     let mut queue = VecDeque::from([(start.clone(), 0usize)]);
     queued.insert(start.clone());
     let mut truncated = false;
@@ -488,6 +535,17 @@ pub(super) fn dependency_tree(
             };
             let from = import.from_path.clone();
             let to = import.resolved_path.clone();
+            let key = (
+                from.clone(),
+                to.clone(),
+                import.specifier.clone(),
+                import.kind.clone(),
+                import.line,
+            );
+            // 双向遍历会从两端各经过同一条 import，先按身份去重再计入上限。
+            if !seen_edges.insert(key) {
+                return;
+            }
             if edges.len() >= 400 {
                 truncated = true;
                 return;
