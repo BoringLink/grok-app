@@ -5,10 +5,13 @@ use super::{
     Confidence, DefinitionDto, DependencyEdge, DependencyNode, DependencyTreeDto, Location,
     OutlineDto, ReferencesDto, SymbolNode,
 };
+use crate::project_walk::{ProjectWalk, WalkEntry};
 use sha2::{Digest, Sha256};
 use std::collections::{HashSet, VecDeque};
 use std::path::{Component, Path, PathBuf};
 use tree_sitter::{Node, Parser};
+
+const MAX_REFERENCE_CANDIDATES: usize = 200;
 
 fn read_source(project_fs: &ProjectFs, relative: &Path) -> Result<String, String> {
     project_fs
@@ -366,17 +369,24 @@ pub(super) fn references(
         .arg("--")
         .arg(&identifier.name)
         .arg(root)
-        .output()
-        .map_err(|_| "ripgrep is unavailable for reference search".to_string())?;
-    let candidates = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .map(PathBuf::from)
-        .filter(|path| languages::language_for_path(path).is_some())
-        .take(201)
-        .collect::<Vec<_>>();
-    let truncated = candidates.len() > 200;
+        .output();
+    let (candidates, truncated) = match output {
+        Ok(output) => {
+            let mut candidates = String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .map(PathBuf::from)
+                .filter(|path| languages::language_for_path(path).is_some())
+                .take(MAX_REFERENCE_CANDIDATES + 1)
+                .collect::<Vec<_>>();
+            let truncated = candidates.len() > MAX_REFERENCE_CANDIDATES;
+            candidates.truncate(MAX_REFERENCE_CANDIDATES);
+            (candidates, truncated)
+        }
+        // Hosts without ripgrep still get reference search through the project walk.
+        Err(_) => walk_reference_candidates(root)?,
+    };
     let mut locations = Vec::new();
-    candidates.into_iter().take(200).for_each(|path| {
+    candidates.into_iter().for_each(|path| {
         let Ok(canonical) = path.canonicalize() else {
             return;
         };
@@ -409,6 +419,26 @@ pub(super) fn references(
         locations,
         truncated,
     })
+}
+
+fn walk_reference_candidates(root: &Path) -> Result<(Vec<PathBuf>, bool), String> {
+    let mut walk = ProjectWalk::new(root, Some(50_000));
+    let mut candidates = Vec::new();
+    let mut truncated = false;
+    for entry in walk.by_ref() {
+        let WalkEntry::File { path, .. } = entry else {
+            continue;
+        };
+        if languages::language_for_path(&path).is_none() {
+            continue;
+        }
+        if candidates.len() >= MAX_REFERENCE_CANDIDATES {
+            truncated = true;
+            break;
+        }
+        candidates.push(path);
+    }
+    Ok((candidates, truncated))
 }
 
 fn identifier_occurrences(

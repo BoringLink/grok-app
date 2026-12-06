@@ -829,7 +829,10 @@ fn definition_resolves_default_imports_to_the_default_export() {
     let result = resolve::definition(project.root(), "src/main.ts".into(), 2, 3, None).unwrap();
 
     assert_eq!(result.locations.len(), 1);
-    assert!(result.locations[0].path.ends_with("ui/widget.ts"));
+    assert!(result.locations[0]
+        .path
+        .replace('\\', "/")
+        .ends_with("ui/widget.ts"));
     assert_eq!(result.locations[0].line, 1);
 }
 
@@ -856,7 +859,10 @@ fn definition_resolves_tsconfig_paths_with_comments_and_trailing_commas() {
     let result = resolve::definition(project.root(), "src/main.ts".into(), 2, 3, None).unwrap();
 
     assert_eq!(result.locations.len(), 1);
-    assert!(result.locations[0].path.ends_with("src/lib/greet.ts"));
+    assert!(result.locations[0]
+        .path
+        .replace('\\', "/")
+        .ends_with("src/lib/greet.ts"));
 }
 
 #[test]
