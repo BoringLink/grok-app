@@ -1,6 +1,6 @@
 /** Syntax-highlighted code file editor (CodeMirror 6). */
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import {
   defaultKeymap,
   history,
@@ -13,6 +13,7 @@ import {
 } from "@codemirror/language";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState, Facet, StateField } from "@codemirror/state";
+import { lintGutter, linter, setDiagnostics } from "@codemirror/lint";
 import {
   Decoration,
   drawSelection,
@@ -24,6 +25,7 @@ import {
   type DecorationSet,
 } from "@codemirror/view";
 import {
+  codeEditorLangId,
   codeEditorLanguageExtension,
 } from "@/lib/codeEditorLang";
 import {
@@ -31,9 +33,30 @@ import {
   readCodeEditorTheme,
 } from "@/lib/codeEditorTheme";
 import { findFileTextMatches } from "@/lib/filesFind";
+import { findSeedFromSelection } from "@/lib/findSeed";
 import { useFindSession } from "@/hooks/useFindSession";
 import { ChatFindBar, type ChatFindBarLabels } from "@/components/ChatFindBar";
 import { matchGlobalShortcut } from "@/lib/shortcuts";
+import { codeIntelDefinition, codeIntelOutline, codeIntelReferences } from "@/lib/codeIntel/api";
+import {
+  createCodeIntelExtension,
+  type CodeIntelHover,
+  type CodeIntelRequest,
+} from "@/lib/codeIntel/cmExtension";
+import type { CodeIntelLocation, DefinitionResult, OutlineSymbol } from "@/lib/codeIntel/types";
+import type { NavLocation } from "@/lib/codeIntel/navigation";
+import { detectAppPlatform } from "@/lib/appPlatform";
+import { LSPPlugin } from "@codemirror/lsp-client";
+import { useCodeIntelSemanticEnabled } from "@/hooks/useCodeIntelSemanticEnabled";
+import { useLspSession } from "@/hooks/useLspSession";
+import { isLspDocumentOversized } from "@/lib/codeIntel/lspSession";
+import {
+  flattenOutline,
+  lspDefinition,
+  lspHover,
+  lspOutline,
+  lspReferences,
+} from "@/lib/codeIntel/lspRequests";
 
 export type CodeFileEditorProps = {
   value: string;
@@ -47,26 +70,41 @@ export type CodeFileEditorProps = {
   findLabels?: ChatFindBarLabels;
   /** Bumped by the host to open the bar while focus is outside the editor. */
   findRequest?: number;
+  codeIntel?: CodeIntelEditorOptions;
 };
 
-type EditorProbe = {
-  valueLen: number;
-  domLen: number;
-  width: number;
-  height: number;
-  lines: number;
+export type CodeIntelEditorOptions = {
+  projectPath: string;
+  path: string;
+  enabled: boolean;
+  /** 允许独立关闭语法索引，同时保留 LSP 语义增强。 */
+  indexEnabled?: boolean;
+  remote?: boolean;
+  truncated?: boolean;
+  /**
+   * The buffer has unsaved edits. Only then does the host need the draft text:
+   * an unmodified file resolves against the index, so sending the document
+   * would force a full tree-sitter parse per request.
+   */
+  dirty?: boolean;
+  focusLine?: number | null;
+  focusColumn?: number | null;
+  onOpenLocation: (loc: CodeIntelLocation) => void;
+  onNavigationStart?: (location: NavLocation) => void;
+  onDefinitionCandidates?: (result: DefinitionResult, from: NavLocation) => void;
+  onReferenceCandidates?: (
+    locations: CodeIntelLocation[],
+    from: NavLocation,
+    truncated: boolean,
+  ) => void;
+  onOutlineCandidates?: (
+    locations: CodeIntelLocation[],
+    kinds: string[],
+    from: NavLocation,
+  ) => void;
+  onWorkspaceSymbolsRequest?: (request: CodeIntelRequest) => void;
+  onStatus?: (status: "building" | "unsupported" | null) => void;
 };
-
-function readProbe(view: EditorView, value: string): EditorProbe {
-  const rect = view.contentDOM.getBoundingClientRect();
-  return {
-    valueLen: value.length,
-    domLen: (view.contentDOM.textContent ?? "").length,
-    width: Math.round(rect.width),
-    height: Math.round(rect.height),
-    lines: view.state.doc.lines,
-  };
-}
 
 const findQueryFacet = Facet.define<string, string>({
   combine: (values) => values[0] ?? "",
@@ -113,6 +151,7 @@ export function CodeFileEditor({
   ariaLabel,
   findLabels,
   findRequest = 0,
+  codeIntel,
 }: CodeFileEditorProps): ReactNode {
   const hostRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -121,11 +160,321 @@ export function CodeFileEditor({
   const themeComp = useRef(new Compartment());
   const editComp = useRef(new Compartment());
   const findComp = useRef(new Compartment());
+  const codeIntelComp = useRef(new Compartment());
+  const lspComp = useRef(new Compartment());
+  const codeIntelRef = useRef(codeIntel);
+  const lspLeaseRef = useRef<ReturnType<typeof useLspSession>>(null);
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
-  const [probe, setProbe] = useState<EditorProbe | null>(null);
+  const semanticEnabled = useCodeIntelSemanticEnabled();
+  const lspLease = useLspSession({
+    projectPath: codeIntel?.projectPath ?? "",
+    path: codeIntel?.path ?? "",
+    enabled: !!codeIntel?.enabled && semanticEnabled && !codeIntel?.remote,
+    remote: codeIntel?.remote,
+    truncated: codeIntel?.truncated,
+    oversized: isLspDocumentOversized(value),
+  });
+  const hasLspLease = !!lspLease;
   onChangeRef.current = onChange;
   onSaveRef.current = onSave;
+  codeIntelRef.current = codeIntel;
+  lspLeaseRef.current = lspLease;
+
+  const lspContext = useCallback(() => {
+    const lease = lspLeaseRef.current;
+    const config = codeIntelRef.current;
+    const view = viewRef.current;
+    if (!lease || !config || config.remote || !view || !LSPPlugin.get(view)) {
+      return null;
+    }
+    return {
+      client: lease.client,
+      onFailure: lease.onFailure,
+      projectPath: config.projectPath,
+      uri: lease.uri,
+    };
+  }, []);
+
+  const codeIntelStatus = useCallback((error?: unknown) => {
+    const config = codeIntelRef.current;
+    if (!config) return;
+    if (error == null) {
+      config.onStatus?.(null);
+      return;
+    }
+    const message = String(error ?? "").toLowerCase();
+    if (/unsupported|unknown language|language not/.test(message)) {
+      config.onStatus?.("unsupported");
+    } else if (/build|indexing|busy/.test(message)) {
+      config.onStatus?.("building");
+    } else if (error != null) {
+      console.error("[code-intel] editor request failed", error);
+    }
+  }, []);
+
+  const codeIntelDraftText = useCallback((): string | undefined => {
+    const config = codeIntelRef.current;
+    if (!config?.dirty) return undefined;
+    return viewRef.current?.state.doc.toString();
+  }, []);
+
+  const codeIntelFrom = useCallback((request: CodeIntelRequest): NavLocation => {
+    const config = codeIntelRef.current;
+    return { path: config?.path ?? "", line: request.line, column: request.column };
+  }, []);
+
+  const openCodeIntelLocation = useCallback(
+    (location: CodeIntelLocation, request: CodeIntelRequest) => {
+      const config = codeIntelRef.current;
+      if (!config) return;
+      config.onNavigationStart?.(codeIntelFrom(request));
+      config.onOpenLocation(location);
+    },
+    [codeIntelFrom],
+  );
+
+  const requestCodeIntelDefinition = useCallback(
+    async (request: CodeIntelRequest) => {
+      const config = codeIntelRef.current;
+      if (!config || config.remote) return;
+      if (!config.enabled) {
+        config.onStatus?.("unsupported");
+        return;
+      }
+      const lsp = lspContext();
+      if (lsp) {
+        try {
+          const result = await lspDefinition(lsp, request.line, request.column);
+          codeIntelStatus();
+          if (result?.locations.length) {
+            if (result.locations.length === 1) {
+              openCodeIntelLocation(result.locations[0], request);
+            } else {
+              const from = codeIntelFrom(request);
+              if (config.onDefinitionCandidates) config.onDefinitionCandidates(result, from);
+              else openCodeIntelLocation(result.locations[0], request);
+            }
+            return;
+          }
+        } catch (error) {
+          codeIntelStatus(error);
+        }
+      }
+      if (config.indexEnabled === false) return;
+      try {
+        const result = await codeIntelDefinition({
+          projectPath: config.projectPath,
+          path: config.path,
+          line: request.line,
+          column: request.column,
+          text: codeIntelDraftText(),
+        });
+        codeIntelStatus();
+        if (result.locations.length === 1) {
+          openCodeIntelLocation(result.locations[0], request);
+        } else if (result.locations.length > 1) {
+          const from = codeIntelFrom(request);
+          if (config.onDefinitionCandidates) config.onDefinitionCandidates(result, from);
+          else openCodeIntelLocation(result.locations[0], request);
+        }
+      } catch (error) {
+        codeIntelStatus(error);
+      }
+    },
+    [codeIntelFrom, codeIntelStatus, lspContext, openCodeIntelLocation],
+  );
+
+  const requestCodeIntelReferences = useCallback(
+    async (request: CodeIntelRequest) => {
+      const config = codeIntelRef.current;
+      if (!config || config.remote) return;
+      if (!config.enabled) {
+        config.onStatus?.("unsupported");
+        return;
+      }
+      let semanticLocations: CodeIntelLocation[] = [];
+      let truncated = false;
+      const lsp = lspContext();
+      if (lsp) {
+        try {
+          semanticLocations = await lspReferences(lsp, request.line, request.column);
+          codeIntelStatus();
+        } catch (error) {
+          codeIntelStatus(error);
+        }
+      }
+      let indexLocations: CodeIntelLocation[] = [];
+      if (config.indexEnabled !== false) {
+        try {
+          const result = await codeIntelReferences({
+            projectPath: config.projectPath,
+            path: config.path,
+            line: request.line,
+            column: request.column,
+          });
+          truncated = result.truncated;
+          indexLocations = result.locations.map((location) => ({ ...location, source: "index" }));
+          codeIntelStatus();
+        } catch (error) {
+          if (!semanticLocations.length) codeIntelStatus(error);
+        }
+      }
+      const mergedLocations = new Map<string, CodeIntelLocation>();
+      semanticLocations.forEach((location) => {
+        mergedLocations.set(`${location.path}:${location.line}:${location.column}`, location);
+      });
+      indexLocations.forEach((location) => {
+        const key = `${location.path}:${location.line}:${location.column}`;
+        if (!mergedLocations.has(key)) mergedLocations.set(key, location);
+      });
+      const locations = Array.from(mergedLocations.values());
+      if (locations.length === 1 && !truncated) {
+        openCodeIntelLocation(locations[0], request);
+      } else if (locations.length > 0) {
+        const from = codeIntelFrom(request);
+        if (config.onReferenceCandidates) {
+          config.onReferenceCandidates(locations, from, truncated);
+        } else {
+          openCodeIntelLocation(locations[0], request);
+        }
+      }
+    },
+    [codeIntelFrom, codeIntelStatus, lspContext, openCodeIntelLocation],
+  );
+
+  const requestCodeIntelOutline = useCallback(
+    async (request: CodeIntelRequest) => {
+      const config = codeIntelRef.current;
+      if (!config || config.remote) return;
+      if (!config.enabled) {
+        config.onStatus?.("unsupported");
+        return;
+      }
+      const lsp = lspContext();
+      let symbols: OutlineSymbol[] = [];
+      let path = config.path;
+      let source: "lsp" | "index" = "lsp";
+      if (lsp) {
+        try {
+          symbols = flattenOutline(await lspOutline(lsp));
+          codeIntelStatus();
+        } catch (error) {
+          codeIntelStatus(error);
+        }
+      }
+      if (!symbols.length && config.indexEnabled !== false) {
+        source = "index";
+        try {
+          const result = await codeIntelOutline(config.projectPath, config.path);
+          codeIntelStatus();
+          path = result.path;
+          symbols = flattenOutline(result.symbols);
+        } catch (error) {
+          codeIntelStatus(error);
+          return;
+        }
+      }
+      const locations = symbols.map((symbol) => ({
+        path,
+        line: symbol.line,
+        column: symbol.column,
+        source,
+      }));
+      if (locations.length === 1) openCodeIntelLocation(locations[0], request);
+      else if (locations.length > 1) {
+        const from = codeIntelFrom(request);
+        if (config.onOutlineCandidates) {
+          config.onOutlineCandidates(locations, symbols.map((symbol) => symbol.kind), from);
+        } else openCodeIntelLocation(locations[0], request);
+      }
+    },
+    [codeIntelFrom, codeIntelStatus, lspContext, openCodeIntelLocation],
+  );
+
+  const requestWorkspaceSymbols = useCallback((request: CodeIntelRequest) => {
+    const config = codeIntelRef.current;
+    if (
+      !config ||
+      config.remote ||
+      !config.enabled ||
+      config.indexEnabled === false
+    ) {
+      return;
+    }
+    config.onWorkspaceSymbolsRequest?.(request);
+  }, []);
+
+  const hoverCodeIntel = useCallback(
+    async (request: CodeIntelRequest): Promise<CodeIntelHover | null> => {
+      const config = codeIntelRef.current;
+      if (!config?.enabled || config.remote) return null;
+      const lsp = lspContext();
+      if (lsp) {
+        try {
+          const content = await lspHover(lsp, request.line, request.column);
+          codeIntelStatus();
+          if (content) return { content };
+        } catch (error) {
+          codeIntelStatus(error);
+        }
+      }
+      if (config.indexEnabled === false) return null;
+      try {
+        const result = await codeIntelDefinition({
+          projectPath: config.projectPath,
+          path: config.path,
+          line: request.line,
+          column: request.column,
+          text: codeIntelDraftText(),
+        });
+        codeIntelStatus();
+        return result;
+      } catch (error) {
+        codeIntelStatus(error);
+        return null;
+      }
+    },
+    [codeIntelStatus, lspContext],
+  );
+
+  const codeIntelExtension = useCallback(() => {
+    const config = codeIntelRef.current;
+    return createCodeIntelExtension({
+      enabled:
+        !!config?.enabled &&
+        !config.remote &&
+        (config.indexEnabled !== false || (semanticEnabled && hasLspLease)),
+      language: codeEditorLangId(fileName, language),
+      onRequestDefinition: requestCodeIntelDefinition,
+      onRequestReferences: requestCodeIntelReferences,
+      onRequestOutline: requestCodeIntelOutline,
+      onRequestWorkspaceSymbols: requestWorkspaceSymbols,
+      onHover: hoverCodeIntel,
+      onUnsupported: () => {
+        const current = codeIntelRef.current;
+        if (
+          !current ||
+          current.remote ||
+          (current.indexEnabled === false && !(semanticEnabled && hasLspLease))
+        ) {
+          return;
+        }
+        current.onStatus?.("unsupported");
+      },
+      platform: detectAppPlatform() === "mac" ? "mac" : "other",
+    });
+  }, [
+    fileName,
+    hoverCodeIntel,
+    language,
+    hasLspLease,
+    requestCodeIntelDefinition,
+    requestCodeIntelOutline,
+    requestCodeIntelReferences,
+    requestWorkspaceSymbols,
+    semanticEnabled,
+  ]);
 
   const findMatchesFor = useCallback(
     (query: string) => findFileTextMatches(value, query),
@@ -148,6 +497,12 @@ export function CodeFileEditor({
     closeFindSession();
     viewRef.current?.focus();
   }, [closeFindSession]);
+  const seedFind = useCallback(() => {
+    const view = viewRef.current;
+    if (!view) return "";
+    const { from, to } = view.state.selection.main;
+    return from === to ? "" : findSeedFromSelection(view.state.sliceDoc(from, to));
+  }, []);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -188,6 +543,8 @@ export function CodeFileEditor({
           findActiveFacet.of(-1),
           findDecorationField,
         ]),
+        codeIntelComp.current.of(codeIntel ? codeIntelExtension() : []),
+        lspComp.current.of([]),
         // Theme extensions already provide Atom One dark/light highlighting.
         // Do not mount defaultHighlightStyle (light-theme ink).
         EditorView.updateListener.of((update) => {
@@ -205,10 +562,7 @@ export function CodeFileEditor({
 
     // Packaged WebViews can mount before the flex host has a real box;
     // re-measure so .cm-content gets a non-zero width.
-    const measure = () => {
-      view.requestMeasure();
-      setProbe(readProbe(view, view.state.doc.toString()));
-    };
+    const measure = () => view.requestMeasure();
     const timers: number[] = [];
     const raf = window.requestAnimationFrame(() => {
       measure();
@@ -229,16 +583,47 @@ export function CodeFileEditor({
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
+    view.dispatch({
+      effects: codeIntelComp.current.reconfigure(
+        codeIntel ? codeIntelExtension() : [],
+      ),
+    });
+  }, [
+    codeIntel != null,
+    codeIntel?.enabled,
+    codeIntel?.indexEnabled,
+    codeIntel?.path,
+    codeIntel?.projectPath,
+    codeIntel?.remote,
+    codeIntelExtension,
+  ]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch(setDiagnostics(view.state, []));
+    view.dispatch({
+      effects: lspComp.current.reconfigure(
+        lspLease
+          ? [
+              linter(null),
+              lintGutter(),
+              LSPPlugin.create(lspLease.client, lspLease.uri, lspLease.languageId),
+            ]
+          : [],
+      ),
+    });
+  }, [lspLease]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
     const current = view.state.doc.toString();
-    if (current === value) {
-      setProbe(readProbe(view, value));
-      return;
-    }
+    if (current === value) return;
     view.dispatch({
       changes: { from: 0, to: view.state.doc.length, insert: value },
     });
     view.requestMeasure();
-    setProbe(readProbe(view, value));
   }, [value]);
 
   useEffect(() => {
@@ -261,6 +646,25 @@ export function CodeFileEditor({
       ]),
     });
   }, [disabled]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    const lineNumber = codeIntel?.focusLine;
+    if (!view || !Number.isInteger(lineNumber) || lineNumber! < 1 || lineNumber! > view.state.doc.lines) {
+      return;
+    }
+    const line = view.state.doc.line(lineNumber!);
+    const column = codeIntel?.focusColumn;
+    const offset =
+      line.from +
+      (Number.isInteger(column) && column! > 0
+        ? Math.min(column! - 1, line.length)
+        : 0);
+    view.dispatch({
+      selection: { anchor: offset },
+      effects: EditorView.scrollIntoView(offset, { y: "center" }),
+    });
+  }, [codeIntel?.focusColumn, codeIntel?.focusLine]);
 
   useEffect(() => {
     const apply = () => {
@@ -306,8 +710,8 @@ export function CodeFileEditor({
   }, [findActive, findMatches, findOpen, findQuery]);
 
   useEffect(() => {
-    if (findRequest > 0 && findLabels) openFind();
-  }, [findRequest, findLabels, openFind]);
+    if (findRequest > 0 && findLabels) openFind(seedFind());
+  }, [findRequest, findLabels, openFind, seedFind]);
 
   useEffect(() => {
     if (!findLabels) return;
@@ -332,17 +736,11 @@ export function CodeFileEditor({
       if (matched !== "findInChat") return;
       e.preventDefault();
       e.stopPropagation();
-      openFind();
+      openFind(seedFind());
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [closeFind, findLabels, openFind]);
-
-  const showProbe =
-    probe != null &&
-    (probe.domLen === 0 ||
-      probe.width < 8 ||
-      (probe.valueLen > 0 && probe.domLen < Math.min(probe.valueLen, 8)));
+  }, [closeFind, findLabels, openFind, seedFind]);
 
   return (
     <div
@@ -368,11 +766,6 @@ export function CodeFileEditor({
         </div>
       ) : null}
       <div ref={hostRef} style={{ height: "100%", minHeight: 0 }} />
-      {showProbe ? (
-        <div className="rp-code-editor__probe" role="status">
-          {`CM probe value=${probe.valueLen} dom=${probe.domLen} lines=${probe.lines} box=${probe.width}x${probe.height}`}
-        </div>
-      ) : null}
     </div>
   );
 }

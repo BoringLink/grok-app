@@ -475,7 +475,7 @@ export const koSettings = {
   "settings.preferredAgent.source.bundled": "번들됨",
   "settings.preferredAgent.source.builtin": "내장",
   "settings.codeGraphDesc": "코드베이스 인덱싱(CLI 코드 그래프)과 앱 프로젝트 검색(키워드만)에 대한 통합 정직성입니다. 그래프나 임베딩 히트를 만들어 내지 않습니다.",
-  "settings.lspToolsDesc": "활성 GROK_HOME config.toml의 Grok Build `[features].lsp_tools`에 대한 정직한 상태입니다. 켜면 CLI 에이전트 lsp 도구를 노출합니다 — 앱은 언어 서버를 실행하거나 실시간 진단을 보여 주지 않습니다. 독립 agent-home은 bool을 쓰고 소프트 재시작할 수 있으며, 공유 모드는 읽기 전용입니다. CLI가 더 오래된 것으로 알려지면 소프트 실패합니다.",
+  "settings.lspToolsDesc": "시맨틱 향상은 기본적으로 켜져 있으며 설정에서 끌 수 있고 .grok/lsp.json을 사용합니다.",
   "settings.runtime.platformTip": "플랫폼",
   "settings.runtime.platformTipDesc": "UI 레이블용으로 감지된 OS입니다(파일 관리자, 일상 사용 체크리스트). Windows 빌드는 Doctor에 일상 사용 수락 카드가 있습니다.",
   "settings.permissionRulesEmptyHint": "안전한 git에는 allow, 파괴적 셸에는 deny, 편집에는 ask로 시작하세요. 변경 시 에이전트가 소프트 재시작됩니다.",

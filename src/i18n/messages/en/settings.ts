@@ -499,7 +499,7 @@ export const enSettings = {
   "settings.preferredAgent.source.bundled": "Bundled",
   "settings.preferredAgent.source.builtin": "Built-in",
   "settings.codeGraphDesc": "Unified honesty for codebase indexing (CLI code graph) and App project search (keyword only). Never invents graph or embedding hits.",
-  "settings.lspToolsDesc": "Honest status for Grok Build `[features].lsp_tools` in the active GROK_HOME config.toml. Exposes CLI agent lsp tools when on — the App does not run language servers or show live diagnostics. Independent agent-home can write the bool + soft-respawn; shared mode is read-only. Soft-fails when CLI is known older.",
+  "settings.lspToolsDesc": "Semantic enhancement is enabled by default, can be turned off in Settings, and uses .grok/lsp.json.",
   "settings.runtime.platformTip": "Platform",
   "settings.runtime.platformTipDesc": "Detected OS for UI labels (file manager, day-use checklist). Windows builds get the day-use acceptance card in Doctor.",
   "settings.permissionRulesEmptyHint": "Start with an allow for safe git, a deny for destructive shell, or an ask for edits. Changes soft-respawn the agent.",

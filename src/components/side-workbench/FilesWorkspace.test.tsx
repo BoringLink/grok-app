@@ -11,6 +11,7 @@ import { FilesWorkspace } from "./FilesWorkspace";
 
 const apiMocks = vi.hoisted(() => ({
   fsListDir: vi.fn(),
+  sshListDir: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -21,7 +22,7 @@ vi.mock("@/lib/api", () => ({
     indexTruncated: false,
   })),
   fsListDir: apiMocks.fsListDir,
-  sshListDir: vi.fn(),
+  sshListDir: apiMocks.sshListDir,
   settingsGet: vi.fn(),
   settingsSet: vi.fn(),
 }));
@@ -89,6 +90,202 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   apiMocks.fsListDir.mockReset();
+  apiMocks.sshListDir.mockReset();
+});
+
+const baseProps = {
+  locale: "en",
+  projectName: "repo",
+  treeVisible: true,
+  onTreeVisibleChange: vi.fn(),
+  paneActive: true,
+  sessionChanges: [] as SessionFileChange[],
+};
+
+const expandKey = (projectPath: string) =>
+  `grok-app.resourceTreeExpand:${projectPath}`;
+
+describe("FilesWorkspace tree expansion restore", () => {
+  it("lists persisted expanded dirs so the restored chevrons match the rows", async () => {
+    localStorage.setItem(
+      expandKey("/repo"),
+      JSON.stringify({ "": true, src: true, "src/lib": true }),
+    );
+    apiMocks.fsListDir.mockImplementation(
+      async (_projectPath: string, relativePath: string) => {
+        if (!relativePath) return [dir("src")];
+        if (relativePath === "src") return [dir("src/lib")];
+        if (relativePath === "src/lib") return [file("src/lib/deep.ts")];
+        return [];
+      },
+    );
+
+    render(<FilesWorkspace {...baseProps} projectPath="/repo" />);
+
+    expect(await screen.findByText("deep.ts")).toBeInTheDocument();
+    expect(apiMocks.fsListDir).toHaveBeenCalledWith("/repo", "src");
+    expect(apiMocks.fsListDir).toHaveBeenCalledWith("/repo", "src/lib");
+  });
+
+  it("drops a persisted expand key whose dir can no longer be listed", async () => {
+    localStorage.setItem(
+      expandKey("/repo"),
+      JSON.stringify({ "": true, gone: true }),
+    );
+    apiMocks.fsListDir.mockImplementation(
+      async (_projectPath: string, relativePath: string) => {
+        if (!relativePath) return [dir("gone")];
+        throw new Error("ENOENT");
+      },
+    );
+
+    render(<FilesWorkspace {...baseProps} projectPath="/repo" />);
+
+    expect(await screen.findByText("gone")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        JSON.parse(localStorage.getItem(expandKey("/repo")) || "{}"),
+      ).toEqual({ "": true }),
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("drops a restored SSH expansion when the remote directory cannot be listed", async () => {
+    localStorage.setItem(
+      expandKey("/remote/repo"),
+      JSON.stringify({ "": true, src: true }),
+    );
+    apiMocks.sshListDir.mockImplementation(async (_alias: string, path: string) => {
+      if (path === "/remote/repo") {
+        return { ok: true, entries: [{ name: "src", isDir: true }] };
+      }
+      return { ok: false, errorCode: "missing", error: "remote directory missing" };
+    });
+
+    render(
+      <FilesWorkspace
+        {...baseProps}
+        projectPath="/remote/repo"
+        sshAlias="remote"
+      />,
+    );
+
+    expect(await screen.findByText("src")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        JSON.parse(localStorage.getItem(expandKey("/remote/repo")) || "{}"),
+      ).toEqual({ "": true }),
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps a project's expand map out of another project's storage", async () => {
+    apiMocks.fsListDir.mockImplementation(
+      async (_projectPath: string, relativePath: string) => {
+        if (!relativePath) return [dir("src")];
+        return [file("src/old.ts")];
+      },
+    );
+
+    const view = render(<FilesWorkspace {...baseProps} projectPath="/repo" />);
+    await userEvent.click((await screen.findByText("src")).closest("button")!);
+    expect(await screen.findByText("old.ts")).toBeInTheDocument();
+
+    view.rerender(<FilesWorkspace {...baseProps} projectPath="/other" />);
+
+    await waitFor(() =>
+      expect(
+        JSON.parse(localStorage.getItem(expandKey("/other")) || "{}"),
+      ).toEqual({ "": true }),
+    );
+    expect(
+      JSON.parse(localStorage.getItem(expandKey("/repo")) || "{}"),
+    ).toEqual({ "": true, src: true });
+  });
+
+  it("does not let an old project's in-flight listing block restored expansion", async () => {
+    localStorage.setItem(
+      expandKey("/repo"),
+      JSON.stringify({ "": true, src: true }),
+    );
+    localStorage.setItem(
+      expandKey("/other"),
+      JSON.stringify({ "": true, src: true }),
+    );
+    let resolveOldListing!: (entries: ReturnType<typeof file>[]) => void;
+    const oldListing = new Promise<ReturnType<typeof file>[]>((resolve) => {
+      resolveOldListing = resolve;
+    });
+    apiMocks.fsListDir.mockImplementation(
+      async (project: string, relativePath: string) => {
+        if (!relativePath) return [dir("src")];
+        if (project === "/repo") return oldListing;
+        return [file("src/new.ts")];
+      },
+    );
+
+    const view = render(<FilesWorkspace {...baseProps} projectPath="/repo" />);
+    await waitFor(() =>
+      expect(apiMocks.fsListDir).toHaveBeenCalledWith("/repo", "src"),
+    );
+
+    view.rerender(<FilesWorkspace {...baseProps} projectPath="/other" />);
+
+    expect(await screen.findByText("new.ts")).toBeInTheDocument();
+    await act(async () => {
+      resolveOldListing([file("src/old.ts")]);
+      await oldListing;
+    });
+    expect(screen.queryByText("old.ts")).not.toBeInTheDocument();
+  });
+
+  it("discards a pending tree load when the project is cleared", async () => {
+    let resolveRoot!: (entries: ReturnType<typeof file>[]) => void;
+    const staleRoot = new Promise<ReturnType<typeof file>[]>((resolve) => {
+      resolveRoot = resolve;
+    });
+    apiMocks.fsListDir.mockReturnValue(staleRoot);
+
+    const view = render(<FilesWorkspace {...baseProps} projectPath="/repo" />);
+    await waitFor(() =>
+      expect(apiMocks.fsListDir).toHaveBeenCalledWith("/repo", ""),
+    );
+
+    view.rerender(<FilesWorkspace {...baseProps} projectPath="" />);
+    expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+    await act(async () => {
+      resolveRoot([file("stale.ts")]);
+      await staleRoot;
+    });
+
+    expect(screen.queryByText("stale.ts")).not.toBeInTheDocument();
+  });
+
+  it("keeps expanded children listed when the active file changes", async () => {
+        apiMocks.fsListDir.mockImplementation(
+      async (_projectPath: string, relativePath: string) => {
+        if (!relativePath) return [dir("src")];
+        return [file("src/old.ts"), file("src/next.ts")];
+      },
+    );
+
+    const view = render(<FilesWorkspace {...baseProps} projectPath="/repo" />);
+    await userEvent.click((await screen.findByText("src")).closest("button")!);
+    expect(await screen.findByText("old.ts")).toBeInTheDocument();
+    const reads = apiMocks.fsListDir.mock.calls.length;
+
+    view.rerender(
+      <FilesWorkspace
+        {...baseProps}
+        projectPath="/repo"
+        activePath="/repo/src/next.ts"
+      />,
+    );
+
+    expect(await screen.findByText("next.ts")).toBeInTheDocument();
+    expect(screen.getByText("old.ts")).toBeInTheDocument();
+    expect(apiMocks.fsListDir.mock.calls.length).toBe(reads);
+  });
 });
 
 describe("FilesWorkspace session-change refresh", () => {

@@ -23,6 +23,7 @@ import { taSettingsMemory } from "./settings-memory";
 import { taSettingsCode } from "./settings-code";
 import { taSettingsRemoteIm } from "./settings-remoteIm";
 import { taSettingsPet } from "./settings-pet";
+import { taCodeIntel } from "./codeIntel";
 
 import type { MessageKey } from "../en";
 
@@ -51,4 +52,5 @@ export const ta: Record<MessageKey, string> = {
   ...taSettingsCode,
   ...taSettingsRemoteIm,
   ...taSettingsPet,
+  ...taCodeIntel,
 };

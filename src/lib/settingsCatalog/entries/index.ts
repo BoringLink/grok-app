@@ -7,6 +7,7 @@ import { ARCHIVED_ENTRIES } from "./archived";
 import { EXTENSIONS_ENTRIES } from "./extensions";
 import { GENERAL_ENTRIES } from "./general";
 import { GENERAL_APP_ENTRIES } from "./generalApp";
+import { CODE_INTEL_ENTRIES } from "./codeIntel";
 import { REMOTE_IM_ENTRIES } from "./remoteIm";
 import { RUNTIME_ENTRIES } from "./runtime";
 import { RUNTIME_TOOLS_ENTRIES } from "./runtimeTools";
@@ -17,6 +18,7 @@ import { PET_ENTRIES } from "./pet";
 export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   ...GENERAL_ENTRIES,
   ...GENERAL_APP_ENTRIES,
+  ...CODE_INTEL_ENTRIES,
   ...APPEARANCE_ENTRIES,
   ...APPEARANCE_INTERFACE_ENTRIES,
   ...ACCOUNT_ENTRIES,

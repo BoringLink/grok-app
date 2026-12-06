@@ -475,7 +475,7 @@ export const jaSettings = {
   "settings.preferredAgent.source.bundled": "同梱",
   "settings.preferredAgent.source.builtin": "組み込み",
   "settings.codeGraphDesc": "コードベースインデックス（CLI コードグラフ）とアプリプロジェクト検索（キーワードのみ）の統一した正直さ。グラフや埋め込みヒットは捏造しません。",
-  "settings.lspToolsDesc": "アクティブ GROK_HOME の config.toml にある Grok Build `[features].lsp_tools` の正直な状態。オンのとき CLI エージェント lsp ツールを公開します — アプリは言語サーバーを実行せず、ライブ診断も表示しません。独立エージェントホームは bool を書いてソフト再起動できます。共有モードは読み取り専用。CLI が古いと分かっているときはソフトフェイルします。",
+  "settings.lspToolsDesc": "セマンティック強化は既定で有効で、設定から無効にできます。.grok/lsp.json を使用します。",
   "settings.runtime.platformTip": "プラットフォーム",
   "settings.runtime.platformTipDesc": "UI ラベル用に検出した OS（ファイルマネージャー、日常チェックリスト）。Windows ビルドは Doctor に day-use 受け入れカードが出ます。",
   "settings.permissionRulesEmptyHint": "安全な git の allow、破壊的シェルの deny、編集の ask から始めてください。変更するとエージェントはソフト再起動します。",

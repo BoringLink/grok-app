@@ -6,6 +6,7 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import * as api from "@/lib/api";
 import type { Locale, MessageKey } from "@/i18n";
+import type { CodeIntelEditorOptions } from "@/components/CodeFileEditor";
 import {
   formatMediaLoadErrorMessage,
   mediaLoadErrorLabelMap,
@@ -40,6 +41,7 @@ import {
 import {
   isResourceDraftDirty,
   isResourceTextEditable,
+  keepsRenderedPreview,
 } from "@/lib/resourceEdit";
 import type { DiffLayout, DiffViewState, FileTab, SideMode } from "./types";
 import { formatSize, guessOfficeKind } from "./helpers";
@@ -72,12 +74,14 @@ function FindSourcePreview({
   focusLine,
   footer,
   findQuery,
+  documentKey,
 }: {
   code: string;
   name: string;
   focusLine: number | null;
   footer: string | null;
   findQuery: string;
+  documentKey?: string;
 }) {
   return (
     <div className="rp-editor__code-preview">
@@ -88,6 +92,7 @@ function FindSourcePreview({
           focusLine={focusLine}
           footer={footer}
           findQuery={findQuery}
+          documentKey={documentKey}
         />
       </Suspense>
     </div>
@@ -158,6 +163,8 @@ export type ResourcePreviewBodyProps = {
   findActive?: number;
   /** Bumped when the pane wants the mounted editor to open its find bar. */
   findRequest?: number;
+  /** Code navigation config supplied by the Files pane (host-owned state). */
+  codeIntel?: CodeIntelEditorOptions;
 };
 
 export function ResourcePreviewBody({
@@ -201,6 +208,7 @@ export function ResourcePreviewBody({
   findQuery = "",
   findActive = -1,
   findRequest = 0,
+  codeIntel,
 }: ResourcePreviewBodyProps): ReactNode {
   // Session / workspace change diff takes over the preview in Changes mode.
   if (sideMode === "changes" && diffView) {
@@ -509,6 +517,7 @@ export function ResourcePreviewBody({
                 code={diffView.beforeText ?? ""}
                 fileName={diffView.name}
                 className="rp-diff-split__code"
+                documentKey={`${diffView.path}:before`}
                 />              </Suspense>
             </div>
             <div className="rp-diff-split__pane">
@@ -520,6 +529,7 @@ export function ResourcePreviewBody({
                 code={diffView.afterText ?? ""}
                 fileName={diffView.name}
                 className="rp-diff-split__code"
+                documentKey={`${diffView.path}:after`}
                 />              </Suspense>
             </div>
           </div>
@@ -538,6 +548,7 @@ export function ResourcePreviewBody({
             fileName={`${diffView.name}.diff`}
             language="diff"
             footer={srcLabel}
+            documentKey={diffView.path}
             />          </Suspense>
         </div>
       );
@@ -551,6 +562,7 @@ export function ResourcePreviewBody({
             code={diffView.afterOnly}
             fileName={diffView.name}
             footer={tr("changes.afterOnly")}
+            documentKey={diffView.path}
             />          </Suspense>
         </div>
       );
@@ -634,9 +646,9 @@ export function ResourcePreviewBody({
   const src = mediaSrc || dataUrl;
 
   // Text editor shell: full-height pane + in-content toolbar (not chrome).
-  // All editable kinds open in **preview** first (CodePreview highlight + line
-  // numbers for code/json/text; rendered markdown for .md). Edit is a
-  // highlighted CodeMirror for code, TipTap for markdown.
+  // Source kinds (code/json/config/text/css/csv) open directly editable with
+  // no preview step; markdown/HTML keep their rendered preview and an explicit
+  // Edit toggle.
   const canEdit = isResourceTextEditable({
     kind: preview.kind,
     text: activeTab?.baselineText ?? preview.text,
@@ -647,19 +659,9 @@ export function ResourcePreviewBody({
     const draftText = activeTab.draftText;
     const isMarkdown = preview.kind === "markdown";
     const isHtml = preview.kind === "html";
-    const showEditor = !!activeTab.editMode;
+    const hasRenderedPreview = keepsRenderedPreview(preview.kind);
+    const showEditor = hasRenderedPreview ? !!activeTab.editMode : true;
     const dirty = isResourceDraftDirty(draftText, activeTab.baselineText);
-
-    const codePreviewBody = (() => {
-      if (preview.kind === "json") {
-        try {
-          return JSON.stringify(JSON.parse(draftText || "{}"), null, 2);
-        } catch {
-          return draftText;
-        }
-      }
-      return draftText;
-    })();
 
     return (
       <div className="rp-editor">
@@ -668,6 +670,7 @@ export function ResourcePreviewBody({
             <ResourceEditorActions
               tr={tr}
               editMode={!!activeTab.editMode}
+              canToggleEdit={hasRenderedPreview}
               saving={!!activeTab.saving}
               dirty={dirty}
               onToggleEdit={toggleActiveEditMode}
@@ -728,6 +731,11 @@ export function ResourcePreviewBody({
                 ariaLabel={tr("resources.editorAria", { name: preview.name })}
                 findLabels={findBarLabelsFromT(tr)}
                 findRequest={findRequest}
+                codeIntel={
+                  codeIntel
+                    ? { ...codeIntel, truncated: preview.truncated, dirty }
+                    : undefined
+                }
               />
             </Suspense>
           )
@@ -750,6 +758,7 @@ export function ResourcePreviewBody({
               focusLine={findFocusLine}
               footer={preview.truncated ? tr("resources.truncated") : null}
               findQuery={findQuery}
+              documentKey={activeTab.id}
             />
           ) : (
             <HtmlBrowser
@@ -759,20 +768,11 @@ export function ResourcePreviewBody({
             />
           )
         ) : (
-          <div className="rp-editor__code-preview">
-            <Suspense fallback={null}>
-              <CodePreview
-                code={codePreviewBody}
-                fileName={preview.name}
-                language={preview.kind === "json" ? "json" : undefined}
-                focusLine={findFocusLine ?? activeTab.focusLine}
-                footer={
-                  preview.truncated ? tr("resources.truncated") : null
-                }
-                findQuery={findQuery}
-              />
-            </Suspense>
-          </div>
+          <HtmlBrowser
+            title={preview.name}
+            absolutePath={preview.absolutePath || null}
+            html={draftText || preview.text}
+          />
         )}
       </div>
     );
@@ -879,6 +879,7 @@ export function ResourcePreviewBody({
           focusLine={findFocusLine}
           footer={preview.truncated ? tr("resources.truncated") : null}
           findQuery={findQuery}
+          documentKey={activeTab?.id}
         />
       ) : (
         <HtmlBrowser
@@ -905,6 +906,7 @@ export function ResourcePreviewBody({
           preview.truncated ? tr("resources.truncated") : null
           }
           findQuery={findQuery}
+          documentKey={activeTab?.id}
           />        </Suspense>
       );
     }
@@ -920,6 +922,7 @@ export function ResourcePreviewBody({
             preview.truncated ? tr("resources.truncated") : null
             }
             findQuery={findQuery}
+            documentKey={activeTab?.id}
             />          </Suspense>
         );
       }

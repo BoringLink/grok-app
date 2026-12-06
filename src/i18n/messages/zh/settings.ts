@@ -499,7 +499,7 @@ export const zhSettings = {
   "settings.preferredAgent.source.bundled": "bundled",
   "settings.preferredAgent.source.builtin": "内置",
   "settings.codeGraphDesc": "统一展示代码库索引（CLI 代码图）与应用内项目搜索（仅关键词）的诚实状态。不会虚构代码图或 embedding 命中。",
-  "settings.lspToolsDesc": "如实展示当前 GROK_HOME config.toml 中的 Grok Build `[features].lsp_tools`。开启后向 CLI agent 暴露 lsp 工具——应用本身不运行语言服务器，也不显示实时诊断。独立 agent-home 可写入 bool 并 soft-respawn；共享模式只读。已知旧版 CLI 时 soft-fail。",
+  "settings.lspToolsDesc": "语义增强默认开启，可在设置关闭；使用 .grok/lsp.json。",
   "settings.runtime.platformTip": "平台",
   "settings.runtime.platformTipDesc": "用于界面文案的操作系统探测（文件管理器、日常验收清单）。Windows 构建可在 Doctor 中查看 day-use 验收卡片。",
   "settings.permissionRulesEmptyHint": "可先加一条安全的 git allow、危险 shell 的 deny，或编辑类的 ask。保存后会软重启 agent。",

@@ -30,3 +30,8 @@
    - 操作：批准 / 请求修改 / 关闭（与顶条共用 `sessionResolvePlan`）。  
    - 线程内保留紧凑预览卡；主审阅面在资源面板。  
    - helper：`src/lib/planBody.ts`、`PlanReviewPanel`。
+6. **Files 文件树展开状态**：按项目持久化在 `localStorage`（`grok-app.resourceTreeExpand:<project>`），跨应用生命周期恢复。
+   - 不变量：**展开即已加载子节点**。`FilesWorkspace` 有一个 loader effect 统一为“已展开但 `loaded=false`”的目录拉取子项，按层级自上而下级联；恢复持久化状态、切项目、定位活动文件、刷新列表都不会只留下展开箭头。
+   - 列不出的目录（已删除 / 无权限）从展开表中移除，不让箭头高于空行；错误不弹面板提示。
+   - 切换项目时 `expanded` 仍是上一个项目的映射，写回持久化必须跳过这一帧，避免把 A 项目的展开表写进 B 项目。
+   - 根目录隐式展开；搜索过滤的强制展开只作用于已加载树，不写回持久化。

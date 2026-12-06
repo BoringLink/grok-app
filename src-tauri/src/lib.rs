@@ -55,6 +55,9 @@ mod batch_agents;
 
 mod cc_switch_import;
 
+mod code_intel;
+mod lsp;
+
 mod cli_install;
 
 mod cli_probe;
@@ -602,6 +605,7 @@ pub fn run() {
 
             crate::path_scope::refresh_from_store();
             crate::attachments::cleanup_legacy_media();
+            crate::code_intel::startup_cleanup();
 
             tauri::async_runtime::spawn(async {
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
@@ -1163,6 +1167,7 @@ pub fn run() {
                 pet_window::persist_pet_window_pos(app);
 
                 crate::host_runtime::on_process_shutdown();
+                crate::lsp::shutdown_all();
 
                 if let Some(host) = app.try_state::<Arc<MirrorHost>>() {
 

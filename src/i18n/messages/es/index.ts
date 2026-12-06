@@ -23,6 +23,7 @@ import { esSettingsMemory } from "./settings-memory";
 import { esSettingsCode } from "./settings-code";
 import { esSettingsRemoteIm } from "./settings-remoteIm";
 import { esSettingsPet } from "./settings-pet";
+import { esCodeIntel } from "./codeIntel";
 
 import type { MessageKey } from "../en";
 
@@ -51,4 +52,5 @@ export const es: Record<MessageKey, string> = {
   ...esSettingsCode,
   ...esSettingsRemoteIm,
   ...esSettingsPet,
+  ...esCodeIntel,
 };

@@ -41,6 +41,7 @@ import { queueComposerPreferenceApply } from "@/lib/composerPrefsBarrier";
 import { appDisplayVersion } from "@/lib/appDisplayVersion";
 import { mapProbeToCliInfo } from "@/lib/cliVersionStatus";
 import type { SessionRow } from "@/lib/app/sidebarModels";
+import { isSshRemoteProject } from "@/lib/projectPath";
 import type { WorkbenchSettingsStageProps } from "@/app/workbenchSettingsStageProps";
 
 
@@ -89,6 +90,9 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
     welcomeMotionEnabled, setWelcomeMotionEnabled,
     outputMotionEnabled, setOutputMotionEnabled,
   } = p;
+  const projectIsSshRemote = isSshRemoteProject(
+    projects.find((project) => project.path === effectiveProjectPath),
+  );
   return (
         <div
           className="app-settings-stage is-open"
@@ -794,6 +798,7 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
           }}
           archiveAgeSessions={sessions}
           projectPath={effectiveProjectPath}
+          projectIsSshRemote={projectIsSshRemote}
           onOpenProjectFileInResources={({ path, relativePath, line }) => {
           const targetPath = (path || relativePath || "").trim();
           if (!targetPath) return;

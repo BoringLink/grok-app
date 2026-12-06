@@ -500,7 +500,7 @@ export const zhTWSettings = {
   "settings.preferredAgent.source.bundled": "Bundled",
   "settings.preferredAgent.source.builtin": "內建",
   "settings.codeGraphDesc": "統一展示程式碼庫索引（CLI 程式碼圖）與應用內專案搜尋（僅關鍵字）的誠實狀態。不會虛構程式碼圖或 embedding 命中。",
-  "settings.lspToolsDesc": "如實展示目前 GROK_HOME config.toml 中的 Grok Build `[features].lsp_tools`。開啟後向 CLI agent 暴露 lsp 工具——應用本身不執行語言伺服器，也不顯示即時診斷。獨立 agent-home 可寫入 bool 並 soft-respawn；共用模式唯讀。已知舊版 CLI 時 soft-fail。",
+  "settings.lspToolsDesc": "語意增強預設開啟，可在設定中關閉；使用 .grok/lsp.json。",
   "settings.runtime.platformTip": "平台",
   "settings.runtime.platformTipDesc": "用於介面文案的作業系統探測（檔案管理員、日常驗收清單）。Windows 建置可在 Doctor 中查看 day-use 驗收卡片。",
   "settings.permissionRulesEmptyHint": "可先加一條安全的 git allow、危險 shell 的 deny，或編輯類的 ask。儲存後會軟重啟 agent。",

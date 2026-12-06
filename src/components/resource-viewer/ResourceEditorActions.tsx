@@ -10,6 +10,8 @@ import { Tip } from "@/components/ui/tooltip";
 export type ResourceEditorActionsProps = {
   tr: (key: MessageKey, vars?: Record<string, string>) => string;
   editMode: boolean;
+  /** False for source files that are always editable (no preview to return to). */
+  canToggleEdit?: boolean;
   saving: boolean;
   dirty: boolean;
   onToggleEdit: () => void;
@@ -32,6 +34,7 @@ export type ResourceEditorActionsProps = {
 export function ResourceEditorActions({
   tr,
   editMode,
+  canToggleEdit = true,
   saving,
   dirty,
   onToggleEdit,
@@ -92,20 +95,22 @@ export function ResourceEditorActions({
       aria-label={tr("resources.editorToolbar")}
       title={title}
     >
-      <Tip label={editLabel}>
-        <button
-          type="button"
-          className={"rp-editor__tool-btn" + (editMode ? " is-on" : "")}
-          disabled={saving}
-          onClick={onToggleEdit}
-          aria-pressed={editMode}
-          aria-label={editLabel}
-          data-testid={testIds?.edit}
-        >
-          <IconEdit size={14} />
-          <span className="rp-editor__tool-btn-label">{editLabel}</span>
-        </button>
-      </Tip>
+      {canToggleEdit ? (
+        <Tip label={editLabel}>
+          <button
+            type="button"
+            className={"rp-editor__tool-btn" + (editMode ? " is-on" : "")}
+            disabled={saving}
+            onClick={onToggleEdit}
+            aria-pressed={editMode}
+            aria-label={editLabel}
+            data-testid={testIds?.edit}
+          >
+            <IconEdit size={14} />
+            <span className="rp-editor__tool-btn-label">{editLabel}</span>
+          </button>
+        </Tip>
+      ) : null}
       {align === "start" ? saveBtn : null}
       {align === "split" ? (
         <div className="rp-editor__toolbar-spacer" />

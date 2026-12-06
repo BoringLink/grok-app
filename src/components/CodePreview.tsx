@@ -103,6 +103,12 @@ export interface CodePreviewProps {
   focusLine?: number | null;
   /** Find query; every literal occurrence in the rendered lines is marked. */
   findQuery?: string;
+  /**
+   * Identity of the rendered document (one open tab). Changing it remounts
+   * the scroller so the previous file's scroll offset and alignment never
+   * carry over.
+   */
+  documentKey?: string;
 }
 
 function readDocTheme(): "light" | "dark" {
@@ -221,9 +227,11 @@ export function CodePreview({
   showLineNumbers = true,
   focusLine = null,
   findQuery = "",
+  documentKey,
 }: CodePreviewProps) {
   ensureLangs();
 
+  const rootRef = useRef<HTMLDivElement>(null);
   const [theme, setTheme] = useState<"light" | "dark">(readDocTheme);
 
   useEffect(() => {
@@ -275,9 +283,9 @@ export function CodePreview({
 
   const lines = sourceLines.length;
   const activeLine = normalizeFocusLine(focusLine, lines);
-
   return (
     <div
+      ref={rootRef}
       className={cn(
         "rp-code",
         theme === "light" ? "rp-code--light" : "rp-code--dark",
@@ -288,7 +296,11 @@ export function CodePreview({
       data-focus-line={activeLine ?? undefined}
       data-virtualized={virtualize ? "1" : "0"}
     >
-      <div className="rp-code__scroll" style={{ overflow: "auto" }}>
+      <div
+        key={documentKey ?? "document"}
+        className="rp-code__scroll"
+        style={{ overflow: "auto" }}
+      >
         <VirtualList
           className="rp-code__list"
           items={sourceLines}
@@ -299,7 +311,9 @@ export function CodePreview({
           scrollToKey={
             activeLine != null ? String(activeLine - 1) : null
           }
-          scrollAlign={findQuery ? "center" : "nearest"}
+          // A jump target belongs mid-viewport: bottom placement reads as the
+          // previous screen and hides the highlight against the edge.
+          scrollAlign={activeLine != null || findQuery ? "center" : "nearest"}
           style={{ paddingTop: 14, paddingBottom: 20 }}
           renderItem={(_line, index) => {
             const isFocus = activeLine === index + 1;

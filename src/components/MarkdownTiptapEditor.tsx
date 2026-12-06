@@ -24,6 +24,7 @@ import {
   pmFindHighlightKey,
 } from "@/lib/pmFindHighlight";
 import { useFindSession } from "@/hooks/useFindSession";
+import { findSeedFromSelection } from "@/lib/findSeed";
 import { matchGlobalShortcut } from "@/lib/shortcuts";
 import {
   IconBlockquote,
@@ -193,6 +194,15 @@ export function MarkdownTiptapEditor({
     resetFind();
     editor?.commands.focus();
   }, [editor, resetFind]);
+  const seedFind = useCallback(() => {
+    if (!editor) return "";
+    const { from, to } = editor.state.selection;
+    if (from === to) return "";
+    // Block separator \n makes a cross-paragraph selection fail the in-file
+    // find seed (the search input is single-line), while a selection inside
+    // one paragraph keeps its exact text.
+    return findSeedFromSelection(editor.state.doc.textBetween(from, to, "\n"));
+  }, [editor]);
 
   // Paint every match, then select + scroll the active one. The selection is
   // set without focusing the editor so the find input keeps the caret; the
@@ -227,8 +237,8 @@ export function MarkdownTiptapEditor({
   }, [editor, findActive, findMatches, findOpen, findQuery]);
 
   useEffect(() => {
-    if (findRequest > 0 && findLabels) openFind();
-  }, [findRequest, findLabels, openFind]);
+    if (findRequest > 0 && findLabels) openFind(seedFind());
+  }, [findRequest, findLabels, openFind, seedFind]);
 
   useEffect(() => {
     if (!findLabels) return;
@@ -253,11 +263,11 @@ export function MarkdownTiptapEditor({
       if (matched !== "findInChat") return;
       e.preventDefault();
       e.stopPropagation();
-      openFind();
+      openFind(seedFind());
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [closeFind, findLabels, openFind]);
+  }, [closeFind, findLabels, openFind, seedFind]);
 
   useEffect(() => {
     if (!editor) return;

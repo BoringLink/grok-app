@@ -201,14 +201,17 @@ export function VirtualList<T>({
   // parent missing). Row-count changes alone (directory expand/collapse)
   // never re-align, or the viewport would jump back to the opened file.
   useLayoutEffect(() => {
-    const settle = (aligned: boolean) => {
-      if (aligned) alignedKeyRef.current = scrollToKey ?? null;
+    let cancelled = false;
+    let frame = 0;
+    const settle = () => {
+      alignedKeyRef.current = scrollToKey ?? null;
     };
-    const align = (): boolean => {
+
+    const align = (): "done" | "retry" | "skip" => {
       const el = rootRef.current;
-      if (!el) return false;
+      if (!el) return "skip";
       const parent = scrollParentRef.current ?? findScrollParent(el);
-      if (!parent) return false;
+      if (!parent) return "skip";
       scrollParentRef.current = parent;
       const rootRect = el.getBoundingClientRect();
       const parentRect = parent.getBoundingClientRect();
@@ -223,9 +226,28 @@ export function VirtualList<T>({
         listOffsetTop,
         align: scrollAlign,
       });
-      if (nextTop !== parent.scrollTop) parent.scrollTop = nextTop;
+      let retry = false;
+      if (nextTop !== parent.scrollTop) {
+        parent.scrollTop = nextTop;
+        // A freshly virtualized list only has its first window in the DOM
+        // until React commits the spacers; scrollTop clamps to that height.
+        // Retry once the spacers exist so a centered jump target lands at
+        // the requested offset instead of the window's last row.
+        retry = Math.abs(parent.scrollTop - nextTop) > 1;
+      }
       recompute();
-      return true;
+      return retry ? "retry" : "done";
+    };
+
+    const run = (attempt: number) => {
+      if (cancelled) return;
+      const result = align();
+      if (result === "skip") return;
+      if (result === "retry" && attempt < 3) {
+        frame = requestAnimationFrame(() => run(attempt + 1));
+        return;
+      }
+      settle();
     };
 
     if (scrollToKey == null || scrollToKey === "") {
@@ -250,16 +272,24 @@ export function VirtualList<T>({
     // tick so expand/collapse can own the sidebar scroll for the duration.
     if (root?.closest(".tree-reveal")) {
       queueMicrotask(() => {
+        if (cancelled) return;
         if (isTreeRevealMotionActive()) {
-          runAfterTreeRevealMotion(() => settle(align()));
+          runAfterTreeRevealMotion(() => run(0));
           return;
         }
-        settle(align());
+        run(0);
       });
-      return;
+      return () => {
+        cancelled = true;
+        cancelAnimationFrame(frame);
+      };
     }
 
-    settle(align());
+    run(0);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+    };
     // scrollToKey-driven only (not every items identity change while scrolling).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scrollToKey, count, rowHeight, gap, scrollAlign]);

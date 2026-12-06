@@ -11,6 +11,38 @@ See `docs/llm-wiki/release.md`.
 
 **What's New popup:** each bullet's **first sentence** is what users see. Keep that sentence to one short line (added / fixed / improved — no paths, no implementation, no issue piles). A second short sentence is allowed for GitHub / this file only. Do **not** rewrite already-shipped `## [X.Y.Z]` sections.
 
+## [Unreleased]
+
+> **Highlight:** Files adds project symbol search, code navigation, and dependency browsing.
+>
+> **中文 · 亮点：** 文件面板新增项目符号搜索、代码跳转与依赖浏览。
+
+### Added
+- Files adds project symbol search, code navigation, and dependency browsing.
+- Language-server navigation works for TypeScript, Python, Rust, and Go.
+
+**中文 · 新增**
+- 文件面板新增项目符号搜索、代码跳转与依赖浏览。
+- 语言服务器为 TypeScript、Python、Rust 和 Go 提供语义导航。
+
+### Changed
+- Source files open directly in the editor, while rendered files keep their preview.
+- In-file find now starts with the selected text.
+
+**中文 · 优化**
+- 源码文件直接在编辑器中打开，需要渲染的文件仍保留预览。
+- 文件内查找会自动带入当前选中的文字。
+
+### Fixed
+- Expanded folders reload their contents after an app restart.
+- Holding Command over code no longer stalls the app.
+- Content sanitization uses a security-patched DOMPurify release.
+
+**中文 · 修复**
+- 应用重启后会重新加载已展开目录的内容。
+- 按住 Command 悬停代码时应用不再卡顿。
+- 内容清理更新至修复安全问题的 DOMPurify 版本。
+
 ## [0.3.2] - 2026-12-03
 
 > **Highlight:** Side-panel terminals survive chat switches, and streamed replies keep painting.

@@ -475,7 +475,7 @@ export const esSettings = {
   "settings.preferredAgent.source.bundled": "Empaquetado",
   "settings.preferredAgent.source.builtin": "Integrado",
   "settings.codeGraphDesc": "Honestidad unificada para la indexación del código (grafo de código de la CLI) y la búsqueda de proyecto de la App (solo palabra clave). Nunca inventa aciertos de grafo ni de embeddings.",
-  "settings.lspToolsDesc": "Estado honesto de `[features].lsp_tools` de Grok Build en el config.toml activo de GROK_HOME. Expone las herramientas lsp del agente de la CLI cuando está activado — la App no ejecuta servidores de lenguaje ni muestra diagnósticos en vivo. El agent-home independiente puede escribir el bool + reinicio suave; el modo compartido es de solo lectura. Falla de forma suave si se sabe que la CLI es antigua.",
+  "settings.lspToolsDesc": "La mejora semántica está activada de forma predeterminada, se puede desactivar en Ajustes y usa .grok/lsp.json.",
   "settings.runtime.platformTip": "Plataforma",
   "settings.runtime.platformTipDesc": "SO detectado para las etiquetas de la interfaz (gestor de archivos, lista de uso diario). Las compilaciones de Windows obtienen la tarjeta de aceptación de uso diario en Doctor.",
   "settings.permissionRulesEmptyHint": "Empieza con un permitir para git seguro, un denegar para shell destructivo o un preguntar para ediciones. Los cambios reinician de forma suave el agente.",

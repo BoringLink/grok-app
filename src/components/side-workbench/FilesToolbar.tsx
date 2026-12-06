@@ -3,11 +3,12 @@
  * reload / tree-toggle / open-location actions.
  */
 
+import type { ReactNode } from "react";
 import type { MessageKey } from "@/i18n";
 import { OpenLocationButton } from "@/components/OpenLocationButton";
 import { ResourceEditorActions } from "@/components/resource-viewer/ResourceEditorActions";
 import { Tip } from "@/components/ui/tooltip";
-import { IconListTree, IconRefresh } from "@/components/icons";
+import { IconListTree, IconRefresh, IconChevronLeft, IconChevronRight } from "@/components/icons";
 import { detectAppPlatform, revealInOsLabel } from "@/lib/appPlatform";
 import {
   formatOpenEditorErrorMessage,
@@ -22,6 +23,8 @@ export type FilesToolbarProps = {
   crumbs: string[];
   projectName?: string | null;
   showEditorChrome: boolean;
+  /** Show the Edit⇄Preview toggle (rendered kinds only). */
+  showEditToggle: boolean;
   previewDirty: boolean;
   canReloadPreview: boolean;
   treeVisible: boolean;
@@ -35,6 +38,11 @@ export type FilesToolbarProps = {
   onReload: () => void;
   onToggleTree: () => void;
   onOpenError: (message: string) => void;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  dependencyControl?: ReactNode;
+  onGoBack?: () => void;
+  onGoForward?: () => void;
 };
 
 export function FilesToolbar({
@@ -44,6 +52,7 @@ export function FilesToolbar({
   crumbs,
   projectName,
   showEditorChrome,
+  showEditToggle,
   previewDirty,
   canReloadPreview,
   treeVisible,
@@ -57,6 +66,11 @@ export function FilesToolbar({
   onReload,
   onToggleTree,
   onOpenError,
+  canGoBack = false,
+  canGoForward = false,
+  dependencyControl,
+  onGoBack,
+  onGoForward,
 }: FilesToolbarProps) {
   const refreshLabel = previewDirty
     ? tr("resources.unsaved")
@@ -71,6 +85,7 @@ export function FilesToolbar({
         <ResourceEditorActions
           tr={tr}
           editMode={!!previewTab?.editMode}
+          canToggleEdit={showEditToggle}
           saving={!!previewTab?.saving}
           dirty={previewDirty}
           onToggleEdit={onToggleEdit}
@@ -119,6 +134,35 @@ export function FilesToolbar({
         </div>
       )}
       <div className="rp-files-toolbar__actions">
+        {dependencyControl}
+        {onGoBack ? (
+          <Tip label={tr("codeIntel.navBack")}>
+            <button
+              type="button"
+              className="chrome-btn"
+              aria-label={tr("codeIntel.navBack")}
+              data-testid="files-nav-back"
+              disabled={!canGoBack}
+              onClick={onGoBack}
+            >
+              <IconChevronLeft size={16} />
+            </button>
+          </Tip>
+        ) : null}
+        {onGoForward ? (
+          <Tip label={tr("codeIntel.navForward")}>
+            <button
+              type="button"
+              className="chrome-btn"
+              aria-label={tr("codeIntel.navForward")}
+              data-testid="files-nav-forward"
+              disabled={!canGoForward}
+              onClick={onGoForward}
+            >
+              <IconChevronRight size={16} />
+            </button>
+          </Tip>
+        ) : null}
         <Tip label={refreshLabel}>
           <button
             type="button"

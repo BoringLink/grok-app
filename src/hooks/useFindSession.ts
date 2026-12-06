@@ -6,7 +6,7 @@
  * positions) can share the state machine without sharing match types.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { stepFindIndex } from "@/lib/chatFind";
 
 export type FindSession<Match> = {
@@ -17,7 +17,12 @@ export type FindSession<Match> = {
   active: number;
   nonce: number;
   setQuery: (query: string) => void;
-  openFind: () => void;
+  /**
+   * Open the bar. `seed` fills the query when the bar is closed (or the query
+   * is still empty), so a fresh Cmd/Ctrl+F searches the current selection
+   * without clobbering a query the user is already editing.
+   */
+  openFind: (seed?: string) => void;
   close: () => void;
   /** Move to the next/previous match, wrapping. */
   step: (direction: 1 | -1) => void;
@@ -30,6 +35,12 @@ export function useFindSession<Match>(
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(-1);
   const [nonce, setNonce] = useState(0);
+  // Mirrors `open`/`query` for the stable callback below; the keydown listeners
+  // that call `openFind` are rebuilt each render, so these are current.
+  const openRef = useRef(open);
+  openRef.current = open;
+  const queryRef = useRef(query);
+  queryRef.current = query;
 
   const matches = useMemo(
     () => (open && query ? findMatches(query) : []),
@@ -41,7 +52,8 @@ export function useFindSession<Match>(
     setQuery("");
     setActive(-1);
   }, []);
-  const openFind = useCallback(() => {
+  const openFind = useCallback((seed?: string) => {
+    if (seed && (!openRef.current || !queryRef.current)) setQuery(seed);
     setOpen(true);
     setNonce((current) => current + 1);
   }, []);

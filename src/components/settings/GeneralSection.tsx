@@ -84,6 +84,7 @@ import { MemoryBrowserPanel } from "@/components/MemoryBrowserPanel";
 import { MemoryEmbedPanel } from "@/components/MemoryEmbedPanel";
 import { CodebaseIndexingPanel } from "@/components/CodebaseIndexingPanel";
 import { CodebaseSearchPanel } from "@/components/CodebaseSearchPanel";
+import { CodeIntelSettingsCard } from "@/components/code-intel/CodeIntelSettingsCard";
 import { AgentConfigTomlPanel } from "@/components/AgentConfigTomlPanel";
 import { CliSessionsPanel } from "./CliSessionsPanel";
 import { SettingsTabStrip, UiCheck } from "./shared";
@@ -208,6 +209,8 @@ export function GeneralSection() {
     permissionTimeoutSec,
     planEnabled,
     policy,
+    projectPath,
+    projectIsSshRemote = false,
     preferredAgent,
     prefsScope = "global",
     reopenLastSession = true,
@@ -1329,6 +1332,18 @@ export function GeneralSection() {
                     showSettingsToast(t("settings.memoryEmbed.saved"), 2200)
                   }
                   onError={(msg) => showSettingsToast(msg, 3200)}
+                />
+              </div>
+              <div
+                className={
+                  "settings-code-intel-wrap" +
+                  rowHighlight("settings-anchor-codeIntel")
+                }
+              >
+                <CodeIntelSettingsCard
+                  locale={resolveLocale(locale)}
+                  projectPath={projectPath ?? workspaceCwd}
+                  remote={projectIsSshRemote}
                 />
               </div>
               <div

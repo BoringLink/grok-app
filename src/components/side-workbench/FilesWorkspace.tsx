@@ -11,6 +11,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type SetStateAction,
 } from "react";
 import * as api from "@/lib/api";
 import { createT, type Locale } from "@/i18n";
@@ -39,14 +40,32 @@ import {
   saveTreeExpanded,
   sessionChangePathsKey,
 } from "@/lib/resourceTree";
-import { isResourceDraftDirty } from "@/lib/resourceEdit";
+import { isResourceDraftDirty, showsEditModeToggle } from "@/lib/resourceEdit";
 import {
   clampCodebaseSearchLimit,
   CODEBASE_SEARCH_DEBOUNCE_MS,
 } from "@/lib/codebaseSearch";
 import { activeFileFindLine, findFileTextMatches } from "@/lib/filesFind";
+import { findSeedFromDomSelection } from "@/lib/findSeed";
 import { matchGlobalShortcut } from "@/lib/shortcuts";
 import { useFindSession } from "@/hooks/useFindSession";
+import { useCodeIntelNavigation } from "@/hooks/useCodeIntelNavigation";
+import { useCodeIntelSymbolIndexEnabled } from "@/hooks/useCodeIntelSymbolIndexEnabled";
+import { DefinitionPicker } from "@/components/code-intel/DefinitionPicker";
+import { WorkspaceSymbolsPicker } from "@/components/code-intel/WorkspaceSymbolsPicker";
+import {
+  FileDependencyTree,
+  isCodeIntelDependencyPathSupported,
+} from "./FileDependencyTree";
+import { toAbsolutePath, toProjectRelative } from "@/lib/codeIntel/paths";
+import type {
+  CodeIntelConfidence,
+  CodeIntelLocation,
+  CodeIntelSource,
+} from "@/lib/codeIntel/types";
+import type { NavLocation } from "@/lib/codeIntel/navigation";
+import type { CodeIntelRequest } from "@/lib/codeIntel/cmExtension";
+import { detectAppPlatform } from "@/lib/appPlatform";
 import {
   pathBaseName,
   type SessionFileChange,
@@ -56,6 +75,17 @@ import { sshListDirShouldSetPaneError } from "@/lib/sshListDirHonesty";
 import { FilesToolbar } from "./FilesToolbar";
 import { FilesCloseModals } from "./FilesCloseModals";
 import { FilesTreePanel } from "./FilesTreePanel";
+
+type CodeIntelPick = {
+  title: string;
+  locations: CodeIntelLocation[];
+  kinds?: string[];
+  source?: CodeIntelSource;
+  confidence?: CodeIntelConfidence;
+  groupByFile?: boolean;
+  truncated?: boolean;
+  from: NavLocation;
+};
 
 export type FilesWorkspaceProps = {
   locale: Locale | string;
@@ -75,7 +105,11 @@ export type FilesWorkspaceProps = {
   activeLine?: number | null;
   activeColumn?: number | null;
   /** Report file open from tree so parent can create/focus a SideTab. */
-  onFileOpen?: (path: string, name: string) => void;
+  onFileOpen?: (
+    path: string,
+    name: string,
+    focus?: { line?: number | null; column?: number | null },
+  ) => void;
   /** Dirty path keys for side-tab dirty markers / close honesty. */
   onDirtyPathsChange?: (paths: string[]) => void;
   /**
@@ -90,6 +124,7 @@ export type FilesWorkspaceProps = {
 
 const NOOP = () => {};
 const NOOP_ASYNC = async () => {};
+const EMPTY_TREE_EXPANSION: Record<string, boolean> = {};
 
 export function FilesWorkspace({
   locale,
@@ -110,13 +145,42 @@ export function FilesWorkspace({
 }: FilesWorkspaceProps) {
   const tr = useMemo(() => createT(locale as Locale), [locale]);
   const [root, setRoot] = useState<TreeNode[]>([]);
-  const [expanded, setExpanded] = useState<Record<string, boolean>>(() =>
-    loadTreeExpanded(projectPath || ""),
+  const projectKey = projectPath || "";
+  const [expansionState, setExpansionState] = useState(() => ({
+    project: projectKey,
+    paths: loadTreeExpanded(projectKey),
+  }));
+  const expanded =
+    expansionState.project === projectKey
+      ? expansionState.paths
+      : EMPTY_TREE_EXPANSION;
+  const setExpanded = useCallback(
+    (action: SetStateAction<Record<string, boolean>>) => {
+      setExpansionState((current) => {
+        const currentPaths =
+          current.project === projectKey
+            ? current.paths
+            : loadTreeExpanded(projectKey);
+        return {
+          project: projectKey,
+          paths:
+            typeof action === "function" ? action(currentPaths) : action,
+        };
+      });
+    },
+    [projectKey],
   );
+  /** 根目录加载完成前，不允许旧项目的树启动子目录加载。 */
+  const treeProjectRef = useRef<string | null>(projectKey || null);
+  /** 项目或根路径变化时使旧的异步目录结果失效。 */
+  const treeLoadGeneration = useRef(0);
+  /** 以项目与加载代次隔离并发目录请求。 */
+  const dirLoadsInFlight = useRef(new Set<string>());
   const [loadingTree, setLoadingTree] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  /** Host-wide file name search (project root). Empty → tree filter fallback. */
+  const [searchMode, setSearchMode] = useState<"files" | "content">("files");
+  /** Host-wide path/name search plus unresolved-specifier content search. */
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [projectHits, setProjectHits] = useState<api.FileIndexHit[]>([]);
   const [searchingProject, setSearchingProject] = useState(false);
@@ -126,6 +190,8 @@ export function FilesWorkspace({
   const [treeWidth, setTreeWidth] = useState(loadTreeWidth);
   const [resizingTree, setResizingTree] = useState(false);
   const paneRef = useRef<HTMLDivElement>(null);
+  /** Read-only preview surface; find seeding only reads selections inside it. */
+  const previewRef = useRef<HTMLDivElement>(null);
   const findReturnFocusRef = useRef<HTMLElement | null>(null);
   /** Bumped to open the mounted editor's own find bar (edit mode). */
   const [editorFindRequest, setEditorFindRequest] = useState(0);
@@ -175,11 +241,186 @@ export function FilesWorkspace({
     reloadActiveFile,
   } = fileTabs;
 
+  // Code-intel jumps must reach the side-tab registry the strip renders from;
+  // opening only the local FileTab leaves the strip and tree on the old file.
+  const openCodeIntelPath = useCallback(
+    async (
+      absolutePath: string,
+      title?: string,
+      opts?: { line?: number | null; column?: number | null },
+    ) => {
+      const relative = projectPath
+        ? toProjectRelative(projectPath, absolutePath)
+        : null;
+      if (relative && onFileOpen) {
+        onFileOpen(relative, title || pathBaseName(relative), {
+          line: opts?.line ?? null,
+          column: opts?.column ?? null,
+        });
+        // Same project-relative key the parent sync uses, so both paths
+        // resolve to one FileTab instead of an absolute/relative duplicate.
+        await openAbsoluteFile(relative, title, opts);
+        return;
+      }
+      await openAbsoluteFile(absolutePath, title, opts);
+    },
+    [onFileOpen, openAbsoluteFile, projectPath],
+  );
+
+  const codeIntelNav = useCodeIntelNavigation(openCodeIntelPath);
+  const symbolIndexEnabled = useCodeIntelSymbolIndexEnabled();
+  const [codeIntelStatus, setCodeIntelStatus] = useState<
+    "building" | "unsupported" | null
+  >(null);
+  const codeIntelStatusIdentity = `${projectPath ?? ""}\u0000${activeTab?.id ?? ""}`;
+  const codeIntelStatusIdentityRef = useRef(codeIntelStatusIdentity);
+  codeIntelStatusIdentityRef.current = codeIntelStatusIdentity;
+  useEffect(() => {
+    setCodeIntelStatus(null);
+  }, [codeIntelStatusIdentity]);
+  const codeIntelNavRef = useRef(codeIntelNav);
+  codeIntelNavRef.current = codeIntelNav;
+  const pendingCodeIntelFrom = useRef<NavLocation | null>(null);
+  const [codeIntelPick, setCodeIntelPick] = useState<CodeIntelPick | null>(null);
+  const [workspaceSymbolsQuery, setWorkspaceSymbolsQuery] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!symbolIndexEnabled) setWorkspaceSymbolsQuery(null);
+  }, [symbolIndexEnabled]);
+
+  const toNavLocation = useCallback(
+    (location: CodeIntelLocation): NavLocation => ({
+      path: projectPath
+        ? toAbsolutePath(projectPath, location.path)
+        : location.path,
+      line: location.line,
+      column: location.column,
+    }),
+    [projectPath],
+  );
+
+  const codeIntelConfig = useMemo(() => {
+    if (!projectPath || sshAlias || !activeTab?.absolutePath) return undefined;
+    const relativePath = toProjectRelative(projectPath, activeTab.absolutePath);
+    if (!relativePath) return undefined;
+    return {
+      projectPath,
+      path: relativePath,
+      enabled: true,
+      indexEnabled: symbolIndexEnabled,
+      remote: false,
+      focusLine: activeTab.focusLine,
+      focusColumn: activeTab.focusColumn,
+      onOpenLocation: (location: CodeIntelLocation) => {
+        const from = pendingCodeIntelFrom.current;
+        pendingCodeIntelFrom.current = null;
+        setCodeIntelPick(null);
+        codeIntelNav.push(toNavLocation(location), from);
+      },
+      onNavigationStart: (location: NavLocation) => {
+        pendingCodeIntelFrom.current = toNavLocation(location);
+      },
+      onDefinitionCandidates: (
+        result: { locations: CodeIntelLocation[]; source: CodeIntelSource; confidence: CodeIntelConfidence },
+        from: NavLocation,
+      ) => {
+        setCodeIntelPick({
+          title: tr("codeIntel.pickerTitle"),
+          locations: result.locations,
+          source: result.source,
+          confidence: result.confidence,
+          from: toNavLocation(from),
+        });
+      },
+      onReferenceCandidates: (
+        locations: CodeIntelLocation[],
+        from: NavLocation,
+        truncated: boolean,
+      ) => {
+        setCodeIntelPick({
+          title: tr("codeIntel.referencesTitle"),
+          locations,
+          groupByFile: true,
+          truncated,
+          from: toNavLocation(from),
+        });
+      },
+      onOutlineCandidates: (
+        locations: CodeIntelLocation[],
+        kinds: string[],
+        from: NavLocation,
+      ) => {
+        setCodeIntelPick({
+          title: tr("codeIntel.outlineTitle"),
+          locations,
+          kinds,
+          from: toNavLocation(from),
+        });
+      },
+      onWorkspaceSymbolsRequest: (request: CodeIntelRequest) => {
+        setWorkspaceSymbolsQuery(request.text);
+      },
+      onStatus: (status: "building" | "unsupported" | null) => {
+        if (codeIntelStatusIdentityRef.current === codeIntelStatusIdentity) {
+          setCodeIntelStatus(status);
+        }
+      },
+    };
+  }, [
+    activeTab?.absolutePath,
+    activeTab?.focusColumn,
+    activeTab?.focusLine,
+    codeIntelStatusIdentity,
+    codeIntelNav.push,
+    projectPath,
+    sshAlias,
+    symbolIndexEnabled,
+    toNavLocation,
+    tr,
+  ]);
+
+  const selectCodeIntelPick = useCallback(
+    (location: CodeIntelLocation) => {
+      const pick = codeIntelPick;
+      setCodeIntelPick(null);
+      if (!pick) return;
+      codeIntelNavRef.current.push(toNavLocation(location), pick.from);
+    },
+    [codeIntelPick, toNavLocation],
+  );
+
+  // Alt+←/→ everywhere, Cmd+[ / ] on macOS. Skip Alt+arrows inside inputs so
+  // caret movement keeps working.
+  useEffect(() => {
+    const isMac = detectAppPlatform() === "mac";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      const target = event.target as HTMLElement | null;
+      const inEditable =
+        !!target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+      const altBack =
+        event.altKey && !event.metaKey && !event.ctrlKey && event.key === "ArrowLeft";
+      const altForward =
+        event.altKey && !event.metaKey && !event.ctrlKey && event.key === "ArrowRight";
+      const macBack = isMac && event.metaKey && !event.shiftKey && event.key === "[";
+      const macForward = isMac && event.metaKey && !event.shiftKey && event.key === "]";
+      const back = macBack || (altBack && !inEditable);
+      const forward = macForward || (altForward && !inEditable);
+      if (!back && !forward) return;
+      event.preventDefault();
+      if (back) codeIntelNavRef.current.back();
+      else codeIntelNavRef.current.forward();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const splitLayout = resolveFilesWorkbenchSplitLayout({ treeVisible });
   // Pathless「文件」chip is a tree-only workspace, not a preview target.
-  const previewTab = activePath?.trim() ? activeTab : null;
-
-  const previewText = previewTab?.draftText ?? previewTab?.preview?.text ?? "";
+  const previewTab = activePath?.trim() ? activeTab : null;  const previewText = previewTab?.draftText ?? previewTab?.preview?.text ?? "";
   const findFileMatches = useCallback(
     (query: string) => findFileTextMatches(previewText, query),
     [previewText],
@@ -208,6 +449,11 @@ export function FilesWorkspace({
     resetFind();
     restoreFindFocus();
   }, [resetFind, restoreFindFocus]);
+  const seedFind = useCallback(() => {
+    const root = previewRef.current;
+    if (!root) return "";
+    return findSeedFromDomSelection(window.getSelection(), root);
+  }, []);
 
   const cancelDiscardClose = useCallback(() => {
     const sidePath = pendingSideClosePath.current;
@@ -302,11 +548,11 @@ export function FilesWorkspace({
       const active = document.activeElement;
       findReturnFocusRef.current =
         insidePane && active instanceof HTMLElement ? active : null;
-      openFind();
+      openFind(seedFind());
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [openFind, paneActive, resetFind, restoreFindFocus]);
+  }, [openFind, paneActive, resetFind, restoreFindFocus, seedFind]);
 
   useEffect(() => {
     onDirtyPathsChange?.(dirtyPaths);
@@ -327,23 +573,28 @@ export function FilesWorkspace({
   }, [closePathRequest, closeByPath, onClosePathResult]);
 
   const loadDir = useCallback(
-    async (relative: string): Promise<TreeNode[]> => {
+    async (
+      relative: string,
+      opts?: {
+        /** Restoring persisted expansion: a missing dir just drops out. */
+        quiet?: boolean;
+      },
+    ): Promise<TreeNode[]> => {
       if (!projectPath || !api.isTauri()) return [];
       try {
         if (sshAlias) {
           const dir = sshRemoteDirToList(projectPath, relative);
           if (!dir) {
+            if (opts?.quiet) throw new Error("Remote directory path is invalid");
             setError(tr("resources.openFailed"));
             return [];
           }
           const listing = await api.sshListDir(sshAlias, dir);
           if (!listing.ok) {
-            if (
-              sshListDirShouldSetPaneError({
-                relative,
-                result: listing,
-              })
-            ) {
+            if (opts?.quiet) {
+              throw new Error(listing.error || "Remote directory listing failed");
+            }
+            if (sshListDirShouldSetPaneError({ relative, result: listing })) {
               setError(listing.error || tr("resources.openFailed"));
             }
             return [];
@@ -376,36 +627,113 @@ export function FilesWorkspace({
           loaded: !e.isDir,
         }));
       } catch (e) {
-        setError(String(e));
+        if (!opts?.quiet) setError(String(e));
         throw e;
       }
     },
     [projectPath, sshAlias, tr],
   );
 
-  const refresh = useCallback(async () => {
-    if (!projectPath) {
-      setRoot([]);
-      return;
-    }
-    setLoadingTree(true);
-    try {
-      setRoot(await loadDir(""));
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setLoadingTree(false);
-    }
-  }, [loadDir, projectPath]);
-
   useEffect(() => {
-    void refresh();
-    setExpanded(loadTreeExpanded(projectPath || ""));
+    const project = projectPath || "";
+    const generation = ++treeLoadGeneration.current;
+    treeProjectRef.current = null;
+    setExpanded(loadTreeExpanded(project));
     setQuery("");
+    setSearchMode("files");
     setDebouncedQuery("");
     setProjectHits([]);
     resetFind();
-  }, [projectPath]); // eslint-disable-line react-hooks/exhaustive-deps -- refresh on path only
+    setWorkspaceSymbolsQuery(null);
+    setRoot([]);
+    setLoadingTree(false);
+    if (!projectPath) return;
+
+    setLoadingTree(true);
+    void (async () => {
+      try {
+        const top = await loadDir("");
+        if (generation !== treeLoadGeneration.current) return;
+        treeProjectRef.current = project;
+        setRoot(top);
+      } catch (e) {
+        if (generation === treeLoadGeneration.current) setError(String(e));
+      } finally {
+        if (generation === treeLoadGeneration.current) setLoadingTree(false);
+      }
+    })();
+  }, [projectPath]); // eslint-disable-line react-hooks/exhaustive-deps -- reload on path only
+
+  /**
+   * An expanded dir must actually hold its children. Restoring the persisted
+   * map, switching projects, expanding to the active file, and refresh passes
+   * that drop child listings all only flip expand keys; this pass lists the
+   * open dirs top-down and drops keys that can no longer be listed, so a chevron
+   * never reports an expansion that is not in the tree.
+   */
+  useEffect(() => {
+    if (
+      !projectPath ||
+      !api.isTauri() ||
+      treeProjectRef.current !== projectPath
+    ) {
+      return;
+    }
+    const generation = treeLoadGeneration.current;
+    const project = projectPath;
+    const requestKey = (relativePath: string) =>
+      JSON.stringify([project, generation, relativePath]);
+    const targets: Array<{ path: string; key: string }> = [];
+    const collectOpen = (nodes: readonly TreeNode[]) => {
+      nodes.forEach((node) => {
+        if (!node.isDir || !expanded[node.relativePath]) return;
+        const key = requestKey(node.relativePath);
+        if (!node.loaded && !dirLoadsInFlight.current.has(key)) {
+          dirLoadsInFlight.current.add(key);
+          targets.push({ path: node.relativePath, key });
+        }
+        if (node.children?.length) collectOpen(node.children);
+      });
+    };
+    collectOpen(root);
+    if (!targets.length) return;
+    void Promise.all(
+      targets.map(async ({ path, key }) => {
+        try {
+          return { path, children: await loadDir(path, { quiet: true }) };
+        } catch {
+          return { path, children: null };
+        } finally {
+          dirLoadsInFlight.current.delete(key);
+        }
+      }),
+    ).then((listings) => {
+      if (
+        generation !== treeLoadGeneration.current ||
+        treeProjectRef.current !== project
+      ) {
+        return;
+      }
+      setRoot((current) =>
+        listings.reduce(
+          (tree, listing) =>
+            listing.children
+              ? replaceResourceTreeChildren(tree, listing.path, listing.children)
+              : tree,
+          current,
+        ),
+      );
+      const lost = listings
+        .filter((listing) => !listing.children)
+        .map((listing) => listing.path);
+      if (!lost.length) return;
+      setExpanded((current) => {
+        const next = { ...current };
+        lost.forEach((path) => delete next[path]);
+        return next;
+      });
+    });
+  }, [expanded, loadDir, projectPath, root, setExpanded]);
 
   // Host search covers the whole project; SSH / browser hosts keep the
   // loaded-tree filter (no remote rg endpoint yet).
@@ -435,13 +763,32 @@ export function FilesWorkspace({
     let cancelled = false;
     setSearchingProject(true);
     setSearchFailed(false);
-    void api
-      .projectFileIndexSearch({
-        projectPath: projectPath || "",
-        query: debouncedQuery,
-        limit: clampCodebaseSearchLimit(100),
-      })
-      .then((res) => {
+    void (async () => {
+      try {
+        const res =
+          searchMode === "content"
+            ? await api.projectCodebaseSearch({
+                projectPath: projectPath || "",
+                query: debouncedQuery,
+                mode: "content",
+                limit: clampCodebaseSearchLimit(100),
+              }).then((result) => ({
+                hits: (result.hits || []).map((hit) => ({
+                  path: hit.path,
+                  name: hit.name,
+                  relativePath: hit.relativePath,
+                  size: hit.size,
+                  mtimeMs: hit.mtimeMs,
+                })),
+                truncated: result.truncated,
+                indexTruncated: false,
+                softFail: result.softFail,
+              }))
+            : await api.projectFileIndexSearch({
+                projectPath: projectPath || "",
+                query: debouncedQuery,
+                limit: clampCodebaseSearchLimit(100),
+              });
         if (cancelled) return;
         setProjectHits(res.hits || []);
         setSearchTruncated(!!res.truncated);
@@ -449,28 +796,28 @@ export function FilesWorkspace({
         // Untrusted / missing roots surface as softFail — do not report them
         // as an empty result.
         setSearchFailed(!!res.softFail);
-      })
-      .catch((e) => {
+      } catch (e) {
         if (cancelled) return;
         console.error("[files] project file search failed", e);
         setProjectHits([]);
         setSearchTruncated(false);
         setSearchIndexTruncated(false);
         setSearchFailed(true);
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setSearchingProject(false);
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };
-  }, [debouncedQuery, hostSearchEnabled, projectPath]);
+  }, [debouncedQuery, hostSearchEnabled, projectPath, searchMode]);
 
-  // Persist expand map when it changes (per project).
+  // The project tag travels with the map, so the previous tree cannot be saved
+  // under a newly selected project during the switch render.
   useEffect(() => {
-    if (!projectPath) return;
-    saveTreeExpanded(projectPath, expanded);
-  }, [expanded, projectPath]);
+    if (!projectPath || expansionState.project !== projectKey) return;
+    saveTreeExpanded(projectPath, expansionState.paths);
+  }, [expansionState, projectKey, projectPath]);
 
   const { sessionChangeRevisionKey, completedChangeRevisionKey } = useMemo(() => {
     const revisions = sessionChanges.map((change) => {
@@ -584,11 +931,13 @@ export function FilesWorkspace({
         ? sshChatRelative(root, norm) ||
           (norm.startsWith(`${root}/`) ? norm.slice(root.length + 1) : norm)
         : norm;
-      {
+      // Re-listing the root here would drop every loaded subdirectory while
+      // the expand map stays open; only seed the root when it is still empty.
+      if (!rootRef.current.length) {
         try {
           const top = await loadDir("");
           if (cancelled) return;
-          setRoot(top);
+          setRoot((r) => (r.length ? r : top));
         } catch {
           if (cancelled) return;
         }
@@ -620,24 +969,12 @@ export function FilesWorkspace({
 
       const dirKeys = expandKeysForResourcePath(rel, { includeSelfIfDir: isDir });
       if (dirKeys.length) {
+        // The loader effect lists any open dir whose children are missing.
         setExpanded((e) => {
           const next = { ...e };
           for (const k of dirKeys) next[k] = true;
           return next;
         });
-        let loadedRel = "";
-        for (const key of dirKeys) {
-          if (cancelled) return;
-          try {
-            const kids = await loadDir(key);
-            if (cancelled) return;
-            setRoot((r) => replaceResourceTreeChildren(r, key, kids));
-            loadedRel = key;
-          } catch {
-            if (cancelled) return;
-          }
-        }
-        void loadedRel;
       }
 
       if (cancelled || isDir) return;
@@ -652,10 +989,11 @@ export function FilesWorkspace({
   }, [activePath, activeLine, activeColumn, paneActive, projectPath, sshAlias]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleDir = useCallback(
-    async (node: TreeNode) => {
+    (node: TreeNode) => {
       const key = node.relativePath;
-      const isOpen = !!expanded[key];
-      if (isOpen) {
+      // Only collapse a dir whose children are actually listed; an open-but-
+      // unloaded row keeps its expansion and the loader effect fills it in.
+      if (expanded[key] && node.loaded) {
         setExpanded((e) => {
           const n = { ...e };
           delete n[key];
@@ -664,16 +1002,8 @@ export function FilesWorkspace({
         return;
       }
       setExpanded((e) => ({ ...e, [key]: true }));
-      if (!node.loaded) {
-        try {
-          const kids = await loadDir(node.relativePath);
-          setRoot((r) => replaceResourceTreeChildren(r, key, kids));
-        } catch (e) {
-          setError(String(e));
-        }
-      }
     },
-    [expanded, loadDir],
+    [expanded, setExpanded],
   );
 
   const filteredRoot = useMemo(
@@ -702,6 +1032,48 @@ export function FilesWorkspace({
   );
   const selectedTreeKey =
     activeTab?.relativePath || activeTab?.absolutePath || null;
+
+  const dependencyPath = useMemo(() => {
+    if (
+      !symbolIndexEnabled ||
+      sshAlias ||
+      !previewTab ||
+      previewTab.tabKind !== "file" ||
+      previewTab.loading ||
+      !previewTab.absolutePath ||
+      !api.isTauri()
+    ) {
+      return null;
+    }
+    const relativePath = toProjectRelative(projectPath, previewTab.absolutePath);
+    return relativePath && isCodeIntelDependencyPathSupported(relativePath)
+      ? relativePath
+      : null;
+  }, [previewTab, projectPath, sshAlias, symbolIndexEnabled]);
+
+  const openDependencyLocation = useCallback(
+    (location: CodeIntelLocation) => {
+      if (!activeTab?.absolutePath) return;
+      codeIntelNavRef.current.push(toNavLocation(location), {
+        path: activeTab.absolutePath,
+        line: activeTab.focusLine ?? activeLine ?? 1,
+        column: activeTab.focusColumn ?? activeColumn ?? 1,
+      });
+    },
+    [activeColumn, activeLine, activeTab?.absolutePath, activeTab?.focusColumn, activeTab?.focusLine, toNavLocation],
+  );
+
+  const searchInProject = useCallback(
+    (specifier: string) => {
+      const search = specifier.trim();
+      if (!search) return;
+      setSearchMode("content");
+      setQuery(search);
+      setDebouncedQuery(search);
+      onTreeVisibleChange(true);
+    },
+    [onTreeVisibleChange],
+  );
 
   // Tree resize — persist final width via functional update (no stale width).
   useEffect(() => {
@@ -755,6 +1127,9 @@ export function FilesWorkspace({
     previewTab.tabKind !== "url" &&
     !!activeTabEditable &&
     previewTab.draftText != null;
+  // Source files open editable and have no preview to toggle back to.
+  const showEditToggle =
+    showEditorChrome && showsEditModeToggle(previewTab?.preview?.kind);
 
   const showProjectHits = hostSearchEnabled && !!query.trim();
   // While the debounce runs, `debouncedQuery` still holds the previous term.
@@ -786,6 +1161,7 @@ export function FilesWorkspace({
         crumbs={crumbs}
         projectName={projectName}
         showEditorChrome={showEditorChrome}
+        showEditToggle={showEditToggle}
         previewDirty={previewDirty}
         canReloadPreview={canReloadPreview}
         treeVisible={treeVisible}
@@ -799,6 +1175,22 @@ export function FilesWorkspace({
         onReload={() => void reloadActiveFile()}
         onToggleTree={() => onTreeVisibleChange(!treeVisible)}
         onOpenError={setError}
+        canGoBack={codeIntelNav.canGoBack}
+        canGoForward={codeIntelNav.canGoForward}
+        onGoBack={codeIntelNav.back}
+        onGoForward={codeIntelNav.forward}
+        dependencyControl={
+          dependencyPath ? (
+            <FileDependencyTree
+              key={`${projectPath}:${dependencyPath}`}
+              tr={tr}
+              projectPath={projectPath}
+              path={dependencyPath}
+              onOpenLocation={openDependencyLocation}
+              onSearchInProject={searchInProject}
+            />
+          ) : null
+        }
       />
 
       {error ? (
@@ -816,7 +1208,7 @@ export function FilesWorkspace({
         }
         data-split-mode={splitLayout.mode}
       >
-        <div className="rp-split__preview">
+        <div className="rp-split__preview" ref={previewRef}>
           {findOpen ? (
             <div className="rp-find-overlay">
               <ChatFindBar
@@ -831,6 +1223,15 @@ export function FilesWorkspace({
                 onNext={() => stepFind(1)}
                 onClose={closeFind}
               />
+            </div>
+          ) : null}
+          {codeIntelStatus ? (
+            <div className="rp-editor__banner" role="status" data-testid="files-code-intel-status">
+              {tr(
+                codeIntelStatus === "building"
+                  ? "codeIntel.statusBuilding"
+                  : "codeIntel.statusUnsupported",
+              )}
             </div>
           ) : null}
           {(() => {
@@ -905,6 +1306,7 @@ export function FilesWorkspace({
                 findQuery={findOpen ? findQuery : ""}
                 findActive={findOpen ? findActive : -1}
                 findRequest={editorFindRequest}
+                codeIntel={codeIntelConfig}
               />
             );
           })()}
@@ -914,7 +1316,10 @@ export function FilesWorkspace({
             tr={tr}
             width={treeWidth}
             query={query}
-            onQueryChange={setQuery}
+            onQueryChange={(value) => {
+              setSearchMode("files");
+              setQuery(value);
+            }}
             hostSearchEnabled={hostSearchEnabled}
             showProjectHits={showProjectHits}
             projectSearchPending={projectSearchPending}
@@ -934,6 +1339,36 @@ export function FilesWorkspace({
           />
         ) : null}
       </div>
+
+      <WorkspaceSymbolsPicker
+        open={workspaceSymbolsQuery !== null}
+        projectPath={projectPath || ""}
+        indexEnabled={symbolIndexEnabled}
+        initialQuery={workspaceSymbolsQuery || ""}
+        tr={tr}
+        onSelect={(location) => {
+          openDependencyLocation(location);
+          setWorkspaceSymbolsQuery(null);
+        }}
+        onClose={() => setWorkspaceSymbolsQuery(null)}
+      />
+
+      <DefinitionPicker
+        open={!!codeIntelPick}
+        title={codeIntelPick?.title}
+        locations={codeIntelPick?.locations ?? []}
+        kinds={codeIntelPick?.kinds}
+        source={codeIntelPick?.source}
+        confidence={codeIntelPick?.confidence}
+        groupByFile={codeIntelPick?.groupByFile}
+        truncated={codeIntelPick?.truncated}
+        truncatedMessage={
+          codeIntelPick?.groupByFile ? "codeIntel.referencesTruncated" : undefined
+        }
+        tr={tr}
+        onSelect={selectCodeIntelPick}
+        onClose={() => setCodeIntelPick(null)}
+      />
 
       <FilesCloseModals
         tr={tr}

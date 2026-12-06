@@ -326,6 +326,7 @@ export interface SettingsPageProps {
   onArchiveOlderThan?: (days: number) => void;
   archiveAgeSessions?: readonly ArchiveAgeSessionLike[];
   projectPath?: string | null;
+  projectIsSshRemote?: boolean;
   onOpenProjectFileInResources?: (opts: {
     path: string;
     relativePath: string;

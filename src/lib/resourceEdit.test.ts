@@ -4,6 +4,7 @@ import {
   isFsWriteConflict,
   isResourceDraftDirty,
   isResourceTextEditable,
+  showsEditModeToggle,
 } from "./resourceEdit";
 
 describe("isResourceTextEditable", () => {
@@ -43,10 +44,25 @@ describe("isFsWriteConflict / defaultResourceEditMode", () => {
     expect(isFsWriteConflict("write temp: disk full")).toBe(false);
   });
 
-  it("all editable kinds start in preview (highlight + line numbers)", () => {
+  it("opens source kinds directly in the editor", () => {
+    expect(defaultResourceEditMode("code")).toBe(true);
+    expect(defaultResourceEditMode("json")).toBe(true);
+    expect(defaultResourceEditMode("config")).toBe(true);
+    expect(defaultResourceEditMode("css")).toBe(true);
+    expect(defaultResourceEditMode("csv")).toBe(true);
+    expect(defaultResourceEditMode("text")).toBe(true);
+  });
+
+  it("keeps rendered kinds on the preview", () => {
     expect(defaultResourceEditMode("markdown")).toBe(false);
-    expect(defaultResourceEditMode("code")).toBe(false);
-    expect(defaultResourceEditMode("json")).toBe(false);
-    expect(defaultResourceEditMode("text")).toBe(false);
+    expect(defaultResourceEditMode("html")).toBe(false);
+  });
+
+  it("shows the Edit toggle only where a rendered preview exists", () => {
+    expect(showsEditModeToggle("markdown")).toBe(true);
+    expect(showsEditModeToggle("HTML")).toBe(true);
+    expect(showsEditModeToggle("code")).toBe(false);
+    expect(showsEditModeToggle("json")).toBe(false);
+    expect(showsEditModeToggle(null)).toBe(false);
   });
 });
