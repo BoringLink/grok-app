@@ -102,10 +102,35 @@
   color: inherit;
   font: inherit;
   white-space: inherit;
+  /* 撤销行内胶囊的 flex 盒模型：代码块里的 code 回到普通行内盒。 */
+  display: inline;
+  overflow: visible;
+  align-items: normal;
+  box-sizing: content-box;
+  min-height: 0;
+  max-width: none;
+  vertical-align: baseline;
+  position: static;
+  top: auto;
 }
 .composer__input code {
-  /* 对齐聊天侧 .chat-md__inline-code 的行内代码 chip（含不对称的上下留白）。 */
-  padding: 0.08em 0.5em 0.22em;
+  /* 与聊天侧 `.chat-md__inline-code` 同一套 flex 盒模型：inline-flex、
+     同一支等宽字体、同一字号（0.9em）、同一 min-height 与留白。
+     高度只由 `min-height` 决定，所以输入框与聊天侧的行内代码严格同高。 */
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 1.6em;
+  padding: 0 0.5em;
+  line-height: 1.3;
+  /* 与聊天侧同一条锚点规则：按盒中心对齐，再补回 0.1em 的视差。 */
+  vertical-align: middle;
+  position: relative;
+  top: -0.1em;
+  max-width: 100%;
+  /* 与路径 chip 一致：内部不换行，始终单行；超长代码在胶囊内裁剪。 */
+  white-space: nowrap;
+  overflow: hidden;
   border-radius: 6px;
   background: var(--md-inline-code-bg, rgba(255, 255, 255, 0.14));
   border: 1px solid var(--border-subtle);
@@ -137,6 +162,10 @@
  */
 .composer__input .file-path-card--editor {
   padding-right: 7px;
+  /* 长路径不能把一行撑爆：胶囊宽度封顶，内部的 `__name` 再压缩后显示省略号，
+     两处卡片的外观差异只剩交互。 */
+  max-width: 100%;
+  overflow: hidden;
 }
 .composer__input .file-path-card--editor:hover {
   background: color-mix(in srgb, var(--chat-link, var(--accent)) 20%, transparent);
@@ -146,6 +175,7 @@
 }
 .composer__input .file-path-card--editor .file-path-card__main {
   max-width: 100%;
+  min-width: 0;
   color: inherit;
   cursor: text;
   user-select: none;
@@ -163,13 +193,9 @@
   opacity: 0.88;
 }
 .composer__input .file-path-card--editor .file-path-card__name {
-  /* inline-block：`max-width` / `overflow` / `text-overflow` 对纯 inline 盒无效，
-     而聊天的 baseline 修复把 `__main` 改回了 inline 流。 */
-  display: inline-block;
-  /* overflow 非 visible 时，inline-block 的基线变成**底边**，标签整体被抬高约
-     4px（标签基线与正文基线错开）。向下偏移半个行高与字面下缘的差值，把标签
-     基线放回正文基线；数值随 14px / 1.3 行高得出。 */
-  vertical-align: -0.3em;
+  /* `__name` 是胶囊内层 flex 里的块级项，截断不需要再改基线：
+     胶囊本身（inline-flex）负责与正文基线对齐，标签在胶囊内居中。 */
+  display: block;
   overflow: hidden;
   /* 长路径不能把一行撑爆：chip 内截断，完整值在 title 里。 */
   max-width: 24ch;

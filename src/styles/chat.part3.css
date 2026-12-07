@@ -539,28 +539,49 @@
  * 与底色同色相，靠蓝底把它的识别度和对比度一起抬起来。
  */
 .file-path-card {
-  /* inline-block（不是 inline-flex）：内联 flex 盒的基线取自第一个 flex 项，
-     而这一项是图标，胶囊因此整体下沉约 1.5px，文字看起来「贴底」而不是居中。 */
-  display: inline-block;
-  max-width: 100%;
+  /* 与行内代码 chip **同一套 flex 盒模型**：inline-flex + 等宽字体 + 相同字号
+     + 相同的 `min-height` / 留白。两个胶囊的高度由 `min-height`（本元素字号的
+     倍数）决定，与字体 ascent/descent 无关，所以在聊天、输入框、任意正文字号
+     下都严格同高；图标与标签由 `align-items` 居中，图标不再需要基线微调。 */
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 1.6em;
   margin: 0 2px;
-  padding: 0 6px 0 5px;
+  padding: 0 0.5em;
+  max-width: 100%;
+  /* 胶囊只占一行：内容不换行，超长时在胶囊内部截断（完整路径见 title）。 */
+  overflow: hidden;
   position: relative;
   border: 1px solid color-mix(in srgb, var(--chat-link, var(--accent)) 30%, transparent);
   border-radius: 6px;
   background: color-mix(in srgb, var(--chat-link, var(--accent)) 12%, transparent);
   box-shadow: none;
-  overflow: visible;
   color: var(--chat-link, var(--accent));
-  /* 与反引号行内代码同高：继承 1.65 行高会让胶囊比周围代码高约 5px。 */
+  /* 与行内代码 chip 同一支等宽字体：`.lobe-chat` 内取 `--chat-mono`，输入框取
+     `--font-mono`（两者当前是同一组字体栈）。 */
+  font-family: var(--chat-mono, var(--font-mono, ui-monospace, monospace));
+  font-size: 0.9em;
+  /* 胶囊是原子行内盒，内部不换行：图标、标签与行内代码一样始终单行。 */
+  white-space: nowrap;
+  /* 胶囊内部固定 1.3 行高，不继承正文 1.65，否则行盒会把 `min-height` 撑大。 */
   line-height: 1.3;
-  /* 与同行文字共用同一条基线，文字才是竖向居中的那一个，不是被 baseline 拖下去的。 */
-  vertical-align: baseline;
+  /* 与行内代码 chip 用同一个锚点：原子行内盒按盒中心对齐（`middle`），
+     不依赖各自内容的内部基线；`top` 补回正文字形中线与 x-height 中点的
+     0.1em 视差。两者等高，所以位置也严格相同。 */
+  vertical-align: middle;
+  top: -0.1em;
 }
 
 .file-path-card__main {
-  /* 按钮回到行内流：flex 化的按钮会把图标当作基线来源，文字再次偏离基线。 */
-  display: inline;
+  /* 胶囊内部是一行 flex：图标与标签由 `align-items` 居中，间距走 `gap`，
+     不再用图标上的 vertical-align / margin 去凑位置。
+     `min-width: 0` 让长路径在输入框里能被压缩后省略。 */
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28em;
+  min-width: 0;
+  max-width: 100%;
   padding: 0;
   text-align: left;
   background: transparent;
@@ -592,12 +613,11 @@
   justify-content: center;
   width: auto;
   height: auto;
-  margin-right: 0.28em;
   border-radius: 0;
   background: none;
   color: inherit;
-  vertical-align: -0.15em;
-  flex-shrink: 0;
+  /* flex 项自带居中，图标不参与基线计算，也不再需要 vertical-align。 */
+  flex: none;
 }
 
 .file-path-card--url .file-path-card__icon,
@@ -607,24 +627,23 @@
 }
 
 .file-path-card__meta {
-  display: inline;
+  /* flex 项：允许被压缩（`min-width: 0`），输入框里的省略号才有作用空间。 */
+  display: block;
+  flex: 0 1 auto;
   min-width: 0;
 }
 
 .file-path-card__name {
-  display: inline;
+  /* 块级项才能应用省略号；完整路径（`basenameOnly` 关闭时）也在这里截断。 */
+  display: block;
+  min-width: 0;
   font-size: inherit;
   font-weight: 500;
   color: inherit;
-  overflow: visible;
-  text-overflow: unset;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   line-height: inherit;
-}
-
-.file-path-card--original .file-path-card__name {
-  white-space: normal;
-  word-break: break-all;
 }
 
 /* Details dialog for file / URL cards */

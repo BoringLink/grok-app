@@ -543,7 +543,7 @@ export function FilePathCard({
   if (!isUrl && !resolvedAbs) {
     return (
       <code className="chat-md__inline-code" title={path}>
-        {path}
+        <span className="chat-md__inline-code-body">{path}</span>
       </code>
     );
   }
@@ -606,8 +606,7 @@ export function FilePathCard({
           className={
             "file-path-card" +
             (isUrl ? " file-path-card--url" : "") +
-            (kind === "dir" ? " file-path-card--dir" : "") +
-            (!basenameOnly ? " file-path-card--original" : "")
+            (kind === "dir" ? " file-path-card--dir" : "")
           }
           onContextMenu={(e) => {
             e.preventDefault();
