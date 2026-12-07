@@ -163,21 +163,88 @@ fn title_prompt(snippet: &str, locale: Locale) -> String {
     }
 }
 
-/// GROK_HOME for the headless title CLI, aligned with the session data mode
-/// the user picked in settings. Without this the child falls back to shared
-/// `~/.grok`, whose default model may live on an `env_key`-style provider the
-/// GUI process cannot resolve (no shell env) — the request then goes out
-/// unauthenticated (401) even though the chat itself runs fine on agent-home.
-fn title_cli_grok_home(settings: &store::AppSettings) -> std::path::PathBuf {
-    crate::paths::resolve_agent_grok_home(&settings.session_data_mode)
+/// Provider home for the headless title CLI, following the route this chat
+/// actually uses. Custom relays live only in the App-owned agent home, where
+/// their inline `api_key` is stored, even while settings stay `shared`. Shared
+/// official chats keep `~/.grok`. Read from the wrong home, the child names the
+/// chat with a provider this process has no credentials for and gets a 401.
+fn title_cli_grok_home(settings: &store::AppSettings, custom_route: bool) -> std::path::PathBuf {
+    crate::paths::resolve_inference_grok_home(&settings.session_data_mode, custom_route)
+}
+
+/// `GROK_HOME` to export for one title request, plus the sealed directory to
+/// remove afterwards.
+///
+/// A custom route must not present OIDC: Grok Build reads `auth.json` from
+/// `GROK_HOME` even when the model targets a relay, and the agent-home may
+/// hold the official mirror. A seal failure is an error rather than a fallback
+/// to that directory, which would send the relay request with official auth.
+fn title_cli_home_from(
+    canonical_home: &std::path::Path,
+    custom_route: bool,
+) -> Result<(std::path::PathBuf, Option<std::path::PathBuf>), String> {
+    if !custom_route {
+        return Ok((canonical_home.to_path_buf(), None));
+    }
+    let sealed = crate::agent_proc_home::create(canonical_home, true)?;
+    Ok((sealed.clone(), Some(sealed)))
+}
+
+/// [`title_cli_home_from`] for the home the chat's route selects.
+fn title_cli_home(
+    settings: &store::AppSettings,
+    custom_route: bool,
+) -> Result<(std::path::PathBuf, Option<std::path::PathBuf>), String> {
+    let canonical_home = title_cli_grok_home(settings, custom_route);
+    title_cli_home_from(&canonical_home, custom_route)
+}
+
+/// Whether this chat's stored provider routes to a custom relay.
+/// A missing / empty provider is official.
+fn title_route_is_custom(provider_id: Option<&str>) -> bool {
+    provider_id
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .is_some_and(|id| !crate::providers::is_session_provider_official(id))
 }
 
 /// Call Grok CLI headless with low effort.
-fn llm_title_via_cli(message: &str) -> Option<String> {
+fn llm_title_via_cli(session_id: &str, message: &str) -> Option<String> {
     // Same settings path as other CLI call sites (doctor, session spawn, etc.).
     let settings = store::load_settings();
     let probe = cli_probe::probe_cli(settings.manual_cli_path.as_deref());
     let path = probe.path?;
+    let session = store::load_sessions_index()
+        .into_iter()
+        .find(|s| s.id == session_id);
+    let provider_id = crate::providers::session_route_provider_id(
+        session.as_ref().and_then(|s| s.provider_id.as_deref()),
+    );
+    let custom_route = title_route_is_custom(Some(&provider_id));
+    // Name the chat with its own model, exactly like a spawn does. Otherwise a
+    // `[models].default` left in the home decides the request and can point at
+    // a provider this process has no credentials for.
+    let spawn_model = crate::providers::spawn_model_for_provider(
+        &provider_id,
+        session
+            .as_ref()
+            .and_then(|s| s.model_id.as_deref())
+            .unwrap_or(""),
+    );
+    let (grok_home, sealed_home) = match title_cli_home(&settings, custom_route) {
+        Ok(home) => home,
+        Err(error) => {
+            // Without a sealed home the relay would receive the official auth
+            // mirror from agent-home. Keep the placeholder title instead.
+            tracing::warn!(
+                provider = %provider_id,
+                error = %error,
+                "session title skipped: could not seal a custom home"
+            );
+            return None;
+        }
+    };
+
     let snippet: String = message.chars().take(400).collect();
     let prompt = title_prompt(&snippet, tray_i18n::app_locale());
 
@@ -185,9 +252,11 @@ fn llm_title_via_cli(message: &str) -> Option<String> {
     // `--max-turns 1` exits with "Max turns reached" and never prints a title.
     // Use 2, disable tools/subagents so the reply is plain text only.
     let mut cmd = Command::new(&path);
-    cmd.arg("-p")
-        .arg(&prompt)
-        .arg("--effort")
+    cmd.arg("-p").arg(&prompt);
+    if !spawn_model.trim().is_empty() {
+        cmd.arg("--model").arg(&spawn_model);
+    }
+    cmd.arg("--effort")
         .arg("low")
         .arg("--max-turns")
         .arg("2")
@@ -202,10 +271,17 @@ fn llm_title_via_cli(message: &str) -> Option<String> {
     if let Some(path_env) = crate::process_util::enriched_path_env() {
         cmd.env("PATH", path_env);
     }
-    cmd.env("GROK_HOME", title_cli_grok_home(&settings));
+    cmd.env("GROK_HOME", grok_home);
     crate::proxy::apply_to_std_command(&mut cmd);
 
-    let output = std::thread::spawn(move || cmd.output()).join().ok()?.ok()?;
+    let ran = std::thread::spawn(move || cmd.output())
+        .join()
+        .ok()
+        .and_then(|result| result.ok());
+    if let Some(dir) = sealed_home.as_deref() {
+        crate::agent_proc_home::discard(dir);
+    }
+    let output = ran?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -252,8 +328,9 @@ pub fn refine_title_in_background(
     crate::process_util::spawn_named_catch("session-title-refine", move || {
         let (tx, rx) = std::sync::mpsc::channel();
         let msg = first_message.clone();
+        let title_id = id.clone();
         crate::process_util::spawn_named_catch("session-title-cli", move || {
-            let _ = tx.send(llm_title_via_cli(&msg));
+            let _ = tx.send(llm_title_via_cli(&title_id, &msg));
         });
         // Headless title often needs ~2 model turns (~10–25s); 20s was racing the CLI.
         let refined = rx.recv_timeout(Duration::from_secs(45)).ok().flatten();
@@ -286,37 +363,89 @@ pub fn refine_title_in_background(
 mod tests {
     use super::*;
 
-    /// 标题任务的 GROK_HOME 必须跟随设置中的会话数据模式：independent 指向
-    /// App agent-home（inline `api_key`），shared 指向 `~/.grok`。回落到默认
-    /// 共享 home 会让 GUI 进程用到 `env_key` 型 provider 且拿不到环境变量（401）。
+    /// 标题任务的 GROK_HOME 跟随会话路由：自定义供应商只存在于 App agent-home
+    /// （内联 `api_key`），共享 `~/.grok` 可能配置 `env_key` 型供应商而 GUI
+    /// 进程拿不到 shell 环境变量。官方路由继续用会话数据模式对应的 home。
     #[test]
-    fn title_home_follows_session_data_mode() {
+    fn title_home_follows_the_chat_route() {
         let _home = crate::test_support::TestAppHome::new("session-title");
-        let shared_settings = store::AppSettings {
+        let shared = store::AppSettings {
             session_data_mode: "shared".into(),
             ..store::AppSettings::default()
         };
         assert_eq!(
-            title_cli_grok_home(&shared_settings),
+            title_cli_grok_home(&shared, false),
             crate::process_util::user_home().join(".grok")
         );
-        let independent_settings = store::AppSettings {
+        assert_eq!(
+            title_cli_grok_home(&shared, true),
+            crate::paths::agent_home_dir()
+        );
+        let independent = store::AppSettings {
             session_data_mode: "independent".into(),
-            ..Default::default()
+            ..store::AppSettings::default()
         };
         assert_eq!(
-            title_cli_grok_home(&independent_settings),
+            title_cli_grok_home(&independent, false),
+            crate::paths::agent_home_dir()
+        );
+        assert_eq!(
+            title_cli_grok_home(&independent, true),
             crate::paths::agent_home_dir()
         );
         // 未知值按 independent 处理（与 resolve_agent_grok_home 的语义一致）。
-        let invalid_settings = store::AppSettings {
+        let invalid = store::AppSettings {
             session_data_mode: "bogus".into(),
-            ..Default::default()
+            ..store::AppSettings::default()
         };
         assert_eq!(
-            title_cli_grok_home(&invalid_settings),
+            title_cli_grok_home(&invalid, false),
             crate::paths::agent_home_dir()
         );
+    }
+
+    /// 官方路由直接读 canonical home；自定义路由必须在 agent-proc 下密封一个
+    /// 不含 `auth.json` 的私有 home，并在请求结束后可清理。
+    #[test]
+    fn title_home_seals_custom_routes_without_auth() {
+        let home = crate::test_support::TestAppHome::new("session-title-seal");
+        let canonical = home.path().join("agent-home");
+        std::fs::create_dir_all(&canonical).unwrap();
+        std::fs::write(canonical.join("auth.json"), b"official-token").unwrap();
+
+        let (official_home, official_sealed) = title_cli_home_from(&canonical, false).unwrap();
+        assert_eq!(official_home, canonical);
+        assert!(official_sealed.is_none());
+
+        let (sealed_home, sealed) = title_cli_home_from(&canonical, true).unwrap();
+        assert_eq!(sealed_home, sealed.clone().unwrap());
+        assert!(sealed_home.starts_with(crate::agent_proc_home::agent_proc_root()));
+        // 中继请求不能携带官方 OIDC。
+        assert!(!sealed_home.join("auth.json").exists());
+        crate::agent_proc_home::discard(&sealed_home);
+        assert!(!sealed_home.exists());
+    }
+
+    /// 密封失败必须放弃起名，不能回退到可能含官方凭据的 agent-home。
+    #[test]
+    fn title_home_errors_instead_of_falling_back_when_sealing_fails() {
+        let home = crate::test_support::TestAppHome::new("session-title-seal-fail");
+        let not_a_dir = home.path().join("not-a-home");
+        std::fs::write(&not_a_dir, b"file").unwrap();
+
+        let error = title_cli_home_from(&not_a_dir, true).expect_err("sealing must fail");
+        assert!(!error.is_empty());
+    }
+
+    /// 会话的 provider_id 是路由权威；缺失或空值按官方处理。
+    #[test]
+    fn title_route_is_custom_only_for_relays() {
+        assert!(!title_route_is_custom(None));
+        assert!(!title_route_is_custom(Some("")));
+        assert!(!title_route_is_custom(Some("  ")));
+        assert!(!title_route_is_custom(Some("official")));
+        assert!(!title_route_is_custom(Some("Official")));
+        assert!(title_route_is_custom(Some("relay")));
     }
 
     #[test]
