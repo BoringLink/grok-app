@@ -726,7 +726,14 @@ export const MarkdownChat = memo(function MarkdownChat({
           const raw = textFromChildren(c).replace(/\n$/, "").trim();
           const card = renderPathOrUrl(raw);
           if (card) return card;
-          return <code className="chat-md__inline-code">{paint(c)}</code>;
+          // 胶囊是 inline-flex（见 lobe-chat.part1b.css）：流式输出会包出多个
+          // `[data-reveal]` 行内 span，若它们直接成为 flex 项，Flex 布局会丢掉
+          // 项之间的空白（代码里的空格消失）。包一层 span 让内部恢复普通行内流。
+          return (
+            <code className="chat-md__inline-code" title={raw}>
+              <span className="chat-md__inline-code-body">{paint(c)}</span>
+            </code>
+          );
         }
         const language = match?.[1] || "text";
         if (renderMermaid && isMermaidLanguage(language)) {

@@ -39,6 +39,7 @@ See `docs/llm-wiki/release.md`.
 - Content sanitization uses a security-patched DOMPurify release.
 - The space that renders inline code no longer appears in the message.
 - Session titles follow the chat's provider and model, ending 401 naming errors.
+- Inline code and file chips share one height, font, and center line.
 
 **中文 · 修复**
 - 应用重启后会重新加载已展开目录的内容。
@@ -46,6 +47,7 @@ See `docs/llm-wiki/release.md`.
 - 内容清理更新至修复安全问题的 DOMPurify 版本。
 - 渲染行内代码时按下的空格不再写进消息。
 - 共享模式下会话标题跟随会话的供应商与模型，不再出现 401 命名错误。
+- 行内代码与文件胶囊现在高度、字体与对齐完全一致。
 
 ## [0.3.2] - 2026-12-03
 

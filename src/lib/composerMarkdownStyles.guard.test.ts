@@ -213,22 +213,41 @@ describe("composer markdown alignment", () => {
     );
   });
 
-  it("路径 chip 的文字落在行基线上（不是被 baseline 拖到胶囊底部）", () => {
-    // Arrange / Act —— `vertical-align: middle` 曾把胶囊整体下移约 1.5px：
-    // 内联 flex 盒的基线取自第一个 flex 项（图标），不是标签文字。
+  it("路径 chip 与行内代码共用 flex 盒模型（同高度锚点 / 字体 / 字号）", () => {
+    // Arrange / Act —— 两个胶囊都是原子行内盒，内部基线分别来自文字和按钮，
+    // 用 `baseline` 对齐会差 3px；统一成 inline-flex + 同一 `min-height` 后，
+    // 高度由 min-height 决定（与字体度量无关），再按盒中心（middle）统一对齐。
     const chip = ruleBody(chatPart3, /\.file-path-card\s*\{([\s\S]*?)\}/) ?? "";
     const chipMain =
       ruleBody(chatPart3, /\.file-path-card__main\s*\{([\s\S]*?)\}/) ?? "";
+    const icon =
+      ruleBody(chatPart3, /\.file-path-card__icon\s*\{([\s\S]*?)\}/) ?? "";
 
-    // Assert —— 胶囊按行内块排版，内部按钮回到行内流，基线才来自文字本身
-    expect(chip).toMatch(/display:\s*inline-block/);
-    expect(chip).not.toMatch(/display:\s*inline-flex/);
-    expect(chip).toMatch(/vertical-align:\s*baseline/);
-    expect(chipMain).toMatch(/display:\s*inline(;|\s)/);
-    // 图标仍在文字中线：靠 vertical-align 微调，而不是 flex 居中
-    expect(ruleBody(chatPart3, /\.file-path-card__icon\s*\{([\s\S]*?)\}/) ?? "").toMatch(
-      /vertical-align:\s*-0\.15em/,
-    );
+    // Assert —— 同一套 flex 盒模型：高度、锚点、字体、字号、留白都由同一组数值决定
+    expect(chip).toMatch(/display:\s*inline-flex/);
+    expect(chip).toMatch(/align-items:\s*center/);
+    expect(chip).toMatch(/box-sizing:\s*border-box/);
+    expect(chip).toMatch(/min-height:\s*1\.6em/);
+    expect(chip).toMatch(/padding:\s*0 0\.5em/);
+    expect(chip).toMatch(/font-family:\s*var\(--chat-mono/);
+    expect(chip).toMatch(/font-size:\s*0\.9em/);
+    expect(chip).toMatch(/white-space:\s*nowrap/);
+    expect(chip).toMatch(/vertical-align:\s*middle/);
+    expect(chip).toMatch(/top:\s*-0\.1em/);
+    // 内部一行 flex：图标与标签的间距走 gap，不再靠图标 margin / vertical-align
+    expect(chipMain).toMatch(/display:\s*inline-flex/);
+    expect(chipMain).toMatch(/align-items:\s*center/);
+    expect(chipMain).toMatch(/gap:\s*0\.28em/);
+    expect(chipMain).toMatch(/min-width:\s*0/);
+    expect(icon).toMatch(/flex:\s*none/);
+    expect(icon).not.toMatch(/vertical-align:/);
+    // 胶囊内部不换行：内容超长时由 `__name` 截断，胶囊始终单行
+    expect(chip).toMatch(/overflow:\s*hidden/);
+    const name =
+      ruleBody(chatPart3, /^\.file-path-card__name\s*\{([\s\S]*?)\}/m) ?? "";
+    expect(name).toMatch(/display:\s*block/);
+    expect(name).toMatch(/text-overflow:\s*ellipsis/);
+    expect(name).toMatch(/white-space:\s*nowrap/);
   });
 
   it("技能 chip 的标签落在正文基线上（不是被图标基线拖偏）", () => {
@@ -265,37 +284,60 @@ describe("composer markdown alignment", () => {
   });
 
   it("输入框里的长路径仍在 chip 内截断（不撑爆一行）", () => {
-    // Arrange / Act —— 聊天侧把 `__main` 改回 inline 后，`__name` 成为纯 inline 盒；
-    // 纯 inline 盒不支持 max-width / overflow / text-overflow，必须显式 inline-block。
+    // Arrange / Act —— 胶囊本身是 inline-flex，负责与正文对齐；`__name` 是内层
+    // flex 里的块级项，只需要 `min-width: 0` + overflow/ellipsis 做截断，
+    // 不再需要 inline-block 的基线补偿。
+    const editorCard =
+      ruleBody(
+        composerPart6,
+        /\.composer__input \.file-path-card--editor\s*\{([\s\S]*?)\}/,
+      ) ?? "";
     const editorName =
       ruleBody(
         composerPart6,
         /\.composer__input \.file-path-card--editor \.file-path-card__name\s*\{([\s\S]*?)\}/,
       ) ?? "";
 
-    // Assert —— overflow 非 visible 会把 inline-block 的基线改成底边；不补
-    // vertical-align 的话，路径标签会比同行正文高约 4px。
-    expect(editorName).toMatch(/display:\s*inline-block/);
-    expect(editorName).toMatch(/vertical-align:\s*-0\.3em/);
+    // Assert —— 胶囊宽度封顶，标签在压缩后显示省略号
+    expect(editorCard).toMatch(/max-width:\s*100%/);
+    expect(editorCard).toMatch(/overflow:\s*hidden/);
+    expect(editorName).toMatch(/display:\s*block/);
+    expect(editorName).not.toMatch(/vertical-align:/);
     expect(editorName).toMatch(/max-width:\s*24ch/);
     expect(editorName).toMatch(/overflow:\s*hidden/);
     expect(editorName).toMatch(/text-overflow:\s*ellipsis/);
     expect(editorName).toMatch(/white-space:\s*nowrap/);
   });
 
-  it("行内代码 chip 两处留白一致，且为左右墨迹对称的不对称 padding", () => {
-    // Arrange / Act —— 行内盒背景按字体 ascent/descent 撑开，下方留给下缘墨迹的
-    // 空间比上方少；0.04em 从 top 挪到 bottom 才能让文字在胶囊里看起来居中。
+  it("行内代码 chip 两处与路径 chip 共用同一组高度 / 留白", () => {
+    // Arrange / Act —— 聊天、输入框、路径 chip 三处都是 inline-flex，高度由同一个
+    // `min-height` 决定，所以任意正文字号下两个胶囊都严格同高（见 chat.part3.css
+    // 的 `.file-path-card`）。
     const chatCode =
       ruleBody(lobeChat, /\.chat-md__inline-code,\s*\n\.chat-md :not\(pre\) > code\s*\{([\s\S]*?)\}/) ??
       "";
     const composerCode =
       ruleBody(composerPart6, /\.composer__input code\s*\{([\s\S]*?)\}/) ?? "";
+    const chatChip = ruleBody(chatPart3, /\.file-path-card\s*\{([\s\S]*?)\}/) ?? "";
 
-    // Assert
-    const pads = /padding:\s*([^;]+);/;
-    expect(chatCode.match(pads)?.[1]?.trim()).toBe("0.08em 0.5em 0.22em");
-    expect(composerCode.match(pads)?.[1]?.trim()).toBe("0.08em 0.5em 0.22em");
+    // Assert —— 三处同一套盒模型数值，且都不在内部换行
+    for (const rule of [chatCode, composerCode, chatChip]) {
+      expect(rule).toMatch(/display:\s*inline-flex/);
+      expect(rule).toMatch(/box-sizing:\s*border-box/);
+      expect(rule).toMatch(/min-height:\s*1\.6em/);
+      expect(rule).toMatch(/padding:\s*0 0\.5em/);
+      expect(rule).toMatch(/line-height:\s*1\.3/);
+      expect(rule).toMatch(/vertical-align:\s*middle/);
+      expect(rule).toMatch(/top:\s*-0\.1em/);
+      expect(rule).toMatch(/font-size:\s*0\.9em/);
+      expect(rule).toMatch(/white-space:\s*nowrap/);
+    }
+    // 聊天侧超长代码由内部 body 省略号截断；输入框由胶囊自身裁剪
+    const chatBody =
+      ruleBody(lobeChat, /\.chat-md__inline-code-body\s*\{([\s\S]*?)\}/) ?? "";
+    expect(chatBody).toMatch(/text-overflow:\s*ellipsis/);
+    expect(chatBody).toMatch(/white-space:\s*nowrap/);
+    expect(composerCode).toMatch(/overflow:\s*hidden/);
   });
 
   it("keeps the composer divider visible on purpose", () => {
