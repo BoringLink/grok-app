@@ -3,9 +3,9 @@
  *
  * 行内代码：闭合反引号 + 空格才渲染，且右边界不「续写」。
  *
- * 内置规则在敲下闭合反引号时就应用 code mark；这里要求再补一个空格。渲染后
- * 光标可能停在片段末尾（离开编辑器再点回来），`inclusive: false` 保证后续输入
- * 回到正文；光标真正落在片段内部时仍然继续写代码。
+ * 内置规则在敲下闭合反引号时就应用 code mark；这里要求再补一个空格。触发的空格
+ * 只作为手势，不写入文档。渲染后光标可能停在片段末尾（离开编辑器再点回来），
+ * `inclusive: false` 保证后续输入回到正文；光标真正落在片段内部时仍然继续写代码。
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { Editor } from "@tiptap/react";
@@ -69,6 +69,17 @@ describe("行内代码闭合", () => {
     typeText(editor.view, " ");
 
     expect(codeTexts(editor)).toEqual(["code"]);
+    expect(editor.state.doc.textContent).toBe("code");
+    expect(markdownOf(editor)).toBe("`code`");
+  });
+
+  it("触发的空格不写入文档，需要分隔时再敲一次空格", () => {
+    editor = makeEditor();
+    typeText(editor.view, "`code` ");
+
+    typeText(editor.view, " ");
+
+    expect(codeTexts(editor)).toEqual(["code"]);
     expect(editor.state.doc.textContent).toBe("code ");
     expect(markdownOf(editor)).toBe("`code` ");
   });
@@ -88,8 +99,8 @@ describe("行内代码闭合", () => {
     typeText(editor.view, "foo `code` ");
 
     expect(codeTexts(editor)).toEqual(["code"]);
-    expect(editor.state.doc.textContent).toBe("foo code ");
-    expect(markdownOf(editor)).toBe("foo `code` ");
+    expect(editor.state.doc.textContent).toBe("foo code");
+    expect(markdownOf(editor)).toBe("foo `code`");
   });
 
   it("双反引号不按行内代码渲染（避免把围栏 / 转义误吞）", () => {
@@ -103,15 +114,15 @@ describe("行内代码闭合", () => {
   it("渲染后把光标移回片段末尾，后续输入仍是正文", () => {
     editor = makeEditor();
     typeText(editor.view, "`code` ");
-    // 渲染结果："code "，code mark 覆盖 [1, 5)，空格在 5..6。
+    // 渲染结果："code"，code mark 覆盖 [1, 5)。
     editor.commands.setTextSelection(1);
     editor.commands.setTextSelection(5);
 
     typeText(editor.view, "x");
 
     expect(codeTexts(editor)).toEqual(["code"]);
-    expect(editor.state.doc.textContent).toBe("codex ");
-    expect(markdownOf(editor)).toBe("`code`x ");
+    expect(editor.state.doc.textContent).toBe("codex");
+    expect(markdownOf(editor)).toBe("`code`x");
   });
 
   it("光标落在代码片段内部时继续写代码", () => {
@@ -123,6 +134,6 @@ describe("行内代码闭合", () => {
     typeText(editor.view, "X");
 
     expect(codeTexts(editor)).toEqual(["coXde"]);
-    expect(markdownOf(editor)).toBe("`coXde` ");
+    expect(markdownOf(editor)).toBe("`coXde`");
   });
 });

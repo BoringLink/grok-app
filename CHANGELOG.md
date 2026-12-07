@@ -37,11 +37,13 @@ See `docs/llm-wiki/release.md`.
 - Expanded folders reload their contents after an app restart.
 - Holding Command over code no longer stalls the app.
 - Content sanitization uses a security-patched DOMPurify release.
+- The space that renders inline code no longer appears in the message.
 
 **中文 · 修复**
 - 应用重启后会重新加载已展开目录的内容。
 - 按住 Command 悬停代码时应用不再卡顿。
 - 内容清理更新至修复安全问题的 DOMPurify 版本。
+- 渲染行内代码时按下的空格不再写进消息。
 
 ## [0.3.2] - 2026-12-03
 

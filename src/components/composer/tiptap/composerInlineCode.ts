@@ -3,7 +3,8 @@
  *
  * 内置 `Code` 扩展在敲下闭合反引号的那一下就把 `` `code` `` 变成 code mark；
  * 这里改成等用户再补一个空格：输入规则匹配「`code` + 空格」，把字面量换成带
- * mark 的 `code`，再把这个空格原样放回 mark 之后（空格不属于代码）。
+ * mark 的 `code`。触发的空格只作为手势，不写入文档——否则行内代码末尾会多出
+ * 一个用户没有刻意输入的空格。需要分隔时再敲一次空格即可。
  *
  * 本次同时把右边界设为 `inclusive: false`：渲染后光标停在片段末尾（离开再点
  * 回来）时，后续输入仍回到正文，不会继续吞进行内代码。
@@ -22,7 +23,6 @@ export const ComposerInlineCode = Code.extend({
     return [
       new InputRule({
         find: (text) => {
-          if (!text.endsWith(" ")) return null;
           const match = CLOSING_SPACE_RE.exec(text);
           if (!match) return null;
           // 前面紧跟反引号时是围栏/多个反引号，不按行内代码处理。
@@ -38,12 +38,9 @@ export const ComposerInlineCode = Code.extend({
           const code = match[1];
           const tr = state.tr;
           const mark = state.schema.marks.code.create();
+          // 匹配区间包含触发的空格；整段换成代码文本即把它一并抹掉。
           tr.replaceWith(range.from, range.to, state.schema.text(code, [mark]));
-          // 触发的空格还没进文档，规则命中后要补回去并落在 mark 之外。
-          tr.insertText(" ", range.from + code.length);
-          tr.setSelection(
-            TextSelection.create(tr.doc, range.from + code.length + 1),
-          );
+          tr.setSelection(TextSelection.create(tr.doc, range.from + code.length));
         },
       }),
     ];
