@@ -13,6 +13,8 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-07
+
 > **Highlight:** Files adds project symbol search, code navigation, and dependency browsing.
 >
 > **中文 · 亮点：** 文件面板新增项目符号搜索、代码跳转与依赖浏览。
@@ -36,10 +38,11 @@ See `docs/llm-wiki/release.md`.
 ### Fixed
 - Expanded folders reload their contents after an app restart.
 - Holding Command over code no longer stalls the app.
-- Content sanitization uses a security-patched DOMPurify release.
+- Content sanitization ships with a security-patched release.
 - The space that renders inline code no longer appears in the message.
 - Session titles follow the chat's provider and model, ending 401 naming errors.
 - Inline code and file chips share one height, font, and center line.
+- Dependency jumps work in projects opened through a symlinked folder.
 
 **中文 · 修复**
 - 应用重启后会重新加载已展开目录的内容。
@@ -48,6 +51,7 @@ See `docs/llm-wiki/release.md`.
 - 渲染行内代码时按下的空格不再写进消息。
 - 共享模式下会话标题跟随会话的供应商与模型，不再出现 401 命名错误。
 - 行内代码与文件胶囊现在高度、字体与对齐完全一致。
+- 通过符号链接打开的目录中，依赖跳转可以正常使用。
 
 ## [0.3.2] - 2026-12-03
 
