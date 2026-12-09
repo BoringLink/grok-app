@@ -1,5 +1,5 @@
 // ── X Evidence Rail (search → local evidence store → quote pack) ────────────
-// Design: docs/features/x-search.md — every X search result becomes a local
+// X Evidence Rail: every X search result becomes a local
 // evidence row with a stable id; later turns list / re-read / quote without
 // re-searching. Write path (publishing to X) intentionally absent.
 
@@ -54,4 +54,3 @@ pub async fn x_quote_pack(
     .await
     .map_err(|e| format!("x_quote_pack: {e}"))?
 }
-

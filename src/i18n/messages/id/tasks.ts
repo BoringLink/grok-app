@@ -141,7 +141,7 @@ export const idTasks = {
   "dashboard.toolLabel": "Alat",
   "dashboard.open": "Dasbor agen",
   "dashboard.evidence.title": "X Evidence",
-  "dashboard.evidence.hint": "X Evidence Rail — baris bukti lokal yang disimpan oleh x_evidence_search (docs/features/x-search.md)",
+  "dashboard.evidence.hint": "X Evidence Rail — baris bukti lokal yang disimpan oleh x_evidence_search",
   "dashboard.evidence.todayNew": "{n} baru hari ini",
   "dashboard.evidence.weekPacks": "{n} paket kutipan minggu ini",
   "dashboard.evidence.total": "{n} total",

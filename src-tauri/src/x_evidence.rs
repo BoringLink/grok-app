@@ -2,7 +2,7 @@
 //! a local *evidence row* (sqlite), so later agent turns can list / re-read /
 //! quote it without re-searching or hallucinating URLs.
 //!
-//! Design: `docs/features/x-search.md`. MVP surface:
+//! MVP surface:
 //! - [`x_search`] — the only entry that pulls new posts; each result is upserted
 //!   as evidence with a stable `evidence_id`. No canonical `x.com/...status/...`
 //!   URL → stored but flagged `verified = false`.

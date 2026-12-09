@@ -141,7 +141,7 @@ export const trTasks = {
   "dashboard.toolLabel": "Araç",
   "dashboard.open": "Ajan panosu",
   "dashboard.evidence.title": "X Kanıtları",
-  "dashboard.evidence.hint": "X Kanıt Şeridi — x_evidence_search ile kaydedilen yerel kanıt satırları (docs/features/x-search.md)",
+  "dashboard.evidence.hint": "X Kanıt Şeridi — x_evidence_search ile kaydedilen yerel kanıt satırları",
   "dashboard.evidence.todayNew": "Bugün {n} yeni",
   "dashboard.evidence.weekPacks": "Bu hafta {n} alıntı paketi",
   "dashboard.evidence.total": "Toplam {n}",

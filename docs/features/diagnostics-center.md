@@ -18,7 +18,7 @@ Actions reuse Host APIs: `exportSupportBundle`, open Doctor. Export from Reliabi
 
 ## Windows day-use checklist
 
-Acceptance source: [`docs/验收/windows-dayuse-acceptance.md`](../验收/windows-dayuse-acceptance.md).
+Acceptance source: in-app Doctor checklist backed by `src/lib/windowsDayuseChecklist.ts`.
 
 UI: **Doctor** card “Windows day-use” (always visible with platform badge; non-Windows shows N/A honesty). Pure helpers: `src/lib/windowsDayuseChecklist.ts`.
 

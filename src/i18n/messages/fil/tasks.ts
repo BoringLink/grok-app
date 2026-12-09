@@ -141,7 +141,7 @@ export const filTasks = {
   "dashboard.toolLabel": "Tool",
   "dashboard.open": "Dashboard ng agent",
   "dashboard.evidence.title": "X Evidence",
-  "dashboard.evidence.hint": "X Evidence Rail — mga lokal na row ng ebidensya na sine-save ng x_evidence_search (docs/features/x-search.md)",
+  "dashboard.evidence.hint": "X Evidence Rail — mga lokal na row ng ebidensya na sine-save ng x_evidence_search",
   "dashboard.evidence.todayNew": "{n} bago ngayon",
   "dashboard.evidence.weekPacks": "{n} quote pack sa linggong ito",
   "dashboard.evidence.total": "{n} sa kabuuan",

@@ -141,7 +141,7 @@ export const esTasks = {
   "dashboard.toolLabel": "Herramienta",
   "dashboard.open": "Panel de agentes",
   "dashboard.evidence.title": "Evidencia de X",
-  "dashboard.evidence.hint": "Carril de evidencia de X — filas locales guardadas por x_evidence_search (docs/features/x-search.md)",
+  "dashboard.evidence.hint": "Carril de evidencia de X — filas locales guardadas por x_evidence_search",
   "dashboard.evidence.todayNew": "{n} nuevas hoy",
   "dashboard.evidence.weekPacks": "{n} paquetes de citas esta semana",
   "dashboard.evidence.total": "{n} en total",

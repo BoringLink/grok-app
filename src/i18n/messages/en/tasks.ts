@@ -141,7 +141,7 @@ export const enTasks = {
   "dashboard.toolLabel": "Tool",
   "dashboard.open": "Agent dashboard",
   "dashboard.evidence.title": "X Evidence",
-  "dashboard.evidence.hint": "X Evidence Rail — local evidence rows saved by x_evidence_search (docs/features/x-search.md)",
+  "dashboard.evidence.hint": "X Evidence Rail — local evidence rows saved by x_evidence_search",
   "dashboard.evidence.todayNew": "{n} new today",
   "dashboard.evidence.weekPacks": "{n} quote packs this week",
   "dashboard.evidence.total": "{n} total",

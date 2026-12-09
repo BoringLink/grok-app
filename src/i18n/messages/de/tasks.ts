@@ -141,7 +141,7 @@ export const deTasks = {
   "dashboard.toolLabel": "Werkzeug",
   "dashboard.open": "Agenten-Dashboard",
   "dashboard.evidence.title": "X Evidence",
-  "dashboard.evidence.hint": "X Evidence Rail — lokale Evidence-Zeilen von x_evidence_search (docs/features/x-search.md)",
+  "dashboard.evidence.hint": "X Evidence Rail — lokale Evidence-Zeilen von x_evidence_search",
   "dashboard.evidence.todayNew": "{n} neu heute",
   "dashboard.evidence.weekPacks": "{n} Quote-Packs diese Woche",
   "dashboard.evidence.total": "{n} gesamt",
