@@ -13,6 +13,20 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+### Added
+- Markdown files show their YAML frontmatter as a styled header.
+
+**中文 · 新增**
+- Markdown 文件的 YAML frontmatter 会渲染成带样式的头部。
+
+### Fixed
+- Editing a Markdown file now edits its source text.
+- Markdown previews fill the whole content area.
+
+**中文 · 修复**
+- 编辑 Markdown 文件时进入的是源码。
+- Markdown 预览铺满整个内容区。
+
 ## [0.3.3] - 2026-12-07
 
 > **Highlight:** Files adds project symbol search, code navigation, and dependency browsing.

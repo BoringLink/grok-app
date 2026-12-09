@@ -32,6 +32,25 @@ describe("MarkdownPreview", () => {
     expect(document.querySelector(".md-body")?.textContent).toBe("Hi");
   });
 
+  it("stacks long values and marks identifier-like values", () => {
+    const long = `description: ${"x".repeat(120)}\n`;
+    render(
+      <MarkdownPreview>
+        {`---\nname: demo\n${long}---\n# Hi\n`}
+      </MarkdownPreview>,
+    );
+    const rows = document.querySelectorAll("[data-frontmatter-key]");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.className).not.toContain("is-stacked");
+    expect(rows[0]?.querySelector(".md-frontmatter__scalar")?.className).toContain(
+      "is-token",
+    );
+    expect(rows[1]?.className).toContain("is-stacked");
+    expect(rows[1]?.querySelector(".md-frontmatter__scalar")?.className).not.toContain(
+      "is-token",
+    );
+  });
+
   it("keeps a leading thematic break as markdown", () => {
     render(<MarkdownPreview>{"---\n\nIntro\n\n---\n\nMore"}</MarkdownPreview>);
     expect(document.querySelector("[data-testid='md-frontmatter']")).toBeNull();
