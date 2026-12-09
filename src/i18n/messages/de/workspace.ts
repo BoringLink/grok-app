@@ -53,6 +53,7 @@ export const deWorkspace = {
   "resources.previewMode": "Vorschau",
   "resources.editorAria": "{name} bearbeiten",
   "resources.editorToolbar": "Datei-Editor",
+  "resources.frontmatter": "Frontmatter",
   "resources.mdFmt.bold": "Fett",
   "resources.mdFmt.italic": "Kursiv",
   "resources.mdFmt.strike": "Durchgestrichen",

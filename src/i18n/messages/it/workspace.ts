@@ -53,6 +53,7 @@ export const itWorkspace = {
   "resources.previewMode": "Anteprima",
   "resources.editorAria": "Modifica {name}",
   "resources.editorToolbar": "Editor file",
+  "resources.frontmatter": "Frontmatter",
   "resources.mdFmt.bold": "Grassetto",
   "resources.mdFmt.italic": "Corsivo",
   "resources.mdFmt.strike": "Barrato",

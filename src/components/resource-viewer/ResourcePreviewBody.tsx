@@ -46,12 +46,7 @@ import {
 import type { DiffLayout, DiffViewState, FileTab, SideMode } from "./types";
 import { formatSize, guessOfficeKind } from "./helpers";
 
-const MarkdownTiptapEditor = lazy(async () => {
-  const m = await import("@/components/MarkdownTiptapEditor");
-  return { default: m.MarkdownTiptapEditor };
-});
-const FileMediaPlayer = lazy(async () => {
-  const m = await import("@/components/FileMediaPlayer");
+const FileMediaPlayer = lazy(async () => {  const m = await import("@/components/FileMediaPlayer");
   return { default: m.FileMediaPlayer };
 });
 const OfficeDocumentPreview = lazy(async () => {
@@ -686,59 +681,28 @@ export function ResourcePreviewBody({
           </div>
         ) : null}
         {showEditor ? (
-          isMarkdown ? (
-            <Suspense fallback={null}>
-              <MarkdownTiptapEditor
-                key={activeTab.id}
-                value={draftText}
-                onChange={updateActiveDraft}
-                onSave={() => void saveActiveFile()}
-                disabled={!!activeTab.saving}
-                labels={{
-                  bold: tr("resources.mdFmt.bold"),
-                  italic: tr("resources.mdFmt.italic"),
-                  strike: tr("resources.mdFmt.strike"),
-                  code: tr("resources.mdFmt.code"),
-                  h1: tr("resources.mdFmt.h1"),
-                  h2: tr("resources.mdFmt.h2"),
-                  h3: tr("resources.mdFmt.h3"),
-                  bulletList: tr("resources.mdFmt.bulletList"),
-                  orderedList: tr("resources.mdFmt.orderedList"),
-                  blockquote: tr("resources.mdFmt.blockquote"),
-                  link: tr("resources.mdFmt.link"),
-                  hr: tr("resources.mdFmt.hr"),
-                  linkPlaceholder: tr("resources.mdFmt.linkPlaceholder"),
-                  linkApply: tr("resources.mdFmt.linkApply"),
-                  placeholder: tr("resources.mdFmt.placeholder"),
-                  editorAria: tr("resources.editorAria", {
-                    name: preview.name,
-                  }),
-                }}
-                findLabels={findBarLabelsFromT(tr)}
-                findRequest={findRequest}
-              />
-            </Suspense>
-          ) : (
-            <Suspense fallback={null}>
-              <CodeFileEditor
-                key={activeTab.id}
-                value={draftText}
-                fileName={preview.name}
-                language={preview.kind === "json" ? "json" : undefined}
-                onChange={updateActiveDraft}
-                onSave={() => void saveActiveFile()}
-                disabled={!!activeTab.saving}
-                ariaLabel={tr("resources.editorAria", { name: preview.name })}
-                findLabels={findBarLabelsFromT(tr)}
-                findRequest={findRequest}
-                codeIntel={
-                  codeIntel
-                    ? { ...codeIntel, truncated: preview.truncated, dirty }
-                    : undefined
-                }
-              />
-            </Suspense>
-          )
+          // Markdown 编辑模式进入源码：与其它文本文件共用 CodeMirror 编辑器，
+          // 富文本 Tiptap 只用于 Project Rules 等写作面板。
+          <Suspense fallback={null}>
+            <CodeFileEditor
+              key={activeTab.id}
+              value={draftText}
+              fileName={preview.name}
+              language={isMarkdown || preview.kind === "json" ? preview.kind : undefined}
+              onChange={updateActiveDraft}
+              onSave={() => void saveActiveFile()}
+              disabled={!!activeTab.saving}
+              ariaLabel={tr("resources.editorAria", { name: preview.name })}
+              findLabels={findBarLabelsFromT(tr)}
+              findRequest={findRequest}
+              codeIntel={
+                // Markdown 没有语言服务，索引/LSP 对它没有可返回的结果。
+                codeIntel && !isMarkdown
+                  ? { ...codeIntel, truncated: preview.truncated, dirty }
+                  : undefined
+              }
+            />
+          </Suspense>
         ) : isMarkdown ? (
           // Rendered markdown stays mounted during find so closing the bar
           // keeps the reading position.

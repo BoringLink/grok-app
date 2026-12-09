@@ -53,6 +53,7 @@ export const zhTWWorkspace = {
   "resources.previewMode": "預覽",
   "resources.editorAria": "編輯 {name}",
   "resources.editorToolbar": "檔案編輯工具列",
+  "resources.frontmatter": "前置中繼資料",
   "resources.mdFmt.bold": "粗體",
   "resources.mdFmt.italic": "斜體",
   "resources.mdFmt.strike": "刪除線",

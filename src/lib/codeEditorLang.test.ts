@@ -40,4 +40,10 @@ describe("codeEditorLangKind", () => {
     expect(codeEditorLanguageExtension("app.less")).not.toEqual([]);
     expect(codeEditorLanguageExtension("unknown.zzz")).toEqual([]);
   });
+
+  it("highlights markdown source", () => {
+    expect(codeEditorLangKind("notes.md")).toBe("markdown");
+    expect(codeEditorLangKind("notes.txt", "markdown")).toBe("markdown");
+    expect(codeEditorLanguageExtension("notes.md")).not.toEqual([]);
+  });
 });

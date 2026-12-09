@@ -53,6 +53,7 @@ export const jaWorkspace = {
   "resources.previewMode": "プレビュー",
   "resources.editorAria": "{name} を編集",
   "resources.editorToolbar": "ファイルエディタ",
+  "resources.frontmatter": "フロントマター",
   "resources.mdFmt.bold": "太字",
   "resources.mdFmt.italic": "斜体",
   "resources.mdFmt.strike": "取り消し線",

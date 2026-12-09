@@ -5,6 +5,7 @@
 
 import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
+import { markdown } from "@codemirror/lang-markdown";
 import { python } from "@codemirror/lang-python";
 import { html } from "@codemirror/lang-html";
 import { css } from "@codemirror/lang-css";
@@ -80,7 +81,7 @@ export function codeEditorLangId(
 export function codeEditorLangKind(
   fileName?: string | null,
   language?: string | null,
-): "javascript" | "json" | "python" | "html" | "css" | "xml" | "stream" | "plain" {
+): "javascript" | "json" | "python" | "html" | "css" | "xml" | "markdown" | "stream" | "plain" {
   const id = codeEditorLangId(fileName, language);
   switch (id) {
     case "javascript":
@@ -88,6 +89,8 @@ export function codeEditorLangKind(
       return "javascript";
     case "json":
       return "json";
+    case "markdown":
+      return "markdown";
     case "python":
       return "python";
     case "html":
@@ -117,6 +120,8 @@ export function codeEditorLanguageExtension(
       return javascript({ typescript: true, jsx: true });
     case "json":
       return json();
+    case "markdown":
+      return markdown();
     case "python":
       return python();
     case "html":

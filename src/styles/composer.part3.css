@@ -629,9 +629,12 @@ html[data-theme="light"] .rp-code-editor .cm-editor {
   min-height: 0;
 }
 
+/* 预览正文铺满内容区：文件预览是阅读整个文档的 pane，不做阅读宽度限制。 */
 .rp-editor__preview-body {
   padding: 16px 18px 28px;
-  max-width: 52rem;
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
 }
 
 .rp-editor__status {
@@ -724,6 +727,121 @@ html[data-theme="light"] .rp-code-editor .cm-editor {
 
 .rp-preview__md .md-body {
   max-width: none;
+}
+
+/* YAML frontmatter（Pattern header）面板：文档元数据头，不是正文表格。
+   结构 = 标签行 + 键值行；长值堆叠成整行，避免挤在窄值列里。 */
+.md-frontmatter {
+  margin: 0 0 20px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text-primary) 3%, transparent);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  overflow: hidden;
+}
+
+.md-frontmatter__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--text-primary) 3%, transparent);
+}
+
+.md-frontmatter__mark {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  color: var(--text-tertiary);
+}
+
+.md-frontmatter__label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.md-frontmatter__list {
+  margin: 0;
+  padding: 4px 14px;
+  display: grid;
+}
+
+.md-frontmatter__row {
+  display: grid;
+  /* 键列定宽：每行是独立 grid，定宽才能让各行值列左边缘对齐。 */
+  grid-template-columns: 132px minmax(0, 1fr);
+  gap: 4px 16px;
+  align-items: baseline;
+  padding: 7px 0;
+}
+
+.md-frontmatter__row + .md-frontmatter__row {
+  border-top: 1px solid
+    color-mix(in srgb, var(--text-primary) 6%, transparent);
+}
+
+.md-frontmatter__row.is-stacked {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.md-frontmatter__key {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.md-frontmatter__value {
+  margin: 0;
+  min-width: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.md-frontmatter__scalar.is-token {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.md-frontmatter__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.md-frontmatter__chip {
+  padding: 1px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.md-frontmatter__block {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  color: var(--text-secondary);
 }
 
 .rp-preview__code {

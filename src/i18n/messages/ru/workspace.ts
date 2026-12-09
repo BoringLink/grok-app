@@ -53,6 +53,7 @@ export const ruWorkspace = {
   "resources.previewMode": "Предпросмотр",
   "resources.editorAria": "Редактирование {name}",
   "resources.editorToolbar": "Редактор файла",
+  "resources.frontmatter": "Frontmatter",
   "resources.mdFmt.bold": "Полужирный",
   "resources.mdFmt.italic": "Курсив",
   "resources.mdFmt.strike": "Зачёркнутый",

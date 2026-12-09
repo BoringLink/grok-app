@@ -53,6 +53,7 @@ export const taWorkspace = {
   "resources.previewMode": "முன்னோட்டம்",
   "resources.editorAria": "திருத்து {name}",
   "resources.editorToolbar": "கோப்பு திருத்தி",
+  "resources.frontmatter": "முக்கிய விஷயம்",
   "resources.mdFmt.bold": "தடித்த",
   "resources.mdFmt.italic": "சாய்வு",
   "resources.mdFmt.strike": "வேலைநிறுத்தம்",

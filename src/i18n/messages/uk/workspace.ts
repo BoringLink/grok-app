@@ -53,6 +53,7 @@ export const ukWorkspace = {
   "resources.previewMode": "Перегляд",
   "resources.editorAria": "Редагувати {name}",
   "resources.editorToolbar": "Редактор файлу",
+  "resources.frontmatter": "Frontmatter",
   "resources.mdFmt.bold": "Жирний",
   "resources.mdFmt.italic": "Курсив",
   "resources.mdFmt.strike": "Закреслений",
