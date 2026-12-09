@@ -53,6 +53,7 @@ export const trWorkspace = {
   "resources.previewMode": "Önizle",
   "resources.editorAria": "{name} düzenle",
   "resources.editorToolbar": "Dosya düzenleyici",
+  "resources.frontmatter": "Ön bilgi",
   "resources.mdFmt.bold": "Kalın",
   "resources.mdFmt.italic": "İtalik",
   "resources.mdFmt.strike": "Üstü çizili",

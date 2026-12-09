@@ -53,6 +53,7 @@ export const filWorkspace = {
   "resources.previewMode": "Preview",
   "resources.editorAria": "I-edit ang {name}",
   "resources.editorToolbar": "Editor ng file",
+  "resources.frontmatter": "Frontmatter",
   "resources.mdFmt.bold": "Bold",
   "resources.mdFmt.italic": "Italic",
   "resources.mdFmt.strike": "Strikethrough",

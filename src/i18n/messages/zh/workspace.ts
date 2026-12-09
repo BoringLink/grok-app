@@ -53,6 +53,7 @@ export const zhWorkspace = {
   "resources.previewMode": "预览",
   "resources.editorAria": "编辑 {name}",
   "resources.editorToolbar": "文件编辑工具栏",
+  "resources.frontmatter": "前置元数据",
   "resources.mdFmt.bold": "粗体",
   "resources.mdFmt.italic": "斜体",
   "resources.mdFmt.strike": "删除线",

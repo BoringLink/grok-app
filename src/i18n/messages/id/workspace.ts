@@ -53,6 +53,7 @@ export const idWorkspace = {
   "resources.previewMode": "Pratinjau",
   "resources.editorAria": "Sunting {name}",
   "resources.editorToolbar": "Editor berkas",
+  "resources.frontmatter": "Frontmatter",
   "resources.mdFmt.bold": "Tebal",
   "resources.mdFmt.italic": "Miring",
   "resources.mdFmt.strike": "Coret",

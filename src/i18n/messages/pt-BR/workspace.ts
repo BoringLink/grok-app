@@ -53,6 +53,7 @@ export const ptBRWorkspace = {
   "resources.previewMode": "Pré-visualização",
   "resources.editorAria": "Editar {name}",
   "resources.editorToolbar": "Editor de arquivo",
+  "resources.frontmatter": "Frontmatter",
   "resources.mdFmt.bold": "Negrito",
   "resources.mdFmt.italic": "Itálico",
   "resources.mdFmt.strike": "Tachado",

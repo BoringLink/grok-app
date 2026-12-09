@@ -726,6 +726,72 @@ html[data-theme="light"] .rp-code-editor .cm-editor {
   max-width: none;
 }
 
+/* YAML frontmatter（Pattern header）面板：键值表 + 列表标签。 */
+.md-frontmatter {
+  margin: 0 0 18px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.md-frontmatter__list {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.md-frontmatter__row {
+  display: grid;
+  grid-template-columns: minmax(72px, max-content) 1fr;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.md-frontmatter__key {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.md-frontmatter__value {
+  margin: 0;
+  min-width: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.md-frontmatter__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.md-frontmatter__chip {
+  padding: 1px 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.md-frontmatter__block {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  color: var(--text-secondary);
+}
+
 .rp-preview__code {
   margin: 0;
   font-family: var(--font-mono);

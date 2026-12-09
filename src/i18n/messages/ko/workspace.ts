@@ -53,6 +53,7 @@ export const koWorkspace = {
   "resources.previewMode": "미리보기",
   "resources.editorAria": "{name} 편집",
   "resources.editorToolbar": "파일 편집기",
+  "resources.frontmatter": "프론트매터",
   "resources.mdFmt.bold": "굵게",
   "resources.mdFmt.italic": "기울임",
   "resources.mdFmt.strike": "취소선",

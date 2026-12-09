@@ -10,6 +10,8 @@ import {
   useState,
 } from "react";
 import { MarkdownBody } from "@/components/MarkdownBody";
+import { MarkdownFrontmatterPanel } from "@/components/MarkdownFrontmatterPanel";
+import { splitMarkdownFrontmatter } from "@/lib/markdownFrontmatter";
 import type { Locale } from "@/i18n";
 import {
   MARKDOWN_PREVIEW_VIRTUALIZE_THRESHOLD,
@@ -60,7 +62,12 @@ export function MarkdownPreview({
   /** 1-based source line; windowed previews scroll its section into view. */
   focusLine?: number | null;
 }) {
-  const text = children || "";
+  // YAML frontmatter 渲染为独立面板；正文与行号映射都基于去掉它的源码。
+  const { frontmatter, body, consumedLines } = useMemo(
+    () => splitMarkdownFrontmatter(children || ""),
+    [children],
+  );
+  const text = body;
   const lineCount = useMemo(() => countMarkdownLines(text), [text]);
   const windowed = shouldWindowMarkdownPreview(lineCount);
   const sections = useMemo(
@@ -72,7 +79,13 @@ export function MarkdownPreview({
     [sections, windowed],
   );
 
+  // 源码行号 → 正文行号；落在 frontmatter 内的行钳到正文首行。
+  const bodyFocusLine =
+    focusLine == null ? null : Math.max(1, focusLine - consumedLines);
+
   const rootRef = useRef<HTMLDivElement | null>(null);
+  // 虚拟滚动的坐标系以正文容器为基准：frontmatter 面板在它之上，不计入偏移。
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const scrollParentRef = useRef<HTMLElement | null>(null);
   const [win, setWin] = useState<MarkdownSectionWindow>(() =>
     initialMarkdownSectionWindow(sections.length, windowed),
@@ -87,7 +100,7 @@ export function MarkdownPreview({
       });
       return;
     }
-    const root = rootRef.current;
+    const root = bodyRef.current;
     if (!root) return;
     const scrollParent = scrollParentRef.current ?? findScrollParent(root);
     scrollParentRef.current = scrollParent;
@@ -125,6 +138,7 @@ export function MarkdownPreview({
     scrollParent?.addEventListener("scroll", onScroll, { passive: true });
     const ro = new ResizeObserver(() => recompute());
     ro.observe(root);
+    if (bodyRef.current) ro.observe(bodyRef.current);
     if (scrollParent) ro.observe(scrollParent);
     recompute();
     return () => {
@@ -136,10 +150,10 @@ export function MarkdownPreview({
   // Find navigation: park the section that owns the active source line in the
   // middle of the viewport so its rendered hits mount and stay visible.
   useLayoutEffect(() => {
-    if (!windowed || !layout || !focusLine) return;
-    const index = markdownSectionIndexForLine(sections, focusLine);
+    if (!windowed || !layout || !bodyFocusLine) return;
+    const index = markdownSectionIndexForLine(sections, bodyFocusLine);
     if (index < 0) return;
-    const root = rootRef.current;
+    const root = bodyRef.current;
     if (!root) return;
     const parent = scrollParentRef.current ?? findScrollParent(root);
     if (!parent) return;
@@ -155,10 +169,19 @@ export function MarkdownPreview({
       Math.max(0, (parent.clientHeight - height) / 2);
     parent.scrollTop = Math.max(0, target);
     recompute();
-  }, [focusLine, windowed, layout, sections, recompute]);
+  }, [bodyFocusLine, windowed, layout, sections, recompute]);
+
+  const frontmatterPanel = frontmatter ? (
+    <MarkdownFrontmatterPanel frontmatter={frontmatter} locale={locale} />
+  ) : null;
 
   if (!windowed) {
-    return <MarkdownBody locale={locale}>{text}</MarkdownBody>;
+    return (
+      <>
+        {frontmatterPanel}
+        <MarkdownBody locale={locale}>{text}</MarkdownBody>
+      </>
+    );
   }
 
   const slice = sections.slice(win.start, win.end);
@@ -170,29 +193,32 @@ export function MarkdownPreview({
       data-virtualized="1"
       data-sections={String(sections.length)}
     >
-      {win.paddingTop > 0 ? (
-        <div
-          className="md-preview__spacer"
-          style={{ height: win.paddingTop }}
-          aria-hidden
-        />
-      ) : null}
-      {slice.map((section, i) => (
-        <div
-          key={`${section.startLine}-${win.start + i}`}
-          className="md-preview__section"
-          data-md-section={section.startLine}
-        >
-          <MarkdownBody locale={locale}>{section.source}</MarkdownBody>
-        </div>
-      ))}
-      {win.paddingBottom > 0 ? (
-        <div
-          className="md-preview__spacer"
-          style={{ height: win.paddingBottom }}
-          aria-hidden
-        />
-      ) : null}
+      {frontmatterPanel}
+      <div ref={bodyRef} className="md-preview__body">
+        {win.paddingTop > 0 ? (
+          <div
+            className="md-preview__spacer"
+            style={{ height: win.paddingTop }}
+            aria-hidden
+          />
+        ) : null}
+        {slice.map((section, i) => (
+          <div
+            key={`${section.startLine}-${win.start + i}`}
+            className="md-preview__section"
+            data-md-section={section.startLine}
+          >
+            <MarkdownBody locale={locale}>{section.source}</MarkdownBody>
+          </div>
+        ))}
+        {win.paddingBottom > 0 ? (
+          <div
+            className="md-preview__spacer"
+            style={{ height: win.paddingBottom }}
+            aria-hidden
+          />
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -53,6 +53,7 @@ export const esWorkspace = {
   "resources.previewMode": "Vista previa",
   "resources.editorAria": "Editar {name}",
   "resources.editorToolbar": "Editor de archivos",
+  "resources.frontmatter": "Frontmatter",
   "resources.mdFmt.bold": "Negrita",
   "resources.mdFmt.italic": "Cursiva",
   "resources.mdFmt.strike": "Tachado",
