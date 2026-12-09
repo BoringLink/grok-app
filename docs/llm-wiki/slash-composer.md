@@ -143,7 +143,3 @@ Host commands: `skills_list`, `inspect_mcp`, `extensions_get`, `extensions_set_m
 CLI missing → actionable error with link to **Settings → CLI / Runtime**.  
 Reveal skill paths / agent-home when paths are available (`path_reveal`).  
 Pure helpers: `src/lib/extensionsUi.ts` (+ enable-set merge/filter). Host: `src-tauri/src/extensions.rs`. UI: `src/components/ExtensionsPanel.tsx`.
-
-## Acceptance (Wave A)
-
-See `docs/ACCEPTANCE-slash-composer.md`.

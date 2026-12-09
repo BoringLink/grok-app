@@ -89,5 +89,5 @@ composer 的**编辑操作以 ProseMirror 文档位置为唯一坐标空间**；
   `hydrateDisplayContent` 的历史回填、代码块语言栏装饰器。
 - 落地按 4 步提交，每步单独跑 `tsc -b` / `eslint` / `vitest`：检测改读文档 → 插入改
   transaction → 光标改位置 → 删除不再使用的字符串搜索与手搓空间，并同步更新
-  `docs/ACCEPTANCE-slash-composer.md` C 段的验收方法（C7/C9/C10/C14 不再以「文本偏移」描述）。
+  验收方法明确改用文档位置描述落点，不再使用「文本偏移」。
 - 手工验收仍需覆盖列表 / 标题 / 引用 / 代码块内的 `@` 插入与 slash，以及 IME 组合输入。

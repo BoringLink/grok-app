@@ -59,14 +59,7 @@ for s in scripts/assemble-updater-manifest.sh scripts/generate-latest-json.sh sc
   fi
 done
 
-# 3) Docs
-if [[ -f docs/desktop-auto-update.md ]]; then
-  pass "docs/desktop-auto-update.md present"
-else
-  fail "missing docs/desktop-auto-update.md"
-fi
-
-# 4) Env presence (names only — never print values) + common local key files
+# 3) Env presence (names only — never print values) + common local key files
 has_pub=0
 has_priv=0
 has_ep=0
@@ -89,7 +82,7 @@ else
   note "GROK_UPDATER_ENDPOINT optional locally; CI sets it for release builds"
 fi
 
-# 5) GitHub Actions secrets (names only — never print values)
+# 4) GitHub Actions secrets (names only — never print values)
 REPO="${GITHUB_REPOSITORY:-}"
 if [[ -z "$REPO" ]] && command -v gh >/dev/null 2>&1; then
   REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || true)"
@@ -123,7 +116,7 @@ else
   note "gh not installed; skip GitHub secret check"
 fi
 
-# 6) Optional live latest.json
+# 5) Optional live latest.json
 LATEST_URL="https://github.com/${REPO}/releases/download/grok-desktop-latest/latest.json"
 if [[ $FETCH_LATEST -eq 1 ]]; then
   if command -v curl >/dev/null 2>&1; then

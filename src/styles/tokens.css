@@ -1,4 +1,4 @@
-/* Design tokens from docs/design-tokens.md — single source for CSS.
+/* Design tokens — single source for CSS.
    Mount via data-theme="dark|light" on documentElement. */
 
 @property --sw-sidebar-occupied {

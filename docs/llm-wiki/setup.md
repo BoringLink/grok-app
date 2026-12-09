@@ -134,7 +134,7 @@ The setup gate assumes the **desktop package already launches**. OS blocks and u
 |-------|-----------------|
 | macOS Gatekeeper / “damaged” / `xattr -cr` | README → *macOS “damaged” / Gatekeeper* (中文：*macOS 无法打开 / 提示已损坏*) |
 | Windows SmartScreen (unsigned / unknown publisher) | README → *Install* → Windows SmartScreen |
-| In-app auto-update needs **signed** production builds | [desktop-auto-update.md](../desktop-auto-update.md); unsigned / dev stay on GitHub manual download |
+| In-app auto-update needs **signed** production builds | Signed production builds use the dedicated updater channel; unsigned / dev stay on GitHub manual download |
 
 Doctor / Windows day-use checklist may surface related rows but **must not invent** notarization or SmartScreen state.
 
@@ -144,4 +144,4 @@ Doctor / Windows day-use checklist may surface related rows but **must not inven
 - Silent download without multi-mirror retry.
 - Forcing project selection before home.
 - App-side re-implementation of managed-config crypto verification.
-- Claiming silent auto-update for unsigned / local builds (see [desktop-auto-update.md](../desktop-auto-update.md)).
+- Claiming silent auto-update for unsigned / local builds.

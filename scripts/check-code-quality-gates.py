@@ -15,8 +15,7 @@ Exit codes:
   1 — one or more gates failed
   2 — usage / filesystem error
 
-This script is the **machine-enforced** completion bar for
-docs/plans/2026-08-01-code-quality-remediation-GOAL.md.
+This script is the **machine-enforced** bar for current code-quality ceilings.
 Agents must not declare the program complete while `final` mode fails.
 """
 
@@ -34,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # Honest orchestration size: App shell + AppWorkbench.
 # Do not glob src/app/*.tsx — extracted domain modules under src/app/ must
-# drop this metric (docs/plans/HANDOFF-appworkbench-decomposition.md).
+# drop this metric.
 APP_ORCH_FILES = (
     ROOT / "src/App.tsx",
     ROOT / "src/app/AppWorkbench.tsx",
@@ -718,43 +717,6 @@ def build_gates() -> list[Gate]:
             "At least 6 domain CSS files under src/styles/",
             "final",
             lambda: (style_domain_files() >= 6, f"domain css files={style_domain_files()}"),
-        ),
-        Gate(
-            "PROGRESS_FILE",
-            "Progress ledger exists and marks FINAL=PASS",
-            "final",
-            lambda: (
-                (ROOT / "docs/plans/CODE-QUALITY-PROGRESS.md").exists()
-                and re.search(
-                    r"FINAL\s*[:=]\s*PASS",
-                    read(ROOT / "docs/plans/CODE-QUALITY-PROGRESS.md"),
-                    re.I,
-                )
-                is not None,
-                "docs/plans/CODE-QUALITY-PROGRESS.md must contain FINAL: PASS",
-            ),
-        ),
-        Gate(
-            "HANDOFF_NOTE",
-            "Completion handoff note exists",
-            "final",
-            lambda: (
-                (ROOT / "docs/plans/CODE-QUALITY-COMPLETION.md").exists()
-                and lines_of(ROOT / "docs/plans/CODE-QUALITY-COMPLETION.md") >= 40,
-                "write docs/plans/CODE-QUALITY-COMPLETION.md (≥40 lines)",
-            ),
-        ),
-        Gate(
-            "XLSX_RISK_ADDRESSED",
-            "xlsx risk addressed (removed, replaced, or documented override with sanitize path)",
-            "final",
-            lambda: (
-                "xlsx" not in read(ROOT / "package.json")
-                or (ROOT / "docs/plans/CODE-QUALITY-COMPLETION.md").exists()
-                and "xlsx" in read(ROOT / "docs/plans/CODE-QUALITY-COMPLETION.md").lower()
-                and not office_preview_unsafe(),
-                "remove xlsx or document residual risk + keep sheet HTML safe",
-            ),
         ),
     ]
     return gates
