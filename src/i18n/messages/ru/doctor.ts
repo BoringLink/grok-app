@@ -448,7 +448,6 @@ export const ruDoctor = {
   "doctor.linuxDayuse.copy": "Копировать чек-лист",
   "doctor.linuxDayuse.copied": "Чек-лист скопирован",
   "doctor.linuxDayuse.copyFail": "Не удалось скопировать чек-лист",
-  "doctor.linuxDayuse.docs": "Документ проверки",
   "doctor.linuxDayuse.platform.win": "Windows",
   "doctor.linuxDayuse.platform.mac": "macOS",
   "doctor.linuxDayuse.platform.linux": "Linux",

@@ -448,7 +448,6 @@ export const trDoctor = {
   "doctor.linuxDayuse.copy": "Kontrol listesini kopyala",
   "doctor.linuxDayuse.copied": "Kontrol listesi kopyalandı",
   "doctor.linuxDayuse.copyFail": "Kontrol listesi kopyalanamadı",
-  "doctor.linuxDayuse.docs": "Kabul belgesi",
   "doctor.linuxDayuse.platform.win": "Windows",
   "doctor.linuxDayuse.platform.mac": "macOS",
   "doctor.linuxDayuse.platform.linux": "Linux",

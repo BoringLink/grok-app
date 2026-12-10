@@ -448,7 +448,6 @@ export const ukDoctor = {
   "doctor.linuxDayuse.copy": "Копіювати чеклист",
   "doctor.linuxDayuse.copied": "Чеклист скопійовано",
   "doctor.linuxDayuse.copyFail": "Не вдалося скопіювати чеклист",
-  "doctor.linuxDayuse.docs": "Документ прийняття",
   "doctor.linuxDayuse.platform.win": "Windows",
   "doctor.linuxDayuse.platform.mac": "macOS",
   "doctor.linuxDayuse.platform.linux": "Linux",

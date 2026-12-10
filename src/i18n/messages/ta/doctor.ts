@@ -448,7 +448,6 @@ export const taDoctor = {
   "doctor.linuxDayuse.copy": "சரிபார்ப்புப் பட்டியலை நகலெடு",
   "doctor.linuxDayuse.copied": "சரிபார்ப்புப் பட்டியல் நகலெடுக்கப்பட்டது",
   "doctor.linuxDayuse.copyFail": "சரிபார்ப்புப் பட்டியலை நகலெடுக்க முடியவில்லை",
-  "doctor.linuxDayuse.docs": "ஏற்றுக்கொள்ளும் ஆவணம்",
   "doctor.linuxDayuse.platform.win": "Windows",
   "doctor.linuxDayuse.platform.mac": "macOS",
   "doctor.linuxDayuse.platform.linux": "Linux",

@@ -448,7 +448,6 @@ export const idDoctor = {
   "doctor.linuxDayuse.copy": "Salin daftar periksa",
   "doctor.linuxDayuse.copied": "Daftar periksa disalin",
   "doctor.linuxDayuse.copyFail": "Daftar periksa tidak dapat disalin",
-  "doctor.linuxDayuse.docs": "Dokumen penerimaan",
   "doctor.linuxDayuse.platform.win": "Windows",
   "doctor.linuxDayuse.platform.mac": "macOS",
   "doctor.linuxDayuse.platform.linux": "Linux",

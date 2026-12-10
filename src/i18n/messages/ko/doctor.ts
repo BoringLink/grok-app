@@ -448,7 +448,6 @@ export const koDoctor = {
   "doctor.linuxDayuse.copy": "체크리스트 복사",
   "doctor.linuxDayuse.copied": "체크리스트를 복사했습니다",
   "doctor.linuxDayuse.copyFail": "체크리스트를 복사하지 못했습니다",
-  "doctor.linuxDayuse.docs": "수락 문서",
   "doctor.linuxDayuse.platform.win": "Windows",
   "doctor.linuxDayuse.platform.mac": "macOS",
   "doctor.linuxDayuse.platform.linux": "Linux",

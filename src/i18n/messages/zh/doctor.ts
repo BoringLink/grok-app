@@ -448,7 +448,6 @@ export const zhDoctor = {
   "doctor.linuxDayuse.copy": "复制清单",
   "doctor.linuxDayuse.copied": "已复制清单",
   "doctor.linuxDayuse.copyFail": "无法复制清单",
-  "doctor.linuxDayuse.docs": "验收文档",
   "doctor.linuxDayuse.platform.win": "Windows",
   "doctor.linuxDayuse.platform.mac": "macOS",
   "doctor.linuxDayuse.platform.linux": "Linux",

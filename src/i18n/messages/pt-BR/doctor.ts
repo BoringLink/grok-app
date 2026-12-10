@@ -448,7 +448,6 @@ export const ptBRDoctor = {
   "doctor.linuxDayuse.copy": "Copiar checklist",
   "doctor.linuxDayuse.copied": "Checklist copiada",
   "doctor.linuxDayuse.copyFail": "Não foi possível copiar a checklist",
-  "doctor.linuxDayuse.docs": "Documento de aceitação",
   "doctor.linuxDayuse.platform.win": "Windows",
   "doctor.linuxDayuse.platform.mac": "macOS",
   "doctor.linuxDayuse.platform.linux": "Linux",
