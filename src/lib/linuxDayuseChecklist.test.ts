@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  LINUX_DAYUSE_DOCS_PATH,
   LINUX_DAYUSE_ITEM_IDS,
   buildLinuxDayuseChecklist,
   deriveProjectSpacesProbe,
@@ -409,7 +408,6 @@ describe("formatLinuxDayuseSummaryText / status helpers", () => {
     expect(text).toContain("[manual] tray_autostart");
     expect(text).toContain("[manual] wayland_x11");
     expect(text).toMatch(/Landlock/i);
-    expect(text).toContain(LINUX_DAYUSE_DOCS_PATH);
     expect(text).toContain("Generated: 2026-08-01T00:00:00.000Z");
     // No secrets / tokens
     expect(text).not.toMatch(/sk-|xai-|token=/i);

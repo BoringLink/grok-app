@@ -54,10 +54,6 @@ export const DEMO_ASK_CHECKLIST: readonly DemoAskChecklistStep[] = [
   },
 ] as const;
 
-/** Docs for ask_user_question Host UI (SPIKE-ACP). */
-export const DEMO_ASK_DOCS_URL =
-  "https://github.com/RongleCat/grok-app/blob/main/docs/SPIKE-ACP.md#_xaiask_user_question-host-ui";
-
 /** Settings snapshot used by checklist / blockers. */
 export type DemoPathState = {
   /** App permission policy id (ask / always_approve / …). */

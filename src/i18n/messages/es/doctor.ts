@@ -448,7 +448,6 @@ export const esDoctor = {
   "doctor.linuxDayuse.copy": "Copiar lista",
   "doctor.linuxDayuse.copied": "Lista copiada",
   "doctor.linuxDayuse.copyFail": "No se pudo copiar la lista",
-  "doctor.linuxDayuse.docs": "Documento de aceptación",
   "doctor.linuxDayuse.platform.win": "Windows",
   "doctor.linuxDayuse.platform.mac": "macOS",
   "doctor.linuxDayuse.platform.linux": "Linux",

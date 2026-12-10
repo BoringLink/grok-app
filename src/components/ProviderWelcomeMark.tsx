@@ -3,12 +3,12 @@
  *
  * - DeepSeek: full wordmark (`docs/svg/DeepSeekFull.svg`) — brand blue in
  *   light theme, white in dark theme (CSS `deepseek-full-mark__ink`).
- * - OpenCode: simple monochrome wordmark (`docs/svg/opencode-wordmark-simple-*.svg`)
- *   — white in dark theme, black in light theme via `currentColor`.
+ * - OpenCode: simple monochrome wordmark — white in dark theme, black in
+ *   light theme via `currentColor`.
  * - Volcengine Ark (火山方舟): brand icon + “火山方舟” text.
  * - Zhipu / Z.AI: official rounded-square Z + “智谱”.
  *
- * Inline SVG (no network fetch) — paths sourced from `docs/svg/`.
+ * Inline SVG (no network fetch) — paths are embedded as component art.
  */
 
 import { memo } from "react";
@@ -59,7 +59,7 @@ export const DeepSeekFullMark = memo(function DeepSeekFullMark({
 });
 
 /**
- * OpenCode wordmark (simple monochrome art, `docs/svg/opencode-wordmark-simple-*.svg`).
+ * OpenCode wordmark (simple monochrome art).
  * White for dark backgrounds, black for light — driven by `currentColor` +
  * CSS `[data-theme]`, so no JS theme tracking is needed.
  */

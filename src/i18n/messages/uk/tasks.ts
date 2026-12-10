@@ -141,7 +141,7 @@ export const ukTasks = {
   "dashboard.toolLabel": "Інструмент",
   "dashboard.open": "Панель агентів",
   "dashboard.evidence.title": "Докази X",
-  "dashboard.evidence.hint": "X Evidence Rail — локальні рядки доказів, збережені x_evidence_search (docs/features/x-search.md)",
+  "dashboard.evidence.hint": "X Evidence Rail — локальні рядки доказів, збережені x_evidence_search",
   "dashboard.evidence.todayNew": "Нових сьогодні: {n}",
   "dashboard.evidence.weekPacks": "Пакетів цитат цього тижня: {n}",
   "dashboard.evidence.total": "Усього: {n}",

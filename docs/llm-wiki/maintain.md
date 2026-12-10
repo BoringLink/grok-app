@@ -291,8 +291,6 @@ Prefer **delete remote soon after land**, then local. Do not force-push `main`. 
 
 ## Windows session freeze — ops notes
 
-Plan: `docs/plans/2026-09-09-windows-freeze-remediation.md`.
-
 ### What was fixed (symptoms → lever)
 
 | Symptom | Lever |

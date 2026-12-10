@@ -83,7 +83,6 @@ import {
   type WindowsDayuseLinkTarget,
 } from "@/lib/windowsDayuseChecklist";
 import {
-  LINUX_DAYUSE_DOCS_PATH,
   buildLinuxDayuseChecklist,
   formatLinuxDayuseSummaryText,
   resolveLinuxDayuseEmptyState,
@@ -1961,14 +1960,6 @@ export function DoctorModal({
                   );
                 })}
               </ul>
-              <p className="doctor-linux-dayuse__docs">
-                <span className="doctor-linux-dayuse__docs-label">
-                  {t("doctor.linuxDayuse.docs")}
-                </span>
-                <code className="doctor-linux-dayuse__docs-path">
-                  {LINUX_DAYUSE_DOCS_PATH}
-                </code>
-              </p>
             </section>
           ) : null}
 

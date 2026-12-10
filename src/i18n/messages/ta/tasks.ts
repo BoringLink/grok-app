@@ -141,7 +141,7 @@ export const taTasks = {
   "dashboard.toolLabel": "கருவி",
   "dashboard.open": "முகவர் டாஷ்போர்டு",
   "dashboard.evidence.title": "X ஆதாரம்",
-  "dashboard.evidence.hint": "எக்ஸ் எவிடன்ஸ் ரெயில் — x_evidence_search (docs/features/x-search.md) மூலம் சேமிக்கப்பட்ட உள்ளூர் ஆதார வரிசைகள்",
+  "dashboard.evidence.hint": "எக்ஸ் எவிடன்ஸ் ரெயில் — x_evidence_search மூலம் சேமிக்கப்பட்ட உள்ளூர் ஆதார வரிசைகள்",
   "dashboard.evidence.todayNew": "{n} இன்று புதியது",
   "dashboard.evidence.weekPacks": "இந்த வாரம் {n} மேற்கோள் தொகுப்புகள்",
   "dashboard.evidence.total": "மொத்தம் {n}",

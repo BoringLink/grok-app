@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   DEMO_ASK_CHECKLIST,
-  DEMO_ASK_DOCS_URL,
   buildDemoAskPrompt,
   buildSampleAskUserPayload,
   buildSampleAskUserQuestions,
@@ -178,12 +177,5 @@ describe("buildSampleAskUserQuestions", () => {
     expect(payload.rpcId).toBe(-1);
     expect(payload.sessionId).toBe("demo-preview");
     expect(payload.questions).toEqual(buildSampleAskUserQuestions());
-  });
-});
-
-describe("DEMO_ASK_DOCS_URL", () => {
-  it("points at SPIKE-ACP ask_user docs", () => {
-    expect(DEMO_ASK_DOCS_URL).toMatch(/SPIKE-ACP/);
-    expect(DEMO_ASK_DOCS_URL).toMatch(/ask_user/);
   });
 });

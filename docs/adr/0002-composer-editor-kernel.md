@@ -23,9 +23,8 @@
 
 ## 权衡
 
-- **旧内核没有富文本能力**：它是「纯文本 + `<br>` + 非可编辑 chip」模型
-  （`docs/plans/2026-08-10-composer-newline-skill-chip-diagnosis.md:24` 记录了
-  其 DOM 结构为 `text nodes + <br> + [data-skill] chips`）。列表、分割线、
+- **旧内核没有富文本能力**：它是「纯文本 + `<br>` + 非可编辑 chip」模型，
+  DOM 结构为 `text nodes + <br> + [data-skill] chips`。列表、分割线、
   代码块、行内代码、粗斜体、标题全部为空。回退不是「延续既有能力再扩展」，
   而是从零造这些结构及其光标/退格/IME 交互。
 - **回退不减少依赖**：`@tiptap/*` 与 `tiptap-markdown` 在本次迁移**之前**就是

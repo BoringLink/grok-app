@@ -141,7 +141,7 @@ export const zhTasks = {
   "dashboard.toolLabel": "工具",
   "dashboard.open": "Agent 仪表盘",
   "dashboard.evidence.title": "X 证据",
-  "dashboard.evidence.hint": "X 证据轨 — x_evidence_search 落库的本地证据（docs/features/x-search.md）",
+  "dashboard.evidence.hint": "X 证据轨 — x_evidence_search 落库的本地证据",
   "dashboard.evidence.todayNew": "今日新证 {n}",
   "dashboard.evidence.weekPacks": "本周引用包 {n}",
   "dashboard.evidence.total": "共 {n} 条",

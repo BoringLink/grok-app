@@ -141,7 +141,7 @@ export const ptBRTasks = {
   "dashboard.toolLabel": "Ferramenta",
   "dashboard.open": "Painel de agentes",
   "dashboard.evidence.title": "Evidências do X",
-  "dashboard.evidence.hint": "X Evidence Rail — linhas de evidência local salvas por x_evidence_search (docs/features/x-search.md)",
+  "dashboard.evidence.hint": "X Evidence Rail — linhas de evidência local salvas por x_evidence_search",
   "dashboard.evidence.todayNew": "{n} novas hoje",
   "dashboard.evidence.weekPacks": "{n} pacotes de citação nesta semana",
   "dashboard.evidence.total": "{n} no total",

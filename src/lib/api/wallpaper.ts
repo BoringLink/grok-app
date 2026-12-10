@@ -320,7 +320,7 @@ export async function wallpaperGrokAlbumFetchMedia(
 }
 
 // ── X Evidence Rail (search → local evidence store → quote pack) ────────────
-// Design: docs/features/x-search.md — every X search result becomes a local
+// X Evidence Rail: every X search result becomes a local
 // evidence row with a stable id; later turns list / re-read / quote it.
 
 export interface XEvidenceItem {

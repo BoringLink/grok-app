@@ -141,7 +141,7 @@ export const frTasks = {
   "dashboard.toolLabel": "Outil",
   "dashboard.open": "Tableau de bord des agents",
   "dashboard.evidence.title": "Preuves X",
-  "dashboard.evidence.hint": "Rail de preuves X — lignes locales enregistrées par x_evidence_search (docs/features/x-search.md)",
+  "dashboard.evidence.hint": "Rail de preuves X — lignes locales enregistrées par x_evidence_search",
   "dashboard.evidence.todayNew": "{n} nouvelles aujourd’hui",
   "dashboard.evidence.weekPacks": "{n} paquets de citations cette semaine",
   "dashboard.evidence.total": "{n} au total",

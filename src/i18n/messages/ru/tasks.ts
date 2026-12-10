@@ -141,7 +141,7 @@ export const ruTasks = {
   "dashboard.toolLabel": "Инструмент",
   "dashboard.open": "Панель агентов",
   "dashboard.evidence.title": "Доказательства X",
-  "dashboard.evidence.hint": "Локальные строки X Evidence, сохранённые x_evidence_search (docs/features/x-search.md)",
+  "dashboard.evidence.hint": "Локальные строки X Evidence, сохранённые x_evidence_search",
   "dashboard.evidence.todayNew": "Новых сегодня: {n}",
   "dashboard.evidence.weekPacks": "Пакетов цитат за неделю: {n}",
   "dashboard.evidence.total": "Всего: {n}",

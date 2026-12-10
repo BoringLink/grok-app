@@ -1,7 +1,7 @@
 /**
  * Windows day-use acceptance checklist — pure honesty helpers (Top30 #27).
  *
- * Productizes `docs/验收/windows-dayuse-acceptance.md` for Doctor / Reliability:
+ * Windows day-use honesty checklist for Doctor / Reliability:
  * install path, CLI found, project with spaces, single attachment, app update
  * check, mirror read-only. App can auto-probe some items; others stay **manual**.
  *
@@ -15,7 +15,7 @@ import type { AppPlatform } from "./appPlatform";
 
 // ─── Ids / status ───────────────────────────────────────────────────────────
 
-/** Stable checklist item ids (order matches acceptance doc). */
+/** Stable checklist item ids (order is part of the contract). */
 export type WindowsDayuseItemId =
   | "install_path"
   | "cli_found"
@@ -44,9 +44,9 @@ export const WINDOWS_DAYUSE_ITEM_IDS: readonly WindowsDayuseItemId[] = [
   "mirror_readonly",
 ] as const;
 
-/** Acceptance doc (repo-relative) for honesty / docs link. */
+/** Current checklist doc (repo-relative) for honesty / docs link. */
 export const WINDOWS_DAYUSE_DOCS_PATH =
-  "docs/验收/windows-dayuse-acceptance.md";
+  "docs/features/diagnostics-center.md";
 
 // ─── Probe input ────────────────────────────────────────────────────────────
 

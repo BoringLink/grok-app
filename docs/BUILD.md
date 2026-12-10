@@ -265,7 +265,8 @@ cp src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/rpm/* dist-installer
 - **不要**在 GitHub 填入空的 `WINDOWS_*` secrets；缺省即跳过签名，构建仍成功。
 - 本地 Windows 签名：导入 PFX 后按 [Tauri Windows signing](https://v2.tauri.app/distribute/sign/windows/) 配置 thumbprint，或复用同一 merge config。
 
-应用内自动更新详情见 [desktop-auto-update.md](./desktop-auto-update.md)。  
+应用内自动更新仅在签名生产构建中启用，使用独立的 `grok-desktop-latest` / `latest.json` 通道；unsigned/dev 构建使用 GitHub 手动下载，Linux 仅支持 AppImage。
+
 Release CI 在 secrets 齐全时会生成 `tauri.release.conf.json` 并注入 `GROK_UPDATER_*`。
 
 **注意：** 不要在 workflow 里传入**空**的 `APPLE_*` secrets，否则 codesign 导入会失败。

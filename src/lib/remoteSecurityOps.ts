@@ -12,7 +12,7 @@
  * - Never surface secrets, tokens, or full public URLs.
  * - Rate-limit posture is host soft-limit honesty, not a silent drop claim.
  *
- * Spec: docs/features/remote-security.md · docs/llm-wiki/remote-im.md §10
+ * Spec: docs/llm-wiki/remote-im.md §10
  */
 
 import {

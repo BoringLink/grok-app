@@ -141,7 +141,7 @@ export const itTasks = {
   "dashboard.toolLabel": "Strumento",
   "dashboard.open": "Dashboard agenti",
   "dashboard.evidence.title": "X Evidence",
-  "dashboard.evidence.hint": "X Evidence Rail — righe di evidenza locali salvate da x_evidence_search (docs/features/x-search.md)",
+  "dashboard.evidence.hint": "X Evidence Rail — righe di evidenza locali salvate da x_evidence_search",
   "dashboard.evidence.todayNew": "{n} nuove oggi",
   "dashboard.evidence.weekPacks": "{n} pacchetti di citazioni questa settimana",
   "dashboard.evidence.total": "{n} in totale",

@@ -448,7 +448,6 @@ export const jaDoctor = {
   "doctor.linuxDayuse.copy": "チェックリストをコピー",
   "doctor.linuxDayuse.copied": "チェックリストをコピーしました",
   "doctor.linuxDayuse.copyFail": "チェックリストをコピーできませんでした",
-  "doctor.linuxDayuse.docs": "検証ドキュメント",
   "doctor.linuxDayuse.platform.win": "Windows",
   "doctor.linuxDayuse.platform.mac": "macOS",
   "doctor.linuxDayuse.platform.linux": "Linux",

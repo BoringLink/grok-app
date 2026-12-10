@@ -55,9 +55,6 @@ export const LINUX_DAYUSE_ITEM_IDS: readonly LinuxDayuseItemId[] = [
   "app_update_check",
 ] as const;
 
-/** Acceptance / honesty doc (repo-relative) for the card footer. */
-export const LINUX_DAYUSE_DOCS_PATH = "docs/验收/linux-dayuse-acceptance.md";
-
 // ─── Probe input ────────────────────────────────────────────────────────────
 
 /**
@@ -573,7 +570,6 @@ export function formatLinuxDayuseSummaryText(
   lines.push(
     "Honesty: Landlock / tray autostart / Wayland·X11 never invented without probe; sandbox off → n/a, profile not off → warn (Landlock).",
   );
-  lines.push(`Doc: ${LINUX_DAYUSE_DOCS_PATH}`);
   if (opts?.generatedAt) {
     lines.push(`Generated: ${opts.generatedAt}`);
   }

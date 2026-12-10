@@ -20,7 +20,7 @@
    - [session-api.md](docs/llm-wiki/session-api.md) — **local session API**: list + continue-by-id (#626); create in a trusted project + one-session status + optional existing worktree (#1356, no badge)
    - [setup.md](docs/llm-wiki/setup.md) — first-run gate (CLI required, account optional)  
    - [icons.md](docs/llm-wiki/icons.md) — app dock icons vs tray/status-bar icons (never mix)  
-   - [remote-im.md](docs/llm-wiki/remote-im.md) — **Remote IM** GUI 配置全渠道 · Bridge · Grok Build；goal 见 `docs/plans/GOAL-remote-im.md`  
+   - [remote-im.md](docs/llm-wiki/remote-im.md) — **Remote IM** GUI 配置全渠道 · Bridge · Grok Build；本条目即现行规格
    - [maintain.md](docs/llm-wiki/maintain.md) — **open-source maintenance**: Issues triage, PR review, community intake, ship loop, **branch hygiene**, commit-then-push, **no remote-ahead after merge**, local CI before PR
    - [chatcut.md](docs/llm-wiki/chatcut.md) — **ChatCut Codex plugin**: adapter, MCP surface header, Resources browser handoff, re-pull migration
    - [appearance-skins.md](docs/llm-wiki/appearance-skins.md) — **appearance packs**: `.grokskin` layout, K19 allowlist, `grok://` + `grok-app:`, never auto-apply
@@ -57,7 +57,7 @@
 
 6b. **No remote-ahead** — `gh pr merge` is not done until local `main` fast-forwards to `origin/main` in the same turn. Ending with `origin/main` ahead of local `main` is forbidden. `git rev-list --count main..origin/main` must be 0. Details: [docs/llm-wiki/maintain.md](docs/llm-wiki/maintain.md#merge-then-match-local-to-remote).
 
-7. **App shell + AppWorkbench growth freeze** — do **not** add new `useState` / large feature blocks to `src/App.tsx` or `src/app/AppWorkbench.tsx`. Combined line count of App shell + AppWorkbench may only decrease (see `docs/plans/CODE-QUALITY-PROGRESS.md` and `docs/plans/HANDOFF-appworkbench-decomposition.md`). New product state and UI must land in domain modules (`src/providers/`, `src/hooks/`, `src/components/`, `src/lib/`).
+7. **App shell + AppWorkbench growth freeze** — do **not** add new `useState` / large feature blocks to `src/App.tsx` or `src/app/AppWorkbench.tsx`. Combined line count of App shell + AppWorkbench may only decrease. New product state and UI must land in domain modules (`src/providers/`, `src/hooks/`, `src/components/`, `src/lib/`).
 
 8. **Change / new-feature bar** — when asked to add or change product behavior, finish all three. Shipping a button or a stub that does not actually work is not done.
 
@@ -71,15 +71,15 @@
 
 ### Issue tracker
 
-Internal requirements live in Linear (team Boring Link) with one Project per requirement; public issues live upstream in `RongleCat/grok-app`. See `docs/agents/issue-tracker.md`.
+Internal requirements live in Linear (team Boring Link) with one Project per requirement; public issues live upstream in `RongleCat/grok-app`.
 
 ### Triage labels
 
-Five canonical roles: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+Five canonical roles: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`.
 
 ### Domain docs
 
-Single-context: `CONTEXT.md` plus `docs/adr/`. See `docs/agents/domain.md`.
+Single-context: product vocabulary lives in `CONTEXT.md`; decisions live in `docs/adr/`.
 
 ### Desktop E2E
 
@@ -87,4 +87,3 @@ Use `agent-desktop` to see and operate the real desktop app. Before the first us
 `agent-desktop status`, `agent-desktop skills get desktop`, and `agent-desktop skills get platform`, and follow them.
 Verify UI-facing changes in the running `Grok Dev` app (`pnpm dev`) when the flow is reachable, and report what you exercised.
 Setup, permissions, and the snapshot/ref loop: [docs/llm-wiki/desktop-e2e.md](docs/llm-wiki/desktop-e2e.md).
-

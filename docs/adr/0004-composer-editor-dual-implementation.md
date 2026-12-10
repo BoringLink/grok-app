@@ -75,5 +75,5 @@ skill / plugin chip，没有列表、代码块与行内文件引用；上游近�
     （+11/−2）、`src/app/workbenchSettingsStageProps.ts`（+3）、`src/components/SettingsPage.tsx`（+4）、
     `src/components/settings/AppearanceSection.tsx`（+33）、`src/components/settings/types.ts`（+5）、
     `settingsCatalog` / i18n × 15。
-- **文档**：`docs/ACCEPTANCE-slash-composer.md` 的 C 段按档位分栏；ADR 0002 与 ADR 0003 的适用范围
+- **文档**：验收项按档位分栏；ADR 0002 与 ADR 0003 的适用范围
   限定为 Markdown 档（本 ADR 是它们的前提说明）。

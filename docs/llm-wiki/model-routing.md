@@ -92,4 +92,3 @@ ACP `mcpServers` 省略用户 MCP **不够**。Grok CLI 仍会从 agent `config.
 ## 相关
 
 - 自定义提供商：`docs/llm-wiki/providers.md`  
-- X 证据轨（产品）：`docs/features/x-search.md`  

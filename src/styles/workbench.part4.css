@@ -126,27 +126,6 @@
   line-height: 1.4;
 }
 
-.doctor-linux-dayuse__docs {
-  margin: 0;
-  font-size: 11px;
-  color: var(--text-secondary);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: baseline;
-}
-
-.doctor-linux-dayuse__docs-label {
-  opacity: 0.85;
-}
-
-.doctor-linux-dayuse__docs-path {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 10px;
-  opacity: 0.9;
-  word-break: break-all;
-}
-
 /* --- merged --- */
 
 .trace-history-chips {

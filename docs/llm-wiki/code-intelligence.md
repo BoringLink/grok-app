@@ -1,6 +1,6 @@
 # 代码智能
 
-本条目是后续实现与维护代码智能的执行约束。方案决策以 [ADR 0007](../adr/0007-code-intelligence-index-and-lsp.md) 为准；完整设计与预算见 [代码智能设计](../plans/2026-12-04-code-intelligence-design.md)。
+本条目是后续实现与维护代码智能的执行约束。方案决策以 [ADR 0007](../adr/0007-code-intelligence-index-and-lsp.md) 为准。性能目标（budget，需单独测量）：10k 文件冷索引 ≤ 30s、单文件增量 ≤ 500ms、定义/大纲热查询 p95 ≤ 100ms、引用查询 p95 ≤ 800ms；索引库 ≤ 1.5 KiB/索引文件，单库 500 MB 软上限、总量超 1 GiB 自动回收；RSS ≤ 200 MB。
 
 ## 模块与接口
 

@@ -448,7 +448,6 @@ export const filDoctor = {
   "doctor.linuxDayuse.copy": "Kopyahin ang checklist",
   "doctor.linuxDayuse.copied": "Nakopya ang checklist",
   "doctor.linuxDayuse.copyFail": "Hindi makopya ang checklist",
-  "doctor.linuxDayuse.docs": "Dokumento ng acceptance",
   "doctor.linuxDayuse.platform.win": "Windows",
   "doctor.linuxDayuse.platform.mac": "macOS",
   "doctor.linuxDayuse.platform.linux": "Linux",

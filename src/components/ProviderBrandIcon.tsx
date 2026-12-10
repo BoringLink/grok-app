@@ -86,7 +86,7 @@ function OpenRouterMark({
   );
 }
 
-/** OpenCode rectangular frame mark (from docs/svg/opencode go.svg). */
+/** OpenCode rectangular frame mark. */
 function OpenCodeGoMark({
   className = "",
   title,

@@ -448,7 +448,6 @@ export const enDoctor = {
   "doctor.linuxDayuse.copy": "Copy checklist",
   "doctor.linuxDayuse.copied": "Checklist copied",
   "doctor.linuxDayuse.copyFail": "Could not copy checklist",
-  "doctor.linuxDayuse.docs": "Acceptance doc",
   "doctor.linuxDayuse.platform.win": "Windows",
   "doctor.linuxDayuse.platform.mac": "macOS",
   "doctor.linuxDayuse.platform.linux": "Linux",

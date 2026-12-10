@@ -27,7 +27,7 @@
 #   - GROK_UPDATER_PUBLIC_KEY          minisign public key (embedded in app)
 #   - TAURI_SIGNING_PRIVATE_KEY        minisign private key (sign archives)
 #   - TAURI_SIGNING_PRIVATE_KEY_PASSWORD  (empty string OK)
-# See docs/desktop-auto-update.md and docs/BUILD.md (Windows Authenticode).
+# See docs/BUILD.md (Windows Authenticode and updater channel).
 name: release
 
 on:
