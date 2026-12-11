@@ -67,7 +67,6 @@ export const deCore = {
   "cliUpdate.notice": "Grok Build CLI {current} → {latest} verfügbar",
   "cliUpdate.action": "CLI aktualisieren",
   "cliUpdate.later": "Später",
-  "agent.idleRecycledToast": "Agent-Prozess nach Inaktivität recycelt — Sitzung bleibt; nächste Nachricht verbindet neu.",
   "agent.capacityRecycledToast": "Ein inaktiver warmer Agent wurde freigegeben — die Sitzung verbindet sich bei der nächsten Nachricht neu.",
   "agent.dataModeRecycledToast": "Agenten nach Datenmoduswechsel neu gestartet — nächste Nachricht verbindet mit dem neuen Home.",
   "agent.softRespawnToast": "Agent mit neuen Einstellungen neu geladen — nächste Nachricht verbindet neu.",

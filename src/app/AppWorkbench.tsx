@@ -297,7 +297,6 @@ import { planDisplayMarkdown } from "@/lib/planBody";
 
 import {
   connPillForState,
-  connPillRetryable,
   shouldDisableReconnectBecauseConnecting,
 } from "@/lib/connStatus";
 import {
@@ -1855,8 +1854,6 @@ export function AppWorkbench() {
     setProxyNoProxy,
     maxConcurrentAgents,
     setMaxConcurrentAgents,
-    agentIdleMinutes,
-    setAgentIdleMinutes,
     streamStallSeconds,
     setStreamStallSeconds,
     auditLedgerRetentionDays,
@@ -5317,7 +5314,6 @@ export function AppWorkbench() {
     () => connPillForState(session.state, connecting),
     [session.state, connecting],
   );
-  const connPillCanRetry = connPillRetryable(session.state, connecting);
 
   const isPlaceholderTitle = useCallback(
     (title: string | undefined | null) => {
@@ -11772,7 +11768,6 @@ export function AppWorkbench() {
         acpServerAddr={acpServerAddr}
         activeAccountId={activeAccountId}
         agentCatalog={agentCatalog}
-        agentIdleMinutes={agentIdleMinutes}
         agentProfilePath={agentProfilePath}
         agentsJson={agentsJson}
         allowUnverifiedCliInstall={allowUnverifiedCliInstall}
@@ -11869,7 +11864,6 @@ export function AppWorkbench() {
         sessionDataMode={sessionDataMode}
         sessions={sessions}
         setAcpServerAddr={setAcpServerAddr}
-        setAgentIdleMinutes={setAgentIdleMinutes}
         setAgentProfilePath={setAgentProfilePath}
         setAgentsJson={setAgentsJson}
         setAllowUnverifiedCliInstall={setAllowUnverifiedCliInstall}
@@ -12180,9 +12174,6 @@ export function AppWorkbench() {
           onOpenPhoneAccount={() => setPhoneAccountOpen(true)}
           mirrorLinkOk={mirrorLinkOk}
           mirrorHostLabel={mirrorHostLabel}
-          connPill={connPill}
-          connPillCanRetry={connPillCanRetry}
-          onRetryAgentConnect={retryAgentConnect}
           defaultOpenTarget={defaultOpenTarget}
           persistOpenTarget={persistOpenTarget}
           onOpenLocationError={(e) => setLocalError(e)}

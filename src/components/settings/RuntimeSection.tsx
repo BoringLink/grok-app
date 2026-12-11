@@ -55,7 +55,6 @@ export function RuntimeSection() {
     title,
     acpServerAddr,
     activeTab,
-    agentIdleMinutes,
     allowUnverifiedCliInstall,
     auditLedgerRetentionDays,
     cliInfo,
@@ -73,7 +72,6 @@ export function RuntimeSection() {
     navigateTo,
     onAcpServerAddr,
     onAcpServerBlur,
-    onAgentIdleMinutes,
     onAllowUnverifiedCliInstall,
     onAuditLedgerRetentionDays,
     onCliBlur,
@@ -588,37 +586,6 @@ export function RuntimeSection() {
                     variant="settings"
                     lastProcessLimit={lastProcessLimit}
                     id="settings-process-budget"
-                  />
-                </div>
-                <div
-                  className={
-                    "settings-row settings-row--stack" +
-                    rowHighlight("settings-anchor-agentIdleMinutes")
-                  }
-                  id="settings-anchor-agentIdleMinutes"
-                >
-                  <div className="settings-row__text">
-                    <div className="settings-row__label">
-                      {t("settings.agentIdleMinutes")}
-                    </div>
-                    <div className="settings-row__desc">
-                      {t("settings.agentIdleMinutesDesc")}
-                    </div>
-                  </div>
-                  <input
-                    className="settings-input"
-                    type="number"
-                    min={1}
-                    max={1440}
-                    step={1}
-                    value={agentIdleMinutes}
-                    onChange={(e) => {
-                      const n = Number(e.target.value);
-                      if (!Number.isFinite(n)) return;
-                      onAgentIdleMinutes?.(
-                        Math.min(1440, Math.max(1, Math.round(n))),
-                      );
-                    }}
                   />
                 </div>
                 <div

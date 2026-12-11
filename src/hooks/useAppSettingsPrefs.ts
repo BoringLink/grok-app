@@ -30,7 +30,6 @@ export function useAppSettingsPrefs() {
   const [proxyUrl, setProxyUrl] = useState("");
   const [proxyNoProxy, setProxyNoProxy] = useState("");
   const [maxConcurrentAgents, setMaxConcurrentAgents] = useState(8);
-  const [agentIdleMinutes, setAgentIdleMinutes] = useState(30);
   const [streamStallSeconds, setStreamStallSeconds] = useState(600);
   const [auditLedgerRetentionDays, setAuditLedgerRetentionDays] = useState(0);
   const [includePartialMessages, setIncludePartialMessages] = useState(false);
@@ -108,7 +107,6 @@ export function useAppSettingsPrefs() {
     setProxyUrl(p.proxyUrl);
     setProxyNoProxy(p.proxyNoProxy);
     setMaxConcurrentAgents(p.maxConcurrentAgents);
-    setAgentIdleMinutes(p.agentIdleMinutes);
     setStreamStallSeconds(p.streamStallSeconds);
     setAuditLedgerRetentionDays(p.auditLedgerRetentionDays);
     setIncludePartialMessages(p.includePartialMessages);
@@ -180,8 +178,6 @@ export function useAppSettingsPrefs() {
     setProxyNoProxy,
     maxConcurrentAgents,
     setMaxConcurrentAgents,
-    agentIdleMinutes,
-    setAgentIdleMinutes,
     streamStallSeconds,
     setStreamStallSeconds,
     auditLedgerRetentionDays,

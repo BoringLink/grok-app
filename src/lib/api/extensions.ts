@@ -236,7 +236,6 @@ export type ProcessBudgetHostSnapshot = {
   totalWarm?: number;
   busy?: number;
   maxConcurrent?: number;
-  idleMinutes?: number;
   liveSessionIds?: string[];
   backgroundSessionIds?: string[];
   parkedSessionIds?: string[];

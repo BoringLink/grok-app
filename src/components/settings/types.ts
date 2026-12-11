@@ -148,8 +148,6 @@ export interface SettingsPageProps {
   maxConcurrentAgents?: number;
   onMaxConcurrentAgents?: (v: number) => void;
   lastProcessLimit?: import("@/lib/processBudget").ProcessLimitEvent | null;
-  agentIdleMinutes?: number;
-  onAgentIdleMinutes?: (v: number) => void;
   streamStallSeconds?: number;
   onStreamStallSeconds?: (v: number) => void;
   auditLedgerRetentionDays?: number;

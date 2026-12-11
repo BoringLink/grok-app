@@ -359,7 +359,6 @@ export type ProcessBudgetOccupancySummary = {
   max: number;
   busy: number;
   percent: number;
-  idleMinutes: number;
   plan: ProcessBudgetReclaimPlan;
   /**
    * Compact machine-readable ratio (`"4/8"`) when available;
@@ -382,7 +381,6 @@ export function formatOccupancySummary(
 ): ProcessBudgetOccupancySummary {
   if (!snapshot || !snapshot.available) {
     const max = snapshot?.maxConcurrent ?? DEFAULT_MAX_CONCURRENT_AGENTS;
-    const idleMinutes = snapshot?.idleMinutes ?? 30;
     return {
       available: false,
       live: 0,
@@ -393,7 +391,6 @@ export function formatOccupancySummary(
       max,
       busy: 0,
       percent: 0,
-      idleMinutes,
       plan: "unavailable",
       ratio: "",
       tokenLine: "",
@@ -414,7 +411,6 @@ export function formatOccupancySummary(
     max: vars.max,
     busy: vars.busy,
     percent,
-    idleMinutes: vars.idleMinutes,
     plan,
     ratio: `${vars.total}/${vars.max}`,
     tokenLine: `live=${vars.live} bg=${vars.background} parked=${vars.parked} free=${free}`,
@@ -501,9 +497,7 @@ export function resolveProcessLimitCalloutState(opts: {
 
 /** Safe defaults when UI needs a placeholder snapshot. */
 export function processBudgetProEmptySnapshot(
-  overrides?: Partial<
-    Pick<ProcessBudgetSnapshot, "maxConcurrent" | "idleMinutes">
-  >,
+  overrides?: Partial<Pick<ProcessBudgetSnapshot, "maxConcurrent">>,
 ): ProcessBudgetSnapshot {
   return emptyProcessBudgetSnapshot(overrides);
 }

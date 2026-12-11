@@ -36,7 +36,6 @@ describe("parseAppSettingsPrefs", () => {
     expect(p.sessionDataMode).toBe("shared");
     expect(p.defaultOpenTarget).toBe("finder");
     expect(p.maxConcurrentAgents).toBe(3);
-    expect(p.agentIdleMinutes).toBe(30);
     expect(p.streamStallSeconds).toBe(120);
     expect(p.closeToTray).toBe(true);
     expect(p.reopenLastSession).toBe(false);
@@ -66,7 +65,6 @@ describe("parseAppSettingsPrefs", () => {
     const p = parseAppSettingsPrefs(
       settings({
         maxConcurrentAgents: 99,
-        agentIdleMinutes: 0,
         streamStallSeconds: 10,
         maxAgentTurns: 500,
         todoGateMaxFiresPerPrompt: 99,
@@ -74,7 +72,6 @@ describe("parseAppSettingsPrefs", () => {
       }),
     );
     expect(p.maxConcurrentAgents).toBe(32);
-    expect(p.agentIdleMinutes).toBe(30);
     expect(p.streamStallSeconds).toBe(120);
     expect(p.maxAgentTurns).toBe(200);
     expect(p.todoGateMaxFiresPerPrompt).toBe(20);

@@ -172,8 +172,6 @@ export const jaSettings = {
   "settings.acpSetupHint": "エージェントを動かすマシンで、stdio を TCP に公開します（socat の例）:",
   "settings.maxConcurrentAgents": "同時エージェント最大数",
   "settings.maxConcurrentAgentsDesc": "同時エージェントプロセスの最大数（ライブ + 実行中 + アイドル待機）。既定 8、最大 32。スロットが必要なときアイドル待機チャットは自動回収されます — 完全に実行中のターンだけが新しい接続をブロックできます。",
-  "settings.agentIdleMinutes": "アイドル回収（分）",
-  "settings.agentIdleMinutesDesc": "この分数活動がないと、エージェントプロセスを回収します。チャット履歴は残します。次のメッセージで再接続します。",
   "settings.streamStallSeconds": "ストリーム停滞タイムアウト（秒）",
   "settings.streamStallSecondsDesc": "1 ターンでこの時間ストリームチャンクもツール活動もなければ、アプリはまず既に終わった Host 状態を静かに修復し、そのあと「待ち続ける / このターンを終了」を出します（既定 600 = 10 分）。トークンもツールも出ていないターンは短い窓（約 90 秒）を使い、死んだゲートウェイなら早く再試行できます。イベントを出し続けている長時間ツールは停滞とみなしません。アプリがユーザー開始のターンを勝手に終えることはありません — 「このターンを終了」できるのは自分だけです。",
   "settings.includePartialMessagesDesc": "`--output-format streaming-messages-json` を使うヘッドレス経路は、増分 `stream_event` テキスト / 思考デルタのため `--include-partial-messages`（CLI 0.2.117+）も渡します。オフ = メッセージ全体のみ（CLI 既定）。これがオンで CLI が十分新しいとき、Remote IM は streaming-messages-json に上げます。古い CLI はソフトフェイル（フラグ省略）。",

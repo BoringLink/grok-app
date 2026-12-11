@@ -67,7 +67,6 @@ export const zhCore = {
   "cliUpdate.notice": "Grok Build CLI {current} → {latest} 可更新",
   "cliUpdate.action": "更新 CLI",
   "cliUpdate.later": "稍后",
-  "agent.idleRecycledToast": "Agent 进程因闲置已回收 — 会话仍在；下次发送将重新连接。",
   "agent.capacityRecycledToast": "已回收一个闲置的常驻 Agent 以腾出槽位 — 该会话下次发送时会重新连接。",
   "agent.dataModeRecycledToast": "数据模式切换后已重启 Agent — 下次发送将在新目录下重连。",
   "agent.softRespawnToast": "已按新设置重载 Agent — 下次发送将重新连接。",

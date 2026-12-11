@@ -172,8 +172,6 @@ export const idSettings = {
   "settings.acpSetupHint": "Di mesin yang menjalankan agen, ekspos stdio lewat TCP (contoh dengan socat):",
   "settings.maxConcurrentAgents": "Maks agen bersamaan",
   "settings.maxConcurrentAgentsDesc": "Maks proses agen simultan (langsung + sibuk + terparkir menganggur). Bawaan 8, maks 32. Obrolan terparkir menganggur diambil kembali otomatis saat Anda memerlukan slot — hanya giliran yang sepenuhnya sibuk yang dapat memblokir sambungan baru.",
-  "settings.agentIdleMinutes": "Daur ulang menganggur (menit)",
-  "settings.agentIdleMinutesDesc": "Setelah sebanyak ini menit tanpa aktivitas, proses agen didaur ulang. Riwayat obrolan dipertahankan; pesan berikutnya menyambung ulang.",
   "settings.streamStallSeconds": "Timeout macet aliran (detik)",
   "settings.streamStallSecondsDesc": "Jika giliran tidak memiliki potongan aliran atau aktivitas alat selama ini, aplikasi pertama mencoba pemulihan senyap atas keadaan Host yang sudah selesai, lalu menampilkan Terus tunggu / Akhiri giliran (bawaan 600 = 10 menit). Giliran yang belum menghasilkan token dan alat memakai jendela lebih pendek (~90 d) agar gateway mati dapat menawarkan coba lagi lebih cepat. Alat berumur panjang yang masih memancarkan peristiwa tidak dihitung macet. Aplikasi tidak pernah mengakhiri giliran yang dimulai pengguna sendiri — hanya Anda yang dapat Akhiri giliran.",
   "settings.includePartialMessagesDesc": "Jalur headless yang memakai `--output-format streaming-messages-json` juga meneruskan `--include-partial-messages` (CLI 0.2.117+) agar delta teks/penalaran `stream_event` bertahap dipancarkan. Mati = hanya pesan utuh (bawaan CLI). Remote IM naik ke streaming-messages-json saat ini aktif dan CLI cukup baru; CLI lama gagal lunak (flag dihilangkan).",

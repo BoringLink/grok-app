@@ -48,7 +48,6 @@ export type WorkbenchSettingsStageProps = {
   acpServerAddr: string;
   activeAccountId: string | null;
   agentCatalog: { name: string; source: string; }[];
-  agentIdleMinutes: number;
   agentProfilePath: string;
   agentsJson: string;
   allowUnverifiedCliInstall: boolean;
@@ -145,7 +144,6 @@ export type WorkbenchSettingsStageProps = {
   sessionDataMode: "shared" | "independent";
   sessions: SessionRow[];
   setAcpServerAddr: Dispatch<SetStateAction<string>>;
-  setAgentIdleMinutes: Dispatch<SetStateAction<number>>;
   setAgentProfilePath: Dispatch<SetStateAction<string>>;
   setAgentsJson: Dispatch<SetStateAction<string>>;
   setAllowUnverifiedCliInstall: Dispatch<SetStateAction<boolean>>;

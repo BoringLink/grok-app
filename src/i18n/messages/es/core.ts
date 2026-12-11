@@ -67,7 +67,6 @@ export const esCore = {
   "cliUpdate.notice": "Grok Build CLI {current} → {latest} disponible",
   "cliUpdate.action": "Actualizar CLI",
   "cliUpdate.later": "Más tarde",
-  "agent.idleRecycledToast": "Proceso del agente reciclado tras inactividad — se conservó la sesión; el siguiente mensaje reconectará.",
   "agent.capacityRecycledToast": "Se reclamó un agente en caliente inactivo para liberar un hueco — esa sesión se reconecta en su siguiente mensaje.",
   "agent.dataModeRecycledToast": "Los agentes se reiniciaron al cambiar el modo de datos — el siguiente mensaje reconecta en el nuevo home.",
   "agent.softRespawnToast": "El agente se recargó con los nuevos ajustes — el siguiente mensaje reconecta.",

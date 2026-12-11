@@ -767,15 +767,6 @@ export const RUNTIME_ENTRIES: readonly SettingsEntry[] = [
     ],
   },
   {
-    id: "runtime.idle",
-    section: "runtime",
-    tab: "pool",
-    anchorId: "settings-anchor-agentIdleMinutes",
-    labelKey: "settings.agentIdleMinutes",
-    descKeys: ["settings.agentIdleMinutesDesc"],
-    keywords: ["idle", "recycle", "闲置回收", "閒置回收", "空闲", "空閒", "回收"],
-  },
-  {
     id: "runtime.stall",
     section: "runtime",
     tab: "pool",

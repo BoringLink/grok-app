@@ -31,7 +31,6 @@ function snap(
     totalWarm: partial.totalWarm ?? live + background + parked,
     busy: partial.busy ?? live + background,
     maxConcurrent: partial.maxConcurrent ?? 8,
-    idleMinutes: partial.idleMinutes ?? 30,
     liveSessionIds: partial.liveSessionIds ?? [],
     backgroundSessionIds: partial.backgroundSessionIds ?? [],
     parkedSessionIds: partial.parkedSessionIds ?? [],

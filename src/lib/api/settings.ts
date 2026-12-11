@@ -46,8 +46,6 @@ export interface AppSettings {
   sshWatchAliases?: string[] | null;
   /** Max warm/live agent processes (default 3). */
   maxConcurrentAgents?: number;
-  /** Recycle idle agent processes after N minutes (default 30). */
-  agentIdleMinutes?: number;
   /** Pure stream silence before cancel prompt, seconds (default 120). */
   streamStallSeconds?: number;
   /**

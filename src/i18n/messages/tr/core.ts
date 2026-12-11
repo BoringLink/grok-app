@@ -67,7 +67,6 @@ export const trCore = {
   "cliUpdate.notice": "Grok Build CLI {current} → {latest} sürümü mevcut",
   "cliUpdate.action": "CLI'yi güncelle",
   "cliUpdate.later": "Sonra",
-  "agent.idleRecycledToast": "Ajan süreci boşta kaldığı için yenilendi; oturum korundu, sonraki mesajda yeniden bağlanacak.",
   "agent.capacityRecycledToast": "Yer açmak için boştaki bir ajan kapatıldı; o oturum sonraki mesajında yeniden bağlanır.",
   "agent.dataModeRecycledToast": "Veri modu değiştiği için ajanlar yeniden başlatıldı; sonraki mesaj yeni konumda bağlanır.",
   "agent.softRespawnToast": "Ajan yeni ayarlarla yeniden yüklendi; sonraki mesajda bağlanır.",

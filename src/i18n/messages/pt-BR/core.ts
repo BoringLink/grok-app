@@ -67,7 +67,6 @@ export const ptBRCore = {
   "cliUpdate.notice": "Grok Build CLI {current} → {latest} disponível",
   "cliUpdate.action": "Atualizar CLI",
   "cliUpdate.later": "Depois",
-  "agent.idleRecycledToast": "Processo do agente reciclado após ociosidade — sessão mantida; a próxima mensagem reconectará.",
   "agent.capacityRecycledToast": "Um agente ocioso em espera foi recuperado para liberar uma vaga — essa sessão reconecta na próxima mensagem.",
   "agent.dataModeRecycledToast": "Agentes reiniciados após a mudança do modo de dados — a próxima mensagem reconecta no novo home.",
   "agent.softRespawnToast": "Agente recarregado com as novas configurações — a próxima mensagem reconecta.",

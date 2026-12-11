@@ -67,7 +67,6 @@ export const jaCore = {
   "cliUpdate.notice": "Grok Build CLI {current} → {latest} が利用できます",
   "cliUpdate.action": "CLI を更新",
   "cliUpdate.later": "後で",
-  "agent.idleRecycledToast": "アイドル後にエージェントプロセスを回収しました — セッションは保持され、次のメッセージで再接続します。",
   "agent.capacityRecycledToast": "空きスロット確保のため待機中のウォームエージェントを回収しました — そのセッションは次のメッセージで再接続します。",
   "agent.dataModeRecycledToast": "データモード変更後にエージェントを再起動しました — 次のメッセージは新しいホームで再接続します。",
   "agent.softRespawnToast": "新しい設定でエージェントを再読み込みしました — 次のメッセージで再接続します。",

@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_AGENT_IDLE_MINUTES,
   DEFAULT_MAX_CONCURRENT_AGENTS,
   emptyProcessBudgetSnapshot,
   isAtOrOverCap,
   isOverCap,
-  normalizeIdleMinutes,
   normalizeMaxConcurrent,
   normalizeProcessBudgetCounts,
   normalizeProcessCount,
@@ -39,7 +37,6 @@ function snap(
     totalWarm: partial.totalWarm ?? live + background + parked,
     busy: partial.busy ?? live + background,
     maxConcurrent: partial.maxConcurrent ?? 8,
-    idleMinutes: partial.idleMinutes ?? 30,
     liveSessionIds: partial.liveSessionIds ?? [],
     backgroundSessionIds: partial.backgroundSessionIds ?? [],
     parkedSessionIds: partial.parkedSessionIds ?? [],
@@ -57,19 +54,12 @@ describe("normalizeProcessCount", () => {
   });
 });
 
-describe("normalizeMaxConcurrent / idle", () => {
+describe("normalizeMaxConcurrent", () => {
   it("clamps concurrent to 1..32", () => {
     expect(normalizeMaxConcurrent(0)).toBe(1);
     expect(normalizeMaxConcurrent(8)).toBe(8);
     expect(normalizeMaxConcurrent(99)).toBe(32);
     expect(normalizeMaxConcurrent(null)).toBe(DEFAULT_MAX_CONCURRENT_AGENTS);
-  });
-
-  it("clamps idle minutes", () => {
-    expect(normalizeIdleMinutes(0)).toBe(1);
-    expect(normalizeIdleMinutes(30)).toBe(30);
-    expect(normalizeIdleMinutes(99_999)).toBe(24 * 60);
-    expect(normalizeIdleMinutes(undefined)).toBe(DEFAULT_AGENT_IDLE_MINUTES);
   });
 });
 
@@ -95,7 +85,6 @@ describe("normalizeProcessBudgetCounts", () => {
       background: 2,
       parked: 3,
       maxConcurrent: 8,
-      idleMinutes: 30,
     });
     expect(c.totalWarm).toBe(6);
     expect(c.busy).toBe(3);
@@ -111,7 +100,6 @@ describe("parseProcessBudgetSnapshot", () => {
       totalWarm: 4,
       busy: 2,
       maxConcurrent: 8,
-      idleMinutes: 30,
       liveSessionIds: ["a"],
       backgroundSessionIds: ["b"],
       parkedSessionIds: ["c", "d"],
@@ -131,14 +119,12 @@ describe("parseProcessBudgetSnapshot", () => {
       total_warm: 1,
       busy: 1,
       max_concurrent: 16,
-      idle_minutes: 45,
       live_session_ids: [],
       background_session_ids: ["bg"],
       parked_session_ids: [],
       available: true,
     });
     expect(s.maxConcurrent).toBe(16);
-    expect(s.idleMinutes).toBe(45);
     expect(s.backgroundSessionIds).toEqual(["bg"]);
   });
 

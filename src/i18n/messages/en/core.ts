@@ -67,7 +67,6 @@ export const enCore = {
   "cliUpdate.notice": "Grok Build CLI {current} → {latest} available",
   "cliUpdate.action": "Update CLI",
   "cliUpdate.later": "Later",
-  "agent.idleRecycledToast": "Agent process recycled after idle — session kept; next message will reconnect.",
   "agent.capacityRecycledToast": "Reclaimed an idle warm agent to free a slot — that session reconnects on its next message.",
   "agent.dataModeRecycledToast": "Agents restarted after data mode change — next message reconnects under the new home.",
   "agent.softRespawnToast": "Agent reloaded with new settings — next message reconnects.",

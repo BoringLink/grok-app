@@ -6,13 +6,10 @@
  * Never invents occupancy when the host soft-fails (`available: false`).
  */
 
-/** Defaults mirror host `process_limits` (DEFAULT_MAX / DEFAULT_IDLE). */
+/** Defaults mirror host `process_limits` (DEFAULT_MAX). */
 export const DEFAULT_MAX_CONCURRENT_AGENTS = 8;
-export const DEFAULT_AGENT_IDLE_MINUTES = 30;
 export const MAX_CONCURRENT_AGENTS_CAP = 32;
 export const MIN_CONCURRENT_AGENTS = 1;
-export const MAX_IDLE_MINUTES_CAP = 24 * 60;
-export const MIN_IDLE_MINUTES = 1;
 
 /** Poll interval for Settings / Reliability live occupancy (ms). */
 export const PROCESS_BUDGET_POLL_MS = 2500;
@@ -24,7 +21,6 @@ export type ProcessBudgetSnapshot = {
   totalWarm: number;
   busy: number;
   maxConcurrent: number;
-  idleMinutes: number;
   liveSessionIds: string[];
   backgroundSessionIds: string[];
   parkedSessionIds: string[];
@@ -80,16 +76,6 @@ export function normalizeMaxConcurrent(
   return n;
 }
 
-export function normalizeIdleMinutes(
-  raw: unknown,
-  fallback = DEFAULT_AGENT_IDLE_MINUTES,
-): number {
-  const n = normalizeProcessCount(raw, fallback);
-  if (n < MIN_IDLE_MINUTES) return MIN_IDLE_MINUTES;
-  if (n > MAX_IDLE_MINUTES_CAP) return MAX_IDLE_MINUTES_CAP;
-  return n;
-}
-
 /** Occupancy 0–100 (clamped). Over-cap still reports 100. */
 export function occupancyPercent(
   totalWarm: number,
@@ -133,7 +119,6 @@ export function normalizeProcessBudgetCounts(input: {
   totalWarm?: unknown;
   busy?: unknown;
   maxConcurrent?: unknown;
-  idleMinutes?: unknown;
 }): {
   live: number;
   background: number;
@@ -141,7 +126,6 @@ export function normalizeProcessBudgetCounts(input: {
   totalWarm: number;
   busy: number;
   maxConcurrent: number;
-  idleMinutes: number;
 } {
   const live = normalizeProcessCount(input.live);
   const background = normalizeProcessCount(input.background);
@@ -166,7 +150,6 @@ export function normalizeProcessBudgetCounts(input: {
     totalWarm: useTotal,
     busy: useBusy,
     maxConcurrent: normalizeMaxConcurrent(input.maxConcurrent),
-    idleMinutes: normalizeIdleMinutes(input.idleMinutes),
   };
 }
 
@@ -185,9 +168,7 @@ function asIdList(raw: unknown): string[] {
 }
 
 export function emptyProcessBudgetSnapshot(
-  overrides?: Partial<
-    Pick<ProcessBudgetSnapshot, "maxConcurrent" | "idleMinutes">
-  >,
+  overrides?: Partial<Pick<ProcessBudgetSnapshot, "maxConcurrent">>,
 ): ProcessBudgetSnapshot {
   return {
     live: 0,
@@ -198,10 +179,6 @@ export function emptyProcessBudgetSnapshot(
     maxConcurrent: normalizeMaxConcurrent(
       overrides?.maxConcurrent,
       DEFAULT_MAX_CONCURRENT_AGENTS,
-    ),
-    idleMinutes: normalizeIdleMinutes(
-      overrides?.idleMinutes,
-      DEFAULT_AGENT_IDLE_MINUTES,
     ),
     liveSessionIds: [],
     backgroundSessionIds: [],
@@ -228,7 +205,6 @@ export function parseProcessBudgetSnapshot(
     totalWarm: o.totalWarm ?? o.total_warm,
     busy: o.busy,
     maxConcurrent: o.maxConcurrent ?? o.max_concurrent,
-    idleMinutes: o.idleMinutes ?? o.idle_minutes,
   });
   const availableRaw = o.available;
   const available =
@@ -242,7 +218,6 @@ export function parseProcessBudgetSnapshot(
     return {
       ...emptyProcessBudgetSnapshot({
         maxConcurrent: counts.maxConcurrent,
-        idleMinutes: counts.idleMinutes,
       }),
       available: false,
     };
@@ -393,7 +368,6 @@ export function processBudgetCountVars(snap: ProcessBudgetSnapshot): {
   busy: number;
   free: number;
   percent: number;
-  idleMinutes: number;
 } {
   return {
     live: snap.live,
@@ -404,6 +378,5 @@ export function processBudgetCountVars(snap: ProcessBudgetSnapshot): {
     busy: snap.busy,
     free: slotsFree(snap.totalWarm, snap.maxConcurrent),
     percent: occupancyPercent(snap.totalWarm, snap.maxConcurrent),
-    idleMinutes: snap.idleMinutes,
   };
 }

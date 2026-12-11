@@ -195,8 +195,6 @@ export const trSettings = {
   "settings.acpSetupHint": "Ajanı çalıştıran makinede stdio'yu TCP üzerinden açın (socat örneği):",
   "settings.maxConcurrentAgents": "En fazla eşzamanlı ajan",
   "settings.maxConcurrentAgentsDesc": "Aynı anda en fazla ajan süreci (çalışan + meşgul + boşta bekleyen). Varsayılan 8, en fazla 32. Yer gerektiğinde boşta bekleyen sohbetler otomatik geri alınır; yalnızca tamamen meşgul turlar yeni bağlantıyı engelleyebilir.",
-  "settings.agentIdleMinutes": "Boşta yenileme (dakika)",
-  "settings.agentIdleMinutesDesc": "Bu kadar dakika etkinlik olmazsa ajan süreci yenilenir. Sohbet geçmişi korunur; sonraki mesaj yeniden bağlanır.",
   "settings.streamStallSeconds": "Akış takılma süresi (saniye)",
   "settings.streamStallSecondsDesc": "Bir turda bu süre boyunca ne akış parçası ne araç etkinliği olursa, uygulama önce zaten bitmiş durumu sessizce düzeltmeyi dener, sonra Beklemeye devam et / Turu bitir seçeneklerini gösterir (varsayılan 600 = 10 dakika). Hiç token ve araç üretmemiş bir tur daha kısa bir süre (~90 sn) kullanır; böylece ölü bir ağ geçidinde yeniden deneme daha erken sunulur. Hâlâ olay gönderen uzun araçlar takılmış sayılmaz. Uygulama kullanıcının başlattığı bir turu asla kendiliğinden bitirmez; Turu bitir'i yalnızca siz seçebilirsiniz.",
   "settings.includePartialMessagesDesc": "`--output-format streaming-messages-json` kullanan arayüzsüz yollar `--include-partial-messages` (CLI 0.2.117+) seçeneğini de iletir; böylece artımlı `stream_event` metin/düşünme parçaları gönderilir. Kapalı = yalnızca tam mesajlar (CLI varsayılanı). Bu açıkken ve CLI yeterince yeniyse Uzak mesajlaşma streaming-messages-json'a geçer; eski CLI'lerde sessizce atlanır (seçenek eklenmez).",
