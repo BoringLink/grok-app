@@ -25,7 +25,6 @@ import {
 } from "@/lib/app/sidebarModels";
 import { revealInOsLabel, type AppPlatform } from "@/lib/appPlatform";
 import { parseScheduledUserContent } from "@/lib/automations";
-import type { ConnPill } from "@/lib/connStatus";
 import { isMirrorClient, mirrorToken } from "@/lib/mirrorTransport";
 import { deriveMirrorClientLinkStatus } from "@/lib/mirrorStatus";
 import { applySideContextOpen } from "@/lib/sideContextOpen";
@@ -75,9 +74,6 @@ export type WorkbenchMainProps = {
   onOpenPhoneAccount: () => void;
   mirrorLinkOk: boolean;
   mirrorHostLabel: string | null;
-  connPill: ConnPill;
-  connPillCanRetry: boolean;
-  onRetryAgentConnect: () => void;
   defaultOpenTarget: string;
   persistOpenTarget: (target: string) => void;
   onOpenLocationError: (error: string) => void;
@@ -118,9 +114,6 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
     onOpenPhoneAccount,
     mirrorLinkOk,
     mirrorHostLabel,
-    connPill,
-    connPillCanRetry,
-    onRetryAgentConnect,
     defaultOpenTarget,
     persistOpenTarget,
     onOpenLocationError,
@@ -323,29 +316,6 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
                     </span>
                   );
                 })()}
-              {/* Retry progress is not shown: mid-connect network retries are
-                  normal. Final failures surface via session://turn_error. */}
-              {mainPane === "chat" &&
-                (connPillCanRetry ? (
-                  <button
-                    type="button"
-                    className={`status-pill status-pill--${connPill.tone} status-pill--action`}
-                    title={tr("conn.retryHint")}
-                    onClick={onRetryAgentConnect}
-                  >
-                    <span className="status-pill__dot" aria-hidden />
-                    {tr(connPill.labelKey as MessageKey)}
-                  </button>
-                ) : (
-                  <span
-                    className={`status-pill status-pill--${connPill.tone}`}
-                    role="status"
-                    title={tr(connPill.labelKey as MessageKey)}
-                  >
-                    <span className="status-pill__dot" aria-hidden />
-                    {tr(connPill.labelKey as MessageKey)}
-                  </span>
-                ))}
               {mainPane === "chat" &&
                 activeProject &&
                 !isMirrorClient() && (

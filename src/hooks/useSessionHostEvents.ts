@@ -1532,21 +1532,12 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
                   settleStoppedSessionInLiveMap(prev, p.sessionId!),
                 );
               }
+              // Only capacity reclaim remains: Host freed an *idle parked*
+              // chat so this spawn could proceed. Housekeeping, NOT a failure —
+              // reporting it as "process limit reached" made a successful
+              // connect look broken.
               if (p.reason === "capacity") {
-                // Housekeeping, NOT a failure: Host reclaimed an *idle parked*
-                // chat so this spawn could proceed. Reporting it as "process
-                // limit reached" made a successful connect look broken, and
-                // claimed every slot was running a task when none was.
                 c.setToast(c.tr("agent.capacityRecycledToast"));
-                window.setTimeout(() => c.setToast(null), 4200);
-                return;
-              }
-              // Toast when the focused (or unknown) session was idle-recycled.
-              if (
-                !p.sessionId ||
-                p.sessionId === c.viewingSessionIdRef.current
-              ) {
-                c.setToast(c.tr("agent.idleRecycledToast"));
                 window.setTimeout(() => c.setToast(null), 4200);
               }
             },

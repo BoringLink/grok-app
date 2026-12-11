@@ -103,7 +103,7 @@ export function ProcessBudgetPanel({
   const plan = reclaimPlan(snap);
   const planKey = reclaimPlanCopyKey(plan) as MessageKey;
   const tone = empty != null ? empty.tone : occupancyTone(plan);
-  // Count vars for i18n: use live snap when available; else max/idle only (zeros elsewhere).
+  // Count vars for i18n: use live snap when available; else max only (zeros elsewhere).
   const vars = processBudgetCountVars(
     snap.available
       ? snap
@@ -111,11 +111,9 @@ export function ProcessBudgetPanel({
           ...emptyProcessBudgetSnapshot({
             maxConcurrent:
               snap.maxConcurrent || DEFAULT_MAX_CONCURRENT_AGENTS,
-            idleMinutes: snap.idleMinutes || 30,
           }),
           maxConcurrent:
             snap.maxConcurrent || DEFAULT_MAX_CONCURRENT_AGENTS,
-          idleMinutes: snap.idleMinutes || 30,
         },
   );
   const pct = summary.available
@@ -297,10 +295,6 @@ export function ProcessBudgetPanel({
           {t(empty.bodyKey as MessageKey)}
         </p>
       ) : null}
-
-      <p className="process-budget-panel__policy">
-        {t("processBudget.idlePolicy", { idleMinutes: vars.idleMinutes })}
-      </p>
 
       <div
         className={

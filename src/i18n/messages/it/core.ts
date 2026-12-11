@@ -67,7 +67,6 @@ export const itCore = {
   "cliUpdate.notice": "Grok Build CLI {current} → {latest} disponibile",
   "cliUpdate.action": "Aggiorna CLI",
   "cliUpdate.later": "Più tardi",
-  "agent.idleRecycledToast": "Processo agente riciclato dopo l’inattività — sessione conservata; il prossimo messaggio riconnetterà.",
   "agent.capacityRecycledToast": "Recuperato un agente idle per liberare uno slot — quella sessione si riconnette al prossimo messaggio.",
   "agent.dataModeRecycledToast": "Agenti riavviati dopo il cambio della modalità dati — il prossimo messaggio si riconnette nella nuova home.",
   "agent.softRespawnToast": "Agente ricaricato con le nuove impostazioni — il prossimo messaggio riconnette.",

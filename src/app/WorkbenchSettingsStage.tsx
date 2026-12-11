@@ -51,7 +51,7 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
   const prefsScopeWriteRef = useRef(Promise.resolve());
   const {
     account, accountBusy, accountHeatmapError, accountLoading, accountProbeError, acpServerAddr,
-    activeAccountId, agentCatalog, agentIdleMinutes, agentProfilePath, agentsJson,
+    activeAccountId, agentCatalog, agentProfilePath, agentsJson,
     allowUnverifiedCliInstall, allowedTools, applyGlobalSandboxProfile, applyPermissionPolicy, applySkinChoice,
     applyThemeChoice, applyThemeScheduleChoice, applyWallpaperAdjustChoice, applyWallpaperChoice, applyWallpaperMediaSize, applyWallpaperScrimChoice, applyWallpaperBlurChoice,
     archivedGroups, askUserTimeoutSec, auditLedgerRetentionDays, autoWakeEnabled, availableModels, backgroundWaitPolicy,
@@ -67,7 +67,7 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
     refreshProviderRoute, refreshSessions, refreshVoiceGate, reopenLastSession, replaceProviderBrandLogo, restoreSessions,
     runAccountLogin, runAccountLogout, runAddAccount, runRemoveAccount, runSaveAccount, runSwitchAccount,
     sandboxProfile, savedAccounts, sessionDataMode, sessions, setAcpServerAddr,
-    setAgentIdleMinutes, setAgentProfilePath, setAgentsJson, setAllowUnverifiedCliInstall, setAllowedTools, setAppDialog,
+    setAgentProfilePath, setAgentsJson, setAllowUnverifiedCliInstall, setAllowedTools, setAppDialog,
     setAskUserTimeoutSec, setAuditLedgerRetentionDays, setAutoWakeEnabled, setBackgroundWaitPolicy, setBackgroundWaitTimeoutSec, setCliAgentSkewRepairing,
     setCliInfo, setCloseToTray, setCompactionDetail, setCompactionMode, setComposerEditor, setDefaultOpenTarget, setDisableWebSearch,
     setDisallowedTools, setExperimentalMemory, setGoalOrchUiEnabled, setIncludePartialMessages, setKeepTrayForSchedules, setLaunchAtLogin,
@@ -329,13 +329,6 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
           );
           }}
           lastProcessLimit={lastProcessLimit}
-          agentIdleMinutes={agentIdleMinutes}
-          onAgentIdleMinutes={(v) => {
-          setAgentIdleMinutes(v);
-          void api.settingsGet().then((s) =>
-          api.settingsSet({ ...s, agentIdleMinutes: v }),
-          );
-          }}
           streamStallSeconds={streamStallSeconds}
           onStreamStallSeconds={(v) => {
           setStreamStallSeconds(v);

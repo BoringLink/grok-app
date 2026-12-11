@@ -67,7 +67,6 @@ export const idCore = {
   "cliUpdate.notice": "Grok Build CLI {current} → {latest} tersedia",
   "cliUpdate.action": "Perbarui CLI",
   "cliUpdate.later": "Nanti",
-  "agent.idleRecycledToast": "Proses agen didaur ulang setelah menganggur — sesi tetap ada; pesan berikutnya akan menyambung ulang.",
   "agent.capacityRecycledToast": "Agen hangat yang menganggur diambil kembali untuk membebaskan slot — sesi itu menyambung ulang pada pesan berikutnya.",
   "agent.dataModeRecycledToast": "Agen dimulai ulang setelah perubahan mode data — pesan berikutnya menyambung ulang di home baru.",
   "agent.softRespawnToast": "Agen dimuat ulang dengan pengaturan baru — pesan berikutnya menyambung ulang.",

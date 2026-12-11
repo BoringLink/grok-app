@@ -1,23 +1,18 @@
-//! Agent process concurrency + idle recycle policy (I02 / I03).
+//! Agent process concurrency + capacity policy (I02).
 //!
 //! Pure helpers are unit-tested; SessionManager applies them at runtime.
 //! Process budget snapshots expose live / background / parked occupancy for UI.
 
 use serde::{Deserialize, Serialize};
-use std::time::{Duration, Instant};
 
 /// Spec default: warm agent processes kept for open chats.
 /// Desktop machines can run more than a handful; idle parked are reclaimed first.
 pub const DEFAULT_MAX_CONCURRENT_AGENTS: u32 = 8;
-/// Spec default: recycle after ~30 minutes idle.
-pub const DEFAULT_AGENT_IDLE_MINUTES: u32 = 30;
 
 /// Hard clamp for settings (avoid 0 / absurd values).
 /// Room for multi-session parallel turns on a workstation.
 pub const MAX_CONCURRENT_AGENTS_CAP: u32 = 32;
 pub const MIN_CONCURRENT_AGENTS: u32 = 1;
-pub const MAX_IDLE_MINUTES_CAP: u32 = 24 * 60;
-pub const MIN_IDLE_MINUTES: u32 = 1;
 
 /// Pool size shipped before the multi-session rework (default 3, cap 8).
 /// Installs from that era persisted `3` into `settings.json`, so raising
@@ -43,26 +38,6 @@ pub fn migrate_max_concurrent(stored: u32, already_migrated: bool) -> Option<u32
         return Some(DEFAULT_MAX_CONCURRENT_AGENTS);
     }
     None
-}
-
-/// Normalize idle recycle window (minutes).
-pub fn normalize_idle_minutes(raw: u32) -> u32 {
-    raw.clamp(MIN_IDLE_MINUTES, MAX_IDLE_MINUTES_CAP)
-}
-
-/// Idle duration from settings minutes.
-pub fn idle_duration(idle_minutes: u32) -> Duration {
-    Duration::from_secs(u64::from(normalize_idle_minutes(idle_minutes)) * 60)
-}
-
-/// Instant when an agent with `last_activity` becomes eligible for idle recycle.
-pub fn idle_deadline(last_activity: Instant, idle_minutes: u32) -> Instant {
-    last_activity + idle_duration(idle_minutes)
-}
-
-/// True when `now` is at or past the idle deadline.
-pub fn is_idle_expired(last_activity: Instant, idle_minutes: u32, now: Instant) -> bool {
-    now >= idle_deadline(last_activity, idle_minutes)
 }
 
 /// Whether a new process may be spawned given current live/parked count.
@@ -115,8 +90,6 @@ pub struct ProcessBudgetSnapshot {
     pub busy: u32,
     /// Normalized `maxConcurrentAgents` setting.
     pub max_concurrent: u32,
-    /// Normalized idle recycle window (minutes).
-    pub idle_minutes: u32,
     /// Session ids currently in the live slot (ids only).
     #[serde(default)]
     pub live_session_ids: Vec<String>,
@@ -141,7 +114,6 @@ impl ProcessBudgetSnapshot {
             total_warm: 0,
             busy: 0,
             max_concurrent: DEFAULT_MAX_CONCURRENT_AGENTS,
-            idle_minutes: DEFAULT_AGENT_IDLE_MINUTES,
             live_session_ids: Vec::new(),
             background_session_ids: Vec::new(),
             parked_session_ids: Vec::new(),
@@ -150,19 +122,16 @@ impl ProcessBudgetSnapshot {
     }
 
     /// Build from raw bucket counts + optional id lists (ids clamped to counts).
-    #[allow(clippy::too_many_arguments)]
     pub fn from_counts(
         live: u32,
         background: u32,
         parked: u32,
         max_concurrent: u32,
-        idle_minutes: u32,
         live_session_ids: Vec<String>,
         background_session_ids: Vec<String>,
         parked_session_ids: Vec<String>,
     ) -> Self {
         let max_concurrent = normalize_max_concurrent(max_concurrent);
-        let idle_minutes = normalize_idle_minutes(idle_minutes);
         let total_warm = live.saturating_add(background).saturating_add(parked);
         let busy = live.saturating_add(background);
         Self {
@@ -172,7 +141,6 @@ impl ProcessBudgetSnapshot {
             total_warm,
             busy,
             max_concurrent,
-            idle_minutes,
             live_session_ids,
             background_session_ids,
             parked_session_ids,
@@ -190,44 +158,6 @@ mod tests {
         assert_eq!(normalize_max_concurrent(0), 1);
         assert_eq!(normalize_max_concurrent(3), 3);
         assert_eq!(normalize_max_concurrent(99), MAX_CONCURRENT_AGENTS_CAP);
-    }
-
-    #[test]
-    fn normalize_clamps_idle_minutes() {
-        assert_eq!(normalize_idle_minutes(0), 1);
-        assert_eq!(normalize_idle_minutes(30), 30);
-        assert_eq!(normalize_idle_minutes(99_999), MAX_IDLE_MINUTES_CAP);
-    }
-
-    #[test]
-    fn idle_deadline_is_activity_plus_window() {
-        let t0 = Instant::now();
-        let d = idle_deadline(t0, 30);
-        assert_eq!(d.duration_since(t0), Duration::from_secs(30 * 60));
-    }
-
-    #[test]
-    fn idle_not_expired_before_deadline() {
-        let t0 = Instant::now();
-        let now = t0 + Duration::from_secs(10 * 60);
-        assert!(!is_idle_expired(t0, 30, now));
-    }
-
-    #[test]
-    fn idle_expired_at_and_after_deadline() {
-        let t0 = Instant::now();
-        let at = t0 + Duration::from_secs(30 * 60);
-        let after = at + Duration::from_secs(1);
-        assert!(is_idle_expired(t0, 30, at));
-        assert!(is_idle_expired(t0, 30, after));
-    }
-
-    #[test]
-    fn short_idle_window_expires_quickly() {
-        let t0 = Instant::now();
-        // 1 minute minimum
-        assert!(!is_idle_expired(t0, 1, t0 + Duration::from_secs(59)));
-        assert!(is_idle_expired(t0, 1, t0 + Duration::from_secs(60)));
     }
 
     #[test]
@@ -283,7 +213,6 @@ mod tests {
     #[test]
     fn defaults_match_spec() {
         assert_eq!(DEFAULT_MAX_CONCURRENT_AGENTS, 8);
-        assert_eq!(DEFAULT_AGENT_IDLE_MINUTES, 30);
         assert_eq!(MAX_CONCURRENT_AGENTS_CAP, 32);
     }
 
@@ -300,7 +229,6 @@ mod tests {
             2,
             3,
             8,
-            30,
             vec!["live-1".into()],
             vec!["bg-1".into(), "bg-2".into()],
             vec!["p1".into(), "p2".into(), "p3".into()],
@@ -312,7 +240,6 @@ mod tests {
         assert_eq!(snap.total_warm, 6);
         assert_eq!(snap.busy, 3);
         assert_eq!(snap.max_concurrent, 8);
-        assert_eq!(snap.idle_minutes, 30);
         assert_eq!(snap.live_session_ids.len(), 1);
         assert_eq!(snap.background_session_ids.len(), 2);
         assert_eq!(snap.parked_session_ids.len(), 3);
@@ -324,14 +251,12 @@ mod tests {
         assert!(!snap.available);
         assert_eq!(snap.total_warm, 0);
         assert_eq!(snap.max_concurrent, DEFAULT_MAX_CONCURRENT_AGENTS);
-        assert_eq!(snap.idle_minutes, DEFAULT_AGENT_IDLE_MINUTES);
         assert!(snap.live_session_ids.is_empty());
     }
 
     #[test]
     fn process_budget_snapshot_normalizes_caps() {
-        let snap = ProcessBudgetSnapshot::from_counts(0, 0, 0, 0, 0, vec![], vec![], vec![]);
+        let snap = ProcessBudgetSnapshot::from_counts(0, 0, 0, 0, vec![], vec![], vec![]);
         assert_eq!(snap.max_concurrent, MIN_CONCURRENT_AGENTS);
-        assert_eq!(snap.idle_minutes, MIN_IDLE_MINUTES);
     }
 }

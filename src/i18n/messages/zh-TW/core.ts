@@ -67,7 +67,6 @@ export const zhTWCore = {
   "cliUpdate.notice": "Grok Build CLI {current} → {latest} 可更新",
   "cliUpdate.action": "更新 CLI",
   "cliUpdate.later": "稍後",
-  "agent.idleRecycledToast": "Agent 行程因閒置已回收 — 工作階段仍在；下次傳送將重新連線。",
   "agent.capacityRecycledToast": "已回收一個閒置的常駐 Agent 以騰出槽位 — 該工作階段下次傳送時會重新連線。",
   "agent.dataModeRecycledToast": "資料模式切換後已重啟 Agent — 下次傳送將在新目錄下重連。",
   "agent.softRespawnToast": "已依新設定重載 Agent — 下次傳送將重新連線。",

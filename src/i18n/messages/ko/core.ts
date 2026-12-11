@@ -67,7 +67,6 @@ export const koCore = {
   "cliUpdate.notice": "Grok Build CLI {current} → {latest} 사용 가능",
   "cliUpdate.action": "CLI 업데이트",
   "cliUpdate.later": "나중에",
-  "agent.idleRecycledToast": "유휴 후 에이전트 프로세스를 재사용했습니다 — 세션은 유지되며, 다음 메시지에서 다시 연결됩니다.",
   "agent.capacityRecycledToast": "슬롯을 비우기 위해 유휴 워밍 에이전트를 회수했습니다 — 해당 세션은 다음 메시지에서 다시 연결됩니다.",
   "agent.dataModeRecycledToast": "데이터 모드 변경 후 에이전트를 다시 시작했습니다 — 다음 메시지에서 새 홈으로 다시 연결됩니다.",
   "agent.softRespawnToast": "새 설정으로 에이전트를 다시 불러왔습니다 — 다음 메시지에서 다시 연결됩니다.",

@@ -195,8 +195,6 @@ export const enSettings = {
   "settings.acpSetupHint": "On the machine that runs the agent, expose stdio over TCP (example with socat):",
   "settings.maxConcurrentAgents": "Max concurrent agents",
   "settings.maxConcurrentAgentsDesc": "Max simultaneous agent processes (live + busy + idle parked). Default 8, max 32. Idle parked chats are reclaimed automatically when you need a slot — only fully busy turns can block a new connect.",
-  "settings.agentIdleMinutes": "Idle recycle (minutes)",
-  "settings.agentIdleMinutesDesc": "After this many minutes without activity, the agent process is recycled. Chat history is kept; the next message reconnects.",
   "settings.streamStallSeconds": "Stream stall timeout (seconds)",
   "settings.streamStallSecondsDesc": "If a turn has no stream chunks or tool activity for this long, the app first tries a silent heal of already-finished Host state, then shows Keep waiting / End turn (default 600 = 10 minutes). A turn that has produced no tokens and no tools uses a shorter window (~90s) so a dead gateway can offer retry sooner. Long-running tools that still emit events do not count as stalled. The app never ends a user-started turn by itself — only you can End turn.",
   "settings.includePartialMessagesDesc": "Headless paths that use `--output-format streaming-messages-json` also pass `--include-partial-messages` (CLI 0.2.117+) so incremental `stream_event` text/thinking deltas are emitted. Off = whole messages only (CLI default). Remote IM upgrades to streaming-messages-json when this is on and the CLI is new enough; older CLIs soft-fail (flag omitted).",

@@ -978,14 +978,14 @@ pub fn run() {
             // UNUserNotificationCenter auth so Grok appears in System Settings.
             desktop_notify::request_permission_on_startup();
 
-            // I03: recycle idle agent processes; session metadata stays on disk.
+            // Pool housekeeping (heartbeat / prewarm expiry); no time-based kills.
             // I06: surface cancel UI when a stream is pure-silent for too long.
             {
                 use tauri::Manager;
 
                 let mgr = app.state::<Arc<SessionManager>>().inner().clone();
 
-                mgr.start_idle_watchdog(app.handle().clone());
+                mgr.start_pool_watchdog();
 
                 mgr.start_stream_stall_watchdog(app.handle().clone());
 

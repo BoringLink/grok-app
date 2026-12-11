@@ -19,13 +19,23 @@ See `docs/llm-wiki/release.md`.
 **中文 · 新增**
 - Markdown 文件的 YAML frontmatter 会渲染成带样式的头部。
 
+### Changed
+- The chat header no longer shows a process status pill.
+- Settings no longer has an idle recycle minutes option.
+
+**中文 · 变更**
+- 聊天页顶部不再显示进程状态指示器。
+- 设置里不再有闲置回收分钟选项。
+
 ### Fixed
 - Editing a Markdown file now edits its source text.
 - Markdown previews fill the whole content area.
+- Idle sessions are no longer closed after 30 minutes.
 
 **中文 · 修复**
 - 编辑 Markdown 文件时进入的是源码。
 - Markdown 预览铺满整个内容区。
+- 闲置 30 分钟的会话不再被自动关闭。
 
 ## [0.3.3] - 2026-12-07
 

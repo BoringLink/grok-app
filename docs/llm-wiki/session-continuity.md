@@ -251,14 +251,15 @@ The partial-fork dialog hides the CLI `--fork-session` checkbox and auto-arms ag
 
 ### 3b. Session data mode switch (E04)
 
-When Settings flips `session_data_mode` independent↔shared, Host calls `recycle_all_agents` on live + background + parked processes (same kill/soft-disconnect paths as idle recycle). Live `agentSessionId` is cleared so reconnect does not `session/load` against the previous `GROK_HOME`. Journals stay. Emits `session://agents_recycled` for a short toast.
+When Settings flips `session_data_mode` independent↔shared, Host calls `recycle_all_agents` on live + background + parked processes (same kill/soft-disconnect paths as capacity reclaim). Live `agentSessionId` is cleared so reconnect does not `session/load` against the previous `GROK_HOME`. Journals stay. Emits `session://agents_recycled` for a short toast.
 
-### 4. Process limits & idle recycle (I01–I03)
+### 4. Process limits & capacity reclaim (I01–I02)
 
 | Setting | Default | Behavior |
 |---------|---------|----------|
 | `maxConcurrentAgents` | **8** (cap **32**) | Cap on live + background-busy + parked processes. Switching Ready chats **parks** the prior process. Busy turns demote to **background** and keep streaming. Before spawn, **idle parked** are reclaimed until a slot frees; `PROCESS_LIMIT` only when slots are full of **busy** work. **Never** kill a busy background turn for focus. |
-| `agentIdleMinutes` | **30** | Background watchdog soft-kills idle Ready agents (live + parked). **Session meta + journal stay**; next send reconnects (`session/load` or bootstrap). Emits `session://idle_recycled`. |
+
+There is **no idle-timeout setting**: nothing kills an agent process on elapsed time. Processes end on capacity reclaim, explicit user actions, data-mode / provider / CLI-upgrade recycles, or a real child exit.
 
 **Pool accounting rules (why "limit reached" must be rare and true):**
 
@@ -267,10 +268,9 @@ When Settings flips `session_data_mode` independent↔shared, Host calls `recycl
   them — `migrate_max_concurrent` lifts a stored *legacy default* once and marks
   `poolSizeMigrated`, leaving any deliberate value alone.
 - `background` is only reclaimable **via** `parked`. Finished background turns
-  are swept to `parked` before every capacity decision and by the idle
-  watchdog; otherwise a turn that ended off the normal path pinned a slot that
-  nothing could free.
-- `session://idle_recycled` with `reason: "capacity"` is the **success** path
+  are swept to `parked` before every capacity decision; otherwise a turn that
+  ended off the normal path pinned a slot that nothing could free.
+- `session://idle_recycled` (only `reason: "capacity"` is emitted) is the **success** path
   (a slot was freed, the spawn proceeded). Only `session://process_limit` means
   the pool is genuinely full of busy work — after parked reclaim, so the
   "all slots are busy turns" wording is accurate.
@@ -279,7 +279,7 @@ When Settings flips `session_data_mode` independent↔shared, Host calls `recycl
 
 **Busy demote rules (must not park):** FSM `Streaming` / `AwaitingPermission` / `Connecting`, or non-empty `open_tool_ids`, or deferred `prompt_complete`, or pending plan/ask_user. Long tools (e.g. `find`) stay background-busy until terminal tool status. Capacity reclaim **only** kills idle `parked` Ready shells. `soft_respawn` is a no-op mid-turn. UI **skips warm `sessionConnect` on open** when another session is busy — first send still demotes+spawns.
 
-**Connecting is not a healthy live process.** `session_connect` has a 90s wall clock; leftover `Connecting` must not no-op reconnect (`connect_should_preserve_live_process` is false). `ProcessExited` during handshake fails the FSM. `session_stop` on Connecting cancels the handshake (kill ACP). Post-open `session/set_mode` runs **after** `handshake_ok` so a slow nudge cannot pin the pill. The status pill is **viewed-session** only; Reconnect stays clickable.
+**Connecting is not a healthy live process.** `session_connect` has a 90s wall clock; leftover `Connecting` must not no-op reconnect (`connect_should_preserve_live_process` is false). `ProcessExited` during handshake fails the FSM. `session_stop` on Connecting cancels the handshake (kill ACP). Post-open `session/set_mode` runs **after** `handshake_ok` so a slow nudge cannot pin the connect. The chat top bar shows **no** process status pill; Reconnect stays reachable from the chat error banner.
 
 **New chat / disconnect:** `newChat` must **not** call `sessionDisconnect` (that killed the live ACP and aborted turns when users hit 新建会话 right after send). Host `disconnect` demotes busy → background and parks Ready instead of killing. In-flight `executeSend` still runs `sessionSend` after `ensureConnected` even if the user already switched the draft UI.
 
@@ -450,7 +450,7 @@ Consequences, all of them load-bearing:
   `prompt_in_flight`, not on `fsm.state()`. A chunk that arrives while a prompt
   is in flight but the FSM already Readied **re-opens** the turn (`begin_stream`).
 - `live_session_is_busy` includes `prompt_in_flight`, so a chat that is still
-  talking can never be **parked** or idle-recycled — parked agents get no event
+  talking can never be **parked** or capacity-reclaimed — parked agents get no event
   routing, so parking a live turn silently discards the rest of the answer.
 - `try_finish_deferred_prompt_complete` refuses to end the turn while the prompt
   RPC is unresolved.

@@ -67,7 +67,6 @@ export const ruCore = {
   "cliUpdate.notice": "Доступен Grok Build CLI {current} → {latest}",
   "cliUpdate.action": "Обновить CLI",
   "cliUpdate.later": "Позже",
-  "agent.idleRecycledToast": "Процесс агента перезапущен после простоя — сессия сохранена; следующее сообщение переподключит.",
   "agent.capacityRecycledToast": "Простаивающий тёплый агент освобождён, чтобы дать слот — эта сессия переподключится со следующим сообщением.",
   "agent.dataModeRecycledToast": "Агенты перезапущены после смены режима данных — следующее сообщение переподключится в новом home.",
   "agent.softRespawnToast": "Агент перезагружен с новыми настройками — следующее сообщение переподключит.",

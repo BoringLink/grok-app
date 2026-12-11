@@ -172,8 +172,6 @@ export const deSettings = {
   "settings.acpSetupHint": "Auf dem Gerät, das den Agenten ausführt, stdio über TCP exponieren (Beispiel mit socat):",
   "settings.maxConcurrentAgents": "Max. gleichzeitige Agenten",
   "settings.maxConcurrentAgentsDesc": "Max. gleichzeitige Agent-Prozesse (live + beschäftigt + idle geparkt). Standard 8, max. 32. Idle geparkte Chats werden automatisch zurückgeholt, wenn du einen Slot brauchst — nur voll beschäftigte Vorgänge können ein neues Verbinden blockieren.",
-  "settings.agentIdleMinutes": "Idle-Recycling (Minuten)",
-  "settings.agentIdleMinutesDesc": "Nach so vielen Minuten ohne Aktivität wird der Agent-Prozess recycelt. Chatverlauf bleibt; die nächste Nachricht verbindet neu.",
   "settings.streamStallSeconds": "Stream-Stall-Timeout (Sekunden)",
   "settings.streamStallSecondsDesc": "Hat ein Vorgang so lange keine Stream-Chunks oder Werkzeugaktivität, versucht die App zuerst eine stille Heilung bereits fertigen Host-Zustands, dann zeigt Weiter warten / Vorgang beenden (Standard 600 = 10 Minuten). Ein Vorgang ohne Tokens und ohne Werkzeuge nutzt ein kürzeres Fenster (~90 s), damit ein totes Gateway früher Retry anbieten kann. Lang laufende Werkzeuge, die weiter Events emittieren, zählen nicht als stalled. Die App beendet nie selbst einen vom Nutzer gestarteten Vorgang — nur du kannst Vorgang beenden.",
   "settings.includePartialMessagesDesc": "Headless-Pfade mit `--output-format streaming-messages-json` übergeben auch `--include-partial-messages` (CLI 0.2.117+), damit inkrementelle `stream_event`-Text-/Denk-Deltas emittiert werden. Aus = nur ganze Nachrichten (CLI-Standard). Remote IM wechselt zu streaming-messages-json, wenn das an ist und die CLI neu genug ist; ältere CLIs soft-failen (Flag weggelassen).",

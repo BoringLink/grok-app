@@ -29,7 +29,6 @@ export type AppSettingsPrefsSnapshot = {
   proxyUrl: string;
   proxyNoProxy: string;
   maxConcurrentAgents: number;
-  agentIdleMinutes: number;
   streamStallSeconds: number;
   auditLedgerRetentionDays: number;
   includePartialMessages: boolean;
@@ -122,11 +121,6 @@ export function parseAppSettingsPrefs(
       settings.maxConcurrentAgents >= 1
         ? Math.min(32, Math.round(settings.maxConcurrentAgents))
         : 3,
-    agentIdleMinutes:
-      typeof settings.agentIdleMinutes === "number" &&
-      settings.agentIdleMinutes >= 1
-        ? Math.min(1440, Math.round(settings.agentIdleMinutes))
-        : 30,
     streamStallSeconds:
       typeof settings.streamStallSeconds === "number" &&
       settings.streamStallSeconds >= 15

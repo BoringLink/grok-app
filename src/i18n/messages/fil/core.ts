@@ -67,7 +67,6 @@ export const filCore = {
   "cliUpdate.notice": "Available ang Grok Build CLI {current} → {latest}",
   "cliUpdate.action": "I-update ang CLI",
   "cliUpdate.later": "Mamaya",
-  "agent.idleRecycledToast": "Na-recycle ang proseso ng agent pagkatapos maging idle — napanatili ang session; kokonekta ulit ang susunod na mensahe.",
   "agent.capacityRecycledToast": "Nabawi ang isang idle na warm agent para makapagbakante ng slot — kokonekta ulit ang session na iyon sa susunod na mensahe.",
   "agent.dataModeRecycledToast": "Nag-restart ang mga agent pagkatapos palitan ang data mode — kokonekta ulit ang susunod na mensahe sa bagong home.",
   "agent.softRespawnToast": "Na-reload ang agent na may bagong setting — kokonekta ulit ang susunod na mensahe.",
