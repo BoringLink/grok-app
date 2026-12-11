@@ -394,9 +394,6 @@ pub struct AppSettings {
     /// Max warm/live agent processes (I02). Default 3.
     #[serde(default = "default_max_concurrent_agents")]
     pub max_concurrent_agents: u32,
-    /// Recycle idle agent processes after this many minutes (I03). Default 30.
-    #[serde(default = "default_agent_idle_minutes")]
-    pub agent_idle_minutes: u32,
     /// True once the legacy pool-size migration has run for this install.
     /// Keeps a deliberate small pool from being lifted again on every launch.
     #[serde(default)]
@@ -734,10 +731,6 @@ fn default_max_concurrent_agents() -> u32 {
     crate::process_limits::DEFAULT_MAX_CONCURRENT_AGENTS
 }
 
-fn default_agent_idle_minutes() -> u32 {
-    crate::process_limits::DEFAULT_AGENT_IDLE_MINUTES
-}
-
 fn default_stream_stall_seconds() -> u32 {
     crate::stream_stall::DEFAULT_STREAM_STALL_SECONDS
 }
@@ -911,7 +904,6 @@ impl Default for AppSettings {
             composer_editor: default_composer_editor(),
             acp_server_addr: None,
             max_concurrent_agents: default_max_concurrent_agents(),
-            agent_idle_minutes: default_agent_idle_minutes(),
             // Fresh installs already start on the current default.
             pool_size_migrated: true,
             stream_stall_seconds: default_stream_stall_seconds(),
@@ -4389,7 +4381,6 @@ mod tests {
         assert_eq!(s.locale, "system");
         assert!(s.locale_follow_system_migrated);
         assert_eq!(s.max_concurrent_agents, 8);
-        assert_eq!(s.agent_idle_minutes, 30);
         assert_eq!(s.stream_stall_seconds, 600);
         assert!(s.stream_stall_default_migrated);
         assert_eq!(s.sandbox_profile, "workspace");

@@ -1,4 +1,4 @@
-//! Process capacity, park/unpark, idle recycle, snapshots.
+//! Process capacity, park/unpark, snapshots.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -12,8 +12,8 @@ use crate::error::{AgentError, AgentErrorCode};
 use crate::journal_throttle::JournalWriteThrottle;
 use crate::permission::SessionAllowCache;
 use crate::process_limits::{
-    can_spawn_process, is_idle_expired, normalize_idle_minutes, normalize_max_concurrent,
-    parked_slots_to_free_for_spawn, process_limit_message,
+    can_spawn_process, normalize_max_concurrent, parked_slots_to_free_for_spawn,
+    process_limit_message,
 };
 use crate::session_fsm::{SessionFsm, SessionState};
 use crate::store::{self, ChatMessageStored};
@@ -218,10 +218,7 @@ impl SessionManager {
         normalize_max_concurrent(store::load_settings().max_concurrent_agents)
     }
 
-    pub(super) fn idle_minutes_from_settings() -> u32 {
-        normalize_idle_minutes(store::load_settings().agent_idle_minutes)
-    }
-
+    /// Emitted when an idle parked agent is reclaimed to free a capacity slot.
     pub(super) fn emit_idle_recycled(app: &AppHandle, session_id: &str, reason: &str) {
         let _ = app.emit(
             "session://idle_recycled",
@@ -1144,24 +1141,6 @@ impl SessionManager {
         self.connect_lock.try_lock().is_err()
     }
 
-    pub(super) fn record_connect_holder(&self, session_id: Option<String>, phase: &'static str) {
-        *self.connect_holder.lock() = Some(ConnectLockHolderInfo {
-            session_id,
-            phase,
-            since: Instant::now(),
-        });
-    }
-
-    pub(super) fn clear_connect_holder(&self) {
-        *self.connect_holder.lock() = None;
-        self.connect_lock_busy_ticks
-            .store(0, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    pub(super) fn connect_holder_snapshot(&self) -> Option<ConnectLockHolderInfo> {
-        self.connect_holder.lock().clone()
-    }
-
     pub(super) async fn kill_acp_bounded(acp: &AcpClient) {
         let pid = acp.child_pid();
         let local_tree = acp.owns_local_process_tree();
@@ -1222,193 +1201,6 @@ impl SessionManager {
         };
         for child in kids {
             Self::kill_acp_bounded(&child.acp).await;
-        }
-    }
-
-    /// Idle recycle for live + parked (I03).
-    pub(super) async fn tick_idle_recycle(&self, app: &AppHandle) {
-        // Serialize recycle with connect/park/unpark. Bound the wait so a
-        // wedged handshake cannot pin this watchdog (and every later connect).
-        let Some(_connect_guard) = self
-            .try_lock_connect(Duration::from_secs(CONNECT_LOCK_WATCHDOG_SECS))
-            .await
-        else {
-            let ticks = self
-                .connect_lock_busy_ticks
-                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                .saturating_add(1);
-            let holder = self.connect_holder_snapshot();
-            let held_secs = holder
-                .as_ref()
-                .map(|h| h.since.elapsed().as_secs())
-                .unwrap_or(0);
-            let session = holder
-                .as_ref()
-                .and_then(|h| h.session_id.clone())
-                .unwrap_or_else(|| "-".into());
-            let phase = holder.as_ref().map(|h| h.phase).unwrap_or("unknown");
-            if ticks >= CONNECT_LOCK_BUSY_ESCALATE_TICKS {
-                tracing::error!(
-                    secs = CONNECT_LOCK_WATCHDOG_SECS,
-                    ticks,
-                    session = %session,
-                    phase,
-                    held_secs,
-                    "connect_lock held by session={session} phase={phase} since={held_secs}s"
-                );
-            } else {
-                tracing::warn!(
-                    secs = CONNECT_LOCK_WATCHDOG_SECS,
-                    session = %session,
-                    phase,
-                    held_secs,
-                    "idle recycle skipped: connect_lock busy"
-                );
-            }
-            return;
-        };
-        self.connect_lock_busy_ticks
-            .store(0, std::sync::atomic::Ordering::SeqCst);
-        let idle_mins = Self::idle_minutes_from_settings();
-        let now = Instant::now();
-        self.sweep_dead_parked();
-        self.sweep_dead_background();
-        // Finished background turns become parked so the idle window applies.
-        self.sweep_finished_background_to_parked();
-
-        // Parked first — recycle whole process groups when EVERY session on the
-        // process is idle-expired (a shared process must not be killed while a
-        // co-tenant session is still warm).
-        // A parked handle may still share its ACP with a live/background
-        // tenant after warm reuse. Protect every living tenant PID (not only
-        // busy ones) before any process-level kill.
-        let protected_process_ids = self.live_or_background_process_ids();
-        let expired_groups: Vec<(String, Vec<ParkedAgent>)> = {
-            let mut parked = self.parked.lock();
-            let mut groups: HashMap<String, Vec<ParkedAgent>> = HashMap::new();
-            let keys: Vec<String> = parked.keys().cloned().collect();
-            for k in keys {
-                if let Some(p) = parked.remove(&k) {
-                    groups.entry(p.process_id.clone()).or_default().push(p);
-                }
-            }
-            let mut keep: HashMap<String, ParkedAgent> = HashMap::new();
-            let mut expired: Vec<(String, Vec<ParkedAgent>)> = Vec::new();
-            for (pid, entries) in groups {
-                if !process_recycle_is_blocked(&pid, &protected_process_ids)
-                    && entries
-                        .iter()
-                        .all(|p| is_idle_expired(p.last_activity, idle_mins, now))
-                {
-                    expired.push((pid, entries));
-                } else {
-                    for p in entries {
-                        keep.insert(p.app_session_id.clone(), p);
-                    }
-                }
-            }
-            *parked = keep;
-            expired
-        };
-        for (pid, entries) in expired_groups {
-            tracing::info!(
-                "idle recycle process={pid} sessions={} after {idle_mins}min",
-                entries.len()
-            );
-            if let Some(acp) = entries.first().map(|p| p.acp.clone()) {
-                Self::kill_acp_bounded(&acp).await;
-            }
-            for p in entries {
-                Self::emit_idle_recycled(app, &p.app_session_id, "idle");
-            }
-        }
-
-        // Live: only true idle Ready (never mid-turn / open tools). Killing a
-        // live process also reaps any parked co-tenant entries sharing it.
-        let live_candidate = {
-            let guard = self.inner.lock();
-            guard.as_ref().and_then(|s| {
-                let idle = is_idle_expired(s.last_activity, idle_mins, now);
-                let ready_idle = matches!(s.fsm.state(), SessionState::Ready)
-                    && !Self::live_session_is_busy(s)
-                    && s.acp.as_ref().is_some_and(|c| c.is_alive());
-                if idle && ready_idle {
-                    Some((s.app_session_id.clone(), s.process_id.clone()))
-                } else {
-                    None
-                }
-            })
-        };
-        let live_shared_with_background = live_candidate.as_ref().is_some_and(|(_, pid)| {
-            self.background
-                .lock()
-                .values()
-                .any(|s| s.process_id == *pid && s.acp.as_ref().is_some_and(|c| c.is_alive()))
-        });
-        if live_shared_with_background {
-            if let Some((sid, pid)) = live_candidate.as_ref() {
-                tracing::debug!(
-                    session = %sid,
-                    process = %pid,
-                    "idle recycle live skipped: shared background tenant"
-                );
-            }
-        }
-        let live_kill = if live_shared_with_background {
-            None
-        } else if let Some((candidate_sid, candidate_pid)) = live_candidate {
-            // Re-check the candidate while taking the ACP. The connect lock
-            // prevents map moves, but event handling can still mark a turn
-            // terminal between the first snapshot and this point.
-            let mut guard = self.inner.lock();
-            match guard.as_mut() {
-                None => None,
-                Some(s) if s.app_session_id != candidate_sid || s.process_id != candidate_pid => {
-                    None
-                }
-                Some(s) => {
-                    let idle = is_idle_expired(s.last_activity, idle_mins, now);
-                    let ready_idle = matches!(s.fsm.state(), SessionState::Ready)
-                        && !Self::live_session_is_busy(s)
-                        && s.acp.as_ref().is_some_and(|c| c.is_alive());
-                    if idle && ready_idle {
-                        if let Some(acp) = s.acp.take() {
-                            s.fsm.soft_disconnect();
-                            Some((s.app_session_id.clone(), s.process_id.clone(), acp))
-                        } else {
-                            None
-                        }
-                    } else {
-                        None
-                    }
-                }
-            }
-        } else {
-            None
-        };
-        if let Some((sid, pid, acp)) = live_kill {
-            tracing::info!("idle recycle live session={sid} after {idle_mins}min");
-            // Remove parked co-tenants before killing so their eventual
-            // ProcessExited notification cannot race a later reconnect.
-            let parked_cotenants = if pid.is_empty() {
-                Vec::new()
-            } else {
-                let mut parked = self.parked.lock();
-                let keys: Vec<String> = parked
-                    .iter()
-                    .filter(|(_, p)| p.process_id == pid)
-                    .map(|(session_id, _)| session_id.clone())
-                    .collect();
-                keys.into_iter()
-                    .filter_map(|session_id| parked.remove(&session_id))
-                    .collect::<Vec<_>>()
-            };
-            Self::kill_acp_bounded(&acp).await;
-            Self::emit_idle_recycled(app, &sid, "idle");
-            for p in parked_cotenants {
-                Self::emit_idle_recycled(app, &p.app_session_id, "idle");
-            }
-            Self::emit_state(app, &self.snapshot());
         }
     }
 
@@ -1735,6 +1527,53 @@ mod process_accounting_tests {
     };
     use crate::error::{AgentError, AgentErrorCode};
     use std::collections::HashSet;
+
+    /// 闲置超时杀进程已移除：Agent 进程只会被容量回收 / 用户显式操作结束。
+    /// 重新引入任何按时间杀进程的路径都会让 Settings 的「提问超时」失效。
+    #[test]
+    fn no_time_based_process_kill_path() {
+        let process = include_str!("process.rs");
+        let watchdog = include_str!("watchdog.rs");
+        let limits = include_str!("../process_limits.rs");
+        // 拼接字面量，避免本测试自身文本被 include_str! 命中。
+        let tick = concat!("tick_idle", "_recycle");
+        let expired = concat!("is_idle", "_expired");
+        for (name, src) in [
+            ("process.rs", process),
+            ("watchdog.rs", watchdog),
+            ("process_limits.rs", limits),
+        ] {
+            assert!(
+                !src.contains(tick) && !src.contains(expired),
+                "{name} must not kill agent processes on elapsed time"
+            );
+        }
+        // 容量回收仍然是唯一的自动 kill 路径。
+        assert!(process.contains("free_parked_for_capacity"));
+    }
+
+    /// 闲置回收分钟设置已整体移除：设置项、持久化字段与预算快照里都不再出现。
+    #[test]
+    fn no_idle_minutes_setting() {
+        let store = include_str!("../store.rs");
+        let limits = include_str!("../process_limits.rs");
+        let control = include_str!("control.rs");
+        let mirror = include_str!("../mirror/rpc.rs");
+        // 拼接字面量，避免本测试自身文本被 include_str! 命中。
+        let field = concat!("agent_idle", "_minutes");
+        let normalize = concat!("normalize_idle", "_minutes");
+        for (name, src) in [
+            ("store.rs", store),
+            ("process_limits.rs", limits),
+            ("control.rs", control),
+            ("mirror/rpc.rs", mirror),
+        ] {
+            assert!(
+                !src.contains(field) && !src.contains(normalize),
+                "{name} must not carry the idle recycle minutes setting"
+            );
+        }
+    }
 
     #[test]
     fn turn_error_prepare_does_not_emit_or_journal_under_caller() {

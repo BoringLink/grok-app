@@ -127,7 +127,6 @@ pub async fn dispatch(
                 "mode": s.mode,
                 "composerPrefsScope": s.composer_prefs_scope,
                 "maxConcurrentAgents": s.max_concurrent_agents,
-                "agentIdleMinutes": s.agent_idle_minutes,
                 "streamStallSeconds": s.stream_stall_seconds,
                 "onboardingDone": true,
                 "setupSkipped": true,

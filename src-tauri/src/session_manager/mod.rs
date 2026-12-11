@@ -9,7 +9,8 @@
 //! - Cap: `maxConcurrentAgents` (default 8, cap 32). Over cap → reclaim idle
 //!   parked first; `PROCESS_LIMIT` only when busy slots are full. **Never** kill
 //!   background-busy or open-tool turns for capacity.
-//! - Idle recycle after `agentIdleMinutes` (default 30); session meta stays.
+//! - Agent processes are never killed on elapsed time; only capacity reclaim
+//!   and explicit user actions end them.
 //! - soft_respawn skips mid-turn live sessions.
 //!
 //! Streaming performance (I04 / I06):
@@ -55,7 +56,7 @@ mod stall_tests;
 use std::{
     collections::HashMap,
     sync::{
-        atomic::{AtomicU32, AtomicU64},
+        atomic::AtomicU64,
         Arc,
     },
 };
@@ -103,10 +104,6 @@ pub struct SessionManager {
     /// longer) the live/parked slot owner. Wall-clock abort sweeps this list
     /// with `kill_acp_bounded` so a cancelled handshake cannot leak workers.
     pub(super) pending_children: Mutex<Vec<PendingAcpChild>>,
-    /// Diagnostic snapshot of the current `connect_lock` holder.
-    pub(super) connect_holder: Mutex<Option<ConnectLockHolderInfo>>,
-    /// Consecutive idle-recycle ticks that failed to acquire `connect_lock`.
-    pub(super) connect_lock_busy_ticks: AtomicU32,
     /// Per-session locks that serialize a prompt's user-journal append with
     /// post-turn reconciliation. Retry sleeps never hold these locks, and one
     /// chat never delays another chat's send.
@@ -145,8 +142,6 @@ impl SessionManager {
             connect_lock: tokio::sync::Mutex::new(()),
             connect_epoch: AtomicU64::new(0),
             pending_children: Mutex::new(Vec::new()),
-            connect_holder: Mutex::new(None),
-            connect_lock_busy_ticks: AtomicU32::new(0),
             post_turn_journal_locks: Mutex::new(HashMap::new()),
             pending_soft_respawn: Mutex::new(HashMap::new()),
             #[cfg(test)]

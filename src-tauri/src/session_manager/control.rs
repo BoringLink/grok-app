@@ -8,7 +8,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::acp_client::{AcpClient, AskUserOutcome, PermissionOutcome};
 use crate::permission::PermissionPolicy;
-use crate::process_limits::{normalize_idle_minutes, normalize_max_concurrent};
+use crate::process_limits::normalize_max_concurrent;
 use crate::session_fsm::SessionState;
 use crate::store::{self};
 
@@ -380,7 +380,6 @@ impl SessionManager {
     pub fn process_budget_snapshot(&self) -> crate::process_limits::ProcessBudgetSnapshot {
         let settings = store::load_settings();
         let max = normalize_max_concurrent(settings.max_concurrent_agents);
-        let idle = normalize_idle_minutes(settings.agent_idle_minutes);
         // Diagnostics must use the same process-level accounting as capacity;
         // a warm-reused ACP can appear in more than one session map entry.
         let mut seen_processes: HashSet<String> = HashSet::new();
@@ -438,7 +437,6 @@ impl SessionManager {
             background,
             parked,
             max,
-            idle,
             live_ids,
             background_ids,
             parked_ids,

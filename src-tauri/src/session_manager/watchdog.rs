@@ -1,4 +1,4 @@
-//! Idle recycle + stream-stall watchdogs.
+//! Pool housekeeping + stream-stall watchdogs.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -14,7 +14,9 @@ use crate::stream_stall::{
 use super::*;
 
 impl SessionManager {
-    pub fn start_idle_watchdog(self: &Arc<Self>, app: AppHandle) {
+    /// Heartbeat + prewarm expiry. Agent processes are never killed on elapsed
+    /// time — only capacity reclaim and explicit user actions end them.
+    pub fn start_pool_watchdog(self: &Arc<Self>) {
         let mgr = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
             let mut ticker = tokio::time::interval(Duration::from_secs(30));
@@ -22,7 +24,6 @@ impl SessionManager {
             loop {
                 ticker.tick().await;
                 crate::host_runtime::touch_heartbeat();
-                mgr.tick_idle_recycle(&app).await;
                 // Prewarm processes left un-consumed expire after a few minutes.
                 mgr.sweep_expired_prewarm(Duration::from_secs(10 * 60))
                     .await;

@@ -101,25 +101,6 @@ mod acp_event_pump_tests {
     }
 }
 
-/// Drops `connect_lock` holder diagnostics when the lock guard goes out of
-/// scope — including on task abort, where tokio drops the future's stack.
-struct ConnectHolderGuard {
-    mgr: Arc<SessionManager>,
-}
-
-impl ConnectHolderGuard {
-    fn enter(mgr: Arc<SessionManager>, session_id: Option<String>, phase: &'static str) -> Self {
-        mgr.record_connect_holder(session_id, phase);
-        Self { mgr }
-    }
-}
-
-impl Drop for ConnectHolderGuard {
-    fn drop(&mut self) {
-        self.mgr.clear_connect_holder();
-    }
-}
-
 /// A queued `session/prompt` settlement as the pump received it.
 struct PromptSettlement {
     id: u64,
@@ -210,8 +191,6 @@ impl SessionManager {
         let join = tauri::async_runtime::spawn(async move {
             match tokio::time::timeout(Duration::from_secs(CONNECT_WALL_CLOCK_SECS), async {
                 let _connect_guard = mgr.connect_lock.lock().await;
-                let _holder =
-                    ConnectHolderGuard::enter(Arc::clone(&mgr), sid.clone(), "connect_inner");
                 if !connect_attempt_still_current(
                     mgr.connect_epoch.load(std::sync::atomic::Ordering::SeqCst),
                     my_gen,
@@ -2843,8 +2822,7 @@ mod connect_preserve_tests {
     fn wall_clock_covers_lock_wait_and_handshake() {
         assert_eq!(connect_gave_up_reason(false), "connect lock busy");
         assert_eq!(connect_gave_up_reason(true), "connect timed out");
-        const { assert!(CONNECT_LOCK_WATCHDOG_SECS < CONNECT_WALL_CLOCK_SECS) };
-        const { assert!(ACP_KILL_TIMEOUT_SECS <= CONNECT_LOCK_WATCHDOG_SECS) };
+        const { assert!(ACP_KILL_TIMEOUT_SECS < CONNECT_WALL_CLOCK_SECS) };
         const { assert!(CONNECT_HANDSHAKE_BUDGET_SECS < CONNECT_WALL_CLOCK_SECS) };
         const { assert!(CONNECT_HANDSHAKE_BUDGET_SECS >= 45) };
     }
@@ -3364,35 +3342,25 @@ mod connect_timeout_tests {
     }
 
     #[tokio::test]
-    async fn abort_drops_holder_and_sweep_does_not_hang() {
+    async fn abort_frees_lock_and_sweep_does_not_hang() {
         let mgr = Arc::new(SessionManager::new());
         let mgr_hold = Arc::clone(&mgr);
         let (entered_tx, entered_rx) = tokio::sync::oneshot::channel::<()>();
         let join: tauri::async_runtime::JoinHandle<Result<SessionSnapshot, String>> =
             tauri::async_runtime::spawn(async move {
                 let _g = mgr_hold.connect_lock.lock().await;
-                let _holder = ConnectHolderGuard::enter(
-                    Arc::clone(&mgr_hold),
-                    Some("sess-wedge".into()),
-                    "connect_inner",
-                );
                 let _ = entered_tx.send(());
                 std::future::pending::<()>().await;
                 Ok(mgr_hold.snapshot())
             });
-        entered_rx.await.expect("holder entered");
+        entered_rx.await.expect("lock entered");
         assert!(mgr.connect_lock_busy());
-        assert!(mgr.connect_holder_snapshot().is_some());
         join.abort();
         let _ = join.await;
         mgr.sweep_pending_children().await;
         assert!(
             mgr.try_lock_connect(Duration::ZERO).await.is_some(),
             "lock free after abort+reap"
-        );
-        assert!(
-            mgr.connect_holder_snapshot().is_none(),
-            "holder guard drops on abort"
         );
     }
 
