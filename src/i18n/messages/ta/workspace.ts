@@ -13,7 +13,6 @@ export const taWorkspace = {
   "resources.openFailed": "கோப்பைத் திறக்க முடியவில்லை",
   "resources.openInEditor": "திருத்தியில் திற",
   "resources.openInEditorNamed": "{name} இல் திற",
-  "resources.open": "திற",
   "resources.openDefault": "கணினி இயல்புநிலையுடன் திற",
   "resources.revealFolder": "கோப்பு மேலாளரில் காட்டு",
   "resources.noEditors": "இந்த கணினியில் குறியீடு எடிட்டர்கள் எதுவும் கண்டறியப்படவில்லை",

@@ -199,10 +199,8 @@ export function FilesToolbar({
               if (resolved.silent) return;
               onOpenError(formatOpenEditorErrorMessage(resolved, tr));
             }}
-            compact
             platform={detectAppPlatform()}
             labels={{
-              openLocation: tr("resources.open"),
               openHint: tr("main.openLocationHint"),
               openMenu: tr("main.openLocationMenu"),
               finder: revealInOsLabel(tr),

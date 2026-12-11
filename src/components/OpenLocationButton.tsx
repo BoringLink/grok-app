@@ -1,6 +1,6 @@
 /**
  * Codex-style split “打开位置” control:
- * - Leading app icon of last-used target + label
+ * - Leading app icon of last-used target
  * - Primary click opens path with that target
  * - Caret opens menu (each option has a real app icon)
  */
@@ -50,7 +50,6 @@ export interface OpenLocationButtonProps {
   onCopied?: () => void;
   platform?: "mac" | "win" | "linux" | "other";
   labels: {
-    openLocation: string;
     openHint: string;
     openMenu: string;
     finder: string;
@@ -59,8 +58,6 @@ export interface OpenLocationButtonProps {
     copyPath: string;
   };
   className?: string;
-  /** Compact: icon + caret only (no label). */
-  compact?: boolean;
   disabled?: boolean;
 }
 
@@ -78,7 +75,6 @@ export function OpenLocationButton({
   platform = "mac",
   labels,
   className = "",
-  compact = false,
   disabled = false,
 }: OpenLocationButtonProps) {
   const [open, setOpen] = useState(false);
@@ -375,7 +371,6 @@ export function OpenLocationButton({
       className={
         "open-loc" +
         (open ? " is-open" : "") +
-        (compact ? " open-loc--compact" : "") +
         (disabled ? " is-disabled" : "") +
         (className ? ` ${className}` : "")
       }
@@ -394,9 +389,6 @@ export function OpenLocationButton({
               <IconExternalLink size={15} />
             )}
           </span>
-          {!compact && (
-            <span className="open-loc__label">{labels.openLocation}</span>
-          )}
         </button>
       </Tip>
       <Tip label={labels.openMenu} disabled={disabled}>

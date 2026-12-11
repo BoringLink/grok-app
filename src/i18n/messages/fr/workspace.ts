@@ -13,7 +13,6 @@ export const frWorkspace = {
   "resources.openFailed": "Échec de l’ouverture du fichier",
   "resources.openInEditor": "Ouvrir dans l’éditeur",
   "resources.openInEditorNamed": "Ouvrir dans {name}",
-  "resources.open": "Ouvrir",
   "resources.openDefault": "Ouvrir avec l’application par défaut",
   "resources.revealFolder": "Afficher dans le gestionnaire de fichiers",
   "resources.noEditors": "Aucun éditeur de code détecté sur cette machine",

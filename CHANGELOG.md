@@ -22,10 +22,12 @@ See `docs/llm-wiki/release.md`.
 ### Changed
 - The chat header no longer shows a process status pill.
 - Settings no longer has an idle recycle minutes option.
+- The duplicate Open location button is gone from the top bar; the Files panel keeps it.
 
 **中文 · 变更**
 - 聊天页顶部不再显示进程状态指示器。
 - 设置里不再有闲置回收分钟选项。
+- 顶部重复的「打开位置」按钮已移除，文件面板里的按钮保留。
 
 ### Fixed
 - Editing a Markdown file now edits its source text.

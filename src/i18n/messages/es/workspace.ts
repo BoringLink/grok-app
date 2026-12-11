@@ -13,7 +13,6 @@ export const esWorkspace = {
   "resources.openFailed": "No se pudo abrir el archivo",
   "resources.openInEditor": "Abrir en el editor",
   "resources.openInEditorNamed": "Abrir en {name}",
-  "resources.open": "Abrir",
   "resources.openDefault": "Abrir con el predeterminado del sistema",
   "resources.revealFolder": "Mostrar en el gestor de archivos",
   "resources.noEditors": "No se detectaron editores de código en esta máquina",

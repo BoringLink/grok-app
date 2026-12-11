@@ -5,7 +5,6 @@
 import type { Dispatch, MouseEvent, ReactNode, SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { Tip } from "@/components/ui/tooltip";
-import { OpenLocationButton } from "@/components/OpenLocationButton";
 import { EnvInfoButton } from "@/components/side-workbench/EnvInfoButton";
 import { PaneToggleButton } from "@/components/PaneToggleButton";
 import {
@@ -23,7 +22,6 @@ import {
   type Project,
   type SessionRow,
 } from "@/lib/app/sidebarModels";
-import { revealInOsLabel, type AppPlatform } from "@/lib/appPlatform";
 import { parseScheduledUserContent } from "@/lib/automations";
 import { isMirrorClient, mirrorToken } from "@/lib/mirrorTransport";
 import { deriveMirrorClientLinkStatus } from "@/lib/mirrorStatus";
@@ -74,10 +72,6 @@ export type WorkbenchMainProps = {
   onOpenPhoneAccount: () => void;
   mirrorLinkOk: boolean;
   mirrorHostLabel: string | null;
-  defaultOpenTarget: string;
-  persistOpenTarget: (target: string) => void;
-  onOpenLocationError: (error: string) => void;
-  platform: AppPlatform;
   effectiveProjectPath: string | null;
   sideIsGitProject: boolean;
   sessionChangesSummary: SessionChangesSummary | null;
@@ -114,10 +108,6 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
     onOpenPhoneAccount,
     mirrorLinkOk,
     mirrorHostLabel,
-    defaultOpenTarget,
-    persistOpenTarget,
-    onOpenLocationError,
-    platform,
     effectiveProjectPath,
     sideIsGitProject,
     sessionChangesSummary,
@@ -316,25 +306,6 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
                     </span>
                   );
                 })()}
-              {mainPane === "chat" &&
-                activeProject &&
-                !isMirrorClient() && (
-                  <OpenLocationButton
-                    path={activeProject.path}
-                    target={defaultOpenTarget || "finder"}
-                    onTargetChange={persistOpenTarget}
-                    onOpenError={onOpenLocationError}
-                    platform={platform}
-                    labels={{
-                      openLocation: tr("main.openLocation"),
-                      openHint: tr("main.openLocationHint"),
-                      openMenu: tr("main.openLocationMenu"),
-                      finder: revealInOsLabel(tr, platform),
-                      systemDefault: tr("main.openSystemDefault"),
-                      copyPath: tr("attach.copyPath"),
-                    }}
-                  />
-                )}
               {mainPane === "chat" ? (
                 <EnvInfoButton
                   locale={locale}

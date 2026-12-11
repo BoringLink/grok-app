@@ -13,7 +13,6 @@ export const trWorkspace = {
   "resources.openFailed": "Dosya açılamadı",
   "resources.openInEditor": "Düzenleyicide aç",
   "resources.openInEditorNamed": "{name} ile aç",
-  "resources.open": "Aç",
   "resources.openDefault": "Sistem varsayılanıyla aç",
   "resources.revealFolder": "Dosya yöneticisinde göster",
   "resources.noEditors": "Bu makinede kod düzenleyici bulunamadı",

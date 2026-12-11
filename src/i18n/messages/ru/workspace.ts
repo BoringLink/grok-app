@@ -13,7 +13,6 @@ export const ruWorkspace = {
   "resources.openFailed": "Не удалось открыть файл",
   "resources.openInEditor": "Открыть в редакторе",
   "resources.openInEditorNamed": "Открыть в {name}",
-  "resources.open": "Открыть",
   "resources.openDefault": "Открыть приложением по умолчанию",
   "resources.revealFolder": "Показать в файловом менеджере",
   "resources.noEditors": "Редакторы кода на этом компьютере не обнаружены",

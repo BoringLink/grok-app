@@ -13,7 +13,6 @@ export const koWorkspace = {
   "resources.openFailed": "파일을 열지 못했습니다",
   "resources.openInEditor": "편집기에서 열기",
   "resources.openInEditorNamed": "{name}에서 열기",
-  "resources.open": "열기",
   "resources.openDefault": "시스템 기본 앱으로 열기",
   "resources.revealFolder": "파일 관리자에서 보기",
   "resources.noEditors": "이 컴퓨터에서 코드 편집기를 찾지 못했습니다",
