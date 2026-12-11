@@ -1532,24 +1532,77 @@ mod process_accounting_tests {
     /// 重新引入任何按时间杀进程的路径都会让 Settings 的「提问超时」失效。
     #[test]
     fn no_time_based_process_kill_path() {
-        let process = include_str!("process.rs");
-        let watchdog = include_str!("watchdog.rs");
-        let limits = include_str!("../process_limits.rs");
+        // 覆盖会话管理的全部模块：按时间回收的逻辑一旦改名或下沉到其他模块，
+        // 只盯 process/watchdog/process_limits 的守卫会漏掉。
+        let sources = [
+            ("mod.rs", include_str!("mod.rs")),
+            ("connect.rs", include_str!("connect.rs")),
+            ("control.rs", include_str!("control.rs")),
+            ("events.rs", include_str!("events.rs")),
+            ("events_bg.rs", include_str!("events_bg.rs")),
+            ("journal.rs", include_str!("journal.rs")),
+            ("post_turn_reconcile.rs", include_str!("post_turn_reconcile.rs")),
+            ("process.rs", include_str!("process.rs")),
+            ("stream.rs", include_str!("stream.rs")),
+            ("turn.rs", include_str!("turn.rs")),
+            ("types.rs", include_str!("types.rs")),
+            ("watchdog.rs", include_str!("watchdog.rs")),
+            ("workflow_host.rs", include_str!("workflow_host.rs")),
+            ("process_limits.rs", include_str!("../process_limits.rs")),
+            ("store.rs", include_str!("../store.rs")),
+            ("acp_client.rs", include_str!("../acp_client.rs")),
+        ];
         // 拼接字面量，避免本测试自身文本被 include_str! 命中。
-        let tick = concat!("tick_idle", "_recycle");
-        let expired = concat!("is_idle", "_expired");
-        for (name, src) in [
-            ("process.rs", process),
-            ("watchdog.rs", watchdog),
-            ("process_limits.rs", limits),
+        let forbidden = [
+            concat!("tick_idle", "_recycle"),
+            concat!("is_idle", "_expired"),
+            concat!("idle_", "deadline"),
+            concat!("idle_", "duration"),
+        ];
+        for (name, src) in sources {
+            for needle in forbidden {
+                assert!(
+                    !src.contains(needle),
+                    "{name} must not kill agent processes on elapsed time (found {needle})"
+                );
+            }
+        }
+
+        // 池看门狗只做心跳与 prewarm 清理，不持有任何杀进程入口。
+        let watchdog = include_str!("watchdog.rs");
+        for needle in [
+            "kill_process_tree",
+            "kill_acp_bounded",
+            "recycle_all_agents",
+            "free_parked_for_capacity",
+            "stop_session",
         ] {
             assert!(
-                !src.contains(tick) && !src.contains(expired),
-                "{name} must not kill agent processes on elapsed time"
+                !watchdog.contains(needle),
+                "watchdog.rs must not end agent processes (found {needle})"
             );
         }
+        assert!(watchdog.contains("touch_heartbeat"));
+        assert!(watchdog.contains("sweep_expired_prewarm"));
+
+        // prewarm 清扫只回收已死亡的进程，不按 TTL 结束存活进程。
+        let connect = include_str!("connect.rs");
+        let sweep = connect
+            .split("async fn sweep_expired_prewarm")
+            .nth(1)
+            .and_then(|rest| rest.split("\n    ///").next())
+            .unwrap_or("");
+        assert!(
+            sweep.contains("!p.acp.is_alive()"),
+            "sweep_expired_prewarm must only reap dead prewarm processes"
+        );
+        assert!(
+            !sweep.contains("created_at") && !sweep.contains("Instant::now()"),
+            "sweep_expired_prewarm must not compare elapsed time"
+        );
+
         // 容量回收仍然是唯一的自动 kill 路径。
-        assert!(process.contains("free_parked_for_capacity"));
+        assert!(include_str!("process.rs").contains("free_parked_for_capacity"));
     }
 
     /// 闲置回收分钟设置已整体移除：设置项、持久化字段与预算快照里都不再出现。
