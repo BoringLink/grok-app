@@ -1541,7 +1541,10 @@ mod process_accounting_tests {
             ("events.rs", include_str!("events.rs")),
             ("events_bg.rs", include_str!("events_bg.rs")),
             ("journal.rs", include_str!("journal.rs")),
-            ("post_turn_reconcile.rs", include_str!("post_turn_reconcile.rs")),
+            (
+                "post_turn_reconcile.rs",
+                include_str!("post_turn_reconcile.rs"),
+            ),
             ("process.rs", include_str!("process.rs")),
             ("stream.rs", include_str!("stream.rs")),
             ("turn.rs", include_str!("turn.rs")),

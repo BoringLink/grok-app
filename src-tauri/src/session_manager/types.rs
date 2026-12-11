@@ -1997,7 +1997,6 @@ pub(super) struct DrainedAgents {
 /// inside this budget (otherwise Connecting never times out).
 pub const CONNECT_WALL_CLOCK_SECS: u64 = 240;
 
-
 /// `AcpClient::kill` under the recycle watchdog — a hung child must not
 /// pin `connect_lock` for the rest of the process lifetime.
 pub const ACP_KILL_TIMEOUT_SECS: u64 = 5;

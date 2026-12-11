@@ -55,10 +55,7 @@ mod stall_tests;
 
 use std::{
     collections::HashMap,
-    sync::{
-        atomic::AtomicU64,
-        Arc,
-    },
+    sync::{atomic::AtomicU64, Arc},
 };
 
 use parking_lot::Mutex;
