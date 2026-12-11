@@ -13,7 +13,6 @@ export const idWorkspace = {
   "resources.openFailed": "Gagal membuka berkas",
   "resources.openInEditor": "Buka di editor",
   "resources.openInEditorNamed": "Buka di {name}",
-  "resources.open": "Buka",
   "resources.openDefault": "Buka dengan bawaan sistem",
   "resources.revealFolder": "Tampilkan di pengelola berkas",
   "resources.noEditors": "Tidak ada editor kode terdeteksi di mesin ini",

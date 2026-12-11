@@ -13,7 +13,6 @@ export const deWorkspace = {
   "resources.openFailed": "Datei konnte nicht geöffnet werden",
   "resources.openInEditor": "Im Editor öffnen",
   "resources.openInEditorNamed": "In {name} öffnen",
-  "resources.open": "Öffnen",
   "resources.openDefault": "Mit Systemstandard öffnen",
   "resources.revealFolder": "Im Dateimanager zeigen",
   "resources.noEditors": "Keine Code-Editoren auf diesem Gerät erkannt",

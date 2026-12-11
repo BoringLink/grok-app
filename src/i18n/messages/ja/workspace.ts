@@ -13,7 +13,6 @@ export const jaWorkspace = {
   "resources.openFailed": "ファイルを開けませんでした",
   "resources.openInEditor": "エディタで開く",
   "resources.openInEditorNamed": "{name} で開く",
-  "resources.open": "開く",
   "resources.openDefault": "システムの既定で開く",
   "resources.revealFolder": "ファイルマネージャで表示",
   "resources.noEditors": "このマシンでコードエディタを検出できませんでした",

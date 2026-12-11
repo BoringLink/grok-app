@@ -50,7 +50,6 @@ import {
   pathsFromDataTransfer,
   shouldSkipHtml5AfterNative,
 } from "@/lib/fileDrop";
-import { writeOpenTargetStorage } from "@/lib/openEditorHonesty";
 import { useEndAndContinue } from "@/hooks/useEndAndContinue";
 import {
   APP_CLOSE_REQUESTED_EVENT,
@@ -3194,14 +3193,6 @@ export function AppWorkbench() {
       window.location.hash = "#/kanban";
     }
   }, [closeSettings]);
-
-  const persistOpenTarget = useCallback((target: string) => {
-    setDefaultOpenTarget(target);
-    writeOpenTargetStorage(target);
-    void api.settingsGet().then((s) =>
-      api.settingsSet({ ...s, defaultOpenTarget: target }),
-    );
-  }, []);
 
   /**
    * Composition root for session open: other domains' verbs, mutated in place
@@ -12174,10 +12165,6 @@ export function AppWorkbench() {
           onOpenPhoneAccount={() => setPhoneAccountOpen(true)}
           mirrorLinkOk={mirrorLinkOk}
           mirrorHostLabel={mirrorHostLabel}
-          defaultOpenTarget={defaultOpenTarget}
-          persistOpenTarget={persistOpenTarget}
-          onOpenLocationError={(e) => setLocalError(e)}
-          platform={platform}
           effectiveProjectPath={effectiveProjectPath}
           sideIsGitProject={sideIsGitProject}
           sessionChangesSummary={sessionChangesSummary}

@@ -345,14 +345,12 @@ html[data-theme="light"][data-wallpaper="1"]
   --bg-active: rgba(0, 0, 0, 0.06);
 }
 
-html[data-wallpaper="1"] .main :is(.status-pill, .open-loc) {
+html[data-wallpaper="1"] .main .status-pill {
   --bg-hover: rgba(255, 255, 255, 0.05);
   --bg-active: rgba(255, 255, 255, 0.08);
 }
 
-html[data-theme="light"][data-wallpaper="1"]
-  .main
-  :is(.status-pill, .open-loc) {
+html[data-theme="light"][data-wallpaper="1"] .main .status-pill {
   --bg-hover: rgba(0, 0, 0, 0.04);
   --bg-active: rgba(0, 0, 0, 0.06);
 }

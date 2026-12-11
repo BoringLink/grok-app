@@ -13,7 +13,6 @@ export const ukWorkspace = {
   "resources.openFailed": "Не вдалося відкрити файл",
   "resources.openInEditor": "Відкрити в редакторі",
   "resources.openInEditorNamed": "Відкрити в {name}",
-  "resources.open": "Відкрити",
   "resources.openDefault": "Відкрити системним за замовчуванням",
   "resources.revealFolder": "Показати у файловому менеджері",
   "resources.noEditors": "На цьому комп’ютері не виявлено редакторів коду",

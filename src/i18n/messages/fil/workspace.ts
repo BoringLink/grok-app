@@ -13,7 +13,6 @@ export const filWorkspace = {
   "resources.openFailed": "Nabigong buksan ang file",
   "resources.openInEditor": "Buksan sa editor",
   "resources.openInEditorNamed": "Buksan sa {name}",
-  "resources.open": "Buksan",
   "resources.openDefault": "Buksan gamit ang default ng system",
   "resources.revealFolder": "Ipakita sa file manager",
   "resources.noEditors": "Walang nakitang code editor sa machine na ito",

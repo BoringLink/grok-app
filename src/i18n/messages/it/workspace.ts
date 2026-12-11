@@ -13,7 +13,6 @@ export const itWorkspace = {
   "resources.openFailed": "Impossibile aprire il file",
   "resources.openInEditor": "Apri nell’editor",
   "resources.openInEditorNamed": "Apri in {name}",
-  "resources.open": "Apri",
   "resources.openDefault": "Apri con l’app di sistema predefinita",
   "resources.revealFolder": "Mostra nel gestore file",
   "resources.noEditors": "Nessun editor di codice rilevato su questa macchina",

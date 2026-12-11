@@ -531,8 +531,8 @@
 .open-loc__main {
   display: inline-flex;
   align-items: center;
-  gap: 6px; /* match chrome / chip internal gaps */
-  padding: 0 8px;
+  gap: 0;
+  padding: 0 6px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -571,18 +571,13 @@
   border-radius: 4px;
 }
 
-.open-loc__label {
-  line-height: 1;
-  letter-spacing: -0.01em;
-}
-
 .open-loc__caret {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
+  width: 20px;
   height: 100%;
-  padding: 0 6px 0 2px;
+  padding: 0 4px 0 0;
   border: 0;
   background: transparent;
   color: inherit;
@@ -596,20 +591,6 @@
 .open-loc.is-open .open-loc__caret,
 .open-loc__caret:hover {
   opacity: 1;
-}
-
-.open-loc--compact {
-  width: auto;
-}
-
-.open-loc--compact .open-loc__main {
-  padding: 0 6px;
-  gap: 0;
-}
-
-.open-loc--compact .open-loc__caret {
-  width: 20px;
-  padding: 0 4px 0 0;
 }
 
 .open-loc-menu {
@@ -628,7 +609,6 @@
   height: 100%;
 }
 
-.main__top-actions .open-loc,
 .main__top-actions .chrome-btn {
   margin: 0;
 }

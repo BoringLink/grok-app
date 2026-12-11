@@ -13,7 +13,6 @@ export const enWorkspace = {
   "resources.openFailed": "Failed to open file",
   "resources.openInEditor": "Open in editor",
   "resources.openInEditorNamed": "Open in {name}",
-  "resources.open": "Open",
   "resources.openDefault": "Open with system default",
   "resources.revealFolder": "Reveal in file manager",
   "resources.noEditors": "No code editors detected on this machine",

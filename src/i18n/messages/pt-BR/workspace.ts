@@ -13,7 +13,6 @@ export const ptBRWorkspace = {
   "resources.openFailed": "Falha ao abrir o arquivo",
   "resources.openInEditor": "Abrir no editor",
   "resources.openInEditorNamed": "Abrir no {name}",
-  "resources.open": "Abrir",
   "resources.openDefault": "Abrir com o padrão do sistema",
   "resources.revealFolder": "Mostrar no gerenciador de arquivos",
   "resources.noEditors": "Nenhum editor de código detectado nesta máquina",
