@@ -34,7 +34,6 @@
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -43,33 +42,113 @@ use parking_lot::Mutex;
 use tauri::http::{header, Method, Request, Response, StatusCode};
 use tauri::{AppHandle, Manager, UriSchemeResponder};
 
-use crate::side_browser_host::{emit_download_payload, SideBrowserDownloadPayload};
+use crate::side_browser_host::{
+    emit_download_payload, sanitize_filename, system_downloads_dir, SideBrowserDownloadPayload,
+};
+use crate::side_browser_wry::{has_explicit_save_intent, note_download_intent, note_user_gesture};
 
 const TITLE_BLOB_PREFIX: &str = "__GROK_SBDL__";
 const TITLE_URL_PREFIX: &str = "__GROK_DL_URL__";
+const TITLE_INTENT_PREFIX: &str = "__GROK_DL_INTENT__";
+const TITLE_GESTURE_PREFIX: &str = "__GROK_DL_GESTURE__";
+/// 响应其实是页面而不是文件（登录 / 授权页）：不算下载失败，也不弹保存框。
+const NOT_A_DOWNLOAD: &str = "not-a-download";
+
+/// 下载桥请求的来源：决定「响应其实是页面」时能不能退回成一次普通导航。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DownloadSource {
+    /// 用户点了 `<a download>` / 脚本 `a.click()`。
+    Anchor,
+    /// 页面插入的隐藏 iframe（下载回退）。
+    Iframe,
+    /// 旧版 polyfill 没带来源字段。
+    Unknown,
+}
+
+impl DownloadSource {
+    fn parse(raw: &str) -> Self {
+        match raw.trim() {
+            "anchor" => Self::Anchor,
+            "iframe" => Self::Iframe,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// 响应是不是「页面」而不是文件：HTML / XML 文档且没有 `Content-Disposition: attachment`。
+///
+/// 登录页、授权页、错误页都属于这一类。bing 的静默登录 iframe 走下载桥时，宿主跟着 302 一路
+/// 取到 `login.live.com/oauth20_authorize.srf` 的 HTML，然后把它当文件弹保存框——这条守卫
+/// 拦的就是它。
+fn is_document_response(headers: &reqwest::header::HeaderMap) -> bool {
+    let attachment = headers
+        .get(reqwest::header::CONTENT_DISPOSITION)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.to_ascii_lowercase().contains("attachment"));
+    if attachment {
+        return false;
+    }
+    let Some(content_type) = headers
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
+    };
+    let mime = content_type
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    matches!(
+        mime.as_str(),
+        "text/html" | "application/xhtml+xml" | "text/xml" | "application/xml"
+    )
+}
 const MAX_BLOB_BYTES: usize = 1_500 * 1024 * 1024;
 const PULL_CHUNK_B64: usize = 512 * 1024;
 const MAX_HTTP_DOWNLOAD_BYTES: u64 = 1_500 * 1024 * 1024;
 
 #[cfg_attr(not(test), allow(dead_code))]
-static SAVE_SEQ: AtomicU64 = AtomicU64::new(1);
 /// Dedupe concurrent title + Image signals for the same blob id / url.
 static INFLIGHT: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
 pub fn is_download_signal_title(title: &str) -> bool {
-    title.starts_with(TITLE_BLOB_PREFIX) || title.starts_with(TITLE_URL_PREFIX)
+    title.starts_with(TITLE_BLOB_PREFIX)
+        || title.starts_with(TITLE_URL_PREFIX)
+        || title.starts_with(TITLE_INTENT_PREFIX)
+        || title.starts_with(TITLE_GESTURE_PREFIX)
 }
 
 /// Handle `document.title` signals from the polyfill.
 pub fn handle_title_signal(app: &AppHandle, webview_label: &str, title: &str) {
-    if let Some(rest) = title.strip_prefix(TITLE_URL_PREFIX) {
-        // `__GROK_DL_URL__|{fileName}|{url}`  (url may contain `|` rarely — split once)
+    // 原生下载门槛：页面在真实手势下声明导航目标 / 手势，宿主据此放行 on_download。
+    if let Some(rest) = title.strip_prefix(TITLE_INTENT_PREFIX) {
         let rest = rest.strip_prefix('|').unwrap_or(rest);
-        let (name, url) = match rest.split_once('|') {
-            Some((n, u)) => (n, u),
-            None => return,
+        note_download_intent(webview_label, rest);
+        return;
+    }
+    if title.starts_with(TITLE_GESTURE_PREFIX) {
+        note_user_gesture(webview_label);
+        return;
+    }
+    // 下载桥信号（页面自己也能写 document.title）只在有明确保存意图时执行：没有用户手势
+    // 就不弹保存框、不落盘，页面自己的请求按浏览器自然行为处理。
+    if !has_save_intent(webview_label, "title signal") {
+        return;
+    }
+    if let Some(rest) = title.strip_prefix(TITLE_URL_PREFIX) {
+        let rest = rest.strip_prefix('|').unwrap_or(rest);
+        let Some((name, url, source)) = parse_url_signal(rest) else {
+            return;
         };
-        spawn_http_download(app, webview_label, url.to_string(), sanitize_filename(name));
+        spawn_http_download(
+            app,
+            webview_label,
+            url.to_string(),
+            sanitize_filename(name),
+            source,
+        );
         return;
     }
 
@@ -88,6 +167,36 @@ pub fn handle_title_signal(app: &AppHandle, webview_label: &str, title: &str) {
     };
     let file_name = sanitize_filename(parts.next().unwrap_or("download.bin"));
     spawn_blob_pull(app, webview_label, id, b64_len, file_name);
+}
+
+/// 这个 WebView 最近有没有真实的保存意图（页面 trusted 手势，或 Agent 的 `act` / `eval`）。
+///
+/// 页面可以自己写 `document.title` 或直接请求 `sbdl://`，所以下载桥不能只信信号本身。
+fn has_save_intent(label: &str, origin: &str) -> bool {
+    if has_explicit_save_intent(label) {
+        return true;
+    }
+    tracing::info!(
+        target: "side_browser",
+        %label,
+        origin,
+        "download bridge signal dropped (no explicit save intent)"
+    );
+    false
+}
+
+/// 解析 `__GROK_DL_URL__` 标题的剩余部分：`{fileName}|{url}|{source}`。
+///
+/// url 里极少出现 `|`；来源只认结尾的 `anchor` / `iframe` 两个词，没有来源字段时按旧格式处理。
+fn parse_url_signal(rest: &str) -> Option<(&str, &str, DownloadSource)> {
+    let (name, rest) = rest.split_once('|')?;
+    let (url, source) = match rest.rsplit_once('|') {
+        Some((url, source)) if matches!(source, "anchor" | "iframe") => {
+            (url, DownloadSource::parse(source))
+        }
+        _ => (rest, DownloadSource::Unknown),
+    };
+    Some((name, url, source))
 }
 
 fn try_begin(key: String) -> bool {
@@ -169,7 +278,13 @@ fn spawn_blob_pull(
         });
 }
 
-fn spawn_http_download(app: &AppHandle, webview_label: &str, url: String, file_name: String) {
+fn spawn_http_download(
+    app: &AppHandle,
+    webview_label: &str,
+    url: String,
+    file_name: String,
+    source: DownloadSource,
+) {
     let url = url.trim().to_string();
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         tracing::warn!(target: "side_browser", %url, "http download rejected (scheme)");
@@ -201,15 +316,12 @@ fn spawn_http_download(app: &AppHandle, webview_label: &str, url: String, file_n
         }
     }
 
-    // Collect WebView cookies *before* worker (auth for api.chatcut.io).
-    let cookie = cookie_header_for_download(app, webview_label, &url);
-
     tracing::info!(
         target: "side_browser",
         %webview_label,
         %file_name,
+        source = ?source,
         url = %url.chars().take(120).collect::<String>(),
-        has_cookie = cookie.is_some(),
         "http download start (Rust reqwest)"
     );
 
@@ -230,8 +342,7 @@ fn spawn_http_download(app: &AppHandle, webview_label: &str, url: String, file_n
     let _ = std::thread::Builder::new()
         .name("sbdl-http-dl".into())
         .spawn(move || {
-            let result =
-                http_download_to_downloads(&app, &label, &url, &file_name, cookie.as_deref());
+            let result = http_download_to_downloads(&app, &label, &url, &file_name, source);
             end_inflight(&key);
             match result {
                 Ok(path) => finish_ok(&app, &label, &file_name, path),
@@ -246,6 +357,15 @@ fn spawn_http_download(app: &AppHandle, webview_label: &str, url: String, file_n
                             success: Some(false),
                             file_name: Some(file_name),
                         },
+                    );
+                }
+                // 响应是页面而不是文件：不是失败，不弹保存框，也不发失败提示。
+                Err(e) if e == NOT_A_DOWNLOAD => {
+                    tracing::info!(
+                        target: "side_browser",
+                        %label,
+                        url = %url.chars().take(120).collect::<String>(),
+                        "http download dropped (response is a page, not a file)"
                     );
                 }
                 Err(e) => finish_err(&app, &label, &file_name, &e, None),
@@ -429,17 +549,37 @@ fn finish_err(app: &AppHandle, label: &str, file_name: &str, err: &str, blob_id:
     );
 }
 
+/// 把「其实是页面」的下载目标当普通导航打开：用户点的是链接，只是它跳到了登录页。
+fn open_page_in_webview(app: &AppHandle, webview_label: &str, url: &str) {
+    let Ok(parsed) = url::Url::parse(url) else {
+        return;
+    };
+    let Some(webview) = app.get_webview(webview_label) else {
+        return;
+    };
+    crate::side_browser_host::emit_page_load(app, "started", webview_label, url);
+    if let Err(e) = webview.navigate(parsed) {
+        tracing::warn!(
+            target: "side_browser",
+            %webview_label,
+            error = %e,
+            "page navigation failed"
+        );
+    }
+}
+
 /// Rust-owned HTTP(S) download — no WebView CORS.
 ///
 /// **Do not** auto-follow redirects while holding session cookies: reqwest would
-/// forward `Cookie` to CDN/S3. Instead: cookies only on first-party hosts, then
-/// public redirect target without cookies. Save path via native dialog.
+/// forward `Cookie` to CDN/S3. Instead: cookies are re-read per hop for the hop's own
+/// host (never carried across sites), and public object stores get none. Save path via
+/// native dialog.
 fn http_download_to_downloads(
     app: &AppHandle,
     webview_label: &str,
     url: &str,
     file_name: &str,
-    cookie_header: Option<&str>,
+    source: DownloadSource,
 ) -> Result<PathBuf, String> {
     let start_url = url.to_string();
     let mut file_name = file_name.to_string();
@@ -448,7 +588,6 @@ fn http_download_to_downloads(
             file_name = n;
         }
     }
-    let cookie_header = cookie_header.map(|s| s.to_string());
     let app = app.clone();
     let webview_label = webview_label.to_string();
 
@@ -479,18 +618,22 @@ fn http_download_to_downloads(
                 || host_l.contains("r2.cloudflarestorage.com")
                 || host_l.contains("blob.core.windows.net")
                 || host_l.contains("storage.googleapis.com");
-            // Attach WebView cookies only on first-party / API hosts (any site, not just ChatCut).
-            let send_cookie = cookie_header.is_some() && !host_is_object_store;
+            // 每一跳按**当前**目标重新取 cookie：登录 / 授权跳转是跨站的，把第一跳的会话
+            // cookie 原样转发过去等于把凭据交给第三方（bing → login.live.com 就是这条）。
+            let hop_cookie = if host_is_object_store {
+                None
+            } else {
+                cookie_header_for_download(&app, &webview_label, &current)
+            };
+            let send_cookie = hop_cookie.is_some();
 
             let mut req = client.get(&current).header(reqwest::header::USER_AGENT, ua);
             // Minimal headers on signed object URLs (often only `host` is signed).
             if !host_is_object_store {
                 req = req.header(reqwest::header::ACCEPT, "*/*");
             }
-            if send_cookie {
-                if let Some(ref c) = cookie_header {
-                    req = req.header(reqwest::header::COOKIE, c);
-                }
+            if let Some(ref cookie) = hop_cookie {
+                req = req.header(reqwest::header::COOKIE, cookie);
             }
 
             tracing::info!(
@@ -542,6 +685,26 @@ fn http_download_to_downloads(
 
             if !status.is_success() {
                 return Err(format!("HTTP {status} at hop {hop}"));
+            }
+
+            // 响应是页面而不是文件：登录 / 授权页被当文件保存，就是 bing OAuth 保存框的来源。
+            // 用户直接点 `<a download>` 且没有被重定向时，仍然尊重这次下载意图。
+            if is_document_response(response.headers())
+                && !(source == DownloadSource::Anchor && hop == 0)
+            {
+                tracing::info!(
+                    target: "side_browser",
+                    %webview_label,
+                    hop,
+                    source = ?source,
+                    url = %current.chars().take(160).collect::<String>(),
+                    "http download refused (response is a page, not a file)"
+                );
+                if source == DownloadSource::Anchor {
+                    // 链接其实指向一个页面：按普通导航打开，用户看到登录页，而不是拿到一个 HTML 文件。
+                    open_page_in_webview(&app, &webview_label, &current);
+                }
+                return Err(NOT_A_DOWNLOAD.into());
             }
 
             if let Some(cd) = response.headers().get(reqwest::header::CONTENT_DISPOSITION) {
@@ -764,404 +927,17 @@ fn decode_eval_string_result(raw: &str) -> String {
 /// Auth: same-origin API download needs cookies → fetch in-page with
 /// `credentials:"include"`, then FileReader bridge. Cross-origin falls back to
 /// Rust reqwest (signed CDN URLs usually work without cookies).
+///
+/// **接管门槛**（否则页面一打开就弹保存框）：本页必须有过真实用户手势；元素拾取期间
+/// 不接管；页面内运行时自己插入的 DevTools 端点元素（`data-grok-browser="1"`）豁免；
+/// iframe 只在 URL 像文件 / 下载接口时接管（OAuth、埋点、广告 iframe 放行）；
+/// 锚点只在点击 / `a.click()` 时接管，插入 DOM 不再触发。
 pub fn blob_download_polyfill(label: &str) -> String {
     let label_js = serde_json::to_string(label).unwrap_or_else(|_| "\"resource-browser\"".into());
-    // Use r## so JS like split("#") does not terminate the raw string.
-    format!(
-        r##"(function () {{
-  var LABEL = {label_js};
-  if (window.__grokSbdlInstalled) {{
-    window.__grokSbdlLabel = LABEL;
-    return;
-  }}
-  window.__grokSbdlData = {{}};
-  window.__grokSbdlBlobMap = new Map();
-  window.__grokSbdlSeq = 1;
-  window.__grokSbdlRecent = Object.create(null);
-
-  function dedupe(key) {{
-    var now = Date.now();
-    if (window.__grokSbdlRecent[key] && now - window.__grokSbdlRecent[key] < 2500) return true;
-    window.__grokSbdlRecent[key] = now;
-    return false;
-  }}
-
-  try {{
-    var origCreate = URL.createObjectURL.bind(URL);
-    var origRevoke = URL.revokeObjectURL.bind(URL);
-    URL.createObjectURL = function (obj) {{
-      var url = origCreate(obj);
-      try {{
-        if (obj && typeof Blob !== "undefined" && obj instanceof Blob) {{
-          window.__grokSbdlBlobMap.set(url, obj);
-        }}
-      }} catch (e) {{}}
-      return url;
-    }};
-    URL.revokeObjectURL = function (url) {{
-      // Keep map entry until after click handlers; delete async.
-      var u = url;
-      setTimeout(function () {{
-        try {{ window.__grokSbdlBlobMap.delete(u); }} catch (e) {{}}
-      }}, 3000);
-      return origRevoke(url);
-    }};
-  }} catch (e) {{}}
-
-  function guessName(name, blob, href) {{
-    var n = (name && String(name).trim()) || "";
-    if (n) return n;
-    if (blob && blob.type) {{
-      var t = String(blob.type);
-      if (t.indexOf("mp4") >= 0) return "download.mp4";
-      if (t.indexOf("webm") >= 0) return "download.webm";
-      if (t.indexOf("png") >= 0) return "download.png";
-      if (t.indexOf("jpeg") >= 0 || t.indexOf("jpg") >= 0) return "download.jpg";
-      if (t.indexOf("pdf") >= 0) return "download.pdf";
-      if (t.indexOf("zip") >= 0) return "download.zip";
-    }}
-    if (href) {{
-      try {{
-        var path = String(href).split("?")[0].split("#")[0];
-        var base = path.split("/").pop() || "";
-        if (base && base.indexOf(".") > 0) return decodeURIComponent(base);
-      }} catch (e) {{}}
-    }}
-    return "download.bin";
-  }}
-
-  function pingScheme(pathAndQuery) {{
-    var roots = ["sbdl://localhost", "http://sbdl.localhost"];
-    for (var i = 0; i < roots.length; i++) {{
-      try {{
-        var img = new Image();
-        img.src = roots[i] + pathAndQuery + "&_t=" + Date.now() + "&i=" + i;
-      }} catch (e) {{}}
-    }}
-  }}
-
-  function signalUrlDownload(name, url) {{
-    var safeName = String(name || "download.bin").replace(/\|/g, "_");
-    if (dedupe("url:" + url)) return;
-    try {{
-      var prev = document.title;
-      document.title = "__GROK_DL_URL__|" + safeName + "|" + url;
-      setTimeout(function () {{ try {{ document.title = prev; }} catch (e) {{}} }}, 150);
-    }} catch (e) {{}}
-    pingScheme(
-      "/url?label=" + encodeURIComponent(LABEL) +
-      "&name=" + encodeURIComponent(safeName) +
-      "&u=" + encodeURIComponent(url)
-    );
-  }}
-
-  function signalBlobReady(id, b64Len, name) {{
-    var safeName = String(name || "download.bin").replace(/\|/g, "_");
-    try {{
-      var prev = document.title;
-      document.title = "__GROK_SBDL__|" + id + "|" + b64Len + "|" + safeName;
-      setTimeout(function () {{ try {{ document.title = prev; }} catch (e) {{}} }}, 150);
-    }} catch (e) {{}}
-    pingScheme(
-      "/ready?label=" + encodeURIComponent(LABEL) +
-      "&id=" + encodeURIComponent(id) +
-      "&len=" + encodeURIComponent(String(b64Len)) +
-      "&name=" + encodeURIComponent(safeName)
-    );
-  }}
-
-  function deliverBlob(blob, filename) {{
-    if (!blob) return;
-    var name = filename || "download.bin";
-    var dkey = "blob:" + name + ":" + (blob.size || 0);
-    if (dedupe(dkey)) return;
-    var id = String(window.__grokSbdlSeq++);
-    window.__grokSbdlLast = {{ id: id, name: name, size: blob.size, at: Date.now(), phase: "reading" }};
-    try {{
-      var reader = new FileReader();
-      reader.onloadend = function () {{
-        try {{
-          var result = reader.result;
-          if (typeof result !== "string") {{
-            window.__grokSbdlLast.phase = "fail";
-            return;
-          }}
-          var comma = result.indexOf(",");
-          var b64 = comma >= 0 ? result.slice(comma + 1) : result;
-          window.__grokSbdlData[id] = b64;
-          window.__grokSbdlLast.phase = "signaled";
-          window.__grokSbdlLast.b64Len = b64.length;
-          signalBlobReady(id, b64.length, name);
-        }} catch (e) {{
-          try {{ console.warn("[grok-sbdl] reader", e); }} catch (e2) {{}}
-        }}
-      }};
-      reader.onerror = function () {{
-        try {{ window.__grokSbdlLast.phase = "fail"; }} catch (e) {{}}
-      }};
-      reader.readAsDataURL(blob);
-    }} catch (e) {{
-      try {{ console.warn("[grok-sbdl] deliver", e); }} catch (e2) {{}}
-    }}
-  }}
-
-  function dataUrlToBlob(href) {{
-    var comma = href.indexOf(",");
-    if (comma < 0) return null;
-    var meta = href.slice(0, comma);
-    var data = href.slice(comma + 1);
-    var isB64 = /;base64/i.test(meta);
-    var mimeMatch = /^data:([^;,]+)/i.exec(meta);
-    var mime = (mimeMatch && mimeMatch[1]) || "application/octet-stream";
-    if (isB64) {{
-      var raw = atob(data);
-      var arr = new Uint8Array(raw.length);
-      for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
-      return new Blob([arr], {{ type: mime }});
-    }}
-    try {{
-      return new Blob([decodeURIComponent(data)], {{ type: mime }});
-    }} catch (e) {{
-      return new Blob([data], {{ type: mime }});
-    }}
-  }}
-
-  // HTTP(S): do NOT follow redirects in-page (S3 signed URLs fail CORS with Origin null
-  // in WKWebView). Prefer redirect:manual → pass Location to Rust, else Rust + cookies.
-  function fetchThenDeliver(href, name) {{
-    if (dedupe("fetch:" + href + ":" + name)) return;
-    window.__grokSbdlLast = {{ name: name, href: href, phase: "fetch", at: Date.now() }};
-    var done = false;
-    function toRust(u) {{
-      if (done) return;
-      done = true;
-      signalUrlDownload(name, u || href);
-    }}
-    try {{
-      fetch(href, {{
-        credentials: "include",
-        mode: "cors",
-        redirect: "manual",
-        cache: "no-store"
-      }})
-        .then(function (r) {{
-          // Same-origin API often 302 → S3. Location is the signed URL (no CORS on Rust).
-          if (r.status >= 300 && r.status < 400) {{
-            var loc = r.headers.get("Location") || r.headers.get("location");
-            if (loc) {{
-              try {{ loc = new URL(loc, href).href; }} catch (e) {{}}
-              window.__grokSbdlLast.phase = "redirect";
-              window.__grokSbdlLast.location = loc;
-              toRust(loc);
-              return;
-            }}
-          }}
-          // opaqueredirect / status 0
-          if (r.type === "opaqueredirect" || r.status === 0) {{
-            toRust(href);
-            return;
-          }}
-          if (r.ok) {{
-            return r.blob().then(function (b) {{
-              done = true;
-              deliverBlob(b, name);
-            }});
-          }}
-          toRust(href);
-        }})
-        .catch(function (err) {{
-          try {{ console.warn("[grok-sbdl] page fetch", err); }} catch (e) {{}}
-          toRust(href);
-        }});
-    }} catch (e) {{
-      toRust(href);
-    }}
-  }}
-
-  function handleHref(href, filename, force) {{
-    if (!href || typeof href !== "string") return false;
-    var name = guessName(filename, null, href);
-
-    if (href.indexOf("blob:") === 0) {{
-      var blob = window.__grokSbdlBlobMap.get(href);
-      name = guessName(filename, blob, href);
-      if (blob) {{
-        deliverBlob(blob, name);
-        return true;
-      }}
-      try {{
-        fetch(href)
-          .then(function (r) {{ return r.blob(); }})
-          .then(function (b) {{ deliverBlob(b, name); }})
-          .catch(function (err) {{
-            try {{ console.warn("[grok-sbdl] blob fetch", err); }} catch (e) {{}}
-          }});
-        return true;
-      }} catch (e) {{
-        return false;
-      }}
-    }}
-
-    if (href.indexOf("data:") === 0) {{
-      try {{
-        var b = dataUrlToBlob(href);
-        if (!b) return false;
-        deliverBlob(b, name);
-        return true;
-      }} catch (e) {{
-        return false;
-      }}
-    }}
-
-    if (href.indexOf("https://") === 0 || href.indexOf("http://") === 0) {{
-      var low = href.toLowerCase();
-      var pathLooksFile =
-        low.indexOf(".mp4") >= 0 || low.indexOf(".webm") >= 0 || low.indexOf(".mov") >= 0 ||
-        low.indexOf(".zip") >= 0 || low.indexOf(".pdf") >= 0 || low.indexOf(".png") >= 0 ||
-        low.indexOf(".jpg") >= 0 || low.indexOf(".jpeg") >= 0 || low.indexOf(".gif") >= 0 ||
-        low.indexOf(".webp") >= 0 || low.indexOf(".bin") >= 0 || low.indexOf(".wav") >= 0 ||
-        low.indexOf(".mp3") >= 0 || low.indexOf(".m4a") >= 0;
-      var looksApiDownload =
-        low.indexOf("/download") >= 0 || low.indexOf("/export") >= 0 ||
-        low.indexOf("/render") >= 0 || low.indexOf("/jobs/") >= 0;
-      if (force || pathLooksFile || looksApiDownload) {{
-        fetchThenDeliver(href, name);
-        return true;
-      }}
-    }}
-    return false;
-  }}
-
-  function tryAnchor(a) {{
-    if (!a || !a.tagName || String(a.tagName).toUpperCase() !== "A") return false;
-    if (a.getAttribute("data-grok-sbdl") === "1") return true;
-    var href = "";
-    try {{ href = a.href || a.getAttribute("href") || ""; }} catch (e) {{
-      href = a.getAttribute("href") || "";
-    }}
-    var name = "";
-    try {{ name = a.getAttribute("download") || a.download || ""; }} catch (e) {{}}
-    var hasDl =
-      a.hasAttribute("download") ||
-      (typeof a.download === "string" && a.download !== "") ||
-      href.indexOf("blob:") === 0 ||
-      href.indexOf("data:") === 0;
-    if (!hasDl) return false;
-    var ok = handleHref(href, name, true);
-    if (ok) {{
-      try {{ a.setAttribute("data-grok-sbdl", "1"); }} catch (e) {{}}
-    }}
-    return ok;
-  }}
-
-  function tryIframeSrc(src) {{
-    if (!src || typeof src !== "string") return false;
-    if (src === "about:blank" || src.indexOf("javascript:") === 0) return false;
-    // ChatCut Xx() fallback: hidden iframe to download URL
-    return handleHref(src, "", true);
-  }}
-
-  // --- hooks ---
-  document.addEventListener(
-    "click",
-    function (ev) {{
-      try {{
-        var t = ev.target;
-        if (!t || !t.closest) return;
-        var a = t.closest("a");
-        if (!a) return;
-        if (tryAnchor(a)) {{
-          ev.preventDefault();
-          ev.stopPropagation();
-          if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
-        }}
-      }} catch (e) {{}}
-    }},
-    true
-  );
-
-  try {{
-    var aProto = HTMLAnchorElement.prototype;
-    var origAClick = aProto.click;
-    aProto.click = function () {{
-      try {{
-        if (tryAnchor(this)) return;
-      }} catch (e) {{}}
-      return origAClick.apply(this, arguments);
-    }};
-  }} catch (e) {{}}
-
-  // Critical: ChatCut does appendChild(a); a.click(); revoke — handle on append
-  // BEFORE click/revoke. Also catch iframe download fallback.
-  try {{
-    var origAppend = Node.prototype.appendChild;
-    Node.prototype.appendChild = function (child) {{
-      try {{
-        if (child && child.tagName) {{
-          var tag = String(child.tagName).toUpperCase();
-          if (tag === "A") {{
-            tryAnchor(child);
-          }} else if (tag === "IFRAME") {{
-            var s = "";
-            try {{ s = child.src || child.getAttribute("src") || ""; }} catch (e) {{}}
-            if (s && tryIframeSrc(s)) {{
-              try {{ child.removeAttribute("src"); child.src = "about:blank"; }} catch (e2) {{}}
-            }}
-          }}
-        }}
-      }} catch (e) {{}}
-      return origAppend.apply(this, arguments);
-    }};
-  }} catch (e) {{}}
-
-  try {{
-    var origInsert = Node.prototype.insertBefore;
-    Node.prototype.insertBefore = function (child, ref) {{
-      try {{
-        if (child && child.tagName) {{
-          var tag = String(child.tagName).toUpperCase();
-          if (tag === "A") tryAnchor(child);
-          else if (tag === "IFRAME") {{
-            var s = "";
-            try {{ s = child.src || child.getAttribute("src") || ""; }} catch (e) {{}}
-            if (s && tryIframeSrc(s)) {{
-              try {{ child.removeAttribute("src"); child.src = "about:blank"; }} catch (e2) {{}}
-            }}
-          }}
-        }}
-      }} catch (e) {{}}
-      return origInsert.apply(this, arguments);
-    }};
-  }} catch (e) {{}}
-
-  // iframe.src = url (set after create)
-  try {{
-    var iframeProto = HTMLIFrameElement.prototype;
-    var srcDesc = Object.getOwnPropertyDescriptor(iframeProto, "src") ||
-      Object.getOwnPropertyDescriptor(HTMLElement.prototype, "src");
-    if (srcDesc && srcDesc.set) {{
-      Object.defineProperty(iframeProto, "src", {{
-        configurable: true,
-        enumerable: true,
-        get: srcDesc.get,
-        set: function (v) {{
-          try {{
-            if (v && tryIframeSrc(String(v))) {{
-              return srcDesc.set.call(this, "about:blank");
-            }}
-          }} catch (e) {{}}
-          return srcDesc.set.call(this, v);
-        }}
-      }});
-    }}
-  }} catch (e) {{}}
-
-  window.__grokSbdlInstalled = true;
-  window.__grokSbdlLabel = LABEL;
-  try {{ console.info("[grok-sbdl] ready v3", LABEL); }} catch (e) {{}}
-}})();"##,
-        label_js = label_js
-    )
+    // 脚本原文放在 scripts/ 下，宿主只替换标签占位符；这样它能像页面内运行时一样
+    // 被 jsdom 单测覆盖（src/lib/sideBrowserDownloadPolyfill.test.ts）。
+    include_str!("../../scripts/side-browser-download-polyfill.js")
+        .replace("__GROK_SBDL_LABEL__", &label_js)
 }
 
 /// Non-blocking polyfill inject.
@@ -1208,29 +984,6 @@ fn json_response(status: StatusCode, body: &str) -> Response<Vec<u8>> {
     })
 }
 
-fn sanitize_filename(raw: &str) -> String {
-    let trimmed = raw.trim();
-    let base = if trimmed.is_empty() {
-        "download.bin"
-    } else {
-        trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed)
-    };
-    let cleaned: String = base
-        .chars()
-        .map(|c| match c {
-            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0' => '_',
-            c if c.is_control() => '_',
-            c => c,
-        })
-        .collect();
-    let cleaned = cleaned.trim().trim_matches('.');
-    if cleaned.is_empty() {
-        "download.bin".into()
-    } else {
-        cleaned.chars().take(200).collect()
-    }
-}
-
 fn query_param(url: &str, key: &str) -> Option<String> {
     let q = url.split_once('?')?.1;
     for pair in q.split('&') {
@@ -1267,40 +1020,6 @@ fn urlencoding_decode(s: &str) -> Option<String> {
         }
     }
     String::from_utf8(out).ok()
-}
-
-fn system_downloads_dir() -> PathBuf {
-    if let Some(dirs) = directories::UserDirs::new() {
-        if let Some(dl) = dirs.download_dir() {
-            return dl.to_path_buf();
-        }
-    }
-    crate::process_util::user_home().join("Downloads")
-}
-
-#[cfg_attr(not(test), allow(dead_code))]
-fn unique_download_path(dir: &Path, suggested: &str) -> PathBuf {
-    let name = sanitize_filename(suggested);
-    let (stem, ext) = match name.rsplit_once('.') {
-        Some((s, e))
-            if !s.is_empty() && e.len() <= 12 && e.chars().all(|c| c.is_ascii_alphanumeric()) =>
-        {
-            (s.to_string(), format!(".{e}"))
-        }
-        _ => (name.clone(), String::new()),
-    };
-    let mut candidate = dir.join(format!("{stem}{ext}"));
-    if !candidate.exists() {
-        return candidate;
-    }
-    for n in 1..10_000 {
-        candidate = dir.join(format!("{stem} ({n}){ext}"));
-        if !candidate.exists() {
-            return candidate;
-        }
-    }
-    let seq = SAVE_SEQ.fetch_add(1, Ordering::Relaxed);
-    dir.join(format!("{stem}-{seq}{ext}"))
 }
 
 fn write_all_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
@@ -1350,27 +1069,35 @@ fn handle_protocol(
 
     if method == Method::GET {
         let path = request.uri().path();
-        let label = query_param(&uri, "label").unwrap_or_else(|| webview_label.to_string());
+        // 只认发起请求的 WebView：页面自报的 `label` 可以指向别的标签。
+        let label = webview_label;
 
         // Image/beacon notify: blob ready for eval pull
         if path.ends_with("/ready") || path.contains("ready") {
+            if !has_save_intent(label, "protocol /ready") {
+                return json_response(StatusCode::OK, r#"{"ok":false,"dropped":"no-save-intent"}"#);
+            }
             let id = query_param(&uri, "id").unwrap_or_default();
             let len: usize = query_param(&uri, "len")
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(0);
             let name = query_param(&uri, "name").unwrap_or_else(|| "download.bin".into());
             if !id.is_empty() && len > 0 {
-                spawn_blob_pull(app, &label, id, len, sanitize_filename(&name));
+                spawn_blob_pull(app, label, id, len, sanitize_filename(&name));
             }
             return json_response(StatusCode::OK, r#"{"ok":true,"queued":"blob"}"#);
         }
 
         // Image/beacon notify: http(s) URL for Rust download
         if path.ends_with("/url") || path.contains("/url") {
+            if !has_save_intent(label, "protocol /url") {
+                return json_response(StatusCode::OK, r#"{"ok":false,"dropped":"no-save-intent"}"#);
+            }
             let name = query_param(&uri, "name").unwrap_or_else(|| "download.bin".into());
             let url = query_param(&uri, "u").unwrap_or_default();
+            let source = DownloadSource::parse(&query_param(&uri, "src").unwrap_or_default());
             if !url.is_empty() {
-                spawn_http_download(app, &label, url, sanitize_filename(&name));
+                spawn_http_download(app, label, url, sanitize_filename(&name), source);
             }
             return json_response(StatusCode::OK, r#"{"ok":true,"queued":"url"}"#);
         }
@@ -1396,11 +1123,14 @@ fn handle_protocol(
             r#"{"ok":false,"error":"too large"}"#,
         );
     }
-    let label = query_param(&uri, "label").unwrap_or_else(|| webview_label.to_string());
+    let label = webview_label;
+    if !has_save_intent(label, "protocol POST") {
+        return json_response(StatusCode::OK, r#"{"ok":false,"dropped":"no-save-intent"}"#);
+    }
     let name = query_param(&uri, "name")
         .map(|s| sanitize_filename(&s))
         .unwrap_or_else(|| "download.bin".into());
-    let Some(dest) = pick_save_path(app, &label, &name) else {
+    let Some(dest) = pick_save_path(app, label, &name) else {
         return json_response(StatusCode::OK, r#"{"ok":false,"cancelled":true}"#);
     };
     if let Some(parent) = dest.parent() {
@@ -1412,7 +1142,7 @@ fn handle_protocol(
             &format!(r#"{{"ok":false,"error":"{e}"}}"#),
         );
     }
-    finish_ok(app, &label, &name, dest.clone());
+    finish_ok(app, label, &name, dest.clone());
     let body_json = serde_json::json!({
         "ok": true,
         "path": dest.display().to_string(),
@@ -1430,6 +1160,8 @@ mod tests {
         assert!(is_download_signal_title(
             "__GROK_DL_URL__|a.mp4|https://x/y"
         ));
+        assert!(is_download_signal_title("__GROK_DL_INTENT__|https://x/y"));
+        assert!(is_download_signal_title("__GROK_DL_GESTURE__"));
         assert!(!is_download_signal_title("ChatCut"));
     }
 
@@ -1450,6 +1182,8 @@ mod tests {
         let s = blob_download_polyfill("resource-browser-x");
         assert!(s.contains("__GROK_SBDL__"));
         assert!(s.contains("__GROK_DL_URL__"));
+        assert!(s.contains("__GROK_DL_INTENT__"));
+        assert!(s.contains("__GROK_DL_GESTURE__"));
         assert!(s.contains("createObjectURL"));
         assert!(s.contains("/ready?"));
         assert!(s.contains("/url?"));
@@ -1459,16 +1193,92 @@ mod tests {
         assert!(s.contains("appendChild"));
     }
 
+    /// 门槛信号只走标题通道：sbdl:// 协议请求会经过 wry 的 url_scheme_handler，
+    /// webview 销毁时 wry 0.55.1 在那里 abort 整个应用。
     #[test]
-    fn sanitize_and_unique() {
-        assert_eq!(sanitize_filename("a/b.mp4"), "b.mp4");
-        let dir = std::env::temp_dir().join(format!("sbdl-u-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let a = unique_download_path(&dir, "c.mp4");
-        std::fs::write(&a, b"1").unwrap();
-        let b = unique_download_path(&dir, "c.mp4");
-        assert_ne!(a, b);
-        let _ = std::fs::remove_dir_all(&dir);
+    fn polyfill_never_beacons_gate_signals() {
+        let s = blob_download_polyfill("resource-browser-x");
+        assert!(!s.contains("/intent?"));
+        assert!(!s.contains("/gesture?"));
+    }
+
+    #[test]
+    fn polyfill_only_takes_over_user_intended_downloads() {
+        let s = blob_download_polyfill("resource-browser-x");
+        assert!(s.contains("\"resource-browser-x\""));
+        assert!(!s.contains("__GROK_SBDL_LABEL__"));
+        // 没有用户手势不接管；picker 期间不接管；运行时自己的元素豁免。
+        // 门槛只认真实 trusted 事件 + 宿主标记的 Agent 动作：WKWebView 的
+        // navigator.userActivation 在页面刚加载时就是 true，拿它当门槛等于没有门槛。
+        assert!(s.contains("ev.isTrusted === false"));
+        assert!(s.contains("__grokSbdlGestureAt"));
+        assert!(s.contains("__grokSbdlAgentAt"));
+        assert!(!s.contains("activation.hasBeenActive"));
+        assert!(s.contains("__GROK_BROWSER_PICKER_ACTIVE__"));
+        assert!(s.contains("data-grok-browser"));
+        // iframe 不再 force：OAuth / 埋点 / 广告 iframe 必须原样放行。
+        assert!(s.contains("handleHref(src, \"\", false, \"iframe\")"));
+        // 锚点不再在插入 DOM 时接管（bing 打开即弹保存框的根因）。
+        assert!(!s.contains("if (tag === \"A\")"));
+        // 来源跟着信号上报：宿主据此决定「响应其实是页面」时能不能退回成导航。
+        assert!(s.contains("handleHref(href, name, true, \"anchor\")"));
+        assert!(s.contains("&src=\""));
+        // 页面内 fetch 到的 HTML（登录 / 授权页）不走 blob 保存：宿主守卫看不到响应头。
+        assert!(s.contains("isDocumentMime"));
+    }
+
+    #[test]
+    fn url_signal_carries_source() {
+        let (name, url, source) =
+            parse_url_signal("a.mp4|https://x/y|anchor").expect("anchor signal");
+        assert_eq!(name, "a.mp4");
+        assert_eq!(url, "https://x/y");
+        assert_eq!(source, DownloadSource::Anchor);
+
+        let (_, url, source) =
+            parse_url_signal("download.bin|https://x/y|iframe").expect("iframe signal");
+        assert_eq!(url, "https://x/y");
+        assert_eq!(source, DownloadSource::Iframe);
+
+        // 旧格式（没有来源字段）与带 `|` 的 URL 都不能被误判成来源。
+        let (_, url, source) = parse_url_signal("a.mp4|https://x/y?a=1|2").expect("legacy signal");
+        assert_eq!(url, "https://x/y?a=1|2");
+        assert_eq!(source, DownloadSource::Unknown);
+
+        assert!(parse_url_signal("no-separator").is_none());
+    }
+
+    /// 登录 / 授权页不是文件：没有 `Content-Disposition: attachment` 的 HTML / XML 一律不算下载。
+    #[test]
+    fn document_responses_are_not_downloads() {
+        use reqwest::header::{HeaderMap, HeaderValue, CONTENT_DISPOSITION, CONTENT_TYPE};
+
+        let mut html = HeaderMap::new();
+        html.insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static("text/html; charset=utf-8"),
+        );
+        assert!(is_document_response(&html));
+
+        let mut attachment = html.clone();
+        attachment.insert(
+            CONTENT_DISPOSITION,
+            HeaderValue::from_static("attachment; filename=\"login.html\""),
+        );
+        assert!(!is_document_response(&attachment));
+
+        let mut binary = HeaderMap::new();
+        binary.insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static("application/octet-stream"),
+        );
+        assert!(!is_document_response(&binary));
+
+        let mut json = HeaderMap::new();
+        json.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        assert!(!is_document_response(&json));
+
+        // 没有 Content-Type 时无法判定，保持既有行为（当作文件）。
+        assert!(!is_document_response(&HeaderMap::new()));
     }
 }

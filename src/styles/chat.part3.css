@@ -626,6 +626,20 @@
   background: none;
 }
 
+/* 页面元素 chip 是纯展示（点不开文件，也跳不了链接）：去掉 `__main` 的指针与
+   悬停下划线，否则它看起来像一个没反应的按钮。 */
+.file-path-card--el .file-path-card__main {
+  cursor: default;
+}
+
+.file-path-card--el .file-path-card__main:hover {
+  color: inherit;
+}
+
+.file-path-card--el .file-path-card__main:hover .file-path-card__name {
+  text-decoration: none;
+}
+
 .file-path-card__meta {
   /* flex 项：允许被压缩（`min-width: 0`），输入框里的省略号才有作用空间。 */
   display: block;

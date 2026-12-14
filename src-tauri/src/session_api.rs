@@ -1771,6 +1771,396 @@ async fn get_health(State(state): State<HttpState>, headers: HeaderMap) -> impl 
     Json(health_payload(&state.mgr)).into_response()
 }
 
+// ── Side browser agent API ───────────────────────────────────────────────────
+
+pub const BROWSER_TABS_ROUTE: &str = "/v1/browser/tabs";
+pub const BROWSER_OPEN_ROUTE: &str = "/v1/browser/open";
+pub const BROWSER_NAVIGATE_ROUTE: &str = "/v1/browser/navigate";
+pub const BROWSER_CALL_ROUTE: &str = "/v1/browser/call";
+pub const BROWSER_SCREENSHOT_ROUTE: &str = "/v1/browser/screenshot";
+pub const BROWSER_CLEAR_COOKIES_ROUTE: &str = "/v1/browser/cookies/clear";
+/// Agent-driven framework DevTools registry (register / unregister / list /
+/// apply / open / close). The registry itself is process memory only.
+pub const BROWSER_DEVTOOLS_ROUTE: &str = "/v1/browser/devtools/registry";
+
+#[derive(Debug, Deserialize)]
+struct BrowserTabBody {
+    tab: Option<String>,
+}
+#[derive(Debug, Deserialize)]
+struct BrowserOpenBody {
+    url: String,
+    tab: Option<String>,
+    new_tab: Option<bool>,
+}
+#[derive(Debug, Deserialize)]
+struct BrowserNavigateBody {
+    tab: Option<String>,
+    url: Option<String>,
+    action: Option<String>,
+}
+#[derive(Debug, Deserialize)]
+struct BrowserCallBody {
+    tab: Option<String>,
+    method: String,
+    params: Option<serde_json::Value>,
+}
+#[derive(Debug, Deserialize)]
+struct BrowserScreenshotBody {
+    tab: Option<String>,
+    #[serde(rename = "ref")]
+    reference: Option<String>,
+    selector: Option<String>,
+    max_size: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+struct BrowserDevtoolsBody {
+    action: String,
+    tab: Option<String>,
+    id: Option<String>,
+    manifest: Option<serde_json::Value>,
+}
+
+fn resolve_browser_tab(tab: Option<&str>) -> Result<String, String> {
+    tab.map(str::trim)
+        .filter(|label| !label.is_empty())
+        .map(str::to_owned)
+        .or_else(crate::side_browser_host::active_label)
+        .ok_or_else(|| {
+            "No browser tab is active; provide a tab label or open a browser tab first.".to_string()
+        })
+}
+
+fn valid_browser_url(value: &str) -> bool {
+    url::Url::parse(value)
+        .map(|url| matches!(url.scheme(), "http" | "https" | "about" | "file" | "data"))
+        .unwrap_or(false)
+}
+
+fn valid_browser_method(method: &str) -> bool {
+    matches!(
+        method,
+        "info"
+            | "detect"
+            | "snapshot"
+            | "act"
+            | "eval"
+            | "inspect"
+            | "console"
+            | "network"
+            | "picker"
+            | "devtools"
+            | "screenshot"
+    )
+}
+
+async fn browser_blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| format!("browser operation failed: {e}"))?
+}
+
+async fn get_browser_tabs(State(state): State<HttpState>, headers: HeaderMap) -> impl IntoResponse {
+    if !token_ok(&headers, &state.token) {
+        return unauthorized().into_response();
+    }
+    let app = state.app.clone();
+    match browser_blocking(move || {
+        let active = crate::side_browser_host::active_label();
+        let tabs = crate::side_browser_host::list(&app)?.into_iter().map(|tab| {
+            let label = tab.label;
+            let url = tab.url.map(|u| u.to_string()).unwrap_or_default();
+            let result = crate::side_browser_host::call(&app, label.clone(), "info".into(), None).ok()
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
+            let title = result.as_ref().and_then(|v| v.get("title")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+            serde_json::json!({"label": label, "url": url, "title": title, "active": active.as_deref() == Some(label.as_str())})
+        }).collect::<Vec<_>>();
+        Ok(serde_json::json!({"tabs": tabs}))
+    }).await {
+        Ok(value) => Json(value).into_response(), Err(e) => bad_request(&e).into_response()
+    }
+}
+
+async fn post_browser_open(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    Json(body): Json<BrowserOpenBody>,
+) -> impl IntoResponse {
+    if !token_ok(&headers, &state.token) {
+        return unauthorized().into_response();
+    }
+    if !valid_browser_url(&body.url) {
+        return bad_request("url must use http, https, about, file, or data").into_response();
+    }
+    let app = state.app.clone();
+    let target = body.tab;
+    match browser_blocking(move || {
+        if let Some(label) = target.filter(|v| !v.trim().is_empty()) {
+            crate::side_browser_host::navigate(&app, label.clone(), body.url.clone())?;
+            Ok(serde_json::json!({"label": label, "url": body.url}))
+        } else {
+            let label = crate::side_browser_host::agent_open(
+                &app,
+                body.url.clone(),
+                body.new_tab.unwrap_or(false),
+            )?;
+            Ok(serde_json::json!({"label": label, "url": body.url}))
+        }
+    })
+    .await
+    {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => bad_request(&e).into_response(),
+    }
+}
+
+async fn post_browser_navigate(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    Json(body): Json<BrowserNavigateBody>,
+) -> impl IntoResponse {
+    if !token_ok(&headers, &state.token) {
+        return unauthorized().into_response();
+    }
+    if let Some(url) = body.url.as_deref() {
+        if !valid_browser_url(url) {
+            return bad_request("url must use http, https, about, file, or data").into_response();
+        }
+    }
+    if body.url.is_none() && body.action.is_none() {
+        return bad_request("url or action is required").into_response();
+    }
+    let label = match resolve_browser_tab(body.tab.as_deref()) {
+        Ok(v) => v,
+        Err(e) => return bad_request(&e).into_response(),
+    };
+    let app = state.app.clone();
+    match browser_blocking(move || {
+        if let Some(url) = body.url {
+            crate::side_browser_host::navigate(&app, label.clone(), url.clone())?;
+            return Ok(serde_json::json!({"label":label,"url":url}));
+        }
+        let action = body.action.unwrap_or_default();
+        if !matches!(
+            action.as_str(),
+            "reload" | "hard_reload" | "back" | "forward"
+        ) {
+            return Err("action must be reload, hard_reload, back, or forward".into());
+        }
+        crate::side_browser_host::navigate_action(&app, label.clone(), &action)?;
+        let url = crate::side_browser_host::current_url(&app, label.clone()).ok();
+        Ok(serde_json::json!({"label":label,"url":url,"action":action}))
+    })
+    .await
+    {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => bad_request(&e).into_response(),
+    }
+}
+
+async fn post_browser_call(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    Json(body): Json<BrowserCallBody>,
+) -> impl IntoResponse {
+    if !token_ok(&headers, &state.token) {
+        return unauthorized().into_response();
+    }
+    let method = body.method.trim().to_string();
+    if !valid_browser_method(&method) {
+        return bad_request("method must be a known browser runtime method").into_response();
+    }
+    let params = body.params;
+    let label = match resolve_browser_tab(body.tab.as_deref()) {
+        Ok(v) => v,
+        Err(e) => return bad_request(&e).into_response(),
+    };
+    let app = state.app.clone();
+    match browser_blocking(move || {
+        let params = params.map(|value| value.to_string());
+        let raw = crate::side_browser_host::call(&app, label, method, params)?;
+        serde_json::from_str::<serde_json::Value>(&raw)
+            .map_err(|e| format!("invalid runtime JSON: {e}"))
+    })
+    .await
+    {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => bad_request(&e).into_response(),
+    }
+}
+
+/// Tabs whose current document sits on one of `origins`.
+///
+/// A tab keeps the initialization script it was built with, so these tabs run
+/// the registry as it was when they were created until they are rebuilt.
+fn pending_devtools_tabs(app: &AppHandle, origins: &[String]) -> Vec<serde_json::Value> {
+    crate::side_browser_host::list(app)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|tab| {
+            let url = tab.url?;
+            let origin = url::Url::parse(&url).ok()?.origin().ascii_serialization();
+            origins
+                .contains(&origin)
+                .then(|| serde_json::json!({ "label": tab.label, "url": url }))
+        })
+        .collect()
+}
+
+async fn post_browser_devtools(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    Json(body): Json<BrowserDevtoolsBody>,
+) -> impl IntoResponse {
+    if !token_ok(&headers, &state.token) {
+        return unauthorized().into_response();
+    }
+    let app = state.app.clone();
+    let action = body.action.trim().to_string();
+    let tab = body.tab;
+    let id = body.id;
+    let manifest = body.manifest;
+    match browser_blocking(move || -> Result<serde_json::Value, String> {
+        let required_id = |value: Option<String>| {
+            value
+                .map(|id| id.trim().to_string())
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| "id is required".to_string())
+        };
+        match action.as_str() {
+            "register" => {
+                let manifest = manifest.ok_or("register needs a manifest")?;
+                let manifest: crate::side_browser_devtools::Manifest =
+                    serde_json::from_value(manifest)
+                        .map_err(|e| format!("invalid manifest: {e}"))?;
+                let registration = crate::side_browser_devtools::register(manifest)?;
+                let pending_tabs = pending_devtools_tabs(&app, &registration.origins);
+                Ok(serde_json::json!({
+                    "registration": registration,
+                    "pendingTabs": pending_tabs,
+                }))
+            }
+            "unregister" => {
+                let id = required_id(id)?;
+                let removed = crate::side_browser_devtools::unregister(&id);
+                let pending_tabs = removed
+                    .as_ref()
+                    .map(|summary| pending_devtools_tabs(&app, &summary.origins))
+                    .unwrap_or_default();
+                Ok(serde_json::json!({
+                    "id": id,
+                    "removed": removed.is_some(),
+                    "pendingTabs": pending_tabs,
+                }))
+            }
+            "list" => Ok(serde_json::json!({
+                "registrations": crate::side_browser_devtools::list(),
+            })),
+            // 显式重建：注册本身从不碰已打开的标签页，只有 Agent 明确要求才重建。
+            "apply" => {
+                let label = resolve_browser_tab(tab.as_deref())?;
+                let url = crate::side_browser_host::request_rebuild(&app, label.clone())?;
+                Ok(serde_json::json!({ "label": label, "url": url, "rebuilt": true }))
+            }
+            "open" | "close" => {
+                let id = required_id(id)?;
+                let label = resolve_browser_tab(tab.as_deref())?;
+                let params = if action == "open" {
+                    let ui = crate::side_browser_devtools::ui_of(&id).ok_or_else(|| {
+                        format!(
+                            "registration \"{id}\" has no ui — its DevTools renders its own interface"
+                        )
+                    })?;
+                    serde_json::json!({
+                        "action": "mount",
+                        "id": id,
+                        "kind": ui.kind,
+                        "url": ui.url,
+                        "width": ui.width,
+                        "height": ui.height,
+                    })
+                } else {
+                    serde_json::json!({ "action": "unmount", "id": id })
+                };
+                let raw = crate::side_browser_host::call(
+                    &app,
+                    label.clone(),
+                    "devtools".into(),
+                    Some(params.to_string()),
+                )?;
+                let result: serde_json::Value = serde_json::from_str(&raw)
+                    .map_err(|e| format!("invalid runtime JSON: {e}"))?;
+                Ok(serde_json::json!({ "label": label, "id": id, "result": result }))
+            }
+            other => Err(format!(
+                "action must be register, unregister, list, apply, open, or close (got \"{other}\")"
+            )),
+        }
+    })
+    .await
+    {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => bad_request(&e).into_response(),
+    }
+}
+
+async fn post_browser_screenshot(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    Json(body): Json<BrowserScreenshotBody>,
+) -> impl IntoResponse {
+    if !token_ok(&headers, &state.token) {
+        return unauthorized().into_response();
+    }
+    let label = match resolve_browser_tab(body.tab.as_deref()) {
+        Ok(v) => v,
+        Err(e) => return bad_request(&e).into_response(),
+    };
+    let app = state.app.clone();
+    match browser_blocking(move || {
+        crate::side_browser_host::screenshot(
+            &app,
+            label,
+            body.reference,
+            body.selector,
+            body.max_size,
+        )
+        .map(|v| serde_json::to_value(v).unwrap_or_default())
+    })
+    .await
+    {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => bad_request(&e).into_response(),
+    }
+}
+
+async fn post_browser_clear_cookies(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    Json(body): Json<BrowserTabBody>,
+) -> impl IntoResponse {
+    if !token_ok(&headers, &state.token) {
+        return unauthorized().into_response();
+    }
+    let label = match resolve_browser_tab(body.tab.as_deref()) {
+        Ok(v) => v,
+        Err(e) => return bad_request(&e).into_response(),
+    };
+    let app = state.app.clone();
+    match browser_blocking(move || {
+        crate::side_browser_host::clear_cookies(&app, label)
+            .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
+    })
+    .await
+    {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => bad_request(&e).into_response(),
+    }
+}
+
 // ── PR monitor (the Agent's handle on this chat's watches) ──────────────────
 //
 // The branch menu is the human path to a watch; these routes are the agent path,
@@ -1883,6 +2273,16 @@ pub async fn start(app: AppHandle, mgr: Arc<SessionManager>) -> Result<SessionAp
         .route("/v1/pr-monitor/watches", get(get_pr_watches))
         .route("/v1/pr-monitor/watches", post(post_pr_watch))
         .route("/v1/pr-monitor/watches", delete(delete_pr_watch))
+        .route(BROWSER_TABS_ROUTE, get(get_browser_tabs))
+        .route(BROWSER_OPEN_ROUTE, post(post_browser_open))
+        .route(BROWSER_NAVIGATE_ROUTE, post(post_browser_navigate))
+        .route(BROWSER_CALL_ROUTE, post(post_browser_call))
+        .route(BROWSER_SCREENSHOT_ROUTE, post(post_browser_screenshot))
+        .route(
+            BROWSER_CLEAR_COOKIES_ROUTE,
+            post(post_browser_clear_cookies),
+        )
+        .route(BROWSER_DEVTOOLS_ROUTE, post(post_browser_devtools))
         .with_state(state);
 
     let listener = TcpListener::bind("127.0.0.1:0")
@@ -2215,6 +2615,16 @@ fn attach_parent_console() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn side_browser_tab_resolution_requires_explicit_or_active_tab() {
+        let error = resolve_browser_tab(None).expect_err("no active browser tab");
+        assert!(error.contains("provide a tab label"));
+        assert_eq!(
+            resolve_browser_tab(Some(" browser-1 ")).unwrap(),
+            "browser-1"
+        );
+    }
 
     #[test]
     fn parse_list_and_send() {

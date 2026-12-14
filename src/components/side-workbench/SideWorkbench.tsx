@@ -87,6 +87,26 @@ export type SideWorkbenchProps = {
   onSelectSkill?: (skill: SkillsPickerSkill) => void;
 };
 
+export function updateBrowserTabMetadata(
+  state: SideWorkbenchState,
+  tabId: string,
+  url: string,
+  title?: string,
+): SideWorkbenchState {
+  let changed = false;
+  const tabs = state.tabs.map((tab) => {
+    if (tab.id !== tabId || tab.kind !== "browser") return tab;
+    changed = true;
+    return {
+      ...tab,
+      url,
+      title: title || tab.title,
+      name: title || tab.name,
+    };
+  });
+  return changed ? { ...state, tabs } : state;
+}
+
 export function SideWorkbench({
   locale,
   sessionId = null,
@@ -166,6 +186,13 @@ export function SideWorkbench({
       else setInternal(next);
     },
     [onStateChange],
+  );
+
+  const updateBrowserTab = useCallback(
+    (tabId: string, url: string, title?: string) => {
+      setState(updateBrowserTabMetadata(state, tabId, url, title));
+    },
+    [setState, state],
   );
 
   /**
@@ -601,6 +628,7 @@ export function SideWorkbench({
                   projectPath={inScope ? projectPath : null}
                   sshAlias={inScope ? sshAlias : null}
                   active={paneActive && isActive}
+                  onBrowserUrlChange={updateBrowserTab}
                 />
               </div>
             );

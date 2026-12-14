@@ -77,6 +77,7 @@ describe("ref token text", () => {
     expect(refTokenText("file", "/a.ts")).toBe("[[file:/a.ts]]");
     expect(refTokenText("dir", "/a")).toBe("[[dir:/a]]");
     expect(refTokenText("url", "https://x.y")).toBe("[[url:https://x.y]]");
+    expect(refTokenText("el", '{"v":1}')).toBe('[[el:{"v":1}]]');
   });
 
   it("parses back exactly what it wrote", () => {
@@ -130,6 +131,36 @@ describe("ref token text", () => {
     // Assert
     expect(first?.[1]).toBe("file");
     expect(second?.[1]).toBe("dir");
+  });
+});
+
+describe("element reference payload", () => {
+  const descriptor = {
+    v: 1,
+    componentName: "Card%]\\\"\n",
+    tag: "div",
+    cssPath: "main > div",
+    rect: { x: 0, y: 0, w: 42, h: 12 },
+    dpr: 2,
+    url: "https://example.test/",
+    text: "sample",
+    html: "<div>sample</div>",
+  };
+
+  it("round-trips percent, brackets, quotes, and newlines in an el token", () => {
+    const value = JSON.stringify(descriptor);
+    const token = refTokenText("el", value);
+    expect(token).toContain("%25");
+    expect(token).toContain("%5D");
+    expect(matchRefTokenAt(token, 0)).toEqual({ kind: "el", value, length: token.length });
+  });
+
+  it("uses the component name and expands a structured element description", () => {
+    const value = JSON.stringify(descriptor);
+    expect(refDisplayLabel("el", value)).toBe(descriptor.componentName);
+    expect(refDisplayLabel("el", "{" )).toBe("element");
+    expect(refAgentText("el", value)).toContain("Page URL: https://example.test/");
+    expect(refAgentText("el", value)).toContain("outerHTML:\n```html");
   });
 });
 

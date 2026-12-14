@@ -81,3 +81,10 @@ docs/agents/
 # ChatCut upstream clone (re-fetched by scripts; pin in vendor/chatcut-agent-plugin.pin)
 vendor/chatcut-agent-plugin/
 vendor/chatcut-grok-adapted/
+
+# CEF 子进程 crate 的独立 target 目录
+src-tauri/cef-helper/target
+
+# python 脚本与单测的字节码缓存
+__pycache__/
+*.pyc

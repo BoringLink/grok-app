@@ -1,0 +1,15 @@
+[package]
+name = "grok-app-cef-helper"
+version = "0.3.3"
+edition = "2021"
+publish = false
+
+# CEF 子进程（renderer / GPU / utility / plugin / alerts），由 scripts/cef-bundle.sh
+# 打进 `Grok.app/Contents/Frameworks/Grok Helper*.app`。
+[[bin]]
+name = "grok-app-cef-helper"
+path = "src/main.rs"
+
+[dependencies]
+# 必须与 src-tauri 的 `cef` feature 保持同一版本：两边加载同一份 framework。
+cef = "=158.1.0"

@@ -520,7 +520,20 @@ pub fn app_invoke_handler(
         commands::side_browser_url,
         commands::side_browser_eval,
         commands::side_browser_snapshot,
+        commands::side_browser_call,
+        commands::side_browser_report_active,
+        commands::side_browser_hard_reload,
+        commands::side_browser_navigate_action,
+        commands::side_browser_clear_cookies,
+        commands::side_browser_screenshot,
+        commands::side_browser_agent_open,
+        #[cfg(not(target_os = "macos"))]
         commands::side_browser_install_download_hook,
+        commands::side_browser_set_bounds,
+        commands::side_browser_set_visible,
+        commands::side_browser_open_devtools,
+        commands::side_browser_close_devtools,
+        commands::side_browser_devtools_open,
         // ── Main window chrome ──
         window_min::main_hidden_menu_px,
         // ── Desktop pet ──

@@ -22,6 +22,7 @@ export type SideTabBodyProps = {
   sshAlias?: string | null;
   active?: boolean;
   sessionId?: string | null;
+  onBrowserUrlChange?: (tabId: string, url: string, title?: string) => void;
 };
 
 export function SideTabBody({
@@ -31,6 +32,7 @@ export function SideTabBody({
   sshAlias = null,
   active = true,
   sessionId = null,
+  onBrowserUrlChange,
 }: SideTabBodyProps) {
   const tr = useMemo(() => createT(locale as Locale), [locale]);
 
@@ -39,10 +41,14 @@ export function SideTabBody({
       <BrowserTab
         locale={locale}
         tabId={tab.id}
+        sideBrowserLabel={tab.webviewLabel}
         url={tab.url}
         title={tab.title || tab.name}
         active={active}
         sshAlias={sshAlias}
+        onUrlChange={(url, nextTitle) =>
+          onBrowserUrlChange?.(tab.id, url, nextTitle)
+        }
       />
     );
   }

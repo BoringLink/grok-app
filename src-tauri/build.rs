@@ -6,7 +6,22 @@ fn main() {
 
     println!("cargo:rerun-if-env-changed=GROK_UPDATER_PUBLIC_KEY");
     println!("cargo:rerun-if-env-changed=GROK_UPDATER_ENDPOINT");
+    println!("cargo:rerun-if-env-changed=CEF_PATH");
     println!("cargo:rustc-check-cfg=cfg(grok_updater_enabled)");
+
+    // macOS 侧浏览器只有 CEF 引擎：cef-dll-sys 在 CEF_PATH 缺失时会在构建期联网下载整个
+    // 分发包，这里直接失败，把「怎么配」说清楚。分发目录见 docs/BUILD.md。
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        let cef_path = std::env::var("CEF_PATH").unwrap_or_default();
+        let framework =
+            std::path::Path::new(&cef_path).join("Chromium Embedded Framework.framework");
+        if cef_path.trim().is_empty() || !framework.exists() {
+            panic!(
+                "macOS builds need CEF_PATH to point at a CEF distribution \
+                 (missing {framework:?}); see docs/BUILD.md"
+            );
+        }
+    }
 
     // Release CI injects both env vars so registration is allowed at runtime.
     // Local `tauri dev` leaves env unset → plugin crate is linked for ACL only,

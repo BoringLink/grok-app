@@ -15,28 +15,48 @@ See `docs/llm-wiki/release.md`.
 
 ### Added
 - Markdown files show their YAML frontmatter as a styled header.
+- A new browser tab opens empty until you enter an address.
+- The in-app browser adds hard reload, element picking, cookie clearing and DevTools.
+- The agent can drive the in-app browser: open, click, type, read pages, take screenshots.
+- The agent can register a frontend framework's DevTools in the in-app browser.
+- A picked element can be added to the input as a chip named after its component.
+- Browser tabs share cookies, so a new tab opens already signed in.
+- A link that opens a new window now opens a new browser tab and switches to it.
+- On macOS, the in-app browser now runs on Chromium. Downloads, popups and DevTools behave like a browser; permissions are auto-granted.
 
 **中文 · 新增**
 - Markdown 文件的 YAML frontmatter 会渲染成带样式的头部。
+- 新开的浏览器标签默认空白，输入网址后才加载页面。
+- 应用内浏览器新增强制刷新、选择元素、清除 Cookie 与 DevTools 面板。
+- Agent 可以操作应用内浏览器：打开、点击、输入、读取页面、截图。
+- Agent 可以把前端框架的 DevTools 注册进应用内浏览器。
+- 选中元素后可以把它作为 chip 加进输入框，chip 以组件名命名。
+- 浏览器标签共享 Cookie，新标签打开时已是登录状态。
+- 点开「新窗口」链接时会在新浏览器标签里打开并切换过去。
+- macOS 上的应用内浏览器改用 Chromium 引擎。下载、弹窗与 DevTools 按浏览器方式运行；权限请求自动放行。
 
 ### Changed
 - The chat header no longer shows a process status pill.
 - Settings no longer has an idle recycle minutes option.
 - The duplicate Open location button is gone from the top bar; the Files panel keeps it.
+- Browser Design Mode's element inspection, snapshots and style notes are gone. Picking an element now just adds it to the input.
 
 **中文 · 变更**
 - 聊天页顶部不再显示进程状态指示器。
 - 设置里不再有闲置回收分钟选项。
 - 顶部重复的「打开位置」按钮已移除，文件面板里的按钮保留。
+- 侧浏览器 Design Mode 的元素检查、快照与样式备注已移除。现在拾取元素只会把它加入输入框。
 
 ### Fixed
 - Editing a Markdown file now edits its source text.
 - Markdown previews fill the whole content area.
+- Downloads you did not ask for no longer pop up a save dialog. They go to your Downloads folder.
 - Idle sessions are no longer closed after 30 minutes.
 
 **中文 · 修复**
 - 编辑 Markdown 文件时进入的是源码。
 - Markdown 预览铺满整个内容区。
+- 没有主动保存的下载不再弹出保存框，文件直接进入下载目录。
 - 闲置 30 分钟的会话不再被自动关闭。
 
 ## [0.3.3] - 2026-12-07

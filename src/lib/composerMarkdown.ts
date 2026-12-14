@@ -243,6 +243,6 @@ export function normalizeSerializedMarkdown(md: string): string {
 /** draft（Markdown 源码 + token）是否为空（仅空白且无 token）。 */
 export function isStoredMarkdownEmpty(stored: string): boolean {
   // 只有 token（没有正文字符）不算空——skill 与引用 token 都是可发送内容。
-  if (/\[\[(?:skill|plugin|file|dir|url):/.test(stored)) return false;
+  if (/\[\[(?:skill|plugin|file|dir|url|el):/.test(stored)) return false;
   return stored.replace(/\n/g, "").trim() === "";
 }

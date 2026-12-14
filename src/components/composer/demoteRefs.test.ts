@@ -45,6 +45,23 @@ describe("demoteRefsForLegacyEditor", () => {
     ]);
   });
 
+  it("el 引用降级为结构化描述正文，不会变成路径附件", () => {
+    const descriptor = {
+      v: 1,
+      componentName: "Card",
+      tag: "div",
+      cssPath: "main > div",
+      rect: { x: 0, y: 0, w: 10, h: 20 },
+      dpr: 1,
+      url: "https://example.test/",
+    };
+    const token = refTokenText("el", JSON.stringify(descriptor));
+    const result = demoteRefsForLegacyEditor(token);
+    expect(result.converted).toBe(0);
+    expect(result.attachments).toEqual([]);
+    expect(result.text).toContain("Component: Card");
+  });
+
   it("url 引用留在正文里，不进附件", () => {
     const result = demoteRefsForLegacyEditor(`见 ${URL_TOKEN}`);
     expect(result.converted).toBe(0);

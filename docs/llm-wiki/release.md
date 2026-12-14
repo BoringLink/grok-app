@@ -187,7 +187,10 @@ Release job 关键：
 
 1. 从 tag 名或 `package.json` 解析版本  
 2. `python3 scripts/changelog-for-release.py "$VER"` → `RELEASE_BODY`  
-3. `tauri-apps/tauri-action` 构建并挂资产  
+3. Windows / Linux leg 用 `tauri-apps/tauri-action` 构建并挂资产；macOS leg 跑 `scripts/build-local.sh`
+   （CEF 侧浏览器：缓存 + `cef_fetch.py` → 导入钥匙串证书 → `tauri build --bundles app` → helper crate →
+   注入并由内到外签名 → `macos-package.sh` 公证 + staple + dmg + updater 归档），再用 `gh release upload` 挂
+   dmg 与 `Grok_<ver>_<arch>.app.tar.gz(.sig)`（release 不存在时先建，tauri-action 对已有 release 是「取或建」）  
 4. checksums job 再挂 **官网稳定别名** + `downloads.json`（见下节）
 
 ### 仓库权限（人类一次性配置）

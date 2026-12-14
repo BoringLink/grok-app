@@ -11,15 +11,16 @@
  */
 
 /** 引用类型。`url` 的语法先在此固定。 */
-export type RefKind = "file" | "dir" | "url";
+export type RefKind = "file" | "dir" | "url" | "el";
 
-const REF_KINDS: readonly RefKind[] = ["file", "dir", "url"];
+const REF_KINDS: readonly RefKind[] = ["file", "dir", "url", "el"];
 
 /** token 前缀 → 类型；未知前缀一律不认。 */
 const PREFIX: Record<RefKind, string> = {
   file: "file",
   dir: "dir",
   url: "url",
+  el: "el",
 };
 
 /**
@@ -54,7 +55,7 @@ export function refTokenText(kind: RefKind, value: string): string {
 
 /** 匹配单个 token；`g` 标志，调用方需自行管理 `lastIndex`。 */
 export const REF_TOKEN_RE = new RegExp(
-  `\\[\\[(file|dir|url):((?:[^\\]\\r\\n])*)\\]\\]`,
+  `\\[\\[(file|dir|url|el):((?:[^\\]\\r\\n])*)\\]\\]`,
   "g",
 );
 
@@ -79,7 +80,28 @@ export function matchRefTokenAt(
  * 写法一致，CLI 侧无需改动）；URL 就是链接本身。
  */
 export function refAgentText(kind: RefKind, value: string): string {
-  return kind === "url" ? value : `@${value}`;
+  if (kind === "url") return value;
+  if (kind === "el") {
+    try {
+      const descriptor = JSON.parse(value) as Record<string, unknown>;
+      const classes = Array.isArray(descriptor.classes)
+        ? descriptor.classes.join(" ")
+        : "";
+      const rect = descriptor.rect as Record<string, unknown> | undefined;
+      return [
+        `Page URL: ${String(descriptor.url ?? "")}`,
+        `Component: ${String(descriptor.componentName ?? "element")}`,
+        `Element: <${String(descriptor.tag ?? "unknown")}${descriptor.id ? ` id=\"${String(descriptor.id)}\"` : ""}${classes ? ` class=\"${classes}\"` : ""}>`,
+        `CSS path: ${String(descriptor.cssPath ?? "")}`,
+        `Size: ${String(rect?.w ?? 0)} × ${String(rect?.h ?? 0)} CSS px`,
+        `Text: ${String(descriptor.text ?? "")}`,
+        `outerHTML:\n\`\`\`html\n${String(descriptor.html ?? "")}\n\`\`\``,
+      ].join("\n");
+    } catch {
+      return "Selected page element (invalid descriptor)";
+    }
+  }
+  return `@${value}`;
 }
 
 /**
@@ -90,6 +112,16 @@ export function refAgentText(kind: RefKind, value: string): string {
  * 在输入框里撑得很宽。
  */
 export function refDisplayLabel(kind: RefKind, value: string): string {
+  if (kind === "el") {
+    try {
+      const descriptor = JSON.parse(value) as { componentName?: unknown };
+      return typeof descriptor.componentName === "string" && descriptor.componentName
+        ? descriptor.componentName
+        : "element";
+    } catch {
+      return "element";
+    }
+  }
   if (kind === "url") {
     const withoutScheme = value.replace(/^https?:\/\//i, "");
     // 先切掉 query / hash，再去掉尾斜杠

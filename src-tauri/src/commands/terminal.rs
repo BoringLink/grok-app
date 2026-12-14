@@ -147,8 +147,122 @@ pub async fn side_browser_snapshot(app: AppHandle, label: String) -> Result<Stri
         .map_err(|e| format!("side_browser_snapshot join: {e}"))?
 }
 
+#[tauri::command]
+pub async fn side_browser_call(
+    app: AppHandle,
+    label: String,
+    method: String,
+    params: Option<String>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        side_browser_host::call(&app, label, method, params)
+    })
+    .await
+    .map_err(|e| format!("side_browser_call join: {e}"))?
+}
+
+#[tauri::command]
+pub fn side_browser_report_active(label: String) {
+    side_browser_host::report_active(&label)
+}
+
+#[tauri::command]
+pub async fn side_browser_hard_reload(app: AppHandle, label: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || side_browser_host::hard_reload(&app, label))
+        .await
+        .map_err(|e| format!("side_browser_hard_reload join: {e}"))?
+}
+
+#[tauri::command]
+pub async fn side_browser_navigate_action(
+    app: AppHandle,
+    label: String,
+    action: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        side_browser_host::navigate_action(&app, label, &action)
+    })
+    .await
+    .map_err(|e| format!("side_browser_navigate_action join: {e}"))?
+}
+
+#[tauri::command]
+pub async fn side_browser_clear_cookies(
+    app: AppHandle,
+    label: String,
+) -> Result<side_browser_host::SideBrowserClearCookies, String> {
+    tauri::async_runtime::spawn_blocking(move || side_browser_host::clear_cookies(&app, label))
+        .await
+        .map_err(|e| format!("side_browser_clear_cookies join: {e}"))?
+}
+
+#[tauri::command]
+pub async fn side_browser_screenshot(
+    app: AppHandle,
+    label: String,
+    reference: Option<String>,
+    selector: Option<String>,
+    max_size: Option<u32>,
+) -> Result<side_browser_host::SideBrowserScreenshot, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        side_browser_host::screenshot(&app, label, reference, selector, max_size)
+    })
+    .await
+    .map_err(|e| format!("side_browser_screenshot join: {e}"))?
+}
+
+#[tauri::command]
+pub async fn side_browser_agent_open(
+    app: AppHandle,
+    url: String,
+    new_tab: bool,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || side_browser_host::agent_open(&app, url, new_tab))
+        .await
+        .map_err(|e| format!("side_browser_agent_open join: {e}"))?
+}
+
 /// Force-inject blob download polyfill into a side-browser webview (idempotent).
+///
+/// 只有 wry 引擎需要：macOS 的 CEF 走 Chromium 原生下载，没有这个命令。
+#[cfg(not(target_os = "macos"))]
 #[tauri::command]
 pub fn side_browser_install_download_hook(app: AppHandle, label: String) -> Result<(), String> {
     crate::side_browser_blob::install_hook(&app, label)
+}
+
+#[tauri::command]
+pub fn side_browser_set_bounds(
+    app: AppHandle,
+    label: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    side_browser_host::set_bounds(&app, label, x, y, width, height)
+}
+
+#[tauri::command]
+pub fn side_browser_set_visible(
+    app: AppHandle,
+    label: String,
+    visible: bool,
+) -> Result<(), String> {
+    side_browser_host::set_visible(&app, label, visible)
+}
+
+#[tauri::command]
+pub fn side_browser_open_devtools(app: AppHandle, label: String) -> Result<(), String> {
+    side_browser_host::open_devtools(&app, label)
+}
+
+#[tauri::command]
+pub fn side_browser_close_devtools(app: AppHandle, label: String) -> Result<(), String> {
+    side_browser_host::close_devtools(&app, label)
+}
+
+#[tauri::command]
+pub fn side_browser_devtools_open(app: AppHandle, label: String) -> Result<bool, String> {
+    side_browser_host::devtools_open(&app, label)
 }

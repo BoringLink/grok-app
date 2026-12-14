@@ -167,6 +167,9 @@
   max-width: 100%;
   overflow: hidden;
 }
+.composer__input .file-path-card--editor.file-path-card--el {
+  user-select: none;
+}
 .composer__input .file-path-card--editor:hover {
   background: color-mix(in srgb, var(--chat-link, var(--accent)) 20%, transparent);
 }

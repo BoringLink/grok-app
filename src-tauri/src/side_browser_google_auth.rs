@@ -12,7 +12,8 @@ use serde::Serialize;
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
-use crate::side_browser_host::{emit_page_load, get_side_webview};
+use crate::side_browser_host::emit_page_load;
+use crate::side_browser_wry::get_side_webview;
 
 pub(crate) const AUTH_WINDOW_LABEL: &str = "side-browser-google-auth";
 const EXTERNAL_OPEN_EVENT: &str = "side-browser://external-open";

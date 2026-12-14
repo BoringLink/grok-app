@@ -1,24 +1,23 @@
 /**
  * Built-in **in-app** browser for the resource pane / side workbench.
  *
- * Always uses a Tauri child Webview painted over this host element
- * (WKWebView / WebView2 / webkit2gtk). External Chrome processes are
- * intentionally not used — automation must target the same embedded surface.
+ * Uses a host-managed child browser painted over this host element. External
+ * browser processes are intentionally not used — automation targets this surface.
  *
  * Stable label: `resource-browser` or `resource-browser-<instanceId>`
  * so host commands (`side_browser_*`) can drive navigate / eval / snapshot.
  *
  * Creation goes through host `side_browser_create` (not frontend `new Webview`)
- * so downloads get a native save dialog via wry/Tauri `on_download`.
+ * so the host owns the tab's engine, downloads, popups and permissions.
  *
  * Lifecycle (perf):
  * - Create once per label; URL changes use `side_browser_navigate` (not recreate).
  * - Reload uses `side_browser_reload` (full document refresh without tear-down).
  * - Pane hide/show only toggles visibility; bounds re-apply only when the host
- *   rect actually moves (avoids open/close blocking on setPosition/setSize).
+ *   rect actually moves (avoids redundant host geometry IPC).
  *
  * Bounds: host ResizeObserver + ancestor observers + window resize, coalesced
- * through a trailing single-flight so setPosition/setSize never interleave
+ * through a trailing single-flight so bounds updates never interleave
  * (sidebar drag used to jitter / leave a white gap).
  *
  * Non-Tauri (dev UI only): falls back to iframe + open-external affordance.
@@ -32,6 +31,8 @@ import {
   sideBrowserEval,
   sideBrowserInstallDownloadHook,
   sideBrowserNavigate,
+  sideBrowserSetBounds,
+  sideBrowserSetVisible,
   sideBrowserReload,
 } from "@/lib/api";
 import type {
@@ -40,6 +41,7 @@ import type {
   SideBrowserPageLoadEvent,
 } from "@/lib/api";
 import { createT, type Locale } from "@/i18n";
+import { detectAppPlatform } from "@/lib/appPlatform";
 import { IconExternalLink, IconRefresh } from "@/components/icons";
 import { Spinner } from "@/components/ui/spinner";
 import {
@@ -94,6 +96,7 @@ function leftPaneResizersNear(hostEl: HTMLElement): HostRectPx[] {
 
 /** Keep the 1px aside border hairline visible under native child Webviews. */
 const ASIDE_BROWSER_LEFT_INSET_PX = 1;
+const INSTALL_DOWNLOAD_HOOK = detectAppPlatform() !== "mac";
 
 function hostRectForWebview(hostEl: HTMLElement): HostRectPx | null {
   const rect = hostEl.getBoundingClientRect();
@@ -128,8 +131,11 @@ const WEBVIEW_LABEL_DEFAULT = "resource-browser";
 const DOWNLOAD_EVENT = "side-browser://download";
 const PAGE_LOAD_EVENT = "side-browser://page-load";
 const EXTERNAL_OPEN_EVENT = "side-browser://external-open";
+const REBUILD_EVENT = "side-browser://rebuild";
 const CREATE_TIMEOUT_MS = 15_000;
 const CLOSE_GRACE_MS = 150;
+/** Gap between the explicit close and the recreate so teardown never overlaps. */
+const REBUILD_GRACE_MS = 150;
 /** Drop loading UI if host never emits Finished (network hang / offline). */
 const PAGE_LOAD_TIMEOUT_MS = 45_000;
 
@@ -151,9 +157,7 @@ function scheduleClose(label: string) {
   const timer = window.setTimeout(() => {
     if (pendingCloseTimers.get(label) !== timer) return;
     pendingCloseTimers.delete(label);
-    void sideBrowserClose(label).catch((e) => {
-      console.warn("[EmbeddedBrowser] delayed close failed", e);
-    });
+    void sideBrowserClose(label).catch(() => undefined);
   }, CLOSE_GRACE_MS);
   pendingCloseTimers.set(label, timer);
 }
@@ -179,17 +183,6 @@ async function withTimeout<T>(
 /** How many parent elements to observe so pane/splitter moves re-sync position. */
 const ANCESTOR_OBSERVE_DEPTH = 6;
 
-type DpiMod = typeof import("@tauri-apps/api/dpi");
-
-let dpiModPromise: Promise<DpiMod> | null = null;
-
-function loadDpi(): Promise<DpiMod> {
-  if (!dpiModPromise) {
-    dpiModPromise = import("@tauri-apps/api/dpi");
-  }
-  return dpiModPromise;
-}
-
 export interface EmbeddedBrowserProps {
   url: string;
   title?: string;
@@ -198,10 +191,12 @@ export interface EmbeddedBrowserProps {
   active?: boolean;
   className?: string;
   /**
-   * Unique webview label suffix per browser tab (multi-instance).
+   * Unique browser label suffix per browser tab (multi-instance).
    * Full label = `resource-browser-${instanceId}`.
    */
   instanceId?: string;
+  /** Exact host label when reusing a native popup-created tab. */
+  sideBrowserLabel?: string;
   /**
    * Bump to force a full document reload without changing `url`
    * (address-bar Enter on same URL / explicit refresh).
@@ -241,13 +236,12 @@ export function EmbeddedBrowser({
   active = true,
   className = "",
   instanceId,
+  sideBrowserLabel,
   reloadKey = 0,
   onLoadingChange,
 }: EmbeddedBrowserProps) {
   const hostRef = useRef<HTMLDivElement>(null);
-  // Dynamic import type — keep loose to avoid hard coupling on Tauri version.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const webviewRef = useRef<any>(null);
+  const browserExistsRef = useRef(false);
   const currentUrlRef = useRef<string>("");
   const bootUrlRef = useRef(url.trim());
   const [error, setError] = useState<string | null>(null);
@@ -263,7 +257,7 @@ export function EmbeddedBrowser({
   /** DOM overlays (floating menus) that must paint above native Webviews. */
   const [covered, setCovered] = useState(() => isNativeWebviewCovered());
   const tr = createT(locale);
-  const webviewLabel = sideBrowserWebviewLabel(instanceId);
+  const webviewLabel = sideBrowserLabel ?? sideBrowserWebviewLabel(instanceId);
   const activeRef = useRef(active);
   const coveredRef = useRef(covered);
   const pageLoadingRef = useRef(pageLoading);
@@ -282,6 +276,8 @@ export function EmbeddedBrowser({
   const injectTimersRef = useRef<number[]>([]);
   /** Last reloadKey we already applied (skip 0 / initial). */
   const appliedReloadKeyRef = useRef(0);
+  /** Bumped when the host asks this tab to rebuild its child WebView. */
+  const [rebuildToken, setRebuildToken] = useState(0);
   const onLoadingChangeRef = useRef(onLoadingChange);
   activeRef.current = active;
   coveredRef.current = covered;
@@ -357,6 +353,7 @@ export function EmbeddedBrowser({
   };
 
   const scheduleDownloadHookInject = () => {
+    if (!INSTALL_DOWNLOAD_HOOK) return;
     clearInjectTimers();
     // Non-blocking reinject after paint (host eval no longer waits 15s).
     // ChatCut is a slow SPA — reinject a few times until hooks stick.
@@ -370,18 +367,13 @@ export function EmbeddedBrowser({
     ];
   };
 
-  const setWebviewVisible = async (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    wv: any,
-    wantShow: boolean,
-  ) => {
-    if (lastVisibleRef.current === wantShow) return;
+  const setWebviewVisible = async (wantShow: boolean) => {
+    if (!browserExistsRef.current || lastVisibleRef.current === wantShow) return;
     try {
-      if (wantShow) await wv.show();
-      else await wv.hide();
+      await sideBrowserSetVisible(webviewLabel, wantShow);
       lastVisibleRef.current = wantShow;
     } catch {
-      /* ignore — leave lastVisible so next tick can retry */
+      // A close can race a pending visibility update; retry on the next sync.
     }
   };
 
@@ -391,8 +383,7 @@ export function EmbeddedBrowser({
    */
   applyBoundsRef.current = async () => {
     const el = hostRef.current;
-    const wv = webviewRef.current;
-    if (!el || !wv || !isTauri()) return;
+    if (!el || !browserExistsRef.current || !isTauri()) return;
 
     const aside = el.closest(".aside");
     const mustHide =
@@ -400,16 +391,14 @@ export function EmbeddedBrowser({
       coveredRef.current ||
       isAsideWebviewSuppressed(aside);
     if (mustHide) {
-      lastBoundsRef.current = null;
-      await setWebviewVisible(wv, false);
+      await setWebviewVisible(false);
       return;
     }
 
     // Clip past left-edge pane resizers first (native webviews paint above DOM).
     const rect = hostRectForWebview(el);
     if (!rect || rect.width < 2 || rect.height < 2) {
-      lastBoundsRef.current = null;
-      await setWebviewVisible(wv, false);
+      await setWebviewVisible(false);
       return;
     }
 
@@ -434,8 +423,7 @@ export function EmbeddedBrowser({
     );
 
     if (clipped.width < 2 || clipped.height < 2) {
-      lastBoundsRef.current = null;
-      await setWebviewVisible(wv, false);
+      await setWebviewVisible(false);
       return;
     }
 
@@ -453,21 +441,22 @@ export function EmbeddedBrowser({
     const boundsSame = boundsNearlyEqual(lastBoundsRef.current, next, 0.5);
 
     if (boundsSame) {
-      await setWebviewVisible(wv, wantShow);
+      await setWebviewVisible(wantShow);
       return;
     }
 
     try {
-      const { LogicalPosition, LogicalSize } = await loadDpi();
-      // Position then size — one pair per apply; single-flight prevents interleave.
-      // When hidden (pane closed), still update bounds so the next show is correct
-      // without a second full apply — but skip show/hide thrash via lastVisibleRef.
-      await wv.setPosition(new LogicalPosition(next.x, next.y));
-      await wv.setSize(new LogicalSize(next.width, next.height));
+      await sideBrowserSetBounds(
+        webviewLabel,
+        next.x,
+        next.y,
+        next.width,
+        next.height,
+      );
       lastBoundsRef.current = next;
-      await setWebviewVisible(wv, wantShow);
-    } catch (e) {
-      console.error("[EmbeddedBrowser] syncBounds", e);
+      await setWebviewVisible(wantShow);
+    } catch {
+      // The host can close a tab while a coalesced bounds update is in flight.
     }
   };
 
@@ -494,8 +483,7 @@ export function EmbeddedBrowser({
       coveredRef.current = next;
       setCovered(next);
       if (next) {
-        const wv = webviewRef.current;
-        if (wv) void setWebviewVisible(wv, false);
+        void setWebviewVisible(false);
       }
     });
   }, []);
@@ -510,7 +498,7 @@ export function EmbeddedBrowser({
 
   // Download status from host on_download (save dialog + finish).
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!isTauri() || !bootUrlRef.current) return;
     let unlisten: (() => void) | undefined;
     let cancelled = false;
     void (async () => {
@@ -555,12 +543,12 @@ export function EmbeddedBrowser({
       window.clearTimeout(downloadStatusTimerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [webviewLabel, locale]);
+  }, [webviewLabel, locale, url]);
 
   // Page load start/finish from host (WKWebView / WebView2 PageLoadEvent).
   // Chrome-only: never scheduleSync / hide webview here (flicker source).
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!isTauri() || !bootUrlRef.current) return;
     let unlisten: (() => void) | undefined;
     let cancelled = false;
     void (async () => {
@@ -591,12 +579,12 @@ export function EmbeddedBrowser({
       clearPageLoadIdleTimer();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [webviewLabel]);
+  }, [webviewLabel, url]);
 
   // Google Sign-In handoff (#1154): host cancels in-webview load and opens
   // the system browser; surface a short status so the user knows why.
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!isTauri() || !bootUrlRef.current) return;
     let unlisten: (() => void) | undefined;
     let cancelled = false;
     void (async () => {
@@ -624,7 +612,44 @@ export function EmbeddedBrowser({
       unlisten?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [webviewLabel, locale]);
+  }, [webviewLabel, locale, url]);
+
+  // Host-requested rebuild: a registration's document-start code is baked into
+  // the child WebView's initialization script when that WebView is built, so an
+  // already-open tab only picks up a new registration after a rebuild. Geometry
+  // and visibility live here, so the host only emits the request; the tab keeps
+  // its URL and nothing happens unless the Agent explicitly asks for it.
+  useEffect(() => {
+    if (!isTauri()) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void (async () => {
+      try {
+        const { listen } = await import("@tauri-apps/api/event");
+        const off = await listen<{ label?: string }>(REBUILD_EVENT, (ev) => {
+          if (ev.payload?.label !== webviewLabel) return;
+          void (async () => {
+            try {
+              await sideBrowserClose(webviewLabel);
+              await new Promise((resolve) => window.setTimeout(resolve, REBUILD_GRACE_MS));
+              browserExistsRef.current = false;
+              setRebuildToken((value) => value + 1);
+            } catch (error) {
+              console.error("[EmbeddedBrowser] rebuild close failed", error);
+            }
+          })();
+        });
+        if (cancelled) off();
+        else unlisten = off;
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [webviewLabel]);
 
   // Create once per label. URL changes navigate in-place (do not tear down WKWebView).
   useEffect(() => {
@@ -645,16 +670,12 @@ export function EmbeddedBrowser({
       setReady(false);
       markPageLoading(true);
       try {
-        // Warm dpi module before create so first drag frames don't pay import cost.
-        void loadDpi();
-        const { Webview } = await import("@tauri-apps/api/webview");
         const { getCurrentWindow } = await import("@tauri-apps/api/window");
-        const { LogicalPosition, LogicalSize } = await loadDpi();
         const win = getCurrentWindow();
 
         // Do not close before create. The host reuses a live label, which avoids
         // overlapping WebView2 controller teardown with a new add_child call.
-        webviewRef.current = null;
+        browserExistsRef.current = false;
         currentUrlRef.current = "";
         lastVisibleRef.current = null;
         if (cancelled) return;
@@ -692,22 +713,13 @@ export function EmbeddedBrowser({
           return;
         }
 
-        const webview = await Webview.getByLabel(webviewLabel);
-        if (!webview) {
-          throw new Error("side browser webview missing after create");
-        }
-
-        webviewRef.current = webview;
+        browserExistsRef.current = true;
         currentUrlRef.current = target;
         lastBoundsRef.current = { x, y, width: w, height: h };
-        await webview.setPosition(new LogicalPosition(x, y));
-        await webview.setSize(new LogicalSize(w, h));
         // Show as soon as the child exists — do not wait on pageLoading
         // (that path caused navigate-time hide/show flicker).
         const wantShow = activeRef.current && !coveredRef.current;
-        if (wantShow) await webview.show();
-        else await webview.hide();
-        lastVisibleRef.current = wantShow;
+        await setWebviewVisible(wantShow);
         setReady(true);
 
         scheduleDownloadHookInject();
@@ -776,12 +788,10 @@ export function EmbeddedBrowser({
               const vis = entries.some(
                 (e) => e.isIntersecting && e.intersectionRatio > 0.05,
               );
-              const wv = webviewRef.current;
-              if (!wv) return;
+              if (!browserExistsRef.current) return;
               if (!vis || !activeRef.current) {
                 if (lastVisibleRef.current !== false) {
-                  lastVisibleRef.current = false;
-                  void wv.hide().catch(() => undefined);
+                  void setWebviewVisible(false);
                 }
               } else {
                 scheduleSyncRaf();
@@ -816,7 +826,7 @@ export function EmbeddedBrowser({
       resizeObs?.disconnect();
       io?.disconnect();
       window.removeEventListener("resize", onResize);
-      webviewRef.current = null;
+      browserExistsRef.current = false;
       currentUrlRef.current = "";
       lastBoundsRef.current = null;
       lastVisibleRef.current = null;
@@ -827,7 +837,7 @@ export function EmbeddedBrowser({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [webviewLabel]);
+  }, [webviewLabel, rebuildToken]);
 
   // In-place navigate when URL changes (keeps process / session / caches warm).
   useEffect(() => {
@@ -835,7 +845,7 @@ export function EmbeddedBrowser({
     const target = url.trim();
     if (!target) return;
     if (target === currentUrlRef.current) return;
-    if (!webviewRef.current) return;
+    if (!browserExistsRef.current) return;
 
     let cancelled = false;
     // Chrome progress only — leave native webview painted (no hide/show).
@@ -866,7 +876,7 @@ export function EmbeddedBrowser({
     if (!isTauri() || !ready) return;
     if (!reloadKey || reloadKey === appliedReloadKeyRef.current) return;
     appliedReloadKeyRef.current = reloadKey;
-    if (!webviewRef.current) return;
+    if (!browserExistsRef.current) return;
 
     let cancelled = false;
     markPageLoading(true);
@@ -890,12 +900,11 @@ export function EmbeddedBrowser({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reloadKey, ready, webviewLabel]);
 
-  // Visibility only — do NOT null bounds (avoids open/close setPosition thrash).
+  // Visibility only — do NOT null bounds (avoids open/close bounds thrash).
   useEffect(() => {
-    const wv = webviewRef.current;
-    if (!wv || !isTauri()) return;
+    if (!browserExistsRef.current || !isTauri()) return;
     if (!active || covered) {
-      void setWebviewVisible(wv, false);
+      void setWebviewVisible(false);
       return;
     }
     scheduleSync();
@@ -919,7 +928,7 @@ export function EmbeddedBrowser({
 
   const reload = () => {
     if (!isTauri()) return;
-    if (!webviewRef.current) return;
+    if (!browserExistsRef.current) return;
     void (async () => {
       try {
         setError(null);
@@ -940,10 +949,14 @@ export function EmbeddedBrowser({
 
   // Dev / browser preview: iframe has no host page-load events.
   useEffect(() => {
-    if (isTauri()) return;
+    if (isTauri() || !bootUrlRef.current) return;
     markPageLoading(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, reloadKey]);
+
+  if (!displayUrl) {
+    return <div className={"embedded-browser " + className} data-testid="side-browser-empty" />;
+  }
 
   if (!isTauri()) {
     return (

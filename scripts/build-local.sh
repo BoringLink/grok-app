@@ -99,6 +99,10 @@ Apple Silicon install package (your machine):
   # → src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Grok.app
 
 First-time deps: pnpm install && pnpm setup:cross
+
+macOS builds always bundle the CEF (Chromium) side-browser engine:
+  python3 scripts/cef_fetch.py --target aarch64-apple-darwin   # → ~/.local/share/cef
+  pnpm build:mac        # needs CEF_PATH (default ~/.local/share/cef), cmake, ninja
 EOF
 }
 
@@ -108,7 +112,58 @@ build_target() {
   echo "======== Building target: $triple ========"
   rustup target add "$triple" >/dev/null 2>&1 || true
   # Frontend is built via beforeBuildCommand in tauri.conf.json
+  if [[ "$OS" == "Darwin" ]]; then
+    build_target_macos "$triple"
+    return
+  fi
   pnpm exec tauri build --target "$triple"
+  list_artifacts "$triple"
+}
+
+# macOS 构建：侧浏览器只有 CEF（Chromium）引擎，没有开关。
+#
+#   pnpm build:mac
+#   GROK_CEF_IDENTITY="Developer ID Application: …" pnpm build:mac
+#
+# 顺序固定：tauri 只产出 .app → 构建子进程 crate → 注入 framework/helper 并由内到外签名 →
+# 公证 + dmg + updater 归档。dmg 与 .app.tar.gz 必须在注入之后做，`tauri build` 自己打的包不带 CEF。
+build_target_macos() {
+  local triple="$1"
+  local expected_platform="macosarm64"
+  [[ "$triple" == "x86_64-apple-darwin" ]] && expected_platform="macosx64"
+
+  need_cmd cmake
+  need_cmd ninja
+  export CEF_PATH="${CEF_PATH:-$HOME/.local/share/cef}"
+  if [[ ! -d "$CEF_PATH" ]]; then
+    echo "error: CEF distribution not found at CEF_PATH=$CEF_PATH (see docs/BUILD.md)" >&2
+    echo "       fetch it: python3 scripts/cef_fetch.py --target $triple --dest \"\$CEF_PATH\"" >&2
+    exit 1
+  fi
+  if [[ -f "$CEF_PATH/archive.json" ]] && ! grep -q "_${expected_platform}_" "$CEF_PATH/archive.json"; then
+    echo "error: CEF_PATH=$CEF_PATH is not the $expected_platform distribution needed by $triple" >&2
+    echo "       fetch it: python3 scripts/cef_fetch.py --target $triple --dest \"\$CEF_PATH\"" >&2
+    exit 1
+  fi
+
+  local tauri_args=(--target "$triple" --bundles app)
+  # CI 发布时带 updater 配置（createUpdaterArtifacts + pubkey/endpoint）。
+  [[ -n "${GROK_TAURI_CONFIG:-}" ]] && tauri_args+=(--config "$GROK_TAURI_CONFIG")
+  # Tauri 自己的签名 / 公证发生在注入之前，产出的包会被丢弃，所以把 Apple 凭据从 tauri build
+  # 的环境里摘掉；签名与公证交给 cef-bundle.sh + macos-package.sh。
+  env -u APPLE_CERTIFICATE -u APPLE_CERTIFICATE_PASSWORD -u APPLE_SIGNING_IDENTITY -u APPLE_TEAM_ID \
+    -u APPLE_API_KEY -u APPLE_API_KEY_P8 -u APPLE_API_KEY_PATH -u APPLE_API_ISSUER \
+    -u APPLE_ID -u APPLE_PASSWORD \
+    pnpm exec tauri build "${tauri_args[@]}"
+
+  # CEF 子进程是独立 crate，必须单独构建一次。
+  cargo build --release --manifest-path src-tauri/cef-helper/Cargo.toml --target "$triple"
+
+  local app="src-tauri/target/$triple/release/bundle/macos/Grok.app"
+  local arch="aarch64"
+  [[ "$triple" == "x86_64-apple-darwin" ]] && arch="x64"
+  scripts/cef-bundle.sh --app "$app" --identity "${GROK_CEF_IDENTITY:--}"
+  scripts/macos-package.sh --app "$app" --arch "$arch"
   list_artifacts "$triple"
 }
 

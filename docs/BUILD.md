@@ -171,6 +171,73 @@ src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Grok.app
 双击 `.dmg` 安装，或直接运行 `.app`。  
 通知 / Dock 等依赖正式 `.app` 的能力在 **安装包或 `.app` 产物** 上验证，不要用 `tauri dev` 裸二进制当生产行为。
 
+### macOS：CEF 侧边浏览器（必选，无开关）
+
+macOS 的侧浏览器**只有** CEF（Chromium）引擎，应用外壳仍使用 Tauri / WKWebView。没有 cargo feature、
+没有环境变量开关、没有降级路径。构建需要 `cmake`、`ninja` 和 CEF macOS distribution（打包体积多约 350 MB）；
+`CEF_PATH` 指向包含 `Chromium Embedded Framework.framework` 的目录，默认 `~/.local/share/cef`
+（`build.rs` 在 macOS 上会校验，缺失直接失败）。
+
+```bash
+brew install cmake ninja
+python3 scripts/cef_fetch.py --target aarch64-apple-darwin   # → ~/.local/share/cef（sha1 校验）
+pnpm build:mac            # tauri app → helper crate → 注入签名 → 公证 + dmg + updater 归档
+# 发布身份（默认 ad-hoc）：
+GROK_CEF_IDENTITY="Developer ID Application: …" pnpm build:mac
+```
+
+`scripts/cef_fetch.py` 按 `src-tauri/Cargo.lock` 里 `cef-dll-sys` 的版本锁定分发（`158.1.1+158.0.7` → CEF `158.0.7`），
+下载 minimal 归档、校验 sha1，并落成 `cef-dll-sys` 期望的扁平布局（framework 在根，外加 `cmake` / `include` /
+`libcef_dll` / `archive.json`）。`--target` 决定架构：`aarch64-apple-darwin` 或 `x86_64-apple-darwin`。
+
+`pnpm build:mac` 始终走 `build_target_macos`，顺序固定：
+
+1. `pnpm exec tauri build --target <triple> --bundles app` —— 只产出 `.app`。Apple 凭据从这次调用的环境里摘掉，
+   Tauri 自己的签名 / 公证不参与（它们发生在注入之前）。
+2. `cargo build --release --manifest-path src-tauri/cef-helper/Cargo.toml` —— 子进程 crate。
+3. `scripts/cef-bundle.sh` —— 注入 framework 与五个 helper app，由内到外签名
+   （framework 内嵌 dylib → helper app → framework → app；Chromium 需要 JIT entitlements，
+   `codesign --deep` 的 ad-hoc 签名会让沙箱初始化失败）。
+4. `scripts/macos-package.sh` —— 公证 + staple（凭据齐且是 Developer ID 时），再打 dmg 与
+   `.app.tar.gz` + `.sig`，最后挂载 dmg、列出 tar 自检产物里确实带着 CEF。
+
+dmg 与 updater 归档必须晚于注入：`tauri build` 自己打的包不带 CEF，`macos-package.sh` 会丢弃它们并重建。
+
+`scripts/macos-package.sh` 读取的凭据：
+
+| 变量 | 用途 |
+|---|---|
+| `GROK_CEF_IDENTITY` | 签名身份；`-`（ad-hoc）时跳过公证 |
+| `APPLE_API_KEY_PATH` / `APPLE_API_KEY` / `APPLE_API_ISSUER` | App Store Connect API key 公证 |
+| `APPLE_ID` / `APPLE_PASSWORD` / `APPLE_TEAM_ID` | Apple ID 公证 |
+| `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | updater 归档签名 |
+
+CI（`release.yml` 的两个 macOS leg）跑的就是同一条 `scripts/build-local.sh mac-arm` / `mac-intel`：
+缓存并 `cef_fetch.py` 准备分发 → 把 `APPLE_CERTIFICATE` 导入临时钥匙串（导出 `GROK_CEF_IDENTITY`）→ 构建打包 →
+上传 dmg 与 `Grok_<ver>_<arch>.app.tar.gz(.sig)`。`ci.yml` 的 macOS rust leg 同样先备好 CEF，
+并单独跑 helper crate 的 fmt / clippy（它是独立 workspace，不在 `src-tauri` 的 `--all` 范围内）。
+
+**`pnpm dev` 跑同一套引擎。** CEF 只在真正的 `.app` bundle 里能解析 framework / ICU / helper，裸二进制跑不起来，
+所以 dev 用 cargo runner 把 debug 二进制装进 bundle 再启动：
+
+```bash
+pnpm dev   # → CARGO_TARGET_<TRIPLE>_RUNNER=scripts/cef-dev-run.sh
+```
+
+`scripts/cef-dev-run.sh` 把 `target/debug/grok-app` 复制进 `src-tauri/target/cef-dev/Grok Dev.app`，
+用同一个 `cef-bundle.sh` 注入 framework 与 helper（默认 `--no-sign`；`GROK_CEF_DEV_SIGN=1` 打开由内到外签名），
+再从 bundle 内启动。HMR 与 Rust watch 不变——runner 只替换「怎么启动」。
+
+手动验证 `.app` 产物时：
+
+```bash
+TARGET="$(rustc -vV | awk '/^host: / {print $2}')"
+pnpm exec tauri build --debug --target "$TARGET" --bundles app
+cargo build --manifest-path src-tauri/cef-helper/Cargo.toml --target "$TARGET"
+scripts/cef-bundle.sh --app "src-tauri/target/$TARGET/debug/bundle/macos/Grok.app"
+open "src-tauri/target/$TARGET/debug/bundle/macos/Grok.app"
+```
+
 `build:win` 在 macOS 上等价于：
 
 ```bash
