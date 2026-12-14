@@ -1422,6 +1422,16 @@ pub fn build_session_mcp_servers_with_opts(
         }
     }
 
+    // The Agent's own handle on the shared in-app browser is available on every route.
+    if let Some(sid) = app_session_id {
+        match crate::side_browser_mcp::mcp_server_acp_entry(sid, project_cwd) {
+            Some(entry) => arr.push(entry),
+            None => {
+                tracing::warn!(target: "mcp_inject", "side-browser MCP entry unavailable — agent cannot control the in-app browser")
+            }
+        }
+    }
+
     // The Agent's own handle on this chat's PR watches (`pr_watch` / `pr_unwatch`
     // / `pr_watches`). App-local — no credentials — so it rides every route; it
     // is only built when the caller knows which chat this process serves.

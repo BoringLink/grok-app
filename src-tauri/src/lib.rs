@@ -81,9 +81,20 @@ mod wsl_backend;
 
 mod ssh_remote;
 
+// 侧浏览器：macOS 只有 CEF 引擎；Windows / Linux 只有 wry 引擎（下载桥与 Google 登录
+// 交接都是 wry 引擎的实现）。
+#[cfg(not(target_os = "macos"))]
 mod side_browser_blob;
+#[cfg(target_os = "macos")]
+mod side_browser_cef;
+mod side_browser_devtools;
+#[cfg(not(target_os = "macos"))]
 mod side_browser_google_auth;
 mod side_browser_host;
+#[cfg(not(target_os = "macos"))]
+mod side_browser_wry;
+
+mod side_browser_mcp;
 
 mod command_registry;
 
@@ -327,6 +338,11 @@ pub fn run() {
 
     logging::init();
 
+    // CEF 子进程分流必须发生在 Tauri 之前；框架解析不到时侧浏览器不可用（见
+    // `side_browser_cef::require_ready`），不影响其余功能。
+    #[cfg(target_os = "macos")]
+    crate::side_browser_cef::pre_main_dispatch();
+
     crate::host_runtime::on_process_start();
     crate::win_crash::install();
 
@@ -454,6 +470,16 @@ pub fn run() {
 
     let builder = maybe_register_updater(builder);
 
+    // Side-browser blob:/data: download bridge（wry 引擎：平台 WebView 不为
+    // createObjectURL + <a download> 触发 on_download）。macOS 走 CEF 原生下载，桥不存在。
+    #[cfg(not(target_os = "macos"))]
+    let builder =
+        builder.register_asynchronous_uri_scheme_protocol("sbdl", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            let label = ctx.webview_label().to_string();
+            side_browser_blob::dispatch_async(app, label, request, responder);
+        });
+
     builder
 
         .manage(session_mgr)
@@ -478,13 +504,6 @@ pub fn run() {
 
             media_protocol::dispatch(request, responder);
 
-        })
-        // Side-browser blob:/data: download bridge (ChatCut export etc. — WKWebView
-        // does not fire on_download for createObjectURL + <a download>).
-        .register_asynchronous_uri_scheme_protocol("sbdl", |ctx, request, responder| {
-            let app = ctx.app_handle().clone();
-            let label = ctx.webview_label().to_string();
-            side_browser_blob::dispatch_async(app, label, request, responder);
         })
 
         // Close button / Alt+F4: hide to tray (default) or ask frontend to quit.
@@ -599,6 +618,13 @@ pub fn run() {
         })
 
         .setup(|app| {
+            // 侧浏览器引擎（macOS = CEF）：初始化失败只记错误，侧浏览器随后不可用，
+            // 不影响其余功能。
+            #[cfg(target_os = "macos")]
+            if let Err(error) = crate::side_browser_cef::initialize(app.handle()) {
+                tracing::error!(%error, "side browser is unavailable: CEF engine failed to initialize");
+            }
+
             // Plugin setup already exited any second process. Sweep only here,
             // so a relaunch cannot delete the running chats' agent-proc homes.
             agent_proc_home::sweep_orphans();
@@ -1180,6 +1206,9 @@ pub fn run() {
             let _ = (app, &event);
 
         });
+
+    #[cfg(target_os = "macos")]
+    crate::side_browser_cef::shutdown();
 }
 
 /// NSApp activation state. Key events only reach the web while the app is

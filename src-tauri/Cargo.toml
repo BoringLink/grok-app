@@ -157,8 +157,14 @@ tauri-plugin-global-shortcut = "~2.3.2" # 2.4 needs tauri 2.12; stay on the lock
 [target.'cfg(target_os = "macos")'.dependencies]
 mac-notification-sys = "0.6"
 mac-usernotifications = "0.3"
+# 侧浏览器 CEF（Chromium）引擎——macOS 的唯一引擎，没有开关。版本与
+# src-tauri/cef-helper 保持一致。构建需要 `CEF_PATH` 指向 CEF 分发目录，以及 cmake +
+# ninja（cef-dll-sys 用它们编译 libcef_dll_wrapper）。
+cef = "=158.1.0"
 # Pet overlay: setPreventsActivation. Launch: NSApp.isActive / firstResponder.
 objc2 = "0.6"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSArray", "NSData", "NSDate", "NSDictionary", "NSError", "NSGeometry", "NSObject", "NSRunLoop", "NSSet", "NSString", "NSThread", "NSTimer", "NSValue"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSBitmapImageRep", "NSImage", "NSImageRep", "NSView", "NSWindow"] }
 # Local NSEvent monitor for Doubao Fn / Globe voice → IME (#1030).
 block2 = "0.6"
 

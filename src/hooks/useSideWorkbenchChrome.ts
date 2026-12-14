@@ -14,6 +14,7 @@ import {
 } from "react";
 import { createT } from "@/i18n";
 import type { ResourceOpenTarget } from "@/components/resource-viewer/types";
+import { sideBrowserWebviewLabel } from "@/components/EmbeddedBrowser";
 import * as api from "@/lib/api";
 import { APP_CLOSE_TAB_OR_WINDOW_EVENT } from "@/lib/confirmQuit";
 import { pinReviewFocusPath } from "@/lib/reviewFocusPaths";
@@ -21,12 +22,15 @@ import { applySideContextOpen } from "@/lib/sideContextOpen";
 import { isSideDockComposerActive } from "@/lib/sideFloatComposer";
 import {
   applySideStripClose,
+  closeSideTab,
   closeSessionTerminalTabs,
   emptySideWorkbenchState,
   focusSideWorkbenchScope,
   openSideTab,
   openSideTabFromPicker,
+  SIDE_TABS_MAX,
   terminalScopeKey,
+  type SideTab,
   type SidePickerKind,
   type SideWorkbenchState,
 } from "@/lib/sideWorkbench";
@@ -297,6 +301,96 @@ export function useSideWorkbenchChrome(opts: {
       unlisten?.();
     };
   }, [closeSideTabOrWindow]);
+
+  useEffect(() => {
+    if (!api.isTauri()) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void api.listen<{ url?: string; newTab?: boolean }>("side-browser://agent-open", (payload) => {
+      const url = payload?.url?.trim();
+      if (!url) return;
+      if (payload.newTab) {
+        const id = `agent-browser-${crypto.randomUUID()}`;
+        const tab: SideTab = { id, kind: "browser", url, name: url };
+        setSideWorkbench((state) => ({
+          ...state,
+          tabs: [tab, ...state.tabs].slice(0, SIDE_TABS_MAX),
+          activeId: id,
+        }));
+      } else {
+        setSideWorkbench((state) => openSideTab(state, "browser", {
+          url,
+          name: url,
+        }, undefined, terminalScopeRef.current));
+      }
+      hostRef.current.openAsidePane();
+    }).then((off) => {
+      if (cancelled) off();
+      else unlisten = off;
+    }).catch((error) => console.warn("agent browser-open listener failed", error));
+    return () => { cancelled = true; unlisten?.(); };
+  }, [hostRef]);
+
+  // 页面请求新窗口（`target="_blank"` / `window.open`）：宿主拒绝自己开窗（wry 会盖住整个
+  // 应用并 abort），改由这里新开一个浏览器标签并切过去——浏览器里点链接就是这个行为。
+  useEffect(() => {
+    if (!api.isTauri()) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void api.listen<api.SideBrowserPopupOpenEvent>("side-browser://popup-open", (payload) => {
+      const url = payload?.url?.trim();
+      if (!url) return;
+      const id = `popup-browser-${crypto.randomUUID()}`;
+      const tab: SideTab = {
+        id,
+        kind: "browser",
+        url,
+        name: url,
+        ...(payload.label ? { webviewLabel: payload.label } : {}),
+      };
+      setSideWorkbench((state) => ({
+        ...state,
+        tabs: [tab, ...state.tabs].slice(0, SIDE_TABS_MAX),
+        activeId: id,
+      }));
+      hostRef.current.openAsidePane();
+    }).then((off) => {
+      if (cancelled) off();
+      else unlisten = off;
+    }).catch((error) => console.warn("popup browser-open listener failed", error));
+    return () => { cancelled = true; unlisten?.(); };
+  }, [hostRef]);
+
+  useEffect(() => {
+    if (!api.isTauri()) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void api.listen<api.SideBrowserClosedEvent>("side-browser://closed", (payload) => {
+      const label = payload?.label;
+      if (!label) return;
+      setSideWorkbench((state) => {
+        const tab = state.tabs.find(
+          (candidate) =>
+            candidate.kind === "browser" &&
+            (candidate.webviewLabel ?? sideBrowserWebviewLabel(candidate.id)) === label,
+        );
+        return tab ? closeSideTab(state, tab.id) : state;
+      });
+    }).then((off) => {
+      if (cancelled) off();
+      else unlisten = off;
+    }).catch((error) => console.warn("side-browser closed listener failed", error));
+    return () => { cancelled = true; unlisten?.(); };
+  }, []);
+
+  useEffect(() => {
+    const active = sideWorkbench.tabs.find((tab) => tab.id === sideWorkbench.activeId);
+    if (active?.kind === "browser") {
+      void api.sideBrowserReportActive(
+        active.webviewLabel ?? sideBrowserWebviewLabel(active.id),
+      ).catch((error) => console.warn("report active browser tab failed", error));
+    }
+  }, [sideWorkbench.activeId, sideWorkbench.tabs]);
 
   const sideDockActive = isSideDockComposerActive({
     expanded: sideWorkbench.expanded,

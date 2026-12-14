@@ -53,7 +53,7 @@ agent-desktop wait --element <ref> --predicate value --value <期望值>  # 4. �
 ```
 
 - 正式构建的应用名是 `Grok`；`--app` 也接受 bundle id（`com.grokapp.desktop.dev`）。
-- 裸 `pnpm dev` 跑的是 `target/debug/grok-app`，没有 bundle：`list-apps` / `--app` 与窗口 `title` 都是 `grok-app`，只有菜单条里的 app 菜单名是 `Grok Dev`（productName），About / Quit 文案取 `package_info().name`，dev 下为 `About grok-app` / `Quit grok-app`。
+- macOS 上 `pnpm dev` 现在从 `src-tauri/target/cef-dev/Grok Dev.app` 内启动（cargo runner 注入 CEF framework 与 helper，见 `docs/BUILD.md`）：进程名与窗口 `title` 仍是 `grok-app`，菜单条里的 app 菜单名是 `Grok Dev`。Windows / Linux 仍是裸 `target/debug/grok-app`。
 - ref 形如 `@<snapshot_id>:e12`，只在生成它的那次 snapshot 内有效。UI 变化后重新 snapshot 或重新钻取。
 - 动作成功不代表界面已变化，必须用 `get`、`is`、`wait` 或新的 snapshot 复核。
 - 默认无头（headless）：走语义化 AX 调用，不抢焦点、不移动光标。`double-click`、`triple-click`、`hover`、`drag` 以及物理指针操作需要 `--headed`；仅在用户明确同意物理输入时使用，且不要用 `--headed` 兜底无头失败。

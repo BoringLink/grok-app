@@ -21,6 +21,9 @@ import {
   parseAttachmentsFromContent,
 } from "@/lib/attachments";
 import { hydrateDisplayContent, parseStoredContentWithRefs } from "@/lib/draftDoc";
+import { refDisplayLabel } from "@/lib/composerRefToken";
+import { parseBrowserElementToken } from "@/lib/sideBrowser/descriptor";
+import { RefChipIcon } from "@/components/RefChipIcon";
 import {
   decodeMarkdownDisplayText,
   hardenUserLineBreaks,
@@ -114,13 +117,38 @@ const UserBodyText = memo(function UserBodyText({
             />
           );
         }
+        if (s.type === "ref" && s.kind === "el") {
+          const descriptor = parseBrowserElementToken(s.value);
+          return (
+            <span
+              key={`rf-${i}`}
+              className="file-path-card file-path-card--el"
+              title={
+                descriptor
+                  ? `${descriptor.componentName} — ${descriptor.cssPath}`
+                  : undefined
+              }
+            >
+              <span className="file-path-card__main">
+                <span className="file-path-card__icon" aria-hidden>
+                  <RefChipIcon kind="el" />
+                </span>
+                <span className="file-path-card__meta">
+                  <span className="file-path-card__name">
+                    {refDisplayLabel("el", s.value)}
+                  </span>
+                </span>
+              </span>
+            </span>
+          );
+        }
         if (s.type === "ref") {
           // 引用取值来自 @ 补全，恒为绝对路径，因此不需要 projectPath 解析。
           return (
             <FilePathCard
               key={`rf-${i}-${s.value}`}
               path={s.value}
-              kind={s.kind}
+              kind={s.kind === "dir" ? "dir" : s.kind === "url" ? "url" : "file"}
               labels={fileLabels}
             />
           );

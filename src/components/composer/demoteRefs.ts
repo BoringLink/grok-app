@@ -1,5 +1,5 @@
 import type { Attachment } from "@/lib/attachments";
-import { REF_TOKEN_RE } from "@/lib/composerRefToken";
+import { REF_TOKEN_RE, refAgentText } from "@/lib/composerRefToken";
 import { mergeAttachments } from "@/lib/attachments";
 import {
   parseStoredContentWithRefs,
@@ -45,9 +45,9 @@ export function demoteRefsForLegacyEditor(
       continue;
     }
     sawRef = true;
-    if (s.kind === "url") {
-      // URL 引用在正文里就是链接本身，保留为普通文本。
-      kept.push({ type: "text", text: s.value });
+    if (s.kind === "url" || s.kind === "el") {
+      // URL 与页面元素在 legacy 编辑器中均保留为可读正文。
+      kept.push({ type: "text", text: refAgentText(s.kind, s.value) });
       continue;
     }
     fromRefs.push({

@@ -12,6 +12,7 @@ import {
   unescapeRefValue,
   type RefKind,
 } from "./composerRefToken";
+import { isBrowserElementDescriptor } from "./sideBrowser/descriptor";
 
 /**
  * 段落模型（与上游一致）：正文 / skill / plugin / 已挂载聊天。
@@ -47,7 +48,7 @@ const PLUGIN_TOKEN_RE = /\[\[plugin:([a-zA-Z0-9_.:-]+)\]\]/g;
  * 分组顺序必须与 {@link parseStoredContent} 的读取顺序一致。
  */
 const STORED_TOKEN_RE =
-  /\[\[skill:([a-zA-Z0-9_.:-]+)\]\]|\[\[plugin:([a-zA-Z0-9_.:-]+)\]\]|\[\[chat:([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?::(recent|user|full))?\]\]|\[\[(file|dir|url):([^\]\r\n]*)\]\]/g;
+  /\[\[skill:([a-zA-Z0-9_.:-]+)\]\]|\[\[plugin:([a-zA-Z0-9_.:-]+)\]\]|\[\[chat:([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?::(recent|user|full))?\]\]|\[\[(file|dir|url|el):([^\]\r\n]*)\]\]/g;
 
 /**
  * Slash names that are App/Build commands, not skill chips, when rehydrating
@@ -172,6 +173,14 @@ export function parseStoredContent(content: string): DraftSegment[] {
 }
 
 /** 与 {@link parseStoredContent} 同一实现，但保留引用段（我们侧使用）。 */
+function isValidElementDescriptor(value: string): boolean {
+  try {
+    return isBrowserElementDescriptor(JSON.parse(value));
+  } catch {
+    return false;
+  }
+}
+
 export function parseStoredContentWithRefs(content: string): AnyDraftSegment[] {
   if (!content) return [];
   if (
@@ -180,7 +189,8 @@ export function parseStoredContentWithRefs(content: string): AnyDraftSegment[] {
     !content.includes("[[chat:") &&
     !content.includes("[[file:") &&
     !content.includes("[[dir:") &&
-    !content.includes("[[url:")
+    !content.includes("[[url:") &&
+    !content.includes("[[el:")
   ) {
     return [{ type: "text", text: content }];
   }
@@ -211,7 +221,10 @@ export function parseStoredContentWithRefs(content: string): AnyDraftSegment[] {
       const value = unescapeRefValue(m[6] ?? "");
       // 恢复入口（历史 / 草稿）也校验协议：手改过的存储态可能带
       // `[[url:javascript:…]]`，不校验就会渲染成一个可点击语义的 chip（C11）。
-      if (kind === "url" && !isExternalHttpUrl(value)) {
+      if (
+        (kind === "url" && !isExternalHttpUrl(value)) ||
+        (kind === "el" && !isValidElementDescriptor(value))
+      ) {
         segments.push({ type: "text", text: m[0] });
       } else {
         segments.push({ type: "ref", kind, value });
@@ -257,8 +270,11 @@ export function previewStoredAsSlash(stored: string): string {
     // 引用 token 预览成它发送时的样子（`@路径` / URL），否则会漏出原始 token。
     .replace(
       new RegExp(REF_TOKEN_RE.source, "g"),
-      (_m, kind: RefKind, value: string) =>
-        refAgentText(kind, unescapeRefValue(value)),
+      (match, kind: RefKind, value: string) => {
+        const decoded = unescapeRefValue(value);
+        if (kind === "el" && !isValidElementDescriptor(decoded)) return match;
+        return refAgentText(kind, decoded);
+      },
     )
     .replace(/[ \t]+\n/g, "\n")
     .replace(/^\n+/, "")
@@ -639,7 +655,7 @@ export function serializeEditorDomWalk(
     !opts?.preserveWhitespaceOnly &&
     !t.replace(/\n/g, "").trim() &&
     // 只有 token 的 draft（skill 或引用）同样是可发送内容，不能判空。
-    !/\[\[(?:skill|plugin|file|dir|url):/.test(t)
+    !/\[\[(?:skill|plugin|file|dir|url|el):/.test(t)
   ) {
     return "";
   }

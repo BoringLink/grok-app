@@ -761,15 +761,21 @@ impl SessionManager {
                         // Use live session policy (updated by chip / settings_set / set_policy).
                         // Do NOT re-read only global settings — project/session scope would break.
                         let root = s.project_path.as_ref().map(std::path::PathBuf::from);
-                        let auto = may_auto_allow(
-                            s.policy,
-                            &s.allow_cache,
-                            &sk,
-                            root.as_deref(),
-                            &path_target,
-                            &tool_name,
-                            &shell_command,
-                        );
+                        // 非 loopback 的框架 DevTools 注册只在 Agent 权限这一层拦截：
+                        // 宿主从不自动放行（会话 allow 缓存与 YOLO 都不例外），也不碰
+                        // 用户自己的浏览行为。
+                        let must_ask =
+                            crate::side_browser_devtools::requires_user_approval(&tool_name, &raw);
+                        let auto = !must_ask
+                            && may_auto_allow(
+                                s.policy,
+                                &s.allow_cache,
+                                &sk,
+                                root.as_deref(),
+                                &path_target,
+                                &tool_name,
+                                &shell_command,
+                            );
                         let auto_deny = !auto && may_auto_deny(s.policy);
                         (
                             auto,

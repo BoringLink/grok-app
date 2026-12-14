@@ -17,6 +17,7 @@ import {
   serializeStored,
   type AnyDraftSegment,
 } from "./draftDoc";
+import { refTokenText } from "./composerRefToken";
 
 describe("parseStoredContentWithRefs with references", () => {
   it("splits a sentence around an inline reference", () => {
@@ -65,6 +66,35 @@ describe("parseStoredContentWithRefs with references", () => {
 
     // Act / Assert
     expect(serializeStored(parseStoredContentWithRefs(stored))).toBe(stored);
+  });
+});
+
+describe("element references", () => {
+  const descriptor = {
+    v: 1,
+    componentName: "Card %]\\\"\n",
+    tag: "button",
+    cssPath: "main > button",
+    rect: { x: 2, y: 3, w: 40, h: 20 },
+    dpr: 2,
+    url: "https://example.test/",
+    text: "click",
+    html: "<button>click</button>",
+  };
+  const token = refTokenText("el", JSON.stringify(descriptor));
+
+  it("parses and serializes the descriptor token without loss", () => {
+    expect(parseStoredContentWithRefs(token)).toEqual([{ type: "ref", kind: "el", value: JSON.stringify(descriptor) }]);
+    expect(serializeStored(parseStoredContentWithRefs(token))).toBe(token);
+  });
+
+  it("keeps malformed payload as literal text and previews valid payload as description", () => {
+    expect(parseStoredContentWithRefs("[[el:{bad}]]")).toEqual([{ type: "text", text: "[[el:{bad}]]" }]);
+    expect(previewStoredAsSlash(token)).toContain("Page URL: https://example.test/");
+  });
+
+  it("treats a lone element atom as sendable", () => {
+    expect(isDraftEmpty(parseStoredContentWithRefs(token))).toBe(false);
   });
 });
 

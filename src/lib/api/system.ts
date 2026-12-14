@@ -5,6 +5,10 @@ import {
   isTauri,
   isDesktopHost,
 } from "./host";
+import type {
+  SideBrowserClearCookies,
+  SideBrowserScreenshot,
+} from "@/lib/sideBrowser/types";
 
 /** Paths that exist among candidates (desktop host path probe). */
 export type PathExistsResult = {
@@ -73,7 +77,7 @@ export async function terminalPtyKill(sessionId: string) {
 }
 
 /**
- * Embedded side-browser automation (in-app Tauri Webview only).
+ * Embedded side-browser automation (in-app host-managed browser).
  * Label scheme: `resource-browser` or `resource-browser-<tabId>`.
  *
  * Create via `sideBrowserCreate` (not frontend `new Webview`) so downloads
@@ -82,6 +86,18 @@ export async function terminalPtyKill(sessionId: string) {
 export type SideBrowserInfo = {
   label: string;
   url?: string | null;
+};
+
+/** Host event `side-browser://popup-open` payload. */
+export type SideBrowserPopupOpenEvent = {
+  url?: string;
+  sourceLabel?: string;
+  label?: string;
+};
+
+/** Host event `side-browser://closed` payload. */
+export type SideBrowserClosedEvent = {
+  label: string;
 };
 
 /** Host event `side-browser://download` payload. */
@@ -128,6 +144,32 @@ export async function sideBrowserCreate(opts: {
   });
 }
 
+export function sideBrowserSetBounds(
+  label: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+) {
+  return invoke<void>("side_browser_set_bounds", { label, x, y, width, height });
+}
+
+export function sideBrowserSetVisible(label: string, visible: boolean) {
+  return invoke<void>("side_browser_set_visible", { label, visible });
+}
+
+export function sideBrowserOpenDevtools(label: string) {
+  return invoke<void>("side_browser_open_devtools", { label });
+}
+
+export function sideBrowserCloseDevtools(label: string) {
+  return invoke<void>("side_browser_close_devtools", { label });
+}
+
+export function sideBrowserDevtoolsOpen(label: string) {
+  return invoke<boolean>("side_browser_devtools_open", { label });
+}
+
 export async function sideBrowserClose(label: string) {
   return invoke<void>("side_browser_close", { label });
 }
@@ -159,6 +201,26 @@ export async function sideBrowserSnapshot(label: string) {
 /** Re-inject blob-download polyfill into an embedded side browser (idempotent). */
 export async function sideBrowserInstallDownloadHook(label: string) {
   return invoke<void>("side_browser_install_download_hook", { label });
+}
+
+export function sideBrowserCall(label: string, method: string, params: Record<string, unknown> = {}) {
+  return invoke<string>("side_browser_call", { label, method, params: JSON.stringify(params) });
+}
+
+export function sideBrowserHardReload(label: string) {
+  return invoke<void>("side_browser_hard_reload", { label });
+}
+
+export function sideBrowserClearCookies(label: string) {
+  return invoke<SideBrowserClearCookies>("side_browser_clear_cookies", { label });
+}
+
+export function sideBrowserScreenshot(label: string, params: { ref?: string; selector?: string; maxSize?: number } = {}) {
+  return invoke<SideBrowserScreenshot>("side_browser_screenshot", { label, ...params });
+}
+
+export function sideBrowserReportActive(label: string) {
+  return invoke<void>("side_browser_report_active", { label });
 }
 
 export interface NetworkProbeTarget {
@@ -509,4 +571,3 @@ export async function openThemeEditorWindow(): Promise<void> {
   }
   await invoke<void>("open_theme_editor_window");
 }
-

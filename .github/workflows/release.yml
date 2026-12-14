@@ -17,8 +17,14 @@
 #            APPLE_API_KEY                  App Store Connect Key ID
 #            APPLE_API_KEY_P8               AuthKey_<id>.p8 PEM contents (written to a
 #                                           temp path as APPLE_API_KEY_PATH for Tauri)
+#            APPLE_ID                       Apple ID email (fallback notarization credential)
+#            APPLE_PASSWORD                 Apple ID app-specific password
 #     Do NOT create empty APPLE_* secrets. Missing = skip sign/notarize.
 #     Prefer App Store Connect API key over APPLE_ID + app-specific password.
+#     macOS legs build through scripts/build-local.sh (CEF side browser: fetch CEF →
+#     tauri app bundle → helper crate → inject + sign inside-out → notarize → dmg +
+#     updater archive), so APPLE_* are consumed by the keychain import step and
+#     `xcrun notarytool`, not by tauri-action.
 #   - Windows Authenticode (optional OV/EV .pfx — removes Unknown publisher when set):
 #            WINDOWS_CERTIFICATE            base64-encoded .pfx
 #            WINDOWS_CERTIFICATE_PASSWORD   export password for the .pfx
@@ -56,9 +62,13 @@ jobs:
         include:
           - platform: macos-latest
             args: "--target aarch64-apple-darwin"
+            target: aarch64-apple-darwin
+            build_alias: mac-arm
             name: macOS-ARM64
           - platform: macos-latest
             args: "--target x86_64-apple-darwin"
+            target: x86_64-apple-darwin
+            build_alias: mac-intel
             name: macOS-x64
           - platform: windows-latest
             args: ""
@@ -109,7 +119,10 @@ jobs:
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
-          workspaces: "./src-tauri -> target"
+          # helper crate 是独立的 workspace（macOS CEF 子进程），单独缓存它的 target。
+          workspaces: |
+            ./src-tauri -> target
+            ./src-tauri/cef-helper -> target
           shared-key: ${{ matrix.name }}
 
       - name: Install frontend dependencies
@@ -232,8 +245,9 @@ jobs:
           "enabled=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       # Export Apple env only when APPLE_CERTIFICATE is non-empty.
-      # Empty APPLE_CERTIFICATE makes `tauri build` try codesign import and fail with:
-      #   "failed to import keychain certificate"
+      # macOS leg consumes these itself (keychain import + notarytool in
+      # scripts/macos-package.sh); build-local.sh strips them from `tauri build`
+      # so the pre-injection app is never signed or notarized twice.
       # TAURI_SIGNING_* are only set when updater is enabled (non-empty).
       # WINDOWS_CERTIFICATE* are only used on windows-latest when present.
       - name: Export Apple signing env
@@ -246,6 +260,8 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
         run: |
           set -euo pipefail
           if [[ -z "${APPLE_CERTIFICATE:-}" ]]; then
@@ -264,6 +280,18 @@ jobs:
             echo "APPLE_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY"
             echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
           } >> "$GITHUB_ENV"
+          APPLE_ID_NOTARIZATION=0
+          if [[ -n "${APPLE_ID:-}" || -n "${APPLE_PASSWORD:-}" ]]; then
+            if [[ -z "${APPLE_ID:-}" || -z "${APPLE_PASSWORD:-}" ]]; then
+              echo "::error::APPLE_ID and APPLE_PASSWORD must both be set for Apple ID notarization"
+              exit 1
+            fi
+            {
+              echo "APPLE_ID=$APPLE_ID"
+              echo "APPLE_PASSWORD=$APPLE_PASSWORD"
+            } >> "$GITHUB_ENV"
+            APPLE_ID_NOTARIZATION=1
+          fi
           if [[ -n "${APPLE_API_KEY_P8:-}" ]]; then
             if [[ -z "${APPLE_API_ISSUER:-}" || -z "${APPLE_API_KEY:-}" ]]; then
               echo "::error::APPLE_API_KEY_P8 is set but APPLE_API_ISSUER / APPLE_API_KEY is empty"
@@ -278,11 +306,149 @@ jobs:
               echo "APPLE_API_KEY=$APPLE_API_KEY"
             } >> "$GITHUB_ENV"
             echo "Apple signing + App Store Connect API key enabled"
+          elif ((APPLE_ID_NOTARIZATION)); then
+            echo "Apple signing + Apple ID notarization enabled"
           else
-            echo "Apple certificate present but no APPLE_API_KEY_P8 — will sign without notarizing"
+            echo "Apple certificate present but no complete notarization credentials — will sign without notarizing"
           fi
 
+      # macOS 侧浏览器只有 CEF：framework 与五个 helper app 必须在 `tauri build` 之后注入并重新签名，
+      # 所以 macOS leg 不走 tauri-action（它会在注入之前签名、公证、打 dmg / updater 归档），
+      # 而是跑与本地 `pnpm build:mac` 完全相同的 scripts/build-local.sh。
+      - name: Install CEF build deps (macOS)
+        if: startsWith(matrix.platform, 'macos')
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v cmake >/dev/null 2>&1 || brew install cmake
+          command -v ninja >/dev/null 2>&1 || brew install ninja
+
+      - name: Cache CEF distribution (macOS)
+        if: startsWith(matrix.platform, 'macos')
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/cef
+          key: cef-${{ matrix.target }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+
+      # 锁定到 Cargo.lock 里 cef-dll-sys 的版本与目标架构，sha1 校验后落成 CEF_PATH 布局。
+      - name: Fetch CEF distribution (macOS)
+        if: startsWith(matrix.platform, 'macos')
+        shell: bash
+        run: python3 scripts/cef_fetch.py --target "${{ matrix.target }}"
+
+      - name: Import Apple signing certificate (macOS)
+        if: startsWith(matrix.platform, 'macos')
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${APPLE_CERTIFICATE:-}" ]]; then
+            echo "APPLE_CERTIFICATE not set — macOS build stays ad-hoc signed and unnotarized"
+            exit 0
+          fi
+          if [[ -z "${APPLE_CERTIFICATE_PASSWORD:-}" || -z "${APPLE_SIGNING_IDENTITY:-}" ]]; then
+            echo "::error::APPLE_CERTIFICATE is set but APPLE_CERTIFICATE_PASSWORD / APPLE_SIGNING_IDENTITY is empty"
+            exit 1
+          fi
+          KEYCHAIN="$RUNNER_TEMP/grok-build.keychain"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          P12="$RUNNER_TEMP/apple-signing/certificate.p12"
+          mkdir -p "$(dirname "$P12")"
+          printf '%s' "$APPLE_CERTIFICATE" | tr -d '\n\r' | base64 -D > "$P12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$P12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          EXISTING_KEYCHAINS=()
+          while IFS= read -r chain; do
+            # `security list-keychains` 输出带引号和缩进，去掉后才能原样传回 `-s`。
+            chain="${chain//\"/}"
+            chain="${chain#"${chain%%[![:space:]]*}"}"
+            chain="${chain%"${chain##*[![:space:]]}"}"
+            [[ -n "$chain" ]] && EXISTING_KEYCHAINS+=("$chain")
+          done < <(security list-keychains -d user)
+          # macOS runner 的 bash 3.2 在 `set -u` 下展开空数组会报 unbound variable。
+          if (( ${#EXISTING_KEYCHAINS[@]} )); then
+            security list-keychains -d user -s "$KEYCHAIN" "${EXISTING_KEYCHAINS[@]}"
+          else
+            security list-keychains -d user -s "$KEYCHAIN"
+          fi
+          rm -f "$P12"
+          echo "GROK_CEF_IDENTITY=$APPLE_SIGNING_IDENTITY" >> "$GITHUB_ENV"
+          echo "Imported signing identity: $APPLE_SIGNING_IDENTITY"
+
+      # tauri build（只出 .app）→ helper crate → 注入 + 由内到外签名 → 公证 + dmg + updater 归档。
+      - name: Build macOS app (CEF bundle, sign, notarize, package)
+        if: startsWith(matrix.platform, 'macos')
+        shell: bash
+        env:
+          # The UI bundle outgrew Node's default ~2 GB heap on small runners.
+          NODE_OPTIONS: --max-old-space-size=4096
+          GROK_UPDATER_PUBLIC_KEY: ${{ secrets.GROK_UPDATER_PUBLIC_KEY }}
+          GROK_UPDATER_ENDPOINT: https://github.com/${{ github.repository }}/releases/download/grok-desktop-latest/latest.json
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          GROK_TAURI_CONFIG: ${{ steps.updater.outputs.enabled == 'true' && 'src-tauri/tauri.release.conf.json' || '' }}
+        run: bash scripts/build-local.sh ${{ matrix.build_alias }}
+
+      # 产物由 scripts/macos-package.sh 生成；release 可能尚未由 Windows / Linux leg 建出来，先建后传。
+      # tauri-action 对已存在的 release 是「取或建」，并发创建不会互相破坏。
+      - name: Upload macOS artifacts
+        if: startsWith(matrix.platform, 'macos')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            TAG="${{ github.ref_name }}"
+          else
+            TAG="v$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')"
+          fi
+          VER="${TAG#v}"
+          if [[ "${{ matrix.target }}" == *aarch64* ]]; then
+            ARCH=aarch64
+          else
+            ARCH=x64
+          fi
+          BUNDLE="src-tauri/target/${{ matrix.target }}/release/bundle"
+          DMG="$BUNDLE/dmg/Grok_${VER}_${ARCH}.dmg"
+          if [[ ! -f "$DMG" ]]; then
+            echo "::error::macOS dmg missing: $DMG"
+            ls -la "$BUNDLE/dmg" 2>/dev/null || true
+            exit 1
+          fi
+
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Grok App v${VER}" \
+              --notes-file release-notes.md \
+              --target "${{ github.sha }}" \
+              || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+          fi
+
+          ASSETS=("$DMG")
+          if [[ "${{ steps.updater.outputs.enabled }}" == "true" ]]; then
+            SRC_TAR="$BUNDLE/macos/Grok.app.tar.gz"
+            if [[ ! -f "$SRC_TAR" || ! -f "$SRC_TAR.sig" ]]; then
+              echo "::error::updater archive or signature missing under $BUNDLE/macos"
+              exit 1
+            fi
+            OUT_TAR="Grok_${VER}_${ARCH}.app.tar.gz"
+            cp "$SRC_TAR" "$OUT_TAR"
+            cp "$SRC_TAR.sig" "${OUT_TAR}.sig"
+            ASSETS+=("$OUT_TAR" "${OUT_TAR}.sig")
+          fi
+          echo "Uploading ${#ASSETS[@]} macOS asset(s) to $TAG"
+          gh release upload "$TAG" "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+
       - name: Build Tauri app & attach to GitHub Release
+        if: ${{ !startsWith(matrix.platform, 'macos') }}
         uses: tauri-apps/tauri-action@v0
         env:
           # The UI bundle outgrew Node's default ~2 GB heap on small runners.
@@ -309,52 +475,6 @@ jobs:
             ${{ matrix.platform == 'windows-latest' && steps.win_sign.outputs.enabled == 'true' && ' --config src-tauri/tauri.windows.sign.conf.json' || '' }}
           # We assemble a multi-platform latest.json in assemble-updater-manifest.
           includeUpdaterJson: false
-
-      # macOS: tauri-action often uploads only the .dmg. Silent update needs the
-      # signed .app.tar.gz (+ .sig) with arch in the filename for assemble-updater.
-      - name: Upload macOS updater archives
-        if: startsWith(matrix.platform, 'macos') && steps.updater.outputs.enabled == 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [[ "${{ github.ref_type }}" == "tag" ]]; then
-            TAG="${{ github.ref_name }}"
-          else
-            TAG="v$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')"
-          fi
-          VER="${TAG#v}"
-          if [[ "${{ matrix.args }}" == *aarch64* ]]; then
-            ARCH=aarch64
-            TRIPLE=aarch64-apple-darwin
-          else
-            ARCH=x64
-            TRIPLE=x86_64-apple-darwin
-          fi
-          BUNDLE="src-tauri/target/${TRIPLE}/release/bundle/macos"
-          # Fallback if no --target dir (host arch build).
-          if [[ ! -d "$BUNDLE" ]]; then
-            BUNDLE="src-tauri/target/release/bundle/macos"
-          fi
-          SRC_TAR="$(find "$BUNDLE" -maxdepth 1 -name '*.app.tar.gz' ! -name '*.sig' | head -1 || true)"
-          if [[ -z "$SRC_TAR" || ! -f "$SRC_TAR" ]]; then
-            echo "::error::macOS updater archive missing under $BUNDLE (need bundle target 'app')"
-            ls -la "$BUNDLE" 2>/dev/null || true
-            exit 1
-          fi
-          SRC_SIG="${SRC_TAR}.sig"
-          if [[ ! -f "$SRC_SIG" ]]; then
-            echo "::error::missing signature for $SRC_TAR"
-            exit 1
-          fi
-          OUT_TAR="Grok_${VER}_${ARCH}.app.tar.gz"
-          OUT_SIG="${OUT_TAR}.sig"
-          cp "$SRC_TAR" "$OUT_TAR"
-          cp "$SRC_SIG" "$OUT_SIG"
-          echo "Uploading $OUT_TAR (+ .sig) to $TAG"
-          gh release upload "$TAG" "$OUT_TAR" "$OUT_SIG" --clobber
 
       # 绿色版：免安装 zip（单文件 exe + 说明）。WebView2 仍由系统提供。
       - name: Windows portable zip (绿色版)

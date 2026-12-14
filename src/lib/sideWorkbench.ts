@@ -27,7 +27,15 @@ export type SideTab =
       line?: number | null;
       column?: number | null;
     }
-  | { id: string; kind: "browser"; url?: string; title?: string; name: string }
+  | {
+      id: string;
+      kind: "browser";
+      url?: string;
+      title?: string;
+      name: string;
+      /** Exact host label for popup tabs that already exist natively. */
+      webviewLabel?: string;
+    }
   | {
       id: string;
       kind: "terminal";
