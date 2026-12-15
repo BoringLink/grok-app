@@ -1,0 +1,162 @@
+/* Title-header subagents entry: running-count badge + bubble of the current
+ * session's runs. The bubble reuses the shared solid `.context-menu` surface;
+ * only its open/close motion and its rows live here. */
+
+.subagents-entry.is-on {
+  color: var(--text-primary);
+  background: var(--bg-active);
+}
+
+.subagents-entry__badge {
+  position: absolute;
+  top: -3px;
+  right: -5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.menu-panel.subagents-menu.context-menu {
+  padding: 6px;
+  opacity: 0;
+  transform: translateY(-8px) scale(0.97);
+  transform-origin: top right;
+  transition:
+    opacity var(--motion-normal) var(--motion-pane-ease),
+    transform var(--motion-normal) var(--motion-pane-ease);
+  pointer-events: none;
+}
+
+.menu-panel.subagents-menu.context-menu.is-open {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.subagents-menu__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 8px 6px;
+}
+
+.subagents-menu__title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.subagents-menu__count {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.subagents-menu__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.subagents-menu__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.subagents-menu__row:hover {
+  background: var(--bg-hover);
+}
+
+.subagents-menu__dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--muted, #888);
+}
+
+.subagents-menu__dot--running {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.subagents-menu__dot--completed {
+  background: var(--success);
+}
+
+.subagents-menu__dot--failed {
+  background: var(--danger);
+}
+
+/* Caps the bubble: long descriptions ellipsize instead of widening it. */
+.subagents-menu__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  max-width: 300px;
+}
+
+.subagents-menu__line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.subagents-menu__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subagents-menu__status {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.subagents-menu__identity,
+.subagents-menu__meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.subagents-menu__meta {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-panel.subagents-menu.context-menu {
+    transform: none;
+    transition: none;
+  }
+}

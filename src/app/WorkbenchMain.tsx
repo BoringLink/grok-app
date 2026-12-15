@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { Tip } from "@/components/ui/tooltip";
 import { EnvInfoButton } from "@/components/side-workbench/EnvInfoButton";
 import { PaneToggleButton } from "@/components/PaneToggleButton";
+import { SubagentsEntry } from "@/components/SubagentsEntry";
 import {
   IconAttach,
   IconClock,
@@ -269,6 +270,9 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
           )}
         </div>
         <div className="main__top-actions">
+          {mainPane === "chat" ? (
+            <SubagentsEntry locale={locale} sessionId={session.sessionId} />
+          ) : null}
           {phoneLayout ? (
             <>
               <button

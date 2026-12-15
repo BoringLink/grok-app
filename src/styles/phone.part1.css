@@ -10,7 +10,10 @@
   .app-shell--phone .main__top,
   .app-shell--phone .main__top--phone {
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    /* Trailing column sizes to its buttons (account alone = 44px; the
+     * subagents entry adds a second 44px control without overlapping
+     * the title). */
+    grid-template-columns: 44px minmax(0, 1fr) auto;
     align-items: center;
     height: 56px;
     min-height: 56px;

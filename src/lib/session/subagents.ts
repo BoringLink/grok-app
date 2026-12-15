@@ -10,11 +10,13 @@
  * Missing fields stay `undefined` — never fabricated (honesty convention, see
  * {@link ./taskTreeHonesty}).
  *
- * The Tasks panel renders the model and agent address when supplied. Other CLI
+ * The header entry and the side viewer render what the CLI supplies. Other CLI
  * fields such as `parent_session_id` and `tools_used` are intentionally not
- * forwarded because the panel has no use for them.
+ * forwarded because no surface has a use for them; `agentAddress` is merged
+ * for the host contract but is not rendered.
  */
 
+import type { MessageKey } from "@/i18n";
 import {
   contextPercentCliStyle,
   formatTokenCount,
@@ -202,6 +204,34 @@ export function subagentDisplayStatus(
     default:
       return "finished";
   }
+}
+
+/** Message key for a run's coarse status; every surface labels them the same. */
+export function subagentStatusLabelKey(
+  status: SubagentDisplayStatus,
+): MessageKey {
+  switch (status) {
+    case "completed":
+      return "tasks.subagentCompleted";
+    case "failed":
+      return "tasks.subagentFailed";
+    case "cancelled":
+      return "tasks.subagentCancelled";
+    case "finished":
+      return "tasks.subagentFinished";
+    default:
+      return "tasks.subagentRunning";
+  }
+}
+
+/**
+ * Model without the `provider__` prefix the CLI may prepend; the provider adds
+ * nothing a user can act on in a run row.
+ */
+export function subagentModelLabel(model: string): string {
+  const separatorIndex = model.indexOf("__");
+  if (separatorIndex < 0) return model;
+  return model.slice(separatorIndex + 2).trim() || model;
 }
 
 /**
