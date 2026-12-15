@@ -2,7 +2,7 @@
 
 ## 行为
 
-- Agent 任务面板的子代理行单击展开精简身份详情；child session ID 以纯文本显示，显示可用描述、模型和运行统计，不提供复制按钮，不重复显示行上已有的子代理类型，也不显示 `agentAddress`。详情以 grid 对齐字段，标签与值基线对齐；标签列最小宽度适配最长标签，值列占用剩余宽度；模型若为 `provider__model` 则只显示 `model`。最终输出只在右侧查看器展示。行内“查看子代理”按钮与双击进入右侧“子代理”栏目并选中同一子代理，按钮不触发行内展开。
+- 标题栏（`main__top-actions`，仅 chat 面板）的子代理入口跟随当前会话：会话有子代理才显示，没有则隐藏；每个会话的子代理各自保留，切走再切回会带着自己的子代理重新出现；徽标只显示**当前运行中**的子代理数（0 运行时不显示徽标）。单击入口打开气泡面板，列出该会话全部子代理：状态点、描述、状态文案、`类型 · 模型 · child session ID` 身份行（只显示 CLI 实际提供的字段，模型若为 `provider__model` 则只显示 `model`，不显示 `agentAddress`）以及运行统计行（CLI 未上报任何计数时不显示）。单击某一行进入右侧“子代理”栏目并选中该子代理，同时关闭气泡；不提供复制按钮。最终输出只在右侧查看器展示，气泡内不显示。
 - 右侧栏目只列出当前 App 会话的子代理。首次选择优先运行中的任务，否则选择最新任务；用户选择按 App 会话保留在当前进程内，切换会话后切回会恢复。
 - 输出面板不重复显示任务行标题、状态或身份 metadata，也不显示主 Agent 派发给 child 的提示词；任务行展开区仍可显示 lifecycle 提供的简短 description。输出内容从 thought、assistant、tool 活动及可用 final output 开始。
 - Output viewer 不展示 child ACP session 的 `user_message_chunk` 提示词，只展示思考文本、助手文本和工具调用/更新。思考与助手 chunk 优先按 `messageId` 合并；无 ID 时合并连续同类 chunk，metadata-only 更新不会成为边界，工具调用及后续更新都会切断无 ID 文本聚合。工具更新边界不重复显示。
@@ -35,6 +35,6 @@ Host 在转发 child tool 活动前，最多遍历 6 层、16 个 JSON 项，并
 ## 维护与验证
 
 - ACP 解码、Host process/session 路由：`src-tauri/src/acp_client.rs`、`src-tauri/src/session_manager/events.rs` 与相邻测试/fixtures。
-- 内存缓冲、订阅及行内入口：`src/lib/subagentLiveStore.ts`、`src/hooks/useSubagentLive.ts`、`src/components/AgentTasksPanelSubagents.tsx`。
+- 内存缓冲、订阅及标题栏入口：`src/lib/subagentLiveStore.ts`、`src/hooks/useSubagentLive.ts`、`src/components/SubagentsEntry.tsx`（气泡样式 `src/styles/subagents-entry.css`）。状态文案键由 `subagentStatusLabelKey`（`src/lib/session/subagents.ts`）统一给出。
 - 右侧活动视图：`src/components/side-workbench/SubagentActivityTab.tsx`。
 - 新增可见文案必须同步所有 locale 的 `tasks.ts` / `sidebar.ts`。

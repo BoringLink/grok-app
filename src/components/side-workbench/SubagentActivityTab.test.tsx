@@ -60,7 +60,6 @@ describe("SubagentActivityTab", () => {
     expect(output?.textContent).not.toContain("Inspect package.json.");
     expect(output?.textContent).not.toContain("Explain the required fields.");
     expect(output?.textContent).not.toContain("Cover:");
-    expect(screen.queryByText("tasks.subagentActivityTask")).toBeNull();
     expect(screen.getByText("No activity yet")).toBeTruthy();
   });
 

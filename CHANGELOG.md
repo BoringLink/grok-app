@@ -13,6 +13,12 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+### Added
+- The chat header now has a subagents button with a running count. It replaces the subagents list in the Tasks panel; click a subagent to open it in the side panel.
+
+**中文 · 新增**
+- 聊天标题栏新增子代理入口，并显示当前运行中的数量。它取代了任务面板里的子代理列表，点击某个子代理可在侧栏打开。
+
 ## [0.3.4] - 2026-12-15
 
 > **Highlight:** The in-app browser is rebuilt around an agent that can read and drive real pages.

@@ -4,14 +4,18 @@ import { MarkdownChat } from "@/components/lobe-chat/MarkdownChat";
 import { Thinking } from "@/components/lobe-chat/Thinking";
 import { TimelinePhaseBlock } from "@/components/lobe-chat/TimelinePhaseBlock";
 import { TimelineToolRow } from "@/components/lobe-chat/TimelineToolRow";
-import { createT, type Locale, type MessageKey } from "@/i18n";
+import { createT, type Locale } from "@/i18n";
 import {
   subagentLiveStore,
   type SubagentLiveActivity,
 } from "@/lib/subagentLiveStore";
 import type { MessageSegment, MessageToolSegment } from "@/lib/session";
 import { buildAssistantTimeline, type TimelineUnit } from "@/lib/timelinePhases";
-import { subagentDisplayLabel, subagentDisplayStatus } from "@/lib/session/subagents";
+import {
+  subagentDisplayLabel,
+  subagentDisplayStatus,
+  subagentStatusLabelKey,
+} from "@/lib/session/subagents";
 import { useSubagentLive } from "@/hooks/useSubagentLive";
 import { useSubagents } from "@/hooks/useSubagents";
 
@@ -98,7 +102,7 @@ export function SubagentActivityTab({ locale, sessionId }: Props) {
             >
               <span className="subagent-activity__child-name">{subagentDisplayLabel(run)}</span>
               <span className="subagent-activity__child-status">
-                {t((`tasks.subagent${subagentDisplayStatus(run)[0]?.toUpperCase()}${subagentDisplayStatus(run).slice(1)}`) as MessageKey)}
+                {t(subagentStatusLabelKey(subagentDisplayStatus(run)))}
               </span>
             </button>
           </li>
