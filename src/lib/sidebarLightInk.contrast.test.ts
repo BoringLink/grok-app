@@ -42,11 +42,11 @@ function lightBlock(): string {
 }
 
 describe("light sidebar ink", () => {
-  it("keeps the default light and dark text tokens unchanged", () => {
+  it("pins the default light and dark text tokens", () => {
     const light = lightBlock();
-    expect(light).toContain("--text-primary: rgba(0, 0, 0, 0.88);");
-    expect(light).toContain("--text-secondary: rgba(0, 0, 0, 0.55);");
-    expect(light).toContain("--text-tertiary: rgba(0, 0, 0, 0.36);");
+    expect(light).toContain("--text-primary: #0d0d0d;");
+    expect(light).toContain("--text-secondary: rgba(0, 0, 0, 0.68);");
+    expect(light).toContain("--text-tertiary: rgba(0, 0, 0, 0.5);");
     expect(tokensCss).toContain("--text-primary: rgba(255, 255, 255, 0.92);");
     expect(tokensCss).toContain("--text-secondary: rgba(255, 255, 255, 0.58);");
     expect(tokensCss).toContain("--text-tertiary: rgba(255, 255, 255, 0.38);");
@@ -56,17 +56,17 @@ describe("light sidebar ink", () => {
     const rule =
       /html\[data-theme="light"\]:not\(\[data-skin\]\):not\(\[data-wallpaper="1"\]\):not\(\[data-text-color="custom"\]\)\s+\.sidebar\s*\{([^}]+)\}/;
     const body = sidebarCss.match(rule)?.[1] ?? "";
-    expect(body).toContain("--text-secondary: rgba(0, 0, 0, 0.72);");
-    expect(body).toContain("--text-tertiary: rgba(0, 0, 0, 0.5);");
+    expect(body).toContain("--text-secondary: rgba(0, 0, 0, 0.8);");
+    expect(body).toContain("--text-tertiary: rgba(0, 0, 0, 0.6);");
 
     for (const plate of [SOLID, SHOT]) {
-      expect(contrastRatio(0.72, plate)).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(0.5, plate)).toBeGreaterThanOrEqual(3);
-      expect(contrastRatio(0.5, plate, 0.9)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(0.8, plate)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(0.6, plate)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(0.6, plate, 0.9)).toBeGreaterThanOrEqual(3);
     }
-    expect(contrastRatio(0.55, SOLID)).toBeGreaterThan(4.5);
-    expect(contrastRatio(0.55, SOLID)).toBeLessThan(5);
-    expect(contrastRatio(0.36, SOLID)).toBeLessThan(3);
-    expect(contrastRatio(0.36, SOLID, 0.9)).toBeLessThan(3);
+    // Global light ink clears the floors on the solid plate too.
+    expect(contrastRatio(0.68, SOLID)).toBeGreaterThan(4.5);
+    expect(contrastRatio(0.5, SOLID)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(0.5, SOLID, 0.9)).toBeGreaterThanOrEqual(3);
   });
 });
