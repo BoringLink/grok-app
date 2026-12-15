@@ -311,9 +311,14 @@
   --border-strong: rgba(0, 0, 0, 0.1);
   --border-focus: rgba(70, 100, 220, 0.55);
 
-  --text-primary: rgba(0, 0, 0, 0.88);
-  --text-secondary: rgba(0, 0, 0, 0.55);
-  --text-tertiary: rgba(0, 0, 0, 0.36);
+  /*
+   * Denser than the first light pass (0.88 / 0.55 / 0.36): macOS draws text
+   * edges in grayscale only, so dark ink on white reads thin. The rail goes
+   * darker still — see the note in sidebar.part1.css.
+   */
+  --text-primary: #0d0d0d;
+  --text-secondary: rgba(0, 0, 0, 0.68);
+  --text-tertiary: rgba(0, 0, 0, 0.5);
 
   --menu-surface: var(--glass-surface);
   --menu-surface-solid: var(--glass-surface-solid);

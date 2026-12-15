@@ -19,6 +19,12 @@ See `docs/llm-wiki/release.md`.
 **中文 · 新增**
 - 聊天标题栏新增子代理入口，并显示当前运行中的数量。它取代了任务面板里的子代理列表，点击某个子代理可在侧栏打开。
 
+### Fixed
+- Light theme text is darker, so it reads sharper on white.
+
+**中文 · 修复**
+- 浅色主题文字颜色加深，在白底上更清晰。
+
 ## [0.3.4] - 2026-12-15
 
 > **Highlight:** The in-app browser is rebuilt around an agent that can read and drive real pages.
