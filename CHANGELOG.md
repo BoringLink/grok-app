@@ -13,14 +13,20 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-16
+
+> **Highlight:** Subagents move to the chat header, and light theme text is easier to read.
+>
+> **中文 · 亮点：** 子代理入口移到聊天标题栏，浅色主题文字更易读。
+
 ### Added
-- The chat header now has a subagents button with a running count. It replaces the subagents list in the Tasks panel; click a subagent to open it in the side panel.
+- A Subagents button in the chat header shows how many are running. Click it to open any subagent in the side panel; the Tasks panel no longer lists them.
 
 **中文 · 新增**
-- 聊天标题栏新增子代理入口，并显示当前运行中的数量。它取代了任务面板里的子代理列表，点击某个子代理可在侧栏打开。
+- 聊天标题栏新增子代理入口，显示当前运行中的数量。点开即可在侧栏打开任意子代理，任务面板不再单独列出。
 
 ### Fixed
-- Light theme text is darker, so it reads sharper on white.
+- Light theme text is darker, so it reads more clearly on white.
 
 **中文 · 修复**
 - 浅色主题文字颜色加深，在白底上更清晰。
