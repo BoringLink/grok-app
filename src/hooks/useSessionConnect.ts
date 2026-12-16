@@ -442,6 +442,11 @@ export function useSessionConnect(opts: {
             h.sendInFlightRef.current =
               h.sendInFlightBySessionRef.current.size > 0;
           }
+          // The session now exists and owns the draft's in-flight claim. Tell
+          // the sender immediately so a later setup or connect failure rolls
+          // back the materialized session instead of leaking the migrated
+          // claim or leaving rows the empty journal can never rewind.
+          connectOpts.onSessionMaterialized?.(meta.id);
           const pendingSchema = h.sessionJsonSchemaRef.current?.trim() || "";
           if (
             pendingSchema &&
@@ -527,9 +532,6 @@ export function useSessionConnect(opts: {
             }
           }
           await h.refreshSessions();
-          // 会话已经确定保留（前面任何一步失败都会把它删掉并提前返回）：之后
-          // 的连接失败、鉴权失败会让发送重排，调用方需要知道该复用哪个会话。
-          connectOpts.onSessionMaterialized?.(meta.id);
         }
         // 只有用户为这个新会话开启了 worktree 选项，宿主才会创建并绑定
         // worktree；宿主按已落盘的提示数判断是否首条（乐观消息此时已在内存里，

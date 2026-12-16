@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   isSameView,
+  isSendOriginStillViewed,
   isViewingSendTarget,
   resolveComposerSendSessionId,
+  settledSendTargetId,
   shouldAdoptView,
   type ViewFocus,
 } from "./viewFocus";
@@ -93,5 +95,89 @@ describe("viewFocus", () => {
         shellSessionId: null,
       }),
     ).toBeNull();
+  });
+});
+
+describe("composer send settlement targets", () => {
+  const at = (sessionId: string | null, epoch: number): ViewFocus => ({
+    sessionId,
+    epoch,
+  });
+
+  it("names the materialized session for a draft send", () => {
+    expect(
+      settledSendTargetId({
+        originSessionId: null,
+        shellSessionId: null,
+        materializedSessionId: "s-new",
+      }),
+    ).toBe("s-new");
+    expect(
+      settledSendTargetId({
+        originSessionId: null,
+        shellSessionId: null,
+        materializedSessionId: null,
+      }),
+    ).toBeNull();
+    expect(
+      settledSendTargetId({
+        originSessionId: "s-existing",
+        shellSessionId: "s-stale-shell",
+        materializedSessionId: "s-new",
+      }),
+    ).toBe("s-existing");
+  });
+
+  it("keeps a failed draft send on its origin when the materialized draft was adopted", () => {
+    const origin = at(null, 1);
+    expect(
+      isSendOriginStillViewed({
+        origin,
+        current: at("s-new", 1),
+        targetSessionId: "s-new",
+      }),
+    ).toBe(true);
+    // Still on the draft because the view was not adopted (setup failure).
+    expect(
+      isSendOriginStillViewed({
+        origin,
+        current: at(null, 1),
+        targetSessionId: "s-new",
+      }),
+    ).toBe(true);
+    // User navigated to another chat.
+    expect(
+      isSendOriginStillViewed({
+        origin,
+        current: at("s-other", 2),
+        targetSessionId: "s-new",
+      }),
+    ).toBe(false);
+    // User opened a different draft.
+    expect(
+      isSendOriginStillViewed({
+        origin,
+        current: at(null, 2),
+        targetSessionId: "s-new",
+      }),
+    ).toBe(false);
+  });
+
+  it("maps a real session send back to the same session", () => {
+    const origin = at("s1", 1);
+    expect(
+      isSendOriginStillViewed({
+        origin,
+        current: at("s1", 4),
+        targetSessionId: "s1",
+      }),
+    ).toBe(true);
+    expect(
+      isSendOriginStillViewed({
+        origin,
+        current: at("s2", 4),
+        targetSessionId: "s1",
+      }),
+    ).toBe(false);
   });
 });
