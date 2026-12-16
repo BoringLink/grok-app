@@ -213,7 +213,14 @@ fn collect_worktree_blocking(path: &str) -> CollectResult {
     let owned_row = app_worktree_row_for_path(&remove_path);
     let forget_owned = || {
         if let Some(row) = owned_row.as_ref() {
-            forget_app_worktree(&row.path);
+            // 目录已经没了，登记行却写不回去：留一条陈旧记录。记进日志，
+            // Settings 的登记库面板仍能看到并手工清理。
+            if !forget_app_worktree(&row.path) {
+                tracing::warn!(
+                    "worktree collected but its App registry row could not be dropped: {}",
+                    row.path
+                );
+            }
         }
     };
 
@@ -429,7 +436,7 @@ mod worktree_collect_tests {
     fn plain_project_sessions_are_never_candidates() {
         let gone = session("a", Some("p1"), None);
         let projects = vec![project("p1", "/repo")];
-        let plan = plan_worktree_collects(&[gone.clone()], &projects, &[gone]);
+        let plan = plan_worktree_collects(std::slice::from_ref(&gone), &projects, std::slice::from_ref(&gone));
         assert!(plan.is_empty());
     }
 
@@ -438,7 +445,7 @@ mod worktree_collect_tests {
         let mut gone = session("a", Some("p1"), None);
         gone.is_worktree_session = true;
         let projects = vec![project("p1", "/wt/feat")];
-        let plan = plan_worktree_collects(&[gone.clone()], &projects, &[gone]);
+        let plan = plan_worktree_collects(std::slice::from_ref(&gone), &projects, std::slice::from_ref(&gone));
         assert_eq!(plan.len(), 1);
         assert_eq!(plan[0].path, "/wt/feat");
     }

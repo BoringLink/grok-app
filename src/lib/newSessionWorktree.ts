@@ -30,6 +30,15 @@ export type NewSessionWorktreeOption = {
   createWorktree: boolean;
   /** Existing workspace worktree the draft was pointed at, if any. */
   draftWorktree: DraftWorktreeBinding | null;
+  /**
+   * Session this draft already materialized on an earlier send attempt.
+   *
+   * A send that created a session but never got its prompt accepted (connect
+   * failure, auth failure) requeues under the draft. Retrying must land on
+   * that same session — and the worktree already bound to it — instead of
+   * creating a second session and a second worktree.
+   */
+  pendingSessionId: string | null;
 };
 
 function defaultStorage(): ComposerProjectDraftStorage {

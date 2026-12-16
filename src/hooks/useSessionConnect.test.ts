@@ -293,8 +293,7 @@ describe("useSessionConnect", () => {
     expect(connected).toBe("session-a");
   });
 
-  it("removes the freshly created session when worktree provisioning fails", async () => {
-    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  it("keeps the materialized session and reports it when worktree provisioning fails", async () => {
     vi.spyOn(api, "hasHost").mockReturnValue(true);
     vi.spyOn(api, "isTauri").mockReturnValue(true);
     vi.spyOn(api, "sessionCreate").mockResolvedValue({
@@ -306,6 +305,7 @@ describe("useSessionConnect", () => {
     );
     const remove = vi.spyOn(api, "sessionDelete").mockResolvedValue(undefined);
     const connect = vi.spyOn(api, "sessionConnect");
+    const materialized = vi.fn();
 
     const host = createSessionConnectHost();
     host.currentViewFocus = () => ({
@@ -327,16 +327,72 @@ describe("useSessionConnect", () => {
       connected = await result.current.ensureConnected({
         firstMessage: "add login",
         createWorktree: true,
+        onSessionMaterialized: materialized,
       });
     });
 
     expect(connected).toBeNull();
     expect(connect).not.toHaveBeenCalled();
-    expect(remove).toHaveBeenCalledWith("session-new");
+    // 会话留着给重试复用：删掉它会让视图停在一个已删除的会话上。
+    expect(remove).not.toHaveBeenCalled();
+    expect(materialized).toHaveBeenCalledWith("session-new");
     expect(host.setLocalError).toHaveBeenCalledWith(
       expect.stringContaining("Grok Build CLI"),
     );
-    warning.mockRestore();
+  });
+
+  it("reports the materialized session when the first connect fails after provisioning", async () => {
+    vi.spyOn(api, "hasHost").mockReturnValue(true);
+    vi.spyOn(api, "isTauri").mockReturnValue(true);
+    vi.spyOn(api, "sessionCreate").mockResolvedValue({
+      id: "session-new",
+      title: "New chat",
+    });
+    vi.spyOn(api, "worktreeProvisionForSession").mockResolvedValue({
+      path: "/Users/me/app-add-login",
+      branch: "add-login",
+      name: "add-login",
+      mode: "independent",
+      reused: false,
+      title: "Add login",
+    });
+    const remove = vi.spyOn(api, "sessionDelete").mockResolvedValue(undefined);
+    vi.spyOn(api, "sessionConnect").mockResolvedValue({
+      ...IDLE_SNAPSHOT,
+      sessionId: "session-new",
+      state: "disconnected",
+      lastError: { code: "AUTH_FAILED", message: "not signed in" },
+    });
+    const materialized = vi.fn();
+
+    const host = createSessionConnectHost();
+    host.currentViewFocus = () => ({
+      sessionId: host.viewingSessionIdRef.current,
+      epoch: 0,
+    });
+    host.refreshSessions = vi.fn();
+    host.setLocalError = vi.fn();
+    const { result } = renderHook(() =>
+      useSessionConnect({
+        hostRef: { current: host },
+        liveMapEnabled: false,
+        viewedSessionId: null,
+      }),
+    );
+
+    let connected: string | null = "uninitialized";
+    await act(async () => {
+      connected = await result.current.ensureConnected({
+        firstMessage: "add login",
+        createWorktree: true,
+        onSessionMaterialized: materialized,
+      });
+    });
+
+    expect(connected).toBeNull();
+    // 会话与它的 worktree 都保留：重试复用同一个会话，不再建第二个。
+    expect(remove).not.toHaveBeenCalled();
+    expect(materialized).toHaveBeenCalledWith("session-new");
   });
 
   it("never provisions a worktree when the new-session option is off", async () => {
@@ -491,6 +547,205 @@ describe("useSessionConnect", () => {
       expect.stringContaining("worktree path is gone"),
     );
     warning.mockRestore();
+  });
+
+  it("reuses a live pending session of the same project on retry", async () => {
+    vi.spyOn(api, "hasHost").mockReturnValue(true);
+    vi.spyOn(api, "isTauri").mockReturnValue(true);
+    vi.spyOn(api, "sessionsList").mockResolvedValue([
+      {
+        id: "session-pending",
+        projectId: "project-a",
+        title: "Add login",
+        updatedAt: "2026-01-01T00:00:00Z",
+        modelId: null,
+      },
+    ]);
+    const create = vi.spyOn(api, "sessionCreate");
+    const provision = vi
+      .spyOn(api, "worktreeProvisionForSession")
+      .mockResolvedValue({
+        path: "/Users/me/app-add-login",
+        branch: "add-login",
+        name: "add-login",
+        mode: "independent",
+        reused: true,
+        title: null,
+      });
+    const connect = vi.spyOn(api, "sessionConnect").mockResolvedValue({
+      ...IDLE_SNAPSHOT,
+      sessionId: "session-pending",
+      state: "ready",
+    });
+
+    const host = createSessionConnectHost();
+    host.activeProject = {
+      id: "project-a",
+      name: "app",
+      path: "/Users/me/app",
+      trusted: true,
+    } as typeof host.activeProject;
+    host.currentViewFocus = () => ({
+      sessionId: host.viewingSessionIdRef.current,
+      epoch: 0,
+    });
+    host.refreshSessions = vi.fn();
+    host.setLocalError = vi.fn();
+    const { result } = renderHook(() =>
+      useSessionConnect({
+        hostRef: { current: host },
+        liveMapEnabled: false,
+        viewedSessionId: null,
+      }),
+    );
+
+    let connected: string | null = null;
+    await act(async () => {
+      connected = await result.current.ensureConnected({
+        sessionId: null,
+        pendingSessionId: "session-pending",
+        firstMessage: "add login",
+        createWorktree: true,
+      });
+    });
+
+    // 复用：不再新建会话，worktree 也沿用已绑定的那一个。
+    expect(create).not.toHaveBeenCalled();
+    expect(provision).toHaveBeenCalledWith("session-pending", "add login", true);
+    expect(connect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: "session-pending",
+        projectPath: "/Users/me/app-add-login",
+      }),
+    );
+    expect(connected).toBe("session-pending");
+  });
+
+  it.each([
+    [
+      "archived",
+      [
+        {
+          id: "session-pending",
+          projectId: "project-a",
+          title: "Add login",
+          updatedAt: "2026-01-01T00:00:00Z",
+          modelId: null,
+          archived: true,
+        },
+      ],
+    ],
+    [
+      "from another project",
+      [
+        {
+          id: "session-pending",
+          projectId: "project-b",
+          title: "Add login",
+          updatedAt: "2026-01-01T00:00:00Z",
+          modelId: null,
+        },
+      ],
+    ],
+    ["gone", []],
+  ])("creates a fresh session when the pending one is %s", async (_label, rows) => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(api, "hasHost").mockReturnValue(true);
+    vi.spyOn(api, "isTauri").mockReturnValue(true);
+    vi.spyOn(api, "sessionsList").mockResolvedValue(rows);
+    const create = vi.spyOn(api, "sessionCreate").mockResolvedValue({
+      id: "session-new",
+      title: "New chat",
+    });
+    const provision = vi
+      .spyOn(api, "worktreeProvisionForSession")
+      .mockResolvedValue({
+        path: "/Users/me/app-add-login",
+        branch: "add-login",
+        name: "add-login",
+        mode: "independent",
+        reused: false,
+        title: null,
+      });
+    vi.spyOn(api, "sessionConnect").mockResolvedValue({
+      ...IDLE_SNAPSHOT,
+      sessionId: "session-new",
+      state: "ready",
+    });
+
+    const host = createSessionConnectHost();
+    host.activeProject = {
+      id: "project-a",
+      name: "app",
+      path: "/Users/me/app",
+      trusted: true,
+    } as typeof host.activeProject;
+    host.currentViewFocus = () => ({
+      sessionId: host.viewingSessionIdRef.current,
+      epoch: 0,
+    });
+    host.refreshSessions = vi.fn();
+    host.setLocalError = vi.fn();
+    const { result } = renderHook(() =>
+      useSessionConnect({
+        hostRef: { current: host },
+        liveMapEnabled: false,
+        viewedSessionId: null,
+      }),
+    );
+
+    let connected: string | null = null;
+    await act(async () => {
+      connected = await result.current.ensureConnected({
+        sessionId: null,
+        pendingSessionId: "session-pending",
+        firstMessage: "add login",
+        createWorktree: true,
+      });
+    });
+
+    expect(create).toHaveBeenCalledWith("project-a", "session.new");
+    expect(provision).toHaveBeenCalledWith("session-new", "add login", true);
+    expect(connected).toBe("session-new");
+    warning.mockRestore();
+  });
+
+  it("never reports a session the caller already targeted", async () => {
+    vi.spyOn(api, "hasHost").mockReturnValue(true);
+    vi.spyOn(api, "isTauri").mockReturnValue(true);
+    const create = vi.spyOn(api, "sessionCreate");
+    vi.spyOn(api, "sessionConnect").mockResolvedValue({
+      ...IDLE_SNAPSHOT,
+      sessionId: "session-a",
+      state: "ready",
+    });
+    const materialized = vi.fn();
+
+    const host = createSessionConnectHost();
+    host.currentViewFocus = () => ({
+      sessionId: host.viewingSessionIdRef.current,
+      epoch: 0,
+    });
+    host.refreshSessions = vi.fn();
+    host.setLocalError = vi.fn();
+    const { result } = renderHook(() =>
+      useSessionConnect({
+        hostRef: { current: host },
+        liveMapEnabled: false,
+        viewedSessionId: null,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.ensureConnected({
+        force: true,
+        sessionId: "session-a",
+        onSessionMaterialized: materialized,
+      });
+    });
+
+    expect(create).not.toHaveBeenCalled();
+    expect(materialized).not.toHaveBeenCalled();
   });
 
   afterEach(() => {

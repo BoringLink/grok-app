@@ -132,24 +132,33 @@ pub async fn worktree_provision_for_session(
                 )
             });
         let created = create_worktree_core(&project.path, &seed, None)?;
-        let path = created.path;
-        let name = created.name;
-        let branch = created.branch;
-        let mode = created.mode;
-        crate::store::set_session_worktree(&id, Some(path.clone()), Some(branch.clone()))?;
-        let applied_title = if crate::session_title::is_placeholder_title(&meta.title) {
+        // 绑定失败时这个 worktree 没有任何会话认领：回滚掉，避免留下既不在
+        // 会话里、也不会被归档回收的孤儿目录。
+        if let Err(error) = crate::store::set_session_worktree(
+            &id,
+            Some(created.path.clone()),
+            Some(created.branch.clone()),
+        ) {
+            return Err(rollback_error(&created, error));
+        }
+        // 标题只是锦上添花：worktree 与绑定都已成立，改名失败不能把整次
+        // 创建判成失败（前端会因此删掉刚建的会话）。
+        let mut applied_title = if crate::session_title::is_placeholder_title(&meta.title) {
             title
         } else {
             None
         };
-        if let Some(title) = applied_title.as_deref() {
-            crate::store::rename_session(&id, title)?;
+        if let Some(title) = applied_title.clone() {
+            if let Err(error) = crate::store::rename_session(&id, &title) {
+                tracing::warn!("worktree provisioning: session rename failed: {error}");
+                applied_title = None;
+            }
         }
         let result = WorktreeProvisionResult {
-            path: Some(path.clone()),
-            branch: Some(branch.clone()),
-            name: Some(name.clone()),
-            mode: mode.clone(),
+            path: Some(created.path.clone()),
+            branch: Some(created.branch.clone()),
+            name: Some(created.name.clone()),
+            mode: created.mode.clone(),
             reused: false,
             title: applied_title,
         };
@@ -157,10 +166,10 @@ pub async fn worktree_provision_for_session(
             "worktree://provisioned",
             WorktreeProvisionedEvent {
                 session_id: id,
-                path,
-                branch,
-                name,
-                mode,
+                path: created.path,
+                branch: created.branch,
+                name: created.name,
+                mode: created.mode,
             },
         );
         Ok(result)
@@ -175,6 +184,49 @@ struct CreatedWorktree {
     name: String,
     branch: String,
     mode: String,
+    /// 主检出路径，回滚时用它执行 `git worktree remove`。
+    main: String,
+}
+
+/// 回滚一个刚创建、但后续步骤失败的 worktree（绝不 `--force`）。
+///
+/// 成功返回 `None`；移除被拒绝时返回带路径的说明，调用方把它拼进错误里，
+/// 让用户知道磁盘上还留着什么。
+fn rollback_created_worktree(created: &CreatedWorktree) -> Option<String> {
+    let removal = if created.mode == "shared" {
+        // shared 模式由 CLI 登记库管理：优先走 `grok worktree rm`，避免留下
+        // 陈旧登记行；CLI 查不到时退回 git 自己的移除。
+        match crate::cli_worktrees::cli_registry_id_for_path_blocking(&created.path) {
+            Some(id) => crate::cli_worktrees::cli_worktree_rm_blocking(&id, false),
+            None => git(&created.main, &["worktree", "remove", &created.path]),
+        }
+    } else {
+        git(&created.main, &["worktree", "remove", &created.path])
+    };
+    match removal {
+        Ok(()) if !Path::new(&created.path).exists() => {
+            crate::commands::forget_app_worktree(&created.path);
+            None
+        }
+        Ok(()) => Some(format!(
+            "worktree left at {} (removal reported success but the directory remains)",
+            created.path
+        )),
+        // git / CLI 的原始输出只取前 400 字符，和回收路径的错误口径一致。
+        Err(detail) => Some(format!(
+            "worktree left at {}: {}",
+            created.path,
+            detail.chars().take(400).collect::<String>()
+        )),
+    }
+}
+
+/// 把回滚结果拼进原始错误：回滚成功只报原始错误，否则同时报出残留路径。
+fn rollback_error(created: &CreatedWorktree, error: String) -> String {
+    match rollback_created_worktree(created) {
+        Some(left) => format!("{error}; {left}"),
+        None => error,
+    }
 }
 
 /// 按 `session_data_mode` 决定的位置创建 worktree，并登记到 App 登记库。
@@ -215,7 +267,18 @@ fn create_worktree_core(
                 Err(error) => last_error = error,
             }
         }
-        let branch = selected.ok_or(last_error)?;
+        let Some(branch) = selected else {
+            // CLI 已经登记了这个 worktree：检不出分支就回滚，否则它既没有
+            // App 登记行也没有会话绑定，永远不会被归档回收。
+            let created = CreatedWorktree {
+                path,
+                name: seed.to_string(),
+                branch: String::new(),
+                mode: mode.clone(),
+                main: main.clone(),
+            };
+            return Err(rollback_error(&created, last_error));
+        };
         (path, seed.to_string(), branch)
     } else {
         let mut created = None;
@@ -244,19 +307,25 @@ fn create_worktree_core(
         }
         created.ok_or(last_error)?
     };
-    crate::commands::record_app_worktree(crate::commands::new_app_worktree_row(
-        &path,
-        &main,
-        &name,
-        Some(branch.clone()),
-        &mode,
-    ))?;
-    Ok(CreatedWorktree {
+    let created = CreatedWorktree {
         path,
         name,
         branch,
         mode,
-    })
+        main,
+    };
+    // 登记失败同样要回滚：没有登记行的目录在回收时会被判成 `unmanaged`，
+    // 永远留在磁盘上。
+    if let Err(error) = crate::commands::record_app_worktree(crate::commands::new_app_worktree_row(
+        &created.path,
+        &created.main,
+        &created.name,
+        Some(created.branch.clone()),
+        &created.mode,
+    )) {
+        return Err(rollback_error(&created, error));
+    }
+    Ok(created)
 }
 
 /// 起始点（分支 / 提交）校验：单个 argv 元素，禁止选项形态与控制字符。
@@ -347,6 +416,10 @@ fn valid_branch_name(value: &str) -> bool {
         && !value.ends_with(".lock")
         && !value.starts_with(['-', '.'])
         && !value.ends_with(['-', '.'])
+        // git 自己会拒绝的字符：空白、控制字符与 `~^:?*[\`。
+        && !value
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || "~^:?*[\\".contains(c))
 }
 
 fn git(path: &str, args: &[&str]) -> Result<(), String> {
@@ -516,6 +589,49 @@ mod tests {
         assert!(reused.reused);
         assert_eq!(reused.path.as_deref(), Some(target.as_str()));
         git(main, &["worktree", "remove", &target]).expect("remove test worktree");
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    #[test]
+    fn rollback_removes_a_clean_worktree_and_reports_a_dirty_one() {
+        let _home = crate::test_support::TestAppHome::new("worktree-provision-rollback");
+        let repo = scratch_repo();
+        let main = repo.to_str().expect("UTF-8 temp path");
+        let name = "rollback-test";
+        let target = crate::commands::build_worktree_sibling_path(main, name).unwrap();
+        let created = CreatedWorktree {
+            path: target.clone(),
+            name: name.to_string(),
+            branch: name.to_string(),
+            mode: "independent".into(),
+            main: main.to_string(),
+        };
+
+        // 干净的新 worktree：回滚要连目录带登记行一起清掉。
+        git(main, &["worktree", "add", "-b", name, &target]).expect("create worktree");
+        crate::commands::record_app_worktree(crate::commands::new_app_worktree_row(
+            &target,
+            main,
+            name,
+            Some(name.to_string()),
+            "independent",
+        ))
+        .expect("record worktree");
+        assert!(rollback_created_worktree(&created).is_none());
+        assert!(!Path::new(&target).exists());
+        assert!(crate::commands::app_worktree_row_for_path(&target).is_none());
+
+        // 有未提交改动：回滚绝不强制，目录留下并在错误里报出路径。
+        // 上一轮回滚只删目录、保留了分支，所以这里用 detached 重新建。
+        git(main, &["worktree", "add", "--detach", &target]).expect("recreate worktree");
+        std::fs::write(Path::new(&target).join("dirty.txt"), "wip\n").expect("dirty the worktree");
+        let left = rollback_created_worktree(&created).expect("a dirty tree must be reported");
+        assert!(left.contains(&target), "leftover detail must name the path: {left}");
+        assert!(Path::new(&target).exists());
+        let error = rollback_error(&created, "bind failed".to_string());
+        assert!(error.contains("bind failed") && error.contains(&target));
+
+        git(main, &["worktree", "remove", "--force", &target]).expect("test teardown");
         let _ = std::fs::remove_dir_all(repo);
     }
 }

@@ -71,4 +71,42 @@ describe("useNewSessionWorktree", () => {
     });
     expect(result.current.draftWorktree).toBeNull();
   });
+
+  it("remembers the session a failed draft send materialized until it is cleared", () => {
+    const { result, rerender } = renderHook(
+      ({ projectId }: { projectId: string | null }) =>
+        useNewSessionWorktree({ projectId }),
+      { initialProps: { projectId: "p1" as string | null } },
+    );
+    expect(result.current.getOption().pendingSessionId).toBeNull();
+
+    act(() => {
+      result.current.rememberPendingSession(" session-a ");
+    });
+    expect(result.current.getOption().pendingSessionId).toBe("session-a");
+
+    // 换 workspace：那个会话不属于当前草稿。
+    rerender({ projectId: "p2" });
+    expect(result.current.getOption().pendingSessionId).toBeNull();
+    act(() => {
+      result.current.clearPendingSession();
+    });
+    rerender({ projectId: "p1" });
+    expect(result.current.getOption().pendingSessionId).toBe("session-a");
+
+    act(() => {
+      result.current.clearPendingSession();
+    });
+    expect(result.current.getOption().pendingSessionId).toBeNull();
+  });
+
+  it("ignores a blank materialized session id", () => {
+    const { result } = renderHook(() =>
+      useNewSessionWorktree({ projectId: "p1" }),
+    );
+    act(() => {
+      result.current.rememberPendingSession("   ");
+    });
+    expect(result.current.getOption().pendingSessionId).toBeNull();
+  });
 });

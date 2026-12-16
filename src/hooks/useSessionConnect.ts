@@ -189,6 +189,16 @@ export function useSessionConnect(opts: {
             createWorktree?: boolean;
             /** 草稿已绑定的 workspace worktree（不新建，只绑定）。 */
             draftWorktree?: DraftWorktreeBinding | null;
+            /**
+             * 本次调用为草稿物化出了会话。发送失败重排时，调用方据此复用
+             * 同一个会话，而不是再建一个会话和 worktree。
+             */
+            onSessionMaterialized?: (sessionId: string) => void;
+            /**
+             * 会话由上一次失败的草稿发送物化出来，调用方想在重试时复用。
+             * 仍然存在、未归档且属于当前项目时才会复用，否则照常新建。
+             */
+            pendingSessionId?: string | null;
           } = false,
     ): Promise<string | null> => {
       const h = opts.hostRef.current;
@@ -202,10 +212,11 @@ export function useSessionConnect(opts: {
               sessionId: undefined as string | null | undefined,
               createWorktree: false,
               draftWorktree: null as DraftWorktreeBinding | null,
+              pendingSessionId: null as string | null,
             }
           : forceOrOpts;
       const force = !!connectOpts.force;
-      const preferredId =
+      let preferredId =
         connectOpts.sessionId !== undefined
           ? connectOpts.sessionId
           : h.session.sessionId;
@@ -228,6 +239,27 @@ export function useSessionConnect(opts: {
           }),
         );
         return null;
+      }
+      // 复用上一次失败发送留下的会话前先核对它：会话被删、被归档，或不再属于
+      // 当前项目时，发送不能落进一个用户看不到的聊天里。
+      if (!connectOpts.sessionId && connectOpts.pendingSessionId) {
+        const pendingId = connectOpts.pendingSessionId;
+        let reusable = false;
+        try {
+          const rows = await api.sessionsList();
+          const row = rows.find((candidate) => candidate.id === pendingId);
+          reusable =
+            !!row &&
+            !row.archived &&
+            (row.projectId ?? null) === (connectProject?.id ?? null);
+        } catch {
+          /* 列表读不到：按不可复用处理，走正常新建路径 */
+        }
+        if (reusable) {
+          preferredId = pendingId;
+        } else {
+          console.warn("[session] pending_session_not_reusable", { pendingId });
+        }
       }
       if (
         !force &&
@@ -495,6 +527,9 @@ export function useSessionConnect(opts: {
             }
           }
           await h.refreshSessions();
+          // 会话已经确定保留（前面任何一步失败都会把它删掉并提前返回）：之后
+          // 的连接失败、鉴权失败会让发送重排，调用方需要知道该复用哪个会话。
+          connectOpts.onSessionMaterialized?.(meta.id);
         }
         // 只有用户为这个新会话开启了 worktree 选项，宿主才会创建并绑定
         // worktree；宿主按已落盘的提示数判断是否首条（乐观消息此时已在内存里，
@@ -517,14 +552,10 @@ export function useSessionConnect(opts: {
             provisionedPath = provision.path;
             if (provision.title) await h.refreshSessions();
           } catch (error) {
+            // 会话保留：发送会重排，重试通过 `onSessionMaterialized` 复用这个
+            // 会话并在它上面重新尝试创建 worktree。删掉会话会让视图停在一个
+            // 已删除的会话上，用户只能另开新会话。
             h.setLocalError(String(error));
-            if (!preferredId) {
-              try {
-                await api.sessionDelete(sessionId);
-              } catch (cleanupError) {
-                console.warn("failed to remove session after worktree provisioning failure", cleanupError);
-              }
-            }
             return null;
           }
         }

@@ -1620,10 +1620,7 @@ pub fn cli_worktree_paths_equal(a: &str, b: &str) -> bool {
     if left == right || left.eq_ignore_ascii_case(&right) {
         return true;
     }
-    match (
-        std::fs::canonicalize(&left),
-        std::fs::canonicalize(&right),
-    ) {
+    match (std::fs::canonicalize(&left), std::fs::canonicalize(&right)) {
         (Ok(l), Ok(r)) => l == r,
         _ => false,
     }

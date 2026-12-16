@@ -5496,6 +5496,8 @@ export function AppWorkbench() {
     ensureConnected,
     getNewSessionWorktreeOption: newSessionWorktree.getOption,
     clearDraftWorktree: newSessionWorktree.clearDraftWorktree,
+    rememberPendingSession: newSessionWorktree.rememberPendingSession,
+    clearPendingSession: newSessionWorktree.clearPendingSession,
     getDraft,
     requestComposerFocus,
     openWorkflowsSettings,
@@ -7189,6 +7191,8 @@ export function AppWorkbench() {
   {
     const host = sessionNavHostRef.current;
     host.composer.restoreForNewChat = (proj, seedDraft) => {
+      // 另开新会话：之前失败留下的空会话不再被复用。
+      newSessionWorktree.clearPendingSession();
       const nextKey = projectDraftKey(proj?.id ?? null);
       if (seedDraft != null) {
         applyComposerProjectDraft(null, seedDraft);
