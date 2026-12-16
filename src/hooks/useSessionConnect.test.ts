@@ -306,6 +306,7 @@ describe("useSessionConnect", () => {
     const remove = vi.spyOn(api, "sessionDelete").mockResolvedValue(undefined);
     const connect = vi.spyOn(api, "sessionConnect");
     const materialized = vi.fn();
+    const retained = vi.fn();
 
     const host = createSessionConnectHost();
     host.currentViewFocus = () => ({
@@ -328,6 +329,7 @@ describe("useSessionConnect", () => {
         firstMessage: "add login",
         createWorktree: true,
         onSessionMaterialized: materialized,
+        onSessionRetained: retained,
       });
     });
 
@@ -336,6 +338,7 @@ describe("useSessionConnect", () => {
     // 会话留着给重试复用：删掉它会让视图停在一个已删除的会话上。
     expect(remove).not.toHaveBeenCalled();
     expect(materialized).toHaveBeenCalledWith("session-new");
+    expect(retained).toHaveBeenCalledWith("session-new");
     expect(host.setLocalError).toHaveBeenCalledWith(
       expect.stringContaining("Grok Build CLI"),
     );
@@ -510,6 +513,8 @@ describe("useSessionConnect", () => {
     );
     const remove = vi.spyOn(api, "sessionDelete").mockResolvedValue(undefined);
     const connect = vi.spyOn(api, "sessionConnect");
+    const materialized = vi.fn();
+    const retained = vi.fn();
 
     const host = createSessionConnectHost();
     host.activeProject = {
@@ -537,12 +542,17 @@ describe("useSessionConnect", () => {
       connected = await result.current.ensureConnected({
         firstMessage: "add login",
         draftWorktree: { path: "/Users/me/app-feat", branch: "feat" },
+        onSessionMaterialized: materialized,
+        onSessionRetained: retained,
       });
     });
 
     expect(connected).toBeNull();
     expect(connect).not.toHaveBeenCalled();
     expect(remove).toHaveBeenCalledWith("session-new");
+    expect(materialized).toHaveBeenCalledWith("session-new");
+    // Deleted before setup finished: never offered as a pending session to reuse.
+    expect(retained).not.toHaveBeenCalled();
     expect(host.setLocalError).toHaveBeenCalledWith(
       expect.stringContaining("worktree path is gone"),
     );
@@ -577,6 +587,8 @@ describe("useSessionConnect", () => {
       sessionId: "session-pending",
       state: "ready",
     });
+    const materialized = vi.fn();
+    const retained = vi.fn();
 
     const host = createSessionConnectHost();
     host.activeProject = {
@@ -606,6 +618,8 @@ describe("useSessionConnect", () => {
         pendingSessionId: "session-pending",
         firstMessage: "add login",
         createWorktree: true,
+        onSessionMaterialized: materialized,
+        onSessionRetained: retained,
       });
     });
 
@@ -619,6 +633,10 @@ describe("useSessionConnect", () => {
       }),
     );
     expect(connected).toBe("session-pending");
+    // Caller tracks the reused pending id for rollback, but it is not a new
+    // retained session (it was already remembered when first created).
+    expect(materialized).toHaveBeenCalledWith("session-pending");
+    expect(retained).not.toHaveBeenCalled();
   });
 
   it.each([

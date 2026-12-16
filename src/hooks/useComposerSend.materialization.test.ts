@@ -23,6 +23,7 @@ function createHarness(opts?: {
   ensureConnected?: (
     options: Parameters<ComposerSendHost["ensureConnected"]>[0],
   ) => Promise<string | null>;
+  pendingSessionId?: string | null;
 }) {
   let sessionState: SessionSnapshot = { ...IDLE_SNAPSHOT };
   let messagesState: ChatMessage[] = [];
@@ -138,7 +139,7 @@ function createHarness(opts?: {
     getNewSessionWorktreeOption: () => ({
       createWorktree: false,
       draftWorktree: null,
-      pendingSessionId: null,
+      pendingSessionId: opts?.pendingSessionId ?? null,
     }),
     clearDraftWorktree,
     rememberPendingSession,
@@ -245,6 +246,7 @@ function materializeDraftSession(
     title: "New chat",
   }));
   connectOpts.onSessionMaterialized?.(sessionId);
+  connectOpts.onSessionRetained?.(sessionId);
 }
 
 describe("useComposerSend materialized first-send failures", () => {
@@ -365,6 +367,126 @@ describe("useComposerSend materialized first-send failures", () => {
     expect(h.draft).toBe("first prompt");
     expect(h.messages).toEqual([]);
     expect(h.session.state).toBe("idle");
+    expect(h.sendInFlightBySessionRef.current.size).toBe(0);
+  });
+
+  it("rolls back a retried draft send that reuses a pending session when connect fails", async () => {
+    const h = createHarness({
+      pendingSessionId: "session-new",
+      ensureConnected: async (options) => {
+        const connectOpts = typeof options === "object" && options ? options : {};
+        expect(connectOpts.pendingSessionId).toBe("session-new");
+        // Reusing an existing pending session: no create block, so only the
+        // materialized callback runs (not retained).
+        connectOpts.onSessionMaterialized?.("session-new");
+        return null;
+      },
+    });
+
+    await act(async () => {
+      await h.result.current.executeSend({
+        storedDisplay: "retry same chat",
+        att: [],
+        goalMode: false,
+      });
+    });
+
+    expect(h.ensureConnected).toHaveBeenCalledWith(
+      expect.objectContaining({ pendingSessionId: "session-new" }),
+    );
+    expect(h.messages).toEqual([]);
+    expect(h.messagesBySessionRef.current.get("session-new") ?? []).toEqual([]);
+    expect(h.session.state).toBe("idle");
+    expect(h.sendInFlightBySessionRef.current.size).toBe(0);
+    expect(h.host.claimSendForSession("session-new")).toBe(true);
+  });
+
+  it("rolls back a pending-session retry when sessionSend rejects after connect", async () => {
+    vi.spyOn(api, "sessionSend").mockRejectedValue(new Error("host refused"));
+    const h = createHarness({
+      pendingSessionId: "session-new",
+      ensureConnected: async (options) => {
+        const connectOpts = typeof options === "object" && options ? options : {};
+        connectOpts.onSessionMaterialized?.("session-new");
+        const ready: SessionSnapshot = {
+          ...IDLE_SNAPSHOT,
+          sessionId: "session-new",
+          state: "ready",
+        };
+        h.viewingSessionIdRef.current = "session-new";
+        h.host.setSession(ready);
+        h.host.setLiveHost(ready);
+        return "session-new";
+      },
+    });
+
+    await act(async () => {
+      await h.result.current.executeSend({
+        storedDisplay: "retry same chat",
+        att: [],
+        goalMode: false,
+      });
+    });
+
+    expect(h.messages).toEqual([]);
+    expect(h.messagesBySessionRef.current.get("session-new") ?? []).toEqual([]);
+    expect(h.session.state).toBe("ready");
+    expect(h.liveHost.state).toBe("ready");
+    expect(h.liveMap["session-new"]?.state).toBe("ready");
+    expect(h.setLocalError).toHaveBeenCalledWith(
+      expect.stringContaining("host refused"),
+    );
+    expect(h.sendInFlightBySessionRef.current.size).toBe(0);
+    expect(h.host.claimSendForSession("session-new")).toBe(true);
+  });
+
+  it("keeps liveMap disconnected when cold reconnect fails after a not-live send", async () => {
+    vi.spyOn(api, "sessionSend").mockRejectedValue(
+      new Error(
+        "CONNECT_FAILED: chat session-new has no live agent process — reconnect and retry",
+      ),
+    );
+    let calls = 0;
+    const h = createHarness({
+      ensureConnected: async (options) => {
+        calls += 1;
+        const connectOpts = typeof options === "object" && options ? options : {};
+        if (calls === 1) {
+          materializeDraftSession(h, connectOpts);
+          const ready: SessionSnapshot = {
+            ...IDLE_SNAPSHOT,
+            sessionId: "session-new",
+            state: "ready",
+          };
+          h.viewingSessionIdRef.current = "session-new";
+          h.host.setSession(ready);
+          h.host.setLiveHost(ready);
+          return "session-new";
+        }
+        const disconnected: SessionSnapshot = {
+          ...IDLE_SNAPSHOT,
+          sessionId: "session-new",
+          state: "disconnected",
+          lastError: { code: "CONNECT_FAILED", message: "reconnect failed" },
+        };
+        h.host.setLiveHost(disconnected);
+        h.host.setSession(disconnected);
+        return null;
+      },
+    });
+
+    await act(async () => {
+      await h.result.current.executeSend({
+        storedDisplay: "add a smoke page",
+        att: [],
+        goalMode: false,
+      });
+    });
+
+    expect(h.messages).toEqual([]);
+    expect(h.liveMap["session-new"]?.state).toBe("disconnected");
+    expect(h.session.state).toBe("disconnected");
+    expect(h.liveHost.state).toBe("disconnected");
     expect(h.sendInFlightBySessionRef.current.size).toBe(0);
   });
 

@@ -181,6 +181,7 @@ export type ComposerSendHost = {
           createWorktree?: boolean;
           draftWorktree?: DraftWorktreeBinding | null;
           onSessionMaterialized?: (sessionId: string) => void;
+          onSessionRetained?: (sessionId: string) => void;
           pendingSessionId?: string | null;
         },
   ) => Promise<string | null>;
@@ -389,7 +390,6 @@ const executeSend = async (opts: ExecuteSendOpts): Promise<boolean> => {
       }
       sendInFlightRef.current = sendInFlightBySessionRef.current.size > 0;
     }
-    rememberPendingSession(trimmed);
   };
   // Prefer viewing id over shell sessionId — openSession points viewing at
   // the new chat before journal load finishes setSession; using only shell
@@ -605,11 +605,21 @@ const executeSend = async (opts: ExecuteSendOpts): Promise<boolean> => {
     }
     if (paintedLiveMapSessionId) {
       const sid = paintedLiveMapSessionId;
+      const hostNow = liveHostRef.current;
+      // Follow the host snapshot when it already moved off our optimistic
+      // streaming (e.g. a cold reconnect failed into disconnected); otherwise
+      // the turn never started, so clear busy to ready (connected) or idle.
+      const rollbackState: SessionSnapshot["state"] =
+        hostNow.sessionId === sid && hostNow.state !== "streaming"
+          ? hostNow.state
+          : connectedSessionId
+            ? "ready"
+            : "idle";
       setLiveMap((prev) => {
         if (prev[sid]?.state !== "streaming") return prev;
         return projectHostIntoLiveMap(prev, {
           sessionId: sid,
-          state: "ready",
+          state: rollbackState,
           streamingMessageId: null,
         });
       });
@@ -648,8 +658,14 @@ const executeSend = async (opts: ExecuteSendOpts): Promise<boolean> => {
         createWorktree: worktreeOption.createWorktree,
         draftWorktree: worktreeOption.draftWorktree,
         onSessionMaterialized: adoptMaterializedSession,
+        onSessionRetained: rememberPendingSession,
       });
-      if (sessionId) connectedSessionId = sessionId;
+      if (sessionId) {
+        if (resolvedSessionId !== sessionId) {
+          adoptMaterializedSession(sessionId);
+        }
+        connectedSessionId = sessionId;
+      }
     }
     if (!sessionId) {
       failStrip();
@@ -801,7 +817,10 @@ const executeSend = async (opts: ExecuteSendOpts): Promise<boolean> => {
         sessionId,
         force: true,
       });
-      if (reconnected !== sessionId) throw sendErr;
+      if (reconnected !== sessionId) {
+        connectedSessionId = null;
+        throw sendErr;
+      }
       if (!sendEpochCurrent()) return false;
       await api.sessionSend(agentText, journalDisplay, sessionId, att);
       promptAccepted = true;
