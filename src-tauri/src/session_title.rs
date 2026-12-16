@@ -301,6 +301,101 @@ fn llm_title_via_cli(session_id: &str, message: &str) -> Option<String> {
     clean_llm_title(&stdout)
 }
 
+/// Agent-generated work title and branch, or `None` when the headless CLI cannot name it.
+pub fn name_work_for_provision(
+    session_id: &str,
+    message: &str,
+) -> Option<(Option<String>, Option<String>)> {
+    let settings = store::load_settings();
+    let probe = cli_probe::probe_cli(settings.manual_cli_path.as_deref());
+    let path = probe.path?;
+    let session = store::load_sessions_index()
+        .into_iter()
+        .find(|s| s.id == session_id);
+    let provider_id = crate::providers::session_route_provider_id(
+        session.as_ref().and_then(|s| s.provider_id.as_deref()),
+    );
+    let custom_route = title_route_is_custom(Some(&provider_id));
+    let model = crate::providers::spawn_model_for_provider(
+        &provider_id,
+        session
+            .as_ref()
+            .and_then(|s| s.model_id.as_deref())
+            .unwrap_or(""),
+    );
+    let (home, sealed) = title_cli_home(&settings, custom_route).ok()?;
+    let snippet: String = message.chars().take(2000).collect();
+    let prompt = format!("Name this coding task. Return JSON only: {{\"title\": \"short session title, at most 8 words in the message language\", \"branch\": \"kebab-case branch name, 2-5 words describing the work\"}}.\nUser message:\n{snippet}");
+    let mut cmd = Command::new(path);
+    cmd.arg("-p").arg(prompt);
+    if !model.trim().is_empty() {
+        cmd.arg("--model").arg(model);
+    }
+    cmd.args(["--effort", "low", "--max-turns", "2", "--always-approve", "--no-subagents", "--disable-web-search", "--disallowed-tools", "run_terminal_cmd,run_terminal_command,web_search,web_fetch,search_replace,write,Agent,spawn_subagent,bash,bash_tool"]);
+    crate::process_util::apply_no_window_std(&mut cmd);
+    if let Some(path_env) = crate::process_util::enriched_path_env() {
+        cmd.env("PATH", path_env);
+    }
+    cmd.env("GROK_HOME", home);
+    crate::proxy::apply_to_std_command(&mut cmd);
+    let (tx, rx) = std::sync::mpsc::channel();
+    crate::process_util::spawn_named_catch("worktree-name-cli", move || {
+        let _ = tx.send(cmd.output());
+    });
+    let output = match rx.recv_timeout(Duration::from_secs(30)) {
+        Ok(Ok(output)) => output,
+        _ => {
+            if let Some(dir) = sealed.as_deref() {
+                crate::agent_proc_home::discard(dir);
+            }
+            return None;
+        }
+    };
+    if let Some(dir) = sealed.as_deref() {
+        crate::agent_proc_home::discard(dir);
+    }
+    parse_work_name(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn parse_work_name(output: &str) -> Option<(Option<String>, Option<String>)> {
+    let start = output.find('{')?;
+    let end = output.rfind('}')?;
+    let value: serde_json::Value = serde_json::from_str(&output[start..=end]).ok()?;
+    let title = value
+        .get("title")
+        .and_then(serde_json::Value::as_str)
+        .and_then(clean_llm_title);
+    let branch = value
+        .get("branch")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|raw| {
+            let slug: String = raw
+                .trim()
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() {
+                        c.to_ascii_lowercase()
+                    } else if c == '-' || c == '_' || c == '.' {
+                        c
+                    } else {
+                        '-'
+                    }
+                })
+                .collect();
+            let slug = slug
+                .split('-')
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join("-");
+            (crate::commands::sanitize_worktree_name(&slug).is_ok()
+                && !slug.contains("..")
+                && !slug.ends_with(".lock")
+                && !slug.ends_with('.'))
+            .then_some(slug)
+        });
+    (title.is_some() || branch.is_some()).then_some((title, branch))
+}
+
 /// Immediate heuristic rename (if still placeholder). Spawns CLI refine in background.
 pub fn auto_title_session_fast(id: &str, first_message: &str) -> Result<SessionMeta, String> {
     let list = store::load_sessions_index();
@@ -506,6 +601,23 @@ mod tests {
                 s.untitled
             );
         }
+    }
+
+    #[test]
+    fn work_name_parser_accepts_fenced_json_and_sanitizes_fields() {
+        let parsed = parse_work_name(
+            "Result:\n```json\n{\"title\":\"Fix login\",\"branch\":\"Fix Login Flow!\"}\n```",
+        );
+        assert_eq!(
+            parsed,
+            Some((Some("Fix login".into()), Some("fix-login-flow".into())))
+        );
+    }
+
+    #[test]
+    fn work_name_parser_rejects_unusable_values() {
+        assert_eq!(parse_work_name("no json"), None);
+        assert_eq!(parse_work_name("{\"title\":\"\",\"branch\":\"..\"}"), None);
     }
 
     #[test]

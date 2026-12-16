@@ -5,6 +5,32 @@ import {
 } from "./host";
 
 /** One linked git worktree from `git worktree list --porcelain`. */
+export interface WorktreeProvisionResult {
+  path: string | null;
+  branch: string | null;
+  name: string | null;
+  mode: string;
+  reused: boolean;
+  title: string | null;
+}
+
+/**
+ * Ask the host to provision a named worktree for a session's first message.
+ * `createWorktree` is the user's per-new-session choice: when false the host
+ * creates nothing and only reports an already-bound worktree.
+ */
+export async function worktreeProvisionForSession(
+  sessionId: string,
+  firstMessage: string,
+  createWorktree: boolean,
+): Promise<WorktreeProvisionResult> {
+  return invoke<WorktreeProvisionResult>("worktree_provision_for_session", {
+    sessionId,
+    firstMessage,
+    createWorktree,
+  });
+}
+
 export interface GitWorktreeEntry {
   path: string;
   head?: string | null;
@@ -218,33 +244,74 @@ export async function cliWorktreeDbRebuild() {
   return invoke<CliWorktreeDbRebuildResult>("cli_worktree_db_rebuild");
 }
 
-/** Result of creating a linked worktree (`git worktree add`). */
-export interface GitWorktreeAddResult {
+/** Result of creating a linked worktree (`git worktree add` / `grok worktree create`). */
+export interface WorktreeCreateNamedResult {
   path: string;
   name: string;
-  startPoint?: string | null;
+  /** 检出后的分支名；宿主无法检出时为 null。 */
+  branch: string | null;
+  /** `shared` | `independent`. */
+  mode: string;
+}
+
+/** App 登记库（`{app_data}/worktrees.json`）里的一条 worktree 记录。 */
+export interface AppWorktreeRow {
+  id: string;
+  path: string;
+  mainPath: string;
+  name: string;
   branch?: string | null;
+  /** `shared`（CLI 登记）| `independent`（agent-home，App 登记）。 */
+  mode: string;
+  createdAt: string;
+}
+
+/** 登记记录 + 磁盘现状。 */
+export interface AppWorktreeEntry extends AppWorktreeRow {
+  /** `ok` | `missing` | `unregistered`. */
+  status: string;
+}
+
+export interface AppWorktreeListResult {
+  dbPath: string;
+  worktrees: AppWorktreeEntry[];
+}
+
+export interface AppWorktreeRebuildResult {
+  removed: number;
+  remaining: number;
+}
+
+/** 列出 App 创建并登记的 worktree（含 agent-home 模式）。 */
+export async function appWorktreesList() {
+  return invoke<AppWorktreeListResult>("app_worktrees_list");
+}
+
+/** 清理登记库：丢弃目录已不存在或已不是注册 worktree 的记录（不动磁盘）。 */
+export async function appWorktreesRebuild() {
+  return invoke<AppWorktreeRebuildResult>("app_worktrees_rebuild");
 }
 
 /**
- * Create a linked worktree for a project folder.
+ * Create a linked worktree with a caller-chosen name and return its path.
  *
- * Default layout `cli`: `~/.grok/worktrees/<repo>/<name>` (Grok Build 0.2.x).
- * Optional `sibling`: `<parent>/<main_basename>-<name>`.
- * See docs/llm-wiki/git-worktrees.md.
- * Throws when not a git repo / git missing / path exists / invalid name.
+ * The location is decided by the host from `session_data_mode`:
+ * shared → `grok worktree create` (CLI-managed), independent → sibling of the
+ * main checkout. The host also records the worktree in the App registry and
+ * checks out a branch named after the worktree. Used by the fork /
+ * resume-restore flows, which bind an existing session afterwards; regular
+ * chats provision on their first message via {@link worktreeProvisionForSession}.
+ * Throws when not a git repo / git or CLI missing / path exists / invalid name.
  */
-export async function gitWorktreeAdd(
+export async function worktreeCreateNamed(
   projectPath: string,
   name: string,
   startPoint?: string | null,
-  layout?: "cli" | "sibling" | null,
 ) {
-  return invoke<GitWorktreeAddResult>("git_worktree_add", {
+  return invoke<WorktreeCreateNamedResult>("worktree_create_named", {
     projectPath,
     name,
     startPoint: startPoint?.trim() || null,
-    layout: layout === "sibling" ? "sibling" : "cli",
   });
 }
 

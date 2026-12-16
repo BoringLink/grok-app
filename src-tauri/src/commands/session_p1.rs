@@ -10,7 +10,11 @@ fn windows_grok_go_config_candidates() -> Option<Vec<String>> {
             out.push(format!(r"{local}\com.grokgo.desktop\config.json"));
             out.push(format!(r"{local}\GrokGo\config.json"));
         }
-        if out.is_empty() { None } else { Some(out) }
+        if out.is_empty() {
+            None
+        } else {
+            Some(out)
+        }
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -415,7 +419,11 @@ pub async fn cli_install_latest(
 ) -> Result<crate::cli_install::CliInstallResult, String> {
     let allow = match allow_unverified {
         Some(v) => v,
-        None => store::load_settings_async().await.allow_unverified_cli_install,
+        None => {
+            store::load_settings_async()
+                .await
+                .allow_unverified_cli_install
+        }
     };
     let result = crate::cli_install::install_cli_latest(app, allow).await?;
     // Remember last install verification for Doctor.
@@ -546,11 +554,7 @@ pub async fn project_add(path: String, trust: bool) -> Result<Project, String> {
 }
 
 #[tauri::command]
-pub async fn project_add_ssh(
-    alias: String,
-    path: String,
-    trust: bool,
-) -> Result<Project, String> {
+pub async fn project_add_ssh(alias: String, path: String, trust: bool) -> Result<Project, String> {
     store::add_ssh_project(&alias, path, trust)
 }
 
@@ -654,8 +658,20 @@ pub async fn project_reveal(id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn project_archive_sessions(id: String) -> Result<usize, String> {
-    store::archive_project_sessions(&id)
+pub async fn project_archive_sessions(
+    app: tauri::AppHandle,
+    mgr: State<'_, Arc<SessionManager>>,
+    id: String,
+) -> Result<usize, String> {
+    // Snapshot before archiving: the collection planner needs the rows that
+    // are about to leave the live set.
+    let going: Vec<SessionMeta> = store::load_sessions_index()
+        .into_iter()
+        .filter(|s| s.project_id.as_deref() == Some(id.as_str()) && !s.archived)
+        .collect();
+    let n = store::archive_project_sessions(&id)?;
+    collect_session_worktrees(&app, &mgr, going).await;
+    Ok(n)
 }
 
 #[tauri::command]
@@ -924,11 +940,14 @@ pub async fn session_delete(
     mgr: State<'_, Arc<SessionManager>>,
     id: String,
 ) -> Result<(), String> {
-    let agent_id = store::load_sessions_index()
-        .into_iter()
+    let before: Vec<SessionMeta> = store::load_sessions_index();
+    let agent_id = before
+        .iter()
         .find(|s| s.id == id)
-        .and_then(|m| m.agent_session_id)
+        .and_then(|m| m.agent_session_id.clone())
         .filter(|s| !s.trim().is_empty());
+    // Keep the row for worktree collection: it leaves the index below.
+    let gone_meta: Option<SessionMeta> = before.into_iter().find(|s| s.id == id);
     let mode = store::load_settings_async().await.session_data_mode;
 
     // Drop live / background / parked ACP first so Windows can remove the
@@ -948,6 +967,10 @@ pub async fn session_delete(
     store::delete_session(&id)?;
     // A deleted chat must not be resumed by the next IM turn.
     let _ = crate::remote_im::forget_app_session_bindings(&id);
+    // Last chat on a linked worktree → collect the checkout (safe remove).
+    if let Some(meta) = gone_meta {
+        collect_session_worktrees(&app, &mgr, vec![meta]).await;
+    }
     Ok(())
 }
 
@@ -965,8 +988,17 @@ pub async fn session_rename(
 }
 
 #[tauri::command]
-pub async fn session_set_archived(id: String, archived: bool) -> Result<SessionMeta, String> {
-    store::set_session_archived(&id, archived)
+pub async fn session_set_archived(
+    app: tauri::AppHandle,
+    mgr: State<'_, Arc<SessionManager>>,
+    id: String,
+    archived: bool,
+) -> Result<SessionMeta, String> {
+    let meta = store::set_session_archived(&id, archived)?;
+    if archived {
+        collect_session_worktrees(&app, &mgr, vec![meta.clone()]).await;
+    }
+    Ok(meta)
 }
 
 #[tauri::command]
@@ -1177,12 +1209,8 @@ pub async fn session_set_system_prompt_override(
     system_prompt_override: Option<String>,
 ) -> Result<SessionMeta, String> {
     let meta = store::set_session_system_prompt_override(&id, system_prompt_override)?;
-    mgr.invalidate_spawn_flags_for_session(
-        &app,
-        &meta.id,
-        "session_system_prompt_override",
-    )
-    .await;
+    mgr.invalidate_spawn_flags_for_session(&app, &meta.id, "session_system_prompt_override")
+        .await;
     Ok(meta)
 }
 

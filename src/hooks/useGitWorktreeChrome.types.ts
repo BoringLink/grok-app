@@ -1,28 +1,11 @@
-import type { Dispatch, MutableRefObject, SetStateAction } from "react";
+import type { MutableRefObject } from "react";
 import { createT } from "@/i18n";
 import * as api from "@/lib/api";
 import type { AppDialog } from "@/lib/app/appDialogTypes";
 import type { Project, SessionRow } from "@/lib/app/sidebarModels";
-import type { WorktreeLayout } from "@/lib/gitWorktree";
 import type { SettingsSectionId } from "@/lib/settingsCatalog";
 
 type TFn = ReturnType<typeof createT>;
-
-export type GitWorktreeCreateOverlay = {
-  open: boolean;
-  busy: boolean;
-  startChat: boolean;
-  name: string;
-  layout: WorktreeLayout;
-  startRef: string;
-  previewPath: string | null;
-  error: string | null;
-  close: () => void;
-  submit: () => void;
-  setName: (value: string) => void;
-  setLayout: (value: WorktreeLayout) => void;
-  setRef: (value: string) => void;
-};
 
 export type GitWorktreeGcOverlay = {
   open: boolean;
@@ -57,7 +40,6 @@ export type GitWorktreeShipOverlay = {
 };
 
 export type GitWorktreeChromeOverlay = {
-  create: GitWorktreeCreateOverlay;
   gc: GitWorktreeGcOverlay;
   ship: GitWorktreeShipOverlay;
 };
@@ -70,20 +52,12 @@ export type GitWorktreeChromeHost = {
   sessions: SessionRow[];
   showToast: (msg: string, ms?: number) => void;
   setAppDialog: (dialog: NonNullable<AppDialog>) => void;
-  bindSessionProject: (proj: Project | null) => void | Promise<void>;
-  finalizeAddedProject: (
-    p: Project,
-    opts: { bindSession: boolean },
-  ) => void | Promise<void>;
-  setProjects: Dispatch<SetStateAction<Project[]>>;
-  setExpandedProjects: Dispatch<SetStateAction<Record<string, boolean>>>;
-  assignNewProjects: (ids: readonly string[]) => void;
   refreshSessions: () => void | Promise<void>;
-  openSession: (
-    row: SessionRow,
-    project?: Project | null,
-  ) => void | Promise<void>;
   viewingSessionIdRef: MutableRefObject<string | null>;
+  /** 草稿（尚未发送的新会话）绑定到 workspace 里的某个 worktree。 */
+  setDraftWorktree: (path: string, branch: string | null | undefined) => void;
+  /** 草稿回到 workspace 目录本身；带路径时只在该路径匹配时清除。 */
+  clearDraftWorktree: (path?: string) => void;
   navigateSettings: (
     section?: SettingsSectionId | null,
     tab?: string | null,
@@ -102,14 +76,10 @@ function emptyHost(): GitWorktreeChromeHost {
     sessions: [],
     showToast: noop,
     setAppDialog: noop,
-    bindSessionProject: noop,
-    finalizeAddedProject: noop,
-    setProjects: noop,
-    setExpandedProjects: noop,
-    assignNewProjects: noop,
     refreshSessions: noop,
-    openSession: noop,
     viewingSessionIdRef: { current: null },
+    setDraftWorktree: noop,
+    clearDraftWorktree: noop,
     navigateSettings: noop,
     setPrHubHighlightPr: noop,
     setSettingsFocusAnchor: noop,

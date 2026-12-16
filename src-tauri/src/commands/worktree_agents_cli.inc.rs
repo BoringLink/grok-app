@@ -50,67 +50,9 @@ pub fn build_worktree_gc_args(
     Ok(args)
 }
 
-// from PR #64
-
-/// Path placement for new linked worktrees (`cli` default, or `sibling`).
-pub fn normalize_worktree_layout(raw: Option<&str>) -> &'static str {
-    match raw.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(s) if s.eq_ignore_ascii_case("sibling") => "sibling",
-        _ => "cli",
-    }
-}
-
-/// Shared CLI GROK_HOME (`~/.grok`) used for worktree placement.
-/// Matches Grok Build 0.2.x `~/.grok/worktrees/<repo>/…` regardless of
-/// App independent agent-home (git worktrees are filesystem layout, not session store).
+/// Shared CLI GROK_HOME used to identify CLI-owned worktrees.
 pub fn shared_cli_grok_home() -> std::path::PathBuf {
     crate::process_util::user_home().join(".grok")
-}
-
-/// CLI worktrees root: `{GROK_HOME}/worktrees`.
-pub fn cli_worktrees_home(grok_home: &std::path::Path) -> std::path::PathBuf {
-    grok_home.join("worktrees")
-}
-
-/// Repo folder slug for CLI layout (main worktree basename).
-pub fn worktree_repo_slug(main_worktree_path: &str) -> Result<String, String> {
-    let main = normalize_fs_path(main_worktree_path);
-    if main.is_empty() {
-        return Err("empty main worktree path".into());
-    }
-    let main_pb = std::path::PathBuf::from(&main);
-    main_pb
-        .file_name()
-        .and_then(|s| s.to_str())
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string())
-        .ok_or_else(|| "cannot derive repo folder name".to_string())
-}
-
-/// CLI-aligned path: `{GROK_HOME}/worktrees/<main_basename>/<name>`.
-///
-/// Example: grok_home `~/.grok`, main `/Users/me/Code/oss-grok-app`, name `feat`
-/// → `~/.grok/worktrees/oss-grok-app/feat`.
-///
-/// Matches Grok Build 0.2.x (`grok --worktree=…`, `grok worktree list`).
-pub fn build_worktree_cli_path(
-    main_worktree_path: &str,
-    name: &str,
-    grok_home: &std::path::Path,
-) -> Result<String, String> {
-    let main = normalize_fs_path(main_worktree_path);
-    if main.is_empty() {
-        return Err("empty main worktree path".into());
-    }
-    let safe = sanitize_worktree_name(name)?;
-    let slug = worktree_repo_slug(&main)?;
-    let path = cli_worktrees_home(grok_home).join(slug).join(safe);
-    let s = path.to_string_lossy().replace('\\', "/");
-    let s = normalize_fs_path(&s);
-    if s == main || s.is_empty() {
-        return Err("resolved worktree path is invalid".into());
-    }
-    Ok(s)
 }
 
 /// Build sibling worktree path: `<parent>/<main_basename>-<name>`.
@@ -142,18 +84,6 @@ pub fn build_worktree_sibling_path(main_worktree_path: &str, name: &str) -> Resu
         return Err("resolved worktree path is invalid".into());
     }
     Ok(s)
-}
-
-/// Resolve create path for layout (`cli` default, or `sibling`).
-pub fn build_worktree_path_for_layout(
-    layout: Option<&str>,
-    main_worktree_path: &str,
-    name: &str,
-) -> Result<String, String> {
-    match normalize_worktree_layout(layout) {
-        "sibling" => build_worktree_sibling_path(main_worktree_path, name),
-        _ => build_worktree_cli_path(main_worktree_path, name, &shared_cli_grok_home()),
-    }
 }
 
 // from PR #88
@@ -341,154 +271,6 @@ fn extract_agent_description_from_content(content: &str) -> Option<String> {
         }
     }
     None
-}
-
-// from PR #64
-
-/// Create a linked git worktree, then return its path.
-///
-/// Default layout (`cli` / omitted): `{GROK_HOME}/worktrees/<repo>/<name>`
-/// aligned with Grok Build 0.2.x (`grok --worktree=…`).
-/// Optional `layout = "sibling"`: `<parent>/<main_basename>-<name>`.
-///
-/// Args are passed to `git` as an argv array (no shell) to avoid injection.
-/// - Without `start_point`: `git worktree add -b <name> <path>` (branch from HEAD).
-/// - With `start_point`: `git worktree add -b <name> <path> <start_point>`.
-#[tauri::command]
-pub async fn git_worktree_add(
-    project_path: String,
-    name: String,
-    start_point: Option<String>,
-    layout: Option<String>,
-) -> Result<GitWorktreeAddResult, String> {
-    let project = normalize_fs_path(&project_path);
-    if project.is_empty() {
-        return Err("empty path".into());
-    }
-    let proj = std::path::PathBuf::from(&project);
-    if !proj.is_dir() {
-        return Err("project not a directory".into());
-    }
-    git_probe_work_tree(&project)?;
-
-    let safe_name = sanitize_worktree_name(&name)?;
-    let start = sanitize_worktree_ref(start_point.as_deref())?;
-    let layout_kind = normalize_worktree_layout(layout.as_deref());
-
-    // Worktree add materializes a full checkout (spawn + disk-heavy) — the
-    // blocking pool keeps it from stalling the async runtime.
-    tauri::async_runtime::spawn_blocking(move || {
-        git_worktree_add_blocking(project, safe_name, start, layout_kind)
-    })
-    .await
-    .map_err(|e| format!("git worktree add worker panicked: {e}"))?
-}
-
-fn git_worktree_add_blocking(
-    project: String,
-    safe_name: String,
-    start: Option<String>,
-    layout_kind: &'static str,
-) -> Result<GitWorktreeAddResult, String> {
-    // Resolve main worktree path (first porcelain entry) for path placement.
-    let list_out = crate::process_util::command("git")
-        .args(["-C", &project, "worktree", "list", "--porcelain"])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !list_out.status.success() {
-        let err = String::from_utf8_lossy(&list_out.stderr).trim().to_string();
-        return Err(if err.is_empty() {
-            "git worktree list failed".into()
-        } else {
-            err.chars().take(200).collect()
-        });
-    }
-    let listed = parse_worktree_porcelain(&String::from_utf8_lossy(&list_out.stdout));
-    let main_path = listed
-        .first()
-        .map(|w| w.path.clone())
-        .filter(|p| !p.is_empty())
-        .ok_or_else(|| "could not resolve main worktree path".to_string())?;
-
-    let target = build_worktree_path_for_layout(Some(layout_kind), &main_path, &safe_name)?;
-    let target_pb = std::path::PathBuf::from(&target);
-    if target_pb.exists() {
-        return Err(format!("path already exists: {target}"));
-    }
-    // Refuse if already registered as a worktree.
-    if listed.iter().any(|w| {
-        let p = normalize_fs_path(&w.path);
-        p.eq_ignore_ascii_case(&target) || p == target
-    }) {
-        return Err(format!("worktree already registered: {target}"));
-    }
-
-    // CLI layout nests under ~/.grok/worktrees/<repo>/ — ensure parents exist.
-    if let Some(parent) = target_pb.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("could not create worktree parent {}: {e}", parent.display()))?;
-    }
-
-    // Safe argv — never go through a shell.
-    // `git worktree add -b <name> <path> [start_point]`
-    let mut args: Vec<String> = vec![
-        "-C".into(),
-        project.clone(),
-        "worktree".into(),
-        "add".into(),
-        "-b".into(),
-        safe_name.clone(),
-        target.clone(),
-    ];
-    if let Some(ref sp) = start {
-        args.push(sp.clone());
-    }
-
-    let out = crate::process_util::command("git")
-        .args(&args)
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        let err = if err.is_empty() {
-            String::from_utf8_lossy(&out.stdout).trim().to_string()
-        } else {
-            err
-        };
-        return Err(if err.is_empty() {
-            "git worktree add failed".into()
-        } else {
-            err.chars().take(400).collect()
-        });
-    }
-
-    // Best-effort: re-list to pick up branch field for the new path.
-    let branch = {
-        let re = crate::process_util::command("git")
-            .args(["-C", &project, "worktree", "list", "--porcelain"])
-            .output()
-            .ok();
-        re.and_then(|o| {
-            if !o.status.success() {
-                return None;
-            }
-            let list = parse_worktree_porcelain(&String::from_utf8_lossy(&o.stdout));
-            list.into_iter()
-                .find(|w| {
-                    let p = normalize_fs_path(&w.path);
-                    p.eq_ignore_ascii_case(&target) || p == target
-                })
-                .and_then(|w| w.branch)
-        })
-        .or_else(|| Some(safe_name.clone()))
-    };
-
-    Ok(GitWorktreeAddResult {
-        path: target,
-        name: safe_name,
-        start_point: start,
-        branch,
-    })
 }
 
 // from PR #83
@@ -680,6 +462,16 @@ fn git_worktree_remove_blocking(
         .find(|w| worktree_paths_equal(&w.path, &target))
         .map(|w| w.path.clone())
         .unwrap_or(target.clone());
+
+    // A worktree tracked by Grok Build CLI must be removed through the CLI so
+    // its registry does not keep a stale row (`grok worktree list / gc`).
+    if let Some(id) = crate::cli_worktrees::cli_registry_id_for_path_blocking(&remove_path) {
+        crate::cli_worktrees::cli_worktree_rm_blocking(&id, forced)?;
+        return Ok(GitWorktreeRemoveResult {
+            path: remove_path,
+            forced,
+        });
+    }
 
     // Safe argv — never go through a shell.
     // `git worktree remove [--force] <path>`

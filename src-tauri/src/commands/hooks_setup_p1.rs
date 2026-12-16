@@ -30,17 +30,17 @@ pub async fn hooks_ensure_dir(
 
 /// List hook files under `~/.grok/hooks` and optionally `<project>/.grok/hooks`.
 #[tauri::command]
-pub async fn hooks_list(project_path: Option<String>) -> Result<crate::hooks::HooksListResult, String> {
+pub async fn hooks_list(
+    project_path: Option<String>,
+) -> Result<crate::hooks::HooksListResult, String> {
     let path = project_path
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string());
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::hooks::collect_hooks_list(path.as_deref())
-    })
-    .await
-    .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || crate::hooks::collect_hooks_list(path.as_deref()))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 // from PR #78
@@ -68,8 +68,10 @@ pub async fn hooks_open_dir(
         } else {
             let d = match scope_for_block.trim() {
                 "user" | "" => crate::hooks::user_hooks_dir(),
-                "project" => crate::hooks::project_hooks_dir(project_for_block.as_deref().unwrap_or(""))
-                    .ok_or_else(|| "project path required for project hooks".to_string())?,
+                "project" => {
+                    crate::hooks::project_hooks_dir(project_for_block.as_deref().unwrap_or(""))
+                        .ok_or_else(|| "project path required for project hooks".to_string())?
+                }
                 other => return Err(format!("unknown hooks scope: {other}")),
             };
             if !d.exists() {
@@ -131,8 +133,7 @@ pub async fn hooks_try_run(
 
 fn is_agent_def_file(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    !name.starts_with('.')
-        && (lower.ends_with(".md") || lower.ends_with(".markdown"))
+    !name.starts_with('.') && (lower.ends_with(".md") || lower.ends_with(".markdown"))
 }
 
 // from PR #88
@@ -226,12 +227,7 @@ pub async fn mcp_add(
     let args = args.unwrap_or_default();
     let env_owned = env;
     let def = tauri::async_runtime::spawn_blocking(move || {
-        crate::extensions::add_mcp_stdio(
-            &name,
-            &command,
-            &args,
-            env_owned.as_ref(),
-        )
+        crate::extensions::add_mcp_stdio(&name, &command, &args, env_owned.as_ref())
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -252,7 +248,9 @@ pub async fn mcp_add(
 /// Start interactive MCP OAuth (PKCE + loopback). Returns authorize URL for
 /// the UI to open; host waits for callback and persists Bearer token.
 #[tauri::command]
-pub async fn mcp_oauth_start(name: String) -> Result<crate::mcp_oauth::McpOauthStartResult, String> {
+pub async fn mcp_oauth_start(
+    name: String,
+) -> Result<crate::mcp_oauth::McpOauthStartResult, String> {
     let name = name.trim().to_string();
     if name.is_empty() {
         return Err("MCP server name required".into());
@@ -279,9 +277,7 @@ pub async fn mcp_oauth_status(
 pub async fn mcp_doctor(
     name: Option<String>,
 ) -> Result<crate::extensions::McpDoctorReport, String> {
-    let name = name
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
+    let name = name.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     tauri::async_runtime::spawn_blocking(move || run_mcp_doctor(name.as_deref()))
         .await
         .map_err(|e| e.to_string())?
@@ -331,8 +327,8 @@ pub fn normalize_worktree_path_key(raw: &str) -> String {
 
 /// Read compact permission rules from the active GROK_HOME config.toml.
 #[tauri::command]
-pub async fn permission_rules_get(
-) -> Result<crate::permission_rules::PermissionRulesResult, String> {
+pub async fn permission_rules_get() -> Result<crate::permission_rules::PermissionRulesResult, String>
+{
     tauri::async_runtime::spawn_blocking(crate::permission_rules::load_permission_rules)
         .await
         .map_err(|e| e.to_string())?
@@ -480,10 +476,7 @@ pub fn refuse_remove_main_worktree(
     if target.is_empty() {
         return Err("empty worktree path".into());
     }
-    let main = listed
-        .iter()
-        .find(|w| w.is_main)
-        .or_else(|| listed.first());
+    let main = listed.iter().find(|w| w.is_main).or_else(|| listed.first());
     if let Some(m) = main {
         if worktree_paths_equal(&m.path, &target) {
             return Err("refusing to remove the main worktree".into());
@@ -676,35 +669,12 @@ pub fn sanitize_worktree_name(raw: &str) -> Result<String, String> {
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-');
     if !ok {
-        return Err(
-            "worktree name may only contain letters, digits, '.', '_' and '-'".into(),
-        );
+        return Err("worktree name may only contain letters, digits, '.', '_' and '-'".into());
     }
     if name.starts_with('-') {
         return Err("worktree name must not start with '-'".into());
     }
     Ok(name.to_string())
-}
-
-// from PR #64
-
-/// Optional commit-ish / branch start-point for `git worktree add`.
-/// Passed as a single argv element (no shell) after light validation.
-pub fn sanitize_worktree_ref(raw: Option<&str>) -> Result<Option<String>, String> {
-    let Some(s) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
-        return Ok(None);
-    };
-    if s.len() > 256 {
-        return Err("branch / ref too long".into());
-    }
-    if s.contains('\0') || s.contains('\n') || s.contains('\r') {
-        return Err("invalid branch / ref".into());
-    }
-    // Disallow option-like args so they cannot be mistaken for git flags.
-    if s.starts_with('-') {
-        return Err("branch / ref must not start with '-'".into());
-    }
-    Ok(Some(s.to_string()))
 }
 
 #[cfg(test)]
@@ -1012,11 +982,8 @@ pub async fn setup_preview() -> Result<serde_json::Value, String> {
     };
 
     if !ok {
-        let error = setup_cli_failure_message(
-            &stdout,
-            &stderr,
-            "Could not fetch managed configuration",
-        );
+        let error =
+            setup_cli_failure_message(&stdout, &stderr, "Could not fetch managed configuration");
         let kind = setup_error_kind(&error);
         return Ok(serde_json::json!({
             "ok": false,

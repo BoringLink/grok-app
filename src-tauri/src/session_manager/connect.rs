@@ -23,6 +23,31 @@ use super::fork_trim::{
 };
 use super::*;
 
+fn resolve_session_cwd(
+    worktree_path: Option<&str>,
+    explicit_path: Option<&str>,
+    project_path: Option<&str>,
+) -> Option<std::path::PathBuf> {
+    let worktree = worktree_path
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_dir());
+    worktree
+        .or_else(|| {
+            explicit_path
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+                .map(std::path::PathBuf::from)
+        })
+        .or_else(|| {
+            project_path
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+                .map(std::path::PathBuf::from)
+        })
+}
+
 /// 按 FIFO 分发 ACP 事件；ProcessExited 处理完成后释放 receiver。
 async fn pump_acp_events<F, Fut>(
     mut events: tokio::sync::mpsc::Receiver<(Option<String>, AcpEvent)>,
@@ -444,28 +469,26 @@ impl SessionManager {
             path_alias,
         );
 
-        // Resolve cwd: explicit path → session's project path → general workspace.
+        // Resolve cwd: a live session worktree overrides explicit and project paths.
         // Never use process cwd (Dock-launched macOS apps often have cwd `/`).
-        let cwd = {
-            let from_arg = project_path
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(std::path::PathBuf::from);
-            let from_meta = meta.project_id.as_deref().and_then(|pid| {
-                if pid == store::GENERAL_PROJECT_ID {
-                    return None;
-                }
-                projects
-                    .iter()
-                    .find(|p| p.id == pid)
-                    .map(|p| std::path::PathBuf::from(&p.path))
-            });
-            from_arg.or(from_meta).unwrap_or_else(|| {
-                let _ = store::ensure_general_workspace_dir();
-                crate::paths::general_workspace_dir()
-            })
-        };
+        let from_meta = meta.project_id.as_deref().and_then(|pid| {
+            if pid == store::GENERAL_PROJECT_ID {
+                return None;
+            }
+            projects
+                .iter()
+                .find(|p| p.id == pid)
+                .map(|p| p.path.as_str())
+        });
+        let cwd = resolve_session_cwd(
+            meta.worktree_path.as_deref(),
+            project_path.as_deref(),
+            from_meta,
+        )
+        .unwrap_or_else(|| {
+            let _ = store::ensure_general_workspace_dir();
+            crate::paths::general_workspace_dir()
+        });
         let project_path = Some(cwd.to_string_lossy().to_string());
         if meta.project_id.is_none() {
             if let Some(alias) = ssh_alias.as_deref() {
@@ -2647,6 +2670,38 @@ pub(super) fn cold_start_route_provider_id(ssh_alias: Option<&str>, session_rout
         crate::providers::SESSION_PROVIDER_OFFICIAL.to_string()
     } else {
         session_route.to_string()
+    }
+}
+
+#[cfg(test)]
+mod cwd_resolution_tests {
+    use super::resolve_session_cwd;
+
+    #[test]
+    fn existing_session_worktree_overrides_explicit_and_project_paths() {
+        let root = std::env::temp_dir().join(format!("grok-cwd-{}", std::process::id()));
+        let worktree = root.join("worktree");
+        std::fs::create_dir_all(&worktree).expect("create worktree directory");
+        let actual = resolve_session_cwd(
+            worktree.to_str(),
+            Some("/explicit/project"),
+            Some("/stored/project"),
+        );
+        assert_eq!(actual.as_deref(), Some(worktree.as_path()));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn missing_session_worktree_falls_back_to_explicit_path() {
+        let actual = resolve_session_cwd(
+            Some("/missing/worktree"),
+            Some("/explicit/project"),
+            Some("/stored/project"),
+        );
+        assert_eq!(
+            actual.as_deref(),
+            Some(std::path::Path::new("/explicit/project"))
+        );
     }
 }
 

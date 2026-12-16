@@ -10,7 +10,6 @@ import { ArchiveAgeConfirmModal } from "@/components/workbench-modals/ArchiveAge
 import { PromptHistoryClearModal } from "@/components/workbench-modals/PromptHistoryClearModal";
 import { SessionMruSwitcher } from "@/components/SessionMruSwitcher";
 import { ShortcutsHelpModal } from "@/components/workbench-modals/ShortcutsHelpModal";
-import { WorktreeCreateModal } from "@/components/workbench-modals/WorktreeCreateModal";
 import { WorktreeGcModal } from "@/components/workbench-modals/WorktreeGcModal";
 import { WorktreeShipModal } from "@/components/workbench-modals/WorktreeShipModal";
 import type { Locale } from "@/i18n";
@@ -142,22 +141,6 @@ export function WorkbenchChromeOverlays(p: WorkbenchChromeOverlaysProps) {
         busy={p.archiveAgeBusy}
         onClose={p.closeArchiveAge}
         onConfirm={p.onConfirmArchiveAge}
-      />
-      <WorktreeCreateModal
-        locale={p.locale}
-        open={wt.create.open}
-        busy={wt.create.busy}
-        startChat={wt.create.startChat}
-        name={wt.create.name}
-        layout={wt.create.layout}
-        startRef={wt.create.startRef}
-        previewPath={wt.create.previewPath}
-        error={wt.create.error}
-        onClose={wt.create.close}
-        onSubmit={wt.create.submit}
-        onNameChange={wt.create.setName}
-        onLayoutChange={wt.create.setLayout}
-        onRefChange={wt.create.setRef}
       />
       <WorktreeGcModal
         locale={p.locale}

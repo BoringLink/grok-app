@@ -1,7 +1,7 @@
 # Git worktrees
 
 Community request: [issue #42](https://github.com/RongleCat/grok-app/issues/42).  
-CLI alignment: Grok Build **0.2.114+** `--worktree` / `--worktree-ref` and `~/.grok/worktrees/`.
+CLI alignment: Grok Build `--worktree` / `--worktree-ref` and `grok worktree create` (verified against 1.0.112: `{GROK_HOME}/worktrees/<repo-slug>/<name>`, registered in `worktrees.db`).
 
 ## Behavior
 
@@ -12,40 +12,54 @@ git worktree list --porcelain
 ```
 
 - Selecting a **branch** runs in-place `git switch` in the current worktree (same directory). Remote-only rows create a local tracking branch (`git switch --track`). A branch already checked out in another linked worktree switches to that worktree instead of failing.
-- Selecting a worktree binds the open session (or draft context) to that path as agent **cwd**.
-- If the path is already a project, switch only; otherwise `project_add` (trust inherited from the current project when possible).
+- Selecting a worktree binds the open session (or the unsent draft) to that path as agent **cwd**. The workspace does not change and the path never becomes a project (see *Background-managed worktrees*).
 - Soft-fail when `git` is missing or the folder is not a repo (same spirit as Workspace Changes git status).
 - **UI:** branch chip is hidden until host confirms `available: true` (non-git → no branch chip). Project menu no longer embeds worktrees.
-- **Create / remove / GC** live in the branch menu (not the project menu).
+- **Remove / GC** live in the branch menu (not the project menu). **Creation is opt-in**: the new-session context bar carries a **Worktree** chip (`ComposerWorktreeOptionChip`); only when the user turns it on does a chat get its own worktree on its first message (see below) — there is no create dialog.
+- A provisioned worktree is collected when its last chat is archived or deleted (see below).
 - **Remove:** per-row trash on **non-main** linked worktrees → in-app confirm → host `git_worktree_remove` (force retry if dirty). Never removes main. Removing the active cwd switches to main. Use **GC** for stale admin records of folders already gone.
 - **Session badge:** worktree-bound chats show a compact chip in the sidebar:
   - **`CLI`** — path under `~/.grok/worktrees/` (Grok Build CLI home layout)
   - **`WT`** — sibling / other linked worktree
-  Meta is written when **New worktree & chat** creates the session (`worktreePath` / `worktreeBranch` / `isWorktreeSession` on `SessionMeta`). Fallback: if the session’s project path matches a **non-main** entry from `git worktree list`, badge without meta.
+  Meta is written when the host provisions the session worktree (`worktreePath` / `worktreeBranch` / `isWorktreeSession` on `SessionMeta`). Fallback: if the session’s project path matches a **non-main** entry from `git worktree list`, badge without meta.
 - **Session menu (WT/CLI only):** Reveal worktree · Copy path · Remove worktree (same in-app confirm / force path as the branch menu). Apply/merge onto main is out of scope.
 
-### Create worktree
+### Background-managed worktrees
 
-From the branch / worktree menu:
+Worktrees are managed in the background. The user works in one **workspace** (the project); the workspace aggregates its sessions and its worktrees.
 
-- **New worktree…** — create + bind current session/cwd to the new path.
-- **New worktree & chat…** — create, then open a **new session** whose project path is the worktree (agent cwd) and persist worktree meta on that session.
+- A worktree path is **never** added as a project: no `project_add` for a worktree, so nothing new appears in the left sidebar. Sessions bound to a worktree stay under their workspace's `projectId` and only carry the `CLI` / `WT` badge.
+- Picking a worktree row in the branch menu (or a CLI worktree row, or a branch checked out elsewhere) binds the **open session** through `session_set_worktree`, or the **unsent draft** through the draft binding; picking the workspace root again clears the binding.
+- Fork-with-restore and resume-with-restore create their worktree with `worktree_create_named` and bind it to the session; the session keeps its original project.
+- The workspace's worktrees stay visible in the branch chip (git worktrees + CLI worktrees), and Settings → Runtime → CLI → App worktree registry.
 
-1. User enters a **name** (required), chooses **location** (default CLI home; optional sibling), and optional **start point** (branch / tag / commit — same idea as CLI `--worktree-ref` / `--ref`).
-2. Host runs `git worktree add -b <name> <path> [<start_point>]` with argv (no shell).
-3. On success: refresh the list, `project_add` with trust inherited from the source project when possible, then either bind the open session (and tag it) or `session_create` + `session_set_worktree` and open that session.
+### Worktree provisioning on the first message (opt-in)
 
-**Path layout (default — CLI-aligned):**
+A chat gets its own worktree only when the user turned the **Worktree** option on for that workspace. The choice is remembered per project (`grok.newSessionWorktree` in localStorage, default **off**) and only shows on a not-yet-sent draft of a git project. The user never picks a name or a location; the timing matches session naming — both happen when the session is created and sends its first message.
 
-```text
-{GROK_HOME}/worktrees/<main_basename>/<name>
-```
+1. `useComposerSend` passes the first message text and the option to `ensureConnected({ sessionId, firstMessage, createWorktree, draftWorktree })`.
+2. With `createWorktree` on (and no draft worktree already bound), the frontend calls `worktree_provision_for_session(session_id, first_message, create_worktree)`. The host decides whether this is the first prompt (persisted prompt count of the session), so optimistic in-memory messages never matter. With the option off the frontend does not call it at all; a false flag creates nothing either — the host only reports a binding the session already has (directory still present) and returns `mode: "none"` when there is none.
+3. Host names the worktree and its branch like a session title: a headless Grok Build naming call over the first message (`session_title::name_work_for_provision`), falling back to the heuristic title slug, falling back to `wt-<session id prefix>`. Names are validated as both a worktree name and a branch name.
+4. Host creates the worktree **with a branch of that name already checked out** (no detached window, no later rename), records it in the App registry, binds it to the session (`worktree_path` / `worktree_branch` / `is_worktree_session`), applies the generated title when the session still has a placeholder title, and emits `worktree://provisioned`.
+5. `session_connect` runs with the worktree path as `projectPath`; the host resolves cwd as **session worktree → explicit path → project path**, so a later reconnect also lands inside the worktree.
+6. Non-git projects, the general workspace, SSH projects and sessions that already have prompts are untouched (`mode: "none"`).
+7. When provisioning fails, a session that was just created for this send is deleted again and the error is shown; an existing session keeps its messages and shows the error.
+8. A draft bound to an existing workspace worktree skips provisioning: the new session only gets that binding. The draft binding is cleared only after the host accepts the prompt, so a send that fails and is re-queued retries in the same worktree instead of provisioning a second one.
 
-Example: main `/Users/me/Code/oss-grok-app` + name `feat` → `~/.grok/worktrees/oss-grok-app/feat`.
+**Placement by session data mode** (host-resolved):
 
-This matches Grok Build 0.2.x (`grok --worktree=feat`, `grok worktree list` paths under `~/.grok/worktrees/<repo>/…`). `GROK_HOME` for placement is always the shared CLI home (`~/.grok`), not App independent agent-home — worktrees are filesystem layout shared with the terminal CLI.
+| `session_data_mode` | How it is created | Why |
+|---------------------|-------------------|-----|
+| `shared` (default) | `grok worktree create <name> [--ref <ref>]` run in the project folder; the printed path is used | Same as `grok -w`: the CLI owns placement and registers the worktree in its index, so `grok worktree list / show / rm / gc` manage it. |
+| `independent` (agent-home) | `git worktree add -b <name> <sibling path>` | Agent-home mode keeps everything out of the shared CLI home; the tree sits beside the main checkout. |
 
-**Optional sibling layout:**
+Shared-mode details:
+
+- Path shape is the CLI's own: `{GROK_HOME}/worktrees/<repo-slug>/<name>` (Grok Build 1.0.112: slug is the parent folder + repo name). The App never computes it — it reads the path the CLI prints.
+- The CLI returns a detached-HEAD copy, so the host checks out `git switch -c <name>` inside it right away. Both modes therefore end provisioning on a branch named after the worktree.
+- Shared mode needs the CLI binary: without it provisioning reports the missing CLI and creates nothing (no silent fallback to a layout the CLI cannot manage).
+
+Independent-mode path:
 
 ```text
 <main_parent>/<main_basename>-<name>
@@ -53,23 +67,37 @@ This matches Grok Build 0.2.x (`grok --worktree=feat`, `grok worktree list` path
 
 Example: main `/Users/me/repo` + name `feat` → `/Users/me/repo-feat`.
 
-| Choice | Why |
-|--------|-----|
-| **CLI home** `~/.grok/worktrees/<repo>/<name>` (**default**) | Aligns with Grok Build `--worktree` / subagent worktrees; keeps checkouts out of the project parent; same path family as `grok worktree list`. |
-| **Sibling** `../<repo>-<name>` | Classic `git worktree add ../repo-feat` practice when you want the tree next to the primary clone. |
-| In-repo `.worktrees/<name>` | Avoided for create — keeps build/tooling ignore noise out of the main tree. |
+Name rules: letters, digits, `.` `_` `-` only; max 64; no path separators; must not start with `-` (so it cannot look like a git flag), no `..`, no `.lock` suffix. On a name collision the host retries with `-2`…`-5`.
 
-Name rules: letters, digits, `.` `_` `-` only; max 64; no path separators; must not start with `-` (so it cannot look like a git flag).  
-Start-point rules: optional; max 256; no NUL/newlines; must not start with `-`.
+### Named creation for fork / resume flows
 
-Errors are shown when the folder is not a git repository, `git` is missing, the path already exists, or `git worktree add` fails (message surfaced in the dialog).
+`worktree_create_named(project_path, name, start_point)` creates a worktree with a caller-chosen name through the same creation core (mode-aware placement, branch checked out, App registry row) **without** binding a session. The fork-with-restore and resume-with-restore flows use it and then bind the existing session themselves (`session_set_worktree`); the session stays in its workspace. Regular chats never call it.
+
+### App worktree 登记库（`{app_data}/worktrees.json`）
+
+App 创建的每一个 worktree 都会登记一行（`path` / `mainPath` / `name` / `branch` / `mode` / `createdAt`），shared 与 agent-home 两种模式都记。CLI 的 `worktrees.db` 只覆盖 shared 模式，agent-home 模式建在主检出旁边的 worktree 只有这张表有记录。
+
+- 所有权依据：collect 只回收登记在册（或 CLI 登记在册）的 worktree，见下节。
+- Settings → **Runtime → CLI → App worktree registry**：`app_worktrees_list` 列出记录 + 磁盘现状（`ok` / `missing` / `unregistered`）；`app_worktrees_rebuild` 只清理失效记录，**不删除磁盘上的任何目录**（in-app 确认，`GlassModal`）。
+
+### Collect on archive / delete
+
+Archiving or deleting a worktree-bound chat collects its worktree when no other **live** (non-archived) chat still claims that path:
+
+1. Host plans candidates from the session index (`plan_worktree_collects`, pure + unit-tested): only rows with `worktree_path` / `is_worktree_session` contribute a path, and a path still claimed by another non-archived session is skipped.
+2. Live agents of the affected sessions are dropped first, so nothing keeps writing into the checkout.
+3. **所有权优先**：只有 App 登记库或 Grok Build CLI 登记库里有记录的 worktree 才会被回收。用户手工建的 worktree 即使被某个会话绑定也保持不动（`reason: unmanaged`）。
+4. Host removes the tree **safely**, never forced, never the main checkout: a worktree tracked by Grok Build CLI goes through `grok worktree rm <id>` (so the CLI index does not keep a stale row), an App-registered one through `git worktree remove <path>` from the main worktree (argv, no shell). A dirty / locked / in-use tree stays on disk with its meta and its registry row intact.
+5. On success the worktree meta is cleared from every session that pointed at the path, and the App registry row is dropped. The branch the App created for that worktree is deleted with `git branch -d` (never `-D`): a fully merged branch goes away with the checkout, a branch with unmerged commits stays. Outcomes are emitted as `worktree://collected` and surfaced as a toast (collected path, or the git message when the tree was kept).
+
+Entry points: `session_set_archived(true)`, `project_archive_sessions`, `session_delete` (single, bulk and age-based archive / delete all funnel through these). Archived sessions do not keep a worktree alive; a restored archived chat whose worktree was collected no longer carries a `CLI` / `WT` badge.
 
 ### Remove live worktree
 
 Per-row trash icon on linked (non-main) entries in the branch menu:
 
 1. In-app confirm shows path + branch; warns if removing the active cwd.
-2. Host runs `git worktree remove [--force] <path>` with argv (no shell); refuses main.
+2. Host refuses main, then removes through `grok worktree rm [--force] <id>` when the CLI index tracks the path, else `git worktree remove [--force] <path>` — argv only, no shell.
 3. On dirty/locked failure, second confirm offers force.
 4. Refresh list; if the removed path was the active project, switch to main worktree.
 
@@ -129,15 +157,19 @@ grok worktree db rebuild   # filesystem scan → rebuild index
 - Fetch remotes from the branch menu / create a new local branch from an arbitrary ref (remote-only rows still check out tracking branches)
 - Discard uncommitted changes to force a switch (`git switch --discard-changes`)
 - Apply / merge worktree branch back onto main from the session menu (open folder + remove only)
-- Registering App-created trees into the CLI `worktrees.db` index from create UI (use **CLI worktree DB → Rebuild** to rescan)
-- CLI `worktree rm` / `gc` / `show` from the App (list + open/reveal only; DB path/stats/rebuild are separate)
+- CLI `worktree gc` / `show` / `salvage` from the App (list + create + remove + DB path/stats/rebuild are covered)
 
 ## Implementation
 
-- Host: `git_worktrees_list` (includes `cliGrokHome`), `git_branches_list`, `git_switch_branch` (in-place `git switch`, `--track` for remote-only; checkout fallback on old git), `git_worktree_add` (`layout`: `cli` \| `sibling`), `git_worktree_remove`, `git_worktree_gc`, `git_push_branch`, `gh_pr_create`, `session_set_worktree` (`src-tauri/src/commands.rs`) — argv only, no shell
+- Host: `git_worktrees_list` (includes `cliGrokHome`), `git_branches_list`, `git_switch_branch` (in-place `git switch`, `--track` for remote-only; checkout fallback on old git), `git_worktree_remove`, `git_worktree_gc`, `git_push_branch`, `gh_pr_create`, `session_set_worktree` (`src-tauri/src/commands.rs`) — argv only, no shell
+- Host: provisioning + named creation — `src-tauri/src/commands/worktree_provision.rs` (`worktree_provision_for_session(session_id, first_message, create_worktree)`, `worktree_create_named`, `create_worktree`, event `worktree://provisioned`)
+- Host: session cwd resolution — `src-tauri/src/session_manager/connect.rs` (`resolve_session_cwd`: session worktree → explicit path → project path)
 - Host: `cli_worktrees_list` (`src-tauri/src/cli_worktrees.rs`) — `grok worktree list [--json]` soft-fail envelope
+- Host: `cli_worktree_create_blocking` · `cli_registry_id_for_path_blocking` · `cli_worktree_rm_blocking` (`src-tauri/src/cli_worktrees.rs`) — shared-mode create / remove through the CLI registry
+- Host: worktree collection on archive / delete — `src-tauri/src/commands/worktree_collect.rs` (`collect_session_worktrees`, `plan_worktree_collects`, event `worktree://collected`)
+- Host: App 登记库 — `src-tauri/src/commands/worktree_app_db.rs` (`app_worktrees_list`, `app_worktrees_rebuild`, `record_app_worktree`, `app_worktree_row_for_path`)
 - Store: optional `SessionMeta.worktree_path` / `worktree_branch` / `is_worktree_session` (serde defaults; skip empty)
-- Pure path / name helpers: `sanitize_worktree_name`, `sanitize_worktree_ref`, `build_worktree_cli_path`, `build_worktree_sibling_path`, `build_worktree_path_for_layout` (+ unit tests)
+- Pure path / name helpers: `sanitize_worktree_name`, `build_worktree_sibling_path` (+ unit tests)
 - Frontend pure helpers: `src/lib/gitWorktree.ts` — list/parse + path builders + `resolveSessionWorktreeBadge` / tooltip / layout detect (+ unit tests)
 - Frontend pure helpers: `src/lib/gitBranches.ts` — `for-each-ref` parse, sanitize, remote merge, switch-error classify (+ unit tests)
 - Frontend pure helpers: `src/lib/cliWorktrees.ts` — CLI JSON/text parse, project filter, open-as-cwd gate (+ unit tests)
@@ -146,6 +178,7 @@ grok worktree db rebuild   # filesystem scan → rebuild index
 - UI:
   - Project: `ComposerProjectMenu` (folder only)
   - Branch / worktree: `ComposerWorktreeMenu` (context bar chip; in-place branch list + search; per-row remove; **Ship…**; **CLI worktrees** section)
+  - New-session worktree option: `ComposerWorktreeOptionChip` (draft only, git project only) + `useNewSessionWorktree` (`src/lib/newSessionWorktree.ts` for the per-workspace choice and the draft binding)
   - Sidebar **CLI** / **WT** badge + session context menu manage actions (**Ship…**)
   - Changes → Workspace: **Ship…** when git branch known
-  - Create (layout radios + ref validation) + remove confirm + GC + Ship dialogs in `App.tsx`
+  - Remove confirm + GC + Ship dialogs (no create dialog — provisioning is automatic)

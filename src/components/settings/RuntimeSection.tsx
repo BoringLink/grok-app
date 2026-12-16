@@ -17,6 +17,7 @@ import { TraceHistoryList } from "@/components/TraceHistoryList";
 import { ProcessBudgetPanel } from "@/components/ProcessBudgetPanel";
 import { LeaderServePanel } from "@/components/LeaderServePanel";
 import { CliWorktreeDbPanel } from "@/components/CliWorktreeDbPanel";
+import { AppWorktreeDbPanel } from "@/components/AppWorktreeDbPanel";
 import { SdkConnectWizard } from "@/components/SdkConnectWizard";
 import { SessionApiPanel } from "@/components/SessionApiPanel";
 import { CliUpdateRow } from "@/components/CliUpdateRow";
@@ -333,14 +334,24 @@ export function RuntimeSection() {
               </div>
             )}
             {activeTab === "cli" && (
-              <div
-                className={
-                  "settings-block-gap" +
-                  rowHighlight("settings-anchor-cliWorktreeDb")
-                }
-              >
-                <CliWorktreeDbPanel t={t} />
-              </div>
+              <>
+                <div
+                  className={
+                    "settings-block-gap" +
+                    rowHighlight("settings-anchor-cliWorktreeDb")
+                  }
+                >
+                  <CliWorktreeDbPanel t={t} />
+                </div>
+                <div
+                  className={
+                    "settings-block-gap" +
+                    rowHighlight("settings-anchor-appWorktreeDb")
+                  }
+                >
+                  <AppWorktreeDbPanel t={t} />
+                </div>
+              </>
             )}
             {activeTab === "ssh" && (
               <div className={rowHighlight("settings-anchor-sshHosts")}>

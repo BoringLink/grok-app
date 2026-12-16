@@ -591,6 +591,37 @@ export type SessionWorktreeMeta = {
   isWorktreeSession?: boolean;
 };
 
+/** Host event: a session archive / delete tried to collect its worktree. */
+export const WORKTREE_COLLECT_EVENT = "worktree://collected";
+
+/** Payload of {@link WORKTREE_COLLECT_EVENT} (host `WorktreeCollectEvent`). */
+export type WorktreeCollectEvent = {
+  /** Sessions whose archive / delete triggered the attempt. */
+  sessionIds: string[];
+  /** Worktree path that was considered, when one was bound. */
+  path: string | null;
+  /** True when `git worktree remove` succeeded. */
+  removed: boolean;
+  /**
+   * Why nothing was removed: `none` | `shared` | `not-a-worktree` | `main` |
+   * `remove-failed`. `null` when `removed` is true.
+   */
+  reason: string | null;
+  /** Trimmed git message when `reason === "remove-failed"`. */
+  detail: string | null;
+};
+
+/** Host event emitted after a session worktree is provisioned. */
+export const WORKTREE_PROVISIONED_EVENT = "worktree://provisioned";
+
+export type WorktreeProvisionedEvent = {
+  sessionId: string;
+  path: string | null;
+  branch: string | null;
+  name: string | null;
+  mode: string;
+};
+
 /** Compact sidebar badge + path/branch for tooltip and manage actions. */
 export type SessionWorktreeBadge = {
   /**

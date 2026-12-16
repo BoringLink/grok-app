@@ -13,10 +13,18 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+### Added
+- A new chat can run in its own git worktree: turn on Worktree before sending.
+
+**中文 · 新增**
+- 新会话可以在独立 git worktree 里工作：发送前打开 Worktree 开关。
+
 ### Fixed
+- Retrying a failed first send reuses the same chat and worktree.
 - The in-app browser no longer prompts for macOS Keychain access.
 
 **中文 · 修复**
+- 首条消息发送失败后重试会复用同一个会话和 worktree。
 - 应用内浏览器不再弹出 macOS 钥匙串授权请求。
 
 ## [0.3.5] - 2026-12-16

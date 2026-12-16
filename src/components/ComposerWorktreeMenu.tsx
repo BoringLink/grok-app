@@ -14,7 +14,6 @@ import {
   IconFileDiff,
   IconFolder,
   IconGitBranch,
-  IconPlus,
   IconRefresh,
   IconTrash,
   IconUpload,
@@ -55,8 +54,6 @@ export type ComposerWorktreeMenuLabels = {
   worktreeDetached: string;
   /** Trigger tip / aria. */
   worktreeTip: string;
-  worktreeNew: string;
-  worktreeNewChat: string;
   worktreeGc: string;
   /** Push branch + open PR (worktree ship flow). */
   worktreeShip?: string;
@@ -140,8 +137,7 @@ type Props = {
   onSwitch: (wt: GitWorktreeEntry) => void;
   /** In-place checkout, or bind the worktree that already holds this branch. */
   onSwitchBranch?: (branch: GitBranchEntry) => void;
-  onCreate: () => void;
-  onCreateAndChat: () => void;
+  /** Create a worktree and open a new chat bound to it. */
   onGc: () => void;
   /** Push current branch + open GitHub PR (in-app Ship dialog). */
   onShip?: () => void;
@@ -159,7 +155,8 @@ type Props = {
   onCliReveal?: (wt: CliWorktreeEntry) => void;
   /**
    * Open CLI worktree as session cwd when safe (path exists).
-   * Parent reuses project-bind path like git worktree switch.
+   * Parent binds the open session (or the unsent draft) to it; the workspace
+   * stays the same and no project is added.
    */
   onCliOpen?: (wt: CliWorktreeEntry) => void;
   /** One row per open PR of this repository. */
@@ -207,8 +204,6 @@ export function ComposerWorktreeMenu({
   labels,
   onSwitch,
   onSwitchBranch,
-  onCreate,
-  onCreateAndChat,
   onGc,
   onShip,
   onCompare,
@@ -290,7 +285,7 @@ export function ComposerWorktreeMenu({
     !!(labels.worktreeCompare || labels.worktreeCompareTip) &&
     !!current &&
     !current.isMain;
-  const actionCount = 3 + (showShip ? 1 : 0) + (showCompare ? 1 : 0);
+  const actionCount = 2 + (showShip ? 1 : 0) + (showCompare ? 1 : 0);
   const estHeight = Math.min(
     620,
     44 +
@@ -315,7 +310,7 @@ export function ComposerWorktreeMenu({
   const cliHead = labels.cliWorktrees || "CLI worktrees";
   const cliRefreshLabel = labels.cliWorktreeRefresh || "Refresh";
   const cliRevealLabel = labels.cliWorktreeReveal || "Reveal";
-  const cliOpenLabel = labels.cliWorktreeOpen || "Open as project";
+  const cliOpenLabel = labels.cliWorktreeOpen || "Use as chat worktree";
   const cliOpenBlocked =
     labels.cliWorktreeOpenUnavailable || "Path missing — cannot open";
 
@@ -672,30 +667,6 @@ export function ComposerWorktreeMenu({
             )}
 
             <div className="cwm__actions">
-              <button
-                type="button"
-                role="menuitem"
-                className="cwm__action"
-                onClick={() => {
-                  setOpen(false);
-                  onCreate();
-                }}
-              >
-                <IconPlus size={14} aria-hidden />
-                <span>{labels.worktreeNew}</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="cwm__action"
-                onClick={() => {
-                  setOpen(false);
-                  onCreateAndChat();
-                }}
-              >
-                <IconPlus size={14} aria-hidden />
-                <span>{labels.worktreeNewChat}</span>
-              </button>
               <button
                 type="button"
                 role="menuitem"

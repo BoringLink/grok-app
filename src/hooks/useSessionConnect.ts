@@ -29,6 +29,7 @@ import { isActiveJsonSchema } from "@/lib/jsonSchema";
 import { canLiveParticipate } from "@/lib/multiWindow";
 import { isProjectFolderMissing } from "@/lib/projectPath";
 import { resolveSessionWorktreeBadge } from "@/lib/gitWorktree";
+import type { DraftWorktreeBinding } from "@/lib/newSessionWorktree";
 import { isViewedSessionConnecting } from "@/lib/connStatus";
 import {
   classifyModelEffortError,
@@ -180,7 +181,25 @@ export function useSessionConnect(opts: {
     async (
       forceOrOpts:
         | boolean
-        | { force?: boolean; sessionId?: string | null } = false,
+        | {
+            force?: boolean;
+            sessionId?: string | null;
+            firstMessage?: string;
+            /** 用户为这个新会话开启了 worktree 选项时才创建。 */
+            createWorktree?: boolean;
+            /** 草稿已绑定的 workspace worktree（不新建，只绑定）。 */
+            draftWorktree?: DraftWorktreeBinding | null;
+            /**
+             * 本次调用为草稿物化出了会话。发送失败重排时，调用方据此复用
+             * 同一个会话，而不是再建一个会话和 worktree。
+             */
+            onSessionMaterialized?: (sessionId: string) => void;
+            /**
+             * 会话由上一次失败的草稿发送物化出来，调用方想在重试时复用。
+             * 仍然存在、未归档且属于当前项目时才会复用，否则照常新建。
+             */
+            pendingSessionId?: string | null;
+          } = false,
     ): Promise<string | null> => {
       const h = opts.hostRef.current;
       if (!canLiveParticipate(h.isSecondaryWindowRef.current)) {
@@ -191,10 +210,13 @@ export function useSessionConnect(opts: {
           ? {
               force: forceOrOpts,
               sessionId: undefined as string | null | undefined,
+              createWorktree: false,
+              draftWorktree: null as DraftWorktreeBinding | null,
+              pendingSessionId: null as string | null,
             }
           : forceOrOpts;
       const force = !!connectOpts.force;
-      const preferredId =
+      let preferredId =
         connectOpts.sessionId !== undefined
           ? connectOpts.sessionId
           : h.session.sessionId;
@@ -217,6 +239,27 @@ export function useSessionConnect(opts: {
           }),
         );
         return null;
+      }
+      // 复用上一次失败发送留下的会话前先核对它：会话被删、被归档，或不再属于
+      // 当前项目时，发送不能落进一个用户看不到的聊天里。
+      if (!connectOpts.sessionId && connectOpts.pendingSessionId) {
+        const pendingId = connectOpts.pendingSessionId;
+        let reusable = false;
+        try {
+          const rows = await api.sessionsList();
+          const row = rows.find((candidate) => candidate.id === pendingId);
+          reusable =
+            !!row &&
+            !row.archived &&
+            (row.projectId ?? null) === (connectProject?.id ?? null);
+        } catch {
+          /* 列表读不到：按不可复用处理，走正常新建路径 */
+        }
+        if (reusable) {
+          preferredId = pendingId;
+        } else {
+          console.warn("[session] pending_session_not_reusable", { pendingId });
+        }
       }
       if (
         !force &&
@@ -434,21 +477,39 @@ export function useSessionConnect(opts: {
             projectPath: connectProject?.path || h.generalWorkspacePath || null,
           });
           if (api.isTauri() && connectProject?.path) {
-            const linked = resolveSessionWorktreeBadge(
-              null,
-              connectProject.path,
-              h.gitWorktrees,
-            );
+            // 用户在草稿上选定的 workspace worktree 优先；否则沿用「项目路径本身
+            // 是某个链接 worktree」的既有识别。
+            const chosen = connectOpts.draftWorktree ?? null;
+            const linked = chosen
+              ? { path: chosen.path, branch: chosen.branch }
+              : resolveSessionWorktreeBadge(
+                  null,
+                  connectProject.path,
+                  h.gitWorktrees,
+                );
             if (linked?.path) {
               try {
                 await api.sessionSetWorktree(meta.id, {
                   worktreePath: linked.path,
-                  worktreeBranch: linked.branch,
+                  worktreeBranch: linked.branch ?? null,
                 });
-              } catch {
-                /* soft-fail */
+              } catch (error) {
+                if (chosen) {
+                  // 用户明确选了 worktree：绑定不上就不能在别处连接，否则会话
+                  // 实际目录与持久化绑定不一致。
+                  console.warn("draft worktree bind failed", {
+                    sessionId: meta.id,
+                    error,
+                  });
+                  h.setLocalError(String(error));
+                  await cleanupUnconfiguredSession("draft worktree bind failed");
+                  return null;
+                }
+                /* soft-fail：项目路径识别出的 worktree 只是徽标元数据 */
               }
             }
+            // 草稿绑定在提示被接受之后才清掉（useComposerSend）：发送失败并
+            // 重新排队时，重试仍然落在用户选定的 worktree 上。
           }
           if (shouldAdoptView(originView, h.currentViewFocus(), meta.id)) {
             h.viewingSessionIdRef.current = meta.id;
@@ -466,10 +527,45 @@ export function useSessionConnect(opts: {
             }
           }
           await h.refreshSessions();
+          // 会话已经确定保留（前面任何一步失败都会把它删掉并提前返回）：之后
+          // 的连接失败、鉴权失败会让发送重排，调用方需要知道该复用哪个会话。
+          connectOpts.onSessionMaterialized?.(meta.id);
+        }
+        // 只有用户为这个新会话开启了 worktree 选项，宿主才会创建并绑定
+        // worktree；宿主按已落盘的提示数判断是否首条（乐观消息此时已在内存里，
+        // 不能作为依据）。
+        let provisionedPath: string | null = null;
+        if (
+          sessionId &&
+          connectOpts.createWorktree === true &&
+          // 草稿已经绑定到某个现成 worktree：只绑定，不再新建。
+          !connectOpts.draftWorktree &&
+          connectOpts.firstMessage?.trim() &&
+          api.isTauri()
+        ) {
+          try {
+            const provision = await api.worktreeProvisionForSession(
+              sessionId,
+              connectOpts.firstMessage!,
+              true,
+            );
+            provisionedPath = provision.path;
+            if (provision.title) await h.refreshSessions();
+          } catch (error) {
+            // 会话保留：发送会重排，重试通过 `onSessionMaterialized` 复用这个
+            // 会话并在它上面重新尝试创建 worktree。删掉会话会让视图停在一个
+            // 已删除的会话上，用户只能另开新会话。
+            h.setLocalError(String(error));
+            return null;
+          }
         }
         const snap = await api.sessionConnect({
           projectPath:
-            connectProject?.path || h.generalWorkspacePath || undefined,
+            provisionedPath ||
+            connectOpts.draftWorktree?.path ||
+            connectProject?.path ||
+            h.generalWorkspacePath ||
+            undefined,
           sessionId: sessionId ?? undefined,
           mode: h.mode,
           sshAlias: connectProject?.sshAlias ?? null,

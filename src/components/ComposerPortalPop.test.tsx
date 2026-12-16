@@ -144,13 +144,9 @@ describe("composer chip portal pops", () => {
           worktreeMain: "main",
           worktreeDetached: "detached",
           worktreeTip: "Switch git worktree",
-          worktreeNew: "New worktree",
-          worktreeNewChat: "New worktree & chat",
           worktreeGc: "Clean stale worktrees",
         }}
         onSwitch={vi.fn()}
-        onCreate={vi.fn()}
-        onCreateAndChat={vi.fn()}
         onGc={vi.fn()}
       />,
     );
@@ -199,8 +195,6 @@ describe("composer chip portal pops", () => {
           worktreeMain: "main",
           worktreeDetached: "detached",
           worktreeTip: "Switch git worktree / branch",
-          worktreeNew: "New worktree",
-          worktreeNewChat: "New worktree & chat",
           worktreeGc: "Clean stale worktrees",
           branches: "Branches",
           branchesEmpty: "No branches",
@@ -209,8 +203,6 @@ describe("composer chip portal pops", () => {
         }}
         onSwitch={vi.fn()}
         onSwitchBranch={onSwitchBranch}
-        onCreate={vi.fn()}
-        onCreateAndChat={vi.fn()}
         onGc={vi.fn()}
       />,
     );

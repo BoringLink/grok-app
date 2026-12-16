@@ -13,26 +13,22 @@ import {
 import type { SidebarSessionWorktreeBadgeProp } from "@/components/SidebarSessionRow";
 import * as api from "@/lib/api";
 import {
-  mapProjectsList,
-  normalizeSessionRow,
-  type Project,
   type SessionRow,
 } from "@/lib/app/sidebarModels";
 import { filterCliWorktreesForProject } from "@/lib/cliWorktrees";
 import {
   applyGitStatusBranch,
-  buildWorktreePath,
   canRemoveWorktree,
   mainWorktreePath,
-  normalizeWorktreeLayout,
   pathsEqual,
   resolveSessionWorktreeBadge,
-  sanitizeWorktreeName,
-  sanitizeWorktreeRef,
   sessionWorktreeTooltip,
   worktreeRemoveErrorSuggestsForce,
+  WORKTREE_PROVISIONED_EVENT,
+  WORKTREE_COLLECT_EVENT,
   type SessionWorktreeBadge,
-  type WorktreeLayout,
+  type WorktreeProvisionedEvent,
+  type WorktreeCollectEvent,
 } from "@/lib/gitWorktree";
 import {
   PR_HUB_ANCHOR_ID,
@@ -58,7 +54,6 @@ export {
   createGitWorktreeChromeHost,
   type GitWorktreeChromeHost,
   type GitWorktreeChromeOverlay,
-  type GitWorktreeCreateOverlay,
   type GitWorktreeGcOverlay,
   type GitWorktreeShipOverlay,
 } from "./useGitWorktreeChrome.types";
@@ -81,16 +76,6 @@ export function useGitWorktreeChrome(opts: {
   const [gitWorktreesReason, setGitWorktreesReason] = useState<string | null>(
     null,
   );
-  const [worktreeCreateOpen, setWorktreeCreateOpen] = useState(false);
-  const [worktreeCreateName, setWorktreeCreateName] = useState("");
-  const [worktreeCreateRef, setWorktreeCreateRef] = useState("");
-  const [worktreeCreateLayout, setWorktreeCreateLayout] =
-    useState<WorktreeLayout>("cli");
-  const [worktreeCreateBusy, setWorktreeCreateBusy] = useState(false);
-  const [worktreeCreateError, setWorktreeCreateError] = useState<string | null>(
-    null,
-  );
-  const [worktreeCreateStartChat, setWorktreeCreateStartChat] = useState(false);
   const [cliGrokHome, setCliGrokHome] = useState<string | null>(null);
   const [cliWorktrees, setCliWorktrees] = useState<api.CliWorktreeEntry[]>([]);
   const [cliWorktreesAvailable, setCliWorktreesAvailable] = useState<
@@ -245,6 +230,60 @@ export function useGitWorktreeChrome(opts: {
     },
     [],
   );
+
+  // Host collects a bound worktree when its last chat is archived or deleted
+  // (`git worktree remove`, never forced). Report the outcome and resync.
+  useEffect(() => {
+    if (!api.isTauri()) return;
+    let unlisten: (() => void) | null = null;
+    let cancelled = false;
+    void api
+      .listen<WorktreeCollectEvent>(WORKTREE_COLLECT_EVENT, (ev) => {
+        const h = hostRef.current;
+        if (ev.removed && ev.path) {
+          h.showToast(h.tr("session.worktreeCollected", { path: ev.path }), 4000);
+        } else if (ev.reason === "remove-failed" && ev.path) {
+          h.showToast(
+            h.tr("session.worktreeCollectFailed", {
+              path: ev.path,
+              reason: ev.detail || "",
+            }),
+            6000,
+          );
+        }
+        void h.refreshSessions();
+        void refreshGitWorktrees();
+      })
+      .then((off) => {
+        if (cancelled) off();
+        else unlisten = off;
+      });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [hostRef, refreshGitWorktrees]);
+
+  // 会话被命名后，宿主在绑定的 worktree 里检出 / 改名分支。徽标与列表都要跟上。
+  useEffect(() => {
+    if (!api.isTauri()) return;
+    let unlisten: (() => void) | null = null;
+    let cancelled = false;
+    void api
+      .listen<WorktreeProvisionedEvent>(WORKTREE_PROVISIONED_EVENT, () => {
+        const h = hostRef.current;
+        void h.refreshSessions();
+        void refreshGitWorktrees();
+      })
+      .then((off) => {
+        if (cancelled) off();
+        else unlisten = off;
+      });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [hostRef, refreshGitWorktrees]);
 
   const openWorktreeGc = useCallback(() => {
     setWorktreeGcForce(false);
@@ -460,28 +499,37 @@ export function useGitWorktreeChrome(opts: {
       if (!api.isTauri()) return;
       const path = wt.path?.trim();
       if (!path) return;
+      // worktree 归 workspace 后台管理：路径永远不变成侧边栏项目，只绑定
+      // 当前会话（或尚未发送的草稿）。workspace 本身保持不变。
+      const branch = (wt.branch || "").trim() || null;
+      const liveId = h.viewingSessionIdRef.current || h.session.sessionId || null;
+      const isWorkspaceRoot = pathsEqual(path, h.activeProject?.path);
       try {
-        const existing = h.projects.find((p) => pathsEqual(p.path, path));
-        if (existing) {
-          await h.bindSessionProject(existing);
-          return;
-        }
-        const trust = !!h.activeProject?.trusted;
-        const added = (await api.projectAdd(path, trust)) as Project;
-        const list = mapProjectsList((await api.projectsList()) as Project[]);
-        h.setProjects(list);
-        h.assignNewProjects([added.id]);
-        const proj = list.find((p) => p.id === added.id) ?? added;
-        if (!proj.trusted) {
-          await h.finalizeAddedProject(proj, { bindSession: true });
+        if (liveId) {
+          await api.sessionSetWorktree(liveId, {
+            worktreePath: isWorkspaceRoot ? null : path,
+            worktreeBranch: isWorkspaceRoot ? null : branch,
+          });
+          await h.refreshSessions();
+          if (!isWorkspaceRoot) {
+            h.showToast(
+              h.tr("session.worktreeBound", {
+                branch: branch || h.tr("composer.worktreeDetached"),
+              }),
+              3200,
+            );
+          }
+        } else if (isWorkspaceRoot) {
+          h.clearDraftWorktree();
         } else {
-          await h.bindSessionProject(proj);
+          h.setDraftWorktree(path, branch);
         }
+        await refreshGitWorktrees();
       } catch (e) {
         h.showToast(String(e), 4500);
       }
     },
-    [hostRef],
+    [hostRef, refreshGitWorktrees],
   );
 
   const executeWorktreeRemove = useCallback(
@@ -494,7 +542,6 @@ export function useGitWorktreeChrome(opts: {
         h.showToast(h.tr("composer.worktreeRemoveFailed"), 4000);
         return;
       }
-      const wasCurrent = pathsEqual(wt.path, h.activeProject?.path);
       try {
         await api.gitWorktreeRemove({
           projectPath: mainPath,
@@ -525,19 +572,9 @@ export function useGitWorktreeChrome(opts: {
         } catch {
           /* soft-fail */
         }
-        if (wasCurrent) {
-          const main =
-            gitWorktrees.find((w) => w.isMain) ??
-            gitWorktrees.find((w) => pathsEqual(w.path, mainPath)) ??
-            null;
-          if (main) {
-            await switchToWorktree(main);
-          } else {
-            await refreshGitWorktrees();
-          }
-        } else {
-          await refreshGitWorktrees();
-        }
+        // worktree 不再是侧边栏项目，移除后只需要刷新列表；会话绑定已在上面清掉。
+        h.clearDraftWorktree(wt.path);
+        await refreshGitWorktrees();
       } catch (e) {
         const err = String(e);
         if (!force && worktreeRemoveErrorSuggestsForce(err)) {
@@ -556,7 +593,7 @@ export function useGitWorktreeChrome(opts: {
         h.showToast(`${h.tr("composer.worktreeRemoveFailed")}: ${err}`, 5000);
       }
     },
-    [gitWorktrees, hostRef, refreshGitWorktrees, switchToWorktree],
+    [gitWorktrees, hostRef, refreshGitWorktrees],
   );
 
   const confirmRemoveWorktree = useCallback(
@@ -588,42 +625,6 @@ export function useGitWorktreeChrome(opts: {
     },
     [executeWorktreeRemove, hostRef],
   );
-
-  const openWorktreeCreate = useCallback((optsCreate?: { startNewChat?: boolean }) => {
-    setWorktreeCreateName("");
-    setWorktreeCreateRef("");
-    setWorktreeCreateLayout("cli");
-    setWorktreeCreateError(null);
-    setWorktreeCreateBusy(false);
-    setWorktreeCreateStartChat(!!optsCreate?.startNewChat);
-    setWorktreeCreateOpen(true);
-  }, []);
-
-  let worktreeCreatePreviewPath: string | null = null;
-  try {
-    const main =
-      mainWorktreePath(gitWorktrees) || opts.projectPath || "";
-    if (main && worktreeCreateName.trim()) {
-      const layout = normalizeWorktreeLayout(worktreeCreateLayout);
-      if (layout === "cli" && !cliGrokHome) {
-        worktreeCreatePreviewPath = buildWorktreePath(
-          "cli",
-          main,
-          worktreeCreateName.trim(),
-          "~/.grok",
-        );
-      } else {
-        worktreeCreatePreviewPath = buildWorktreePath(
-          layout,
-          main,
-          worktreeCreateName.trim(),
-          cliGrokHome,
-        );
-      }
-    }
-  } catch {
-    worktreeCreatePreviewPath = null;
-  }
 
   const markSessionWorktree = useCallback(
     async (
@@ -714,129 +715,7 @@ export function useGitWorktreeChrome(opts: {
     [hostRef, sessionWorktreeBadgeFor],
   );
 
-  const submitWorktreeCreate = useCallback(async () => {
-    const h = hostRef.current;
-    if (!api.isTauri() || !h.activeProject?.path) return;
-    const rawName = worktreeCreateName.trim();
-    if (!rawName) {
-      setWorktreeCreateError(h.tr("composer.worktreeNameRequired"));
-      return;
-    }
-    let safeName: string;
-    try {
-      safeName = sanitizeWorktreeName(rawName);
-    } catch {
-      setWorktreeCreateError(h.tr("composer.worktreeNameInvalid"));
-      return;
-    }
-    let start: string | null;
-    try {
-      start = sanitizeWorktreeRef(worktreeCreateRef);
-    } catch {
-      setWorktreeCreateError(h.tr("composer.worktreeRefInvalid"));
-      return;
-    }
-    const layout = normalizeWorktreeLayout(worktreeCreateLayout);
-    setWorktreeCreateBusy(true);
-    setWorktreeCreateError(null);
-    try {
-      const created = await api.gitWorktreeAdd(
-        h.activeProject.path,
-        safeName,
-        start,
-        layout,
-      );
-      setWorktreeCreateOpen(false);
-      await refreshGitWorktrees();
-
-      const path = created.path;
-      const branch =
-        created.branch?.trim() ||
-        created.name ||
-        h.tr("composer.worktreeDetached");
-      const trust = !!h.activeProject.trusted;
-      const startChat = worktreeCreateStartChat;
-      const existing = h.projects.find((p) => pathsEqual(p.path, path));
-      let target: Project | null = existing ?? null;
-      if (!target) {
-        const added = (await api.projectAdd(path, trust)) as Project;
-        const list = mapProjectsList((await api.projectsList()) as Project[]);
-        h.setProjects(list);
-        h.assignNewProjects([added.id]);
-        target = list.find((p) => p.id === added.id) ?? added;
-      }
-
-      if (!target.trusted) {
-        await h.finalizeAddedProject(target, { bindSession: true });
-        return;
-      }
-
-      if (startChat) {
-        // Materialize session now so worktree meta survives before first send.
-        const meta = (await api.sessionCreate(
-          target.id,
-          h.tr("session.new"),
-        )) as SessionRow & { id: string; title?: string };
-        await markSessionWorktree(meta.id, path, branch);
-        const row = normalizeSessionRow({
-          ...meta,
-          projectId: target.id,
-          worktreePath: path,
-          worktreeBranch: branch,
-          isWorktreeSession: true,
-        });
-        h.setExpandedProjects((e) => ({ ...e, [target!.id]: true }));
-        await h.openSession(row, target);
-      } else {
-        await h.bindSessionProject(target);
-        const liveId =
-          h.viewingSessionIdRef.current || h.session.sessionId || null;
-        if (liveId) {
-          await markSessionWorktree(liveId, path, branch);
-        }
-      }
-    } catch (e) {
-      setWorktreeCreateError(String(e));
-    } finally {
-      setWorktreeCreateBusy(false);
-    }
-  }, [
-    hostRef,
-    markSessionWorktree,
-    refreshGitWorktrees,
-    worktreeCreateLayout,
-    worktreeCreateName,
-    worktreeCreateRef,
-    worktreeCreateStartChat,
-  ]);
-
   const worktreeChrome: GitWorktreeChromeOverlay = {
-    create: {
-      open: worktreeCreateOpen,
-      busy: worktreeCreateBusy,
-      startChat: worktreeCreateStartChat,
-      name: worktreeCreateName,
-      layout: worktreeCreateLayout,
-      startRef: worktreeCreateRef,
-      previewPath: worktreeCreatePreviewPath,
-      error: worktreeCreateError,
-      close: () => setWorktreeCreateOpen(false),
-      submit: () => {
-        void submitWorktreeCreate();
-      },
-      setName: (value) => {
-        setWorktreeCreateName(value);
-        setWorktreeCreateError(null);
-      },
-      setLayout: (value) => {
-        setWorktreeCreateLayout(value);
-        setWorktreeCreateError(null);
-      },
-      setRef: (value) => {
-        setWorktreeCreateRef(value);
-        setWorktreeCreateError(null);
-      },
-    },
     gc: {
       open: worktreeGcOpen,
       busy: worktreeGcBusy,
@@ -899,7 +778,6 @@ export function useGitWorktreeChrome(opts: {
     cliWorktreesAvailable,
     cliWorktreesLoading,
     cliWorktreesReason,
-    openWorktreeCreate,
     openWorktreeGc,
     openShipFlow,
     confirmRemoveWorktree,
