@@ -1,20 +1,20 @@
 import { createT, type Locale } from "@/i18n";
 import { GlassModal } from "@/components/GlassModal";
-import type { WorktreeLayout } from "@/lib/gitWorktree";
+import type { GitWorktreeCreateMode } from "@/lib/api";
 
 export function WorktreeCreateModal(props: {
   locale: Locale;
   open: boolean;
   busy: boolean;
   name: string;
-  layout: WorktreeLayout;
   startRef: string;
+  /** Host-resolved placement; the user does not choose a location. */
+  mode: GitWorktreeCreateMode | null;
   previewPath: string | null;
   error: string | null;
   onClose: () => void;
   onSubmit: () => void;
   onNameChange: (value: string) => void;
-  onLayoutChange: (value: WorktreeLayout) => void;
   onRefChange: (value: string) => void;
 }) {
   const tr = createT(props.locale);
@@ -22,6 +22,14 @@ export function WorktreeCreateModal(props: {
     if (props.busy) return;
     props.onSubmit();
   };
+  // Location follows `session_data_mode`; the hint says where the worktree
+  // goes without offering a choice.
+  const modeHint =
+    props.mode?.layout === "cli"
+      ? tr("composer.worktreeModeShared")
+      : props.mode?.layout === "sibling"
+        ? tr("composer.worktreeModeIndependent")
+        : null;
   return (
     <GlassModal
       open={props.open}
@@ -79,34 +87,6 @@ export function WorktreeCreateModal(props: {
             spellCheck={false}
           />
         </label>
-        <fieldset
-          className="wt-create__field wt-create__layout"
-          disabled={props.busy}
-        >
-          <legend className="wt-create__label">
-            {tr("composer.worktreeLayout")}
-          </legend>
-          <label className="wt-create__radio">
-            <input
-              type="radio"
-              name="worktree-layout"
-              value="cli"
-              checked={props.layout === "cli"}
-              onChange={() => props.onLayoutChange("cli")}
-            />
-            <span>{tr("composer.worktreeLayoutCli")}</span>
-          </label>
-          <label className="wt-create__radio">
-            <input
-              type="radio"
-              name="worktree-layout"
-              value="sibling"
-              checked={props.layout === "sibling"}
-              onChange={() => props.onLayoutChange("sibling")}
-            />
-            <span>{tr("composer.worktreeLayoutSibling")}</span>
-          </label>
-        </fieldset>
         <label className="wt-create__field">
           <span className="wt-create__label">{tr("composer.worktreeRef")}</span>
           <input
@@ -119,6 +99,7 @@ export function WorktreeCreateModal(props: {
             spellCheck={false}
           />
         </label>
+        {modeHint ? <p className="wt-create__preview">{modeHint}</p> : null}
         {props.previewPath ? (
           <p className="wt-create__preview">
             {tr("composer.worktreePathPreview", { path: props.previewPath })}

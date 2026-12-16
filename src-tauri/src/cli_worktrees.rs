@@ -827,6 +827,18 @@ pub fn parse_cli_worktree_db_path_stdout(stdout: &str, home: &Path) -> Option<St
 // ── CLI runner ──────────────────────────────────────────────────────────────
 
 fn run_grok_cli_args(args: &[&str], timeout_secs: u64) -> Result<(String, String, bool), String> {
+    run_grok_cli_in_dir(args, None, timeout_secs)
+}
+
+/// Same as [`run_grok_cli_args`], with an optional working directory.
+///
+/// `grok worktree create` derives the source repository from the process cwd,
+/// so the create path must run inside the project folder.
+fn run_grok_cli_in_dir(
+    args: &[&str],
+    cwd: Option<&Path>,
+    timeout_secs: u64,
+) -> Result<(String, String, bool), String> {
     let settings = store::load_settings();
     let probe = cli_probe::probe_cli(settings.manual_cli_path.as_deref());
     let Some(cli_path) = probe.path.filter(|_| probe.found) else {
@@ -834,10 +846,14 @@ fn run_grok_cli_args(args: &[&str], timeout_secs: u64) -> Result<(String, String
     };
 
     let args_owned: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
+    let cwd_owned = cwd.map(|p| p.to_path_buf());
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut cmd = std::process::Command::new(&cli_path);
         cmd.args(&args_owned);
+        if let Some(dir) = cwd_owned.as_deref() {
+            cmd.current_dir(dir);
+        }
         // PATH + HOME (Windows GUI often lacks $HOME; CLI hub needs it).
         process_util::apply_cli_env_std(&mut cmd);
         let result = cmd.output();
@@ -1543,5 +1559,209 @@ Rebuild report:
         assert_eq!(d, Some(20));
         assert_eq!(r, Some(0));
         assert_eq!(a, Some(20));
+    }
+}
+
+// ── CLI-managed create / remove (shared session-data mode) ──────────────────
+//
+// In shared mode the App creates worktrees exactly the way Grok Build does
+// (`grok -w`), so `grok worktree list / rm / gc` keeps managing them: the CLI
+// owns placement and its registry, the App only reads back the printed path.
+
+/// `grok worktree create` materializes a full checkout — generous timeout.
+const CLI_WORKTREE_CREATE_TIMEOUT_SECS: u64 = 900;
+const CLI_WORKTREE_RM_TIMEOUT_SECS: u64 = 300;
+
+/// True when a Grok Build CLI binary is available for worktree commands.
+pub fn cli_available() -> bool {
+    let settings = store::load_settings();
+    cli_probe::probe_cli(settings.manual_cli_path.as_deref()).found
+}
+
+/// True when a stdout line can be a worktree path printed by the CLI.
+///
+/// Pure; the caller verifies that the path exists on disk.
+pub fn looks_like_cli_worktree_path_line(line: &str) -> bool {
+    let t = line.trim();
+    if t.is_empty() || t.len() > 4096 || t.contains('\0') {
+        return false;
+    }
+    if t.starts_with('/') || t.starts_with("~/") {
+        return true;
+    }
+    // Windows drive path (`C:\…` / `C:/…`).
+    let bytes = t.as_bytes();
+    bytes.len() > 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\'
+}
+
+/// Pick the created worktree path from `grok worktree create` stdout.
+///
+/// The CLI prints the path as its last line; log noise above it is ignored.
+pub fn parse_cli_worktree_create_path(stdout: &str) -> Option<String> {
+    stdout.lines().rev().find_map(|line| {
+        if !looks_like_cli_worktree_path_line(line) {
+            return None;
+        }
+        let path = normalize_cli_wt_path(line);
+        (!path.is_empty()).then_some(path)
+    })
+}
+
+/// Compare two worktree paths as the CLI registry spells them.
+///
+/// Falls back to canonical paths: macOS reports `/var` as `/private/var` and
+/// project folders may be symlinked.
+pub fn cli_worktree_paths_equal(a: &str, b: &str) -> bool {
+    let left = normalize_cli_wt_path(a);
+    let right = normalize_cli_wt_path(b);
+    if left.is_empty() || right.is_empty() {
+        return false;
+    }
+    if left == right || left.eq_ignore_ascii_case(&right) {
+        return true;
+    }
+    match (
+        std::fs::canonicalize(&left),
+        std::fs::canonicalize(&right),
+    ) {
+        (Ok(l), Ok(r)) => l == r,
+        _ => false,
+    }
+}
+
+/// Registry ids are passed to `grok worktree rm` as a single argv element.
+fn is_safe_registry_id(id: &str) -> bool {
+    let t = id.trim();
+    !t.is_empty()
+        && t.len() <= 256
+        && !t.starts_with('-')
+        && !t.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+fn cli_error_detail(stdout: &str, stderr: &str) -> String {
+    let pick = |text: &str| {
+        text.lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .map(|l| l.chars().take(400).collect::<String>())
+    };
+    pick(stderr)
+        .or_else(|| pick(stdout))
+        .unwrap_or_else(|| "grok worktree command failed".to_string())
+}
+
+/// Create a worktree through `grok worktree create` and return its path.
+///
+/// `cwd` must be the source repository: the CLI derives the source repo from
+/// the process working directory. `start_ref` maps to `--ref`.
+pub fn cli_worktree_create_blocking(
+    name: &str,
+    start_ref: Option<&str>,
+    cwd: &Path,
+) -> Result<String, String> {
+    if !is_safe_registry_id(name) {
+        return Err("invalid worktree name".into());
+    }
+    let mut args: Vec<&str> = vec!["worktree", "create", name];
+    if let Some(r) = start_ref {
+        if !is_safe_registry_id(r) {
+            return Err("invalid start ref".into());
+        }
+        args.push("--ref");
+        args.push(r);
+    }
+    let (stdout, stderr, ok) =
+        run_grok_cli_in_dir(&args, Some(cwd), CLI_WORKTREE_CREATE_TIMEOUT_SECS)?;
+    let Some(path) = parse_cli_worktree_create_path(&stdout) else {
+        return Err(format!(
+            "grok worktree create returned no worktree path: {}",
+            cli_error_detail(&stdout, &stderr)
+        ));
+    };
+    if !ok || !Path::new(&path).is_dir() {
+        return Err(format!(
+            "grok worktree create failed: {}",
+            cli_error_detail(&stdout, &stderr)
+        ));
+    }
+    Ok(path)
+}
+
+/// Registry id for a worktree path, when the CLI tracks that path.
+pub fn cli_registry_id_for_path_blocking(path: &str) -> Option<String> {
+    let (stdout, _stderr, _ok) = run_grok_cli_args(
+        &["worktree", "list", "--json", "--all"],
+        CLI_WORKTREE_LIST_TIMEOUT_SECS,
+    )
+    .ok()?;
+    let home = user_home();
+    let list = parse_cli_worktree_list_json(&stdout, &home).ok()?;
+    list.into_iter()
+        .find(|entry| cli_worktree_paths_equal(&entry.path, path))
+        .map(|entry| entry.id)
+}
+
+/// Remove a CLI-tracked worktree through `grok worktree rm <id>`.
+///
+/// Without `force` the CLI keeps worktrees that are in use or hold unsaved
+/// work; the caller surfaces the refusal instead of forcing.
+pub fn cli_worktree_rm_blocking(id: &str, force: bool) -> Result<(), String> {
+    if !is_safe_registry_id(id) {
+        return Err("invalid worktree id".into());
+    }
+    let mut args: Vec<&str> = vec!["worktree", "rm", id];
+    if force {
+        args.push("--force");
+    }
+    let (stdout, stderr, ok) = run_grok_cli_args(&args, CLI_WORKTREE_RM_TIMEOUT_SECS)?;
+    if ok {
+        Ok(())
+    } else {
+        Err(cli_error_detail(&stdout, &stderr))
+    }
+}
+
+#[cfg(test)]
+mod cli_worktree_manage_tests {
+    use super::*;
+
+    #[test]
+    fn create_path_is_read_from_the_last_path_line() {
+        let stdout = "preparing copy…\n/Users/me/.grok/worktrees/code-repo/feat\n";
+        assert_eq!(
+            parse_cli_worktree_create_path(stdout),
+            Some("/Users/me/.grok/worktrees/code-repo/feat".into())
+        );
+    }
+
+    #[test]
+    fn create_path_ignores_noise_and_empty_output() {
+        assert_eq!(parse_cli_worktree_create_path(""), None);
+        assert_eq!(parse_cli_worktree_create_path("created worktree\n"), None);
+    }
+
+    #[test]
+    fn path_line_shapes() {
+        assert!(looks_like_cli_worktree_path_line("/tmp/wt"));
+        assert!(looks_like_cli_worktree_path_line("  ~/wt  "));
+        assert!(looks_like_cli_worktree_path_line(r"C:\wt"));
+        assert!(!looks_like_cli_worktree_path_line("worktree created"));
+        assert!(!looks_like_cli_worktree_path_line(""));
+    }
+
+    #[test]
+    fn registry_ids_are_single_safe_argv_elements() {
+        assert!(is_safe_registry_id("feat-43422378c5e4ad4e"));
+        assert!(!is_safe_registry_id(""));
+        assert!(!is_safe_registry_id("--force"));
+        assert!(!is_safe_registry_id("feat rm"));
+        assert!(!is_safe_registry_id("feat\nrm"));
+    }
+
+    #[test]
+    fn path_equality_normalizes_trailing_slashes() {
+        assert!(cli_worktree_paths_equal("/tmp/wt/", "/tmp/wt"));
+        assert!(!cli_worktree_paths_equal("/tmp/wt", "/tmp/other"));
+        assert!(!cli_worktree_paths_equal("", "/tmp/wt"));
     }
 }

@@ -25,6 +25,7 @@ vi.mock("@/lib/api", async () => {
     gitSwitchBranch: vi.fn(),
     sessionSetWorktree: vi.fn(),
     gitWorktreeAdd: vi.fn(),
+    gitWorktreeCreateMode: vi.fn(),
     projectAdd: vi.fn(),
     projectsList: vi.fn(),
     projectTrust: vi.fn(),
@@ -66,6 +67,12 @@ describe("useGitWorktreeChrome", () => {
     vi.mocked(api.gitSwitchBranch).mockReset();
     vi.mocked(api.sessionSetWorktree).mockReset();
     vi.mocked(api.gitWorktreeAdd).mockReset();
+    vi.mocked(api.gitWorktreeCreateMode).mockReset();
+    vi.mocked(api.gitWorktreeCreateMode).mockResolvedValue({
+      mode: "shared",
+      layout: "cli",
+      cliFound: true,
+    });
     vi.mocked(api.projectAdd).mockReset();
     vi.mocked(api.projectsList).mockReset();
     vi.mocked(api.projectTrust).mockReset();
@@ -74,23 +81,71 @@ describe("useGitWorktreeChrome", () => {
     vi.mocked(api.listen).mockResolvedValue(() => {});
   });
 
-  it("openCreate resets the form and opens the dialog", () => {
+  it("openCreate resets the form and exposes the host-resolved mode", async () => {
+    vi.mocked(api.isTauri).mockReturnValue(true);
+    vi.mocked(api.gitWorktreesList).mockResolvedValue({
+      available: true,
+      worktrees: [],
+    });
     const { result } = setup();
-    act(() => {
+    await act(async () => {
       result.current.openWorktreeCreate();
     });
     expect(result.current.worktreeChrome.create.open).toBe(true);
     expect(result.current.worktreeChrome.create.name).toBe("");
-    expect(result.current.worktreeChrome.create.layout).toBe("cli");
+    expect(result.current.worktreeChrome.create.mode).toEqual({
+      mode: "shared",
+      layout: "cli",
+      cliFound: true,
+    });
+    // Shared mode: the CLI decides the path, so there is no client preview.
     act(() => {
       result.current.worktreeChrome.create.setName("feat-x");
     });
-    expect(result.current.worktreeChrome.create.previewPath).toContain(
-      "feat-x",
+    expect(result.current.worktreeChrome.create.previewPath).toBeNull();
+  });
+
+  it("independent mode previews the sibling path beside the main checkout", async () => {
+    vi.mocked(api.isTauri).mockReturnValue(true);
+    vi.mocked(api.gitWorktreesList).mockResolvedValue({
+      available: true,
+      worktrees: [],
+    });
+    vi.mocked(api.gitWorktreeCreateMode).mockResolvedValue({
+      mode: "independent",
+      layout: "sibling",
+      cliFound: true,
+    });
+    const { result } = setup();
+    await act(async () => {
+      result.current.openWorktreeCreate();
+    });
+    act(() => {
+      result.current.worktreeChrome.create.setName("feat-x");
+    });
+    expect(result.current.worktreeChrome.create.previewPath).toBe(
+      "/Users/me/app-feat-x",
     );
-    expect(result.current.worktreeChrome.create.previewPath).toMatch(
-      /\.grok\/worktrees\//,
-    );
+  });
+
+  it("shared mode without a Grok Build CLI refuses to create", async () => {
+    vi.mocked(api.isTauri).mockReturnValue(true);
+    vi.mocked(api.gitWorktreeCreateMode).mockResolvedValue({
+      mode: "shared",
+      layout: "cli",
+      cliFound: false,
+    });
+    const { result } = setup();
+    await act(async () => {
+      result.current.openWorktreeCreate();
+      result.current.worktreeChrome.create.setName("feat-x");
+    });
+    await act(async () => {
+      await result.current.worktreeChrome.create.submit();
+    });
+    expect(api.gitWorktreeAdd).not.toHaveBeenCalled();
+    expect(result.current.worktreeChrome.create.error).toMatch(/CLI/);
+    expect(result.current.worktreeChrome.create.open).toBe(true);
   });
 
   it("openShipFlow toasts when no project is bound", () => {
@@ -253,18 +308,18 @@ describe("useGitWorktreeChrome", () => {
       refreshSessions,
       setAppDialog: vi.fn(),
     });
-    act(() => {
+    await act(async () => {
       result.current.openWorktreeCreate();
       result.current.worktreeChrome.create.setName("feat-x");
     });
     await act(async () => {
       await result.current.worktreeChrome.create.submit();
     });
+    // The user never picks a location: only path, name and start point.
     expect(api.gitWorktreeAdd).toHaveBeenCalledWith(
       PROJECT.path,
       "feat-x",
       null,
-      "cli",
     );
     expect(api.sessionCreate).toHaveBeenCalledWith("p2", expect.any(String));
     expect(api.sessionSetWorktree).toHaveBeenCalledWith("s1", {
@@ -310,7 +365,7 @@ describe("useGitWorktreeChrome", () => {
     vi.mocked(api.sessionCreate).mockResolvedValue({ id: "s2", title: "New chat" });
     const openSession = vi.fn();
     const { result, host } = setup({ openSession, setAppDialog: vi.fn() });
-    act(() => {
+    await act(async () => {
       result.current.openWorktreeCreate();
       result.current.worktreeChrome.create.setName("feat-y");
     });
@@ -398,5 +453,44 @@ describe("useGitWorktreeChrome", () => {
     const msg = String(vi.mocked(host.showToast).mock.calls.at(-1)?.[0]);
     expect(msg).toContain("/wt/feat-x");
     expect(msg).toContain("modified or untracked");
+  });
+  it("binds a detached worktree without inventing a branch", async () => {
+    vi.mocked(api.isTauri).mockReturnValue(true);
+    vi.mocked(api.gitWorktreeAdd).mockResolvedValue({
+      path: "/Users/me/.grok/worktrees/app/feat-z",
+      name: "feat-z",
+      branch: null,
+      startPoint: null,
+    });
+    vi.mocked(api.gitWorktreesList).mockResolvedValue({
+      available: true,
+      worktrees: [],
+    });
+    vi.mocked(api.gitBranchesList).mockResolvedValue({
+      available: true,
+      branches: [],
+    });
+    const project = {
+      id: "p9",
+      name: "feat-z",
+      path: "/Users/me/.grok/worktrees/app/feat-z",
+      trusted: true,
+      pathOk: true,
+    };
+    vi.mocked(api.projectAdd).mockResolvedValue(project);
+    vi.mocked(api.projectsList).mockResolvedValue([project]);
+    vi.mocked(api.sessionCreate).mockResolvedValue({ id: "s9", title: "New chat" });
+    const { result } = setup({ openSession: vi.fn(), setAppDialog: vi.fn() });
+    await act(async () => {
+      result.current.openWorktreeCreate();
+      result.current.worktreeChrome.create.setName("feat-z");
+    });
+    await act(async () => {
+      await result.current.worktreeChrome.create.submit();
+    });
+    expect(api.sessionSetWorktree).toHaveBeenCalledWith("s9", {
+      worktreePath: "/Users/me/.grok/worktrees/app/feat-z",
+      worktreeBranch: null,
+    });
   });
 });

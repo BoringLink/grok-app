@@ -218,7 +218,7 @@ export async function cliWorktreeDbRebuild() {
   return invoke<CliWorktreeDbRebuildResult>("cli_worktree_db_rebuild");
 }
 
-/** Result of creating a linked worktree (`git worktree add`). */
+/** Result of creating a linked worktree (`git worktree add` / `grok worktree create`). */
 export interface GitWorktreeAddResult {
   path: string;
   name: string;
@@ -226,25 +226,38 @@ export interface GitWorktreeAddResult {
   branch?: string | null;
 }
 
+/** Where new worktrees go, derived by the host from `session_data_mode`. */
+export interface GitWorktreeCreateMode {
+  /** `shared` | `independent`. */
+  mode: string;
+  /** `cli` | `sibling`. */
+  layout: "cli" | "sibling";
+  /** Shared mode creates through Grok Build CLI and needs the binary. */
+  cliFound: boolean;
+}
+
+/** Resolve the create mode (shared → CLI-managed, independent → sibling). */
+export async function gitWorktreeCreateMode() {
+  return invoke<GitWorktreeCreateMode>("git_worktree_create_mode");
+}
+
 /**
- * Create a linked worktree for a project folder.
+ * Create a linked worktree for a project folder and return its path.
  *
- * Default layout `cli`: `~/.grok/worktrees/<repo>/<name>` (Grok Build 0.2.x).
- * Optional `sibling`: `<parent>/<main_basename>-<name>`.
- * See docs/llm-wiki/git-worktrees.md.
- * Throws when not a git repo / git missing / path exists / invalid name.
+ * The location is decided by the host from `session_data_mode`:
+ * shared → `grok worktree create` (CLI-managed), independent → sibling of the
+ * main checkout. See docs/llm-wiki/git-worktrees.md.
+ * Throws when not a git repo / git or CLI missing / path exists / invalid name.
  */
 export async function gitWorktreeAdd(
   projectPath: string,
   name: string,
   startPoint?: string | null,
-  layout?: "cli" | "sibling" | null,
 ) {
   return invoke<GitWorktreeAddResult>("git_worktree_add", {
     projectPath,
     name,
     startPoint: startPoint?.trim() || null,
-    layout: layout === "sibling" ? "sibling" : "cli",
   });
 }
 

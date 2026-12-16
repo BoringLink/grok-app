@@ -300,6 +300,7 @@ pub fn app_invoke_handler(
         commands::git_branches_list,
         commands::git_switch_branch,
         commands::git_worktree_add,
+        commands::git_worktree_create_mode,
         commands::git_worktree_remove,
         commands::git_worktree_gc,
         commands::git_worktree_compare,

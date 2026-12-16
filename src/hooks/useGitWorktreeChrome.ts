@@ -24,7 +24,6 @@ import {
   buildWorktreePath,
   canRemoveWorktree,
   mainWorktreePath,
-  normalizeWorktreeLayout,
   pathsEqual,
   resolveSessionWorktreeBadge,
   sanitizeWorktreeName,
@@ -34,7 +33,6 @@ import {
   WORKTREE_COLLECT_EVENT,
   type SessionWorktreeBadge,
   type WorktreeCollectEvent,
-  type WorktreeLayout,
 } from "@/lib/gitWorktree";
 import {
   PR_HUB_ANCHOR_ID,
@@ -86,8 +84,9 @@ export function useGitWorktreeChrome(opts: {
   const [worktreeCreateOpen, setWorktreeCreateOpen] = useState(false);
   const [worktreeCreateName, setWorktreeCreateName] = useState("");
   const [worktreeCreateRef, setWorktreeCreateRef] = useState("");
-  const [worktreeCreateLayout, setWorktreeCreateLayout] =
-    useState<WorktreeLayout>("cli");
+  // Placement is the host's call (`session_data_mode`); the UI only shows it.
+  const [worktreeCreateMode, setWorktreeCreateMode] =
+    useState<api.GitWorktreeCreateMode | null>(null);
   const [worktreeCreateBusy, setWorktreeCreateBusy] = useState(false);
   const [worktreeCreateError, setWorktreeCreateError] = useState<string | null>(
     null,
@@ -626,33 +625,32 @@ export function useGitWorktreeChrome(opts: {
   const openWorktreeCreate = useCallback(() => {
     setWorktreeCreateName("");
     setWorktreeCreateRef("");
-    setWorktreeCreateLayout("cli");
     setWorktreeCreateError(null);
     setWorktreeCreateBusy(false);
     setWorktreeCreateOpen(true);
+    if (!api.isTauri()) return;
+    void api
+      .gitWorktreeCreateMode()
+      .then(setWorktreeCreateMode)
+      .catch(() => setWorktreeCreateMode(null));
   }, []);
 
+  // Only the sibling layout is predictable client-side; CLI placement is
+  // decided by `grok worktree create` and shown after the create.
   let worktreeCreatePreviewPath: string | null = null;
   try {
-    const main =
-      mainWorktreePath(gitWorktrees) || opts.projectPath || "";
-    if (main && worktreeCreateName.trim()) {
-      const layout = normalizeWorktreeLayout(worktreeCreateLayout);
-      if (layout === "cli" && !cliGrokHome) {
-        worktreeCreatePreviewPath = buildWorktreePath(
-          "cli",
-          main,
-          worktreeCreateName.trim(),
-          "~/.grok",
-        );
-      } else {
-        worktreeCreatePreviewPath = buildWorktreePath(
-          layout,
-          main,
-          worktreeCreateName.trim(),
-          cliGrokHome,
-        );
-      }
+    const main = mainWorktreePath(gitWorktrees) || opts.projectPath || "";
+    if (
+      main &&
+      worktreeCreateName.trim() &&
+      worktreeCreateMode?.layout === "sibling"
+    ) {
+      worktreeCreatePreviewPath = buildWorktreePath(
+        "sibling",
+        main,
+        worktreeCreateName.trim(),
+        cliGrokHome,
+      );
     }
   } catch {
     worktreeCreatePreviewPath = null;
@@ -794,7 +792,12 @@ export function useGitWorktreeChrome(opts: {
       setWorktreeCreateError(h.tr("composer.worktreeRefInvalid"));
       return;
     }
-    const layout = normalizeWorktreeLayout(worktreeCreateLayout);
+    if (worktreeCreateMode?.layout === "cli" && !worktreeCreateMode.cliFound) {
+      // Shared mode creates through Grok Build CLI; without it there is no
+      // CLI-managed worktree to create.
+      setWorktreeCreateError(h.tr("composer.worktreeCliMissing"));
+      return;
+    }
     setWorktreeCreateBusy(true);
     setWorktreeCreateError(null);
     // Past this point the worktree exists on disk: a later failure must not
@@ -805,16 +808,13 @@ export function useGitWorktreeChrome(opts: {
         h.activeProject.path,
         safeName,
         start,
-        layout,
       );
       created = true;
       await refreshGitWorktrees();
 
       const path = added.path;
-      const branch =
-        added.branch?.trim() ||
-        added.name ||
-        h.tr("composer.worktreeDetached");
+      // Null means detached HEAD — never invent a branch name for the badge.
+      const branch = added.branch?.trim() || null;
       const trust = !!h.activeProject.trusted;
       const existing = h.projects.find((p) => pathsEqual(p.path, path));
       let target: Project | null = existing ?? null;
@@ -884,7 +884,7 @@ export function useGitWorktreeChrome(opts: {
     hostRef,
     openBoundWorktreeSession,
     refreshGitWorktrees,
-    worktreeCreateLayout,
+    worktreeCreateMode,
     worktreeCreateName,
     worktreeCreateRef,
   ]);
@@ -894,8 +894,8 @@ export function useGitWorktreeChrome(opts: {
       open: worktreeCreateOpen,
       busy: worktreeCreateBusy,
       name: worktreeCreateName,
-      layout: worktreeCreateLayout,
       startRef: worktreeCreateRef,
+      mode: worktreeCreateMode,
       previewPath: worktreeCreatePreviewPath,
       error: worktreeCreateError,
       close: () => setWorktreeCreateOpen(false),
@@ -904,10 +904,6 @@ export function useGitWorktreeChrome(opts: {
       },
       setName: (value) => {
         setWorktreeCreateName(value);
-        setWorktreeCreateError(null);
-      },
-      setLayout: (value) => {
-        setWorktreeCreateLayout(value);
         setWorktreeCreateError(null);
       },
       setRef: (value) => {

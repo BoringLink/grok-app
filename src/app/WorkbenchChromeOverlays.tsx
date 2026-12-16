@@ -148,14 +148,13 @@ export function WorkbenchChromeOverlays(p: WorkbenchChromeOverlaysProps) {
         open={wt.create.open}
         busy={wt.create.busy}
         name={wt.create.name}
-        layout={wt.create.layout}
         startRef={wt.create.startRef}
+        mode={wt.create.mode}
         previewPath={wt.create.previewPath}
         error={wt.create.error}
         onClose={wt.create.close}
         onSubmit={wt.create.submit}
         onNameChange={wt.create.setName}
-        onLayoutChange={wt.create.setLayout}
         onRefChange={wt.create.setRef}
       />
       <WorktreeGcModal

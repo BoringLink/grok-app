@@ -3,7 +3,6 @@ import { createT } from "@/i18n";
 import * as api from "@/lib/api";
 import type { AppDialog } from "@/lib/app/appDialogTypes";
 import type { Project, SessionRow } from "@/lib/app/sidebarModels";
-import type { WorktreeLayout } from "@/lib/gitWorktree";
 import type { SettingsSectionId } from "@/lib/settingsCatalog";
 
 type TFn = ReturnType<typeof createT>;
@@ -12,14 +11,14 @@ export type GitWorktreeCreateOverlay = {
   open: boolean;
   busy: boolean;
   name: string;
-  layout: WorktreeLayout;
   startRef: string;
+  /** Host-resolved placement (`session_data_mode`); null until it loads. */
+  mode: api.GitWorktreeCreateMode | null;
   previewPath: string | null;
   error: string | null;
   close: () => void;
   submit: () => void;
   setName: (value: string) => void;
-  setLayout: (value: WorktreeLayout) => void;
   setRef: (value: string) => void;
 };
 

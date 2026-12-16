@@ -177,6 +177,19 @@ fn collect_worktree_blocking(path: &str) -> CollectResult {
     // Use git's own spelling of the path (preserves real casing).
     let remove_path = entry.path.clone();
 
+    // A worktree created through Grok Build CLI (shared mode) is owned by the
+    // CLI registry: remove it with `grok worktree rm <id>` (never forced) so
+    // `grok worktree list` does not keep a stale row.
+    if let Some(id) = crate::cli_worktrees::cli_registry_id_for_path_blocking(&remove_path) {
+        return match crate::cli_worktrees::cli_worktree_rm_blocking(&id, false) {
+            Ok(()) if !std::path::Path::new(&remove_path).exists() => CollectResult::Removed,
+            Ok(()) => CollectResult::Failed(
+                "grok worktree rm reported success but the directory remains".to_string(),
+            ),
+            Err(detail) => CollectResult::Failed(detail),
+        };
+    }
+
     // Safe argv — never a shell, never `--force`.
     let out = crate::process_util::command("git")
         .args(["-C", &main, "worktree", "remove", &remove_path])
@@ -420,6 +433,7 @@ mod worktree_collect_tests {
 
     #[test]
     fn clean_linked_worktree_is_collected() {
+        let _home = crate::test_support::TestAppHome::new("worktree-collect");
         let repo = scratch_repo("clean");
         let linked = repo.join("wt-feat");
         assert!(git(
@@ -439,6 +453,7 @@ mod worktree_collect_tests {
 
     #[test]
     fn dirty_linked_worktree_is_kept() {
+        let _home = crate::test_support::TestAppHome::new("worktree-collect");
         let repo = scratch_repo("dirty");
         let linked = repo.join("wt-dirty");
         assert!(git(

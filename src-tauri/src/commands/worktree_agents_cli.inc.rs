@@ -345,21 +345,59 @@ fn extract_agent_description_from_content(content: &str) -> Option<String> {
 
 // from PR #64
 
+/// Where new worktrees are created, derived from `session_data_mode`.
+///
+/// The user never picks a location: the mode decides.
+/// - `shared` → created through Grok Build CLI (`grok worktree create`), so the
+///   CLI registry keeps managing them (`grok worktree list / rm / gc`).
+/// - `independent` (agent-home) → sibling of the main checkout.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitWorktreeCreateMode {
+    /// `shared` | `independent`.
+    pub mode: &'static str,
+    /// `cli` | `sibling`.
+    pub layout: &'static str,
+    /// True when a Grok Build CLI binary is available (shared mode needs it).
+    pub cli_found: bool,
+}
+
+/// Resolve the create mode for the UI hint and the create command.
+pub fn resolve_worktree_create_mode() -> GitWorktreeCreateMode {
+    let settings = crate::store::load_settings();
+    let mode = crate::agent_home_config::normalize_mode(&settings.session_data_mode);
+    if mode == "shared" {
+        GitWorktreeCreateMode {
+            mode,
+            layout: "cli",
+            cli_found: crate::cli_worktrees::cli_available(),
+        }
+    } else {
+        GitWorktreeCreateMode {
+            mode,
+            layout: "sibling",
+            cli_found: crate::cli_worktrees::cli_available(),
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn git_worktree_create_mode() -> Result<GitWorktreeCreateMode, String> {
+    Ok(resolve_worktree_create_mode())
+}
+
 /// Create a linked git worktree, then return its path.
 ///
-/// Default layout (`cli` / omitted): `{GROK_HOME}/worktrees/<repo>/<name>`
-/// aligned with Grok Build 0.2.x (`grok --worktree=…`).
-/// Optional `layout = "sibling"`: `<parent>/<main_basename>-<name>`.
+/// Placement follows `session_data_mode` (see [`resolve_worktree_create_mode`]):
+/// shared mode delegates to `grok worktree create`, independent mode adds a
+/// sibling of the main checkout with `git worktree add -b <name> <path>`.
 ///
-/// Args are passed to `git` as an argv array (no shell) to avoid injection.
-/// - Without `start_point`: `git worktree add -b <name> <path>` (branch from HEAD).
-/// - With `start_point`: `git worktree add -b <name> <path> <start_point>`.
+/// Args are passed to `git` / `grok` as argv arrays (no shell).
 #[tauri::command]
 pub async fn git_worktree_add(
     project_path: String,
     name: String,
     start_point: Option<String>,
-    layout: Option<String>,
 ) -> Result<GitWorktreeAddResult, String> {
     let project = normalize_fs_path(&project_path);
     if project.is_empty() {
@@ -373,15 +411,70 @@ pub async fn git_worktree_add(
 
     let safe_name = sanitize_worktree_name(&name)?;
     let start = sanitize_worktree_ref(start_point.as_deref())?;
-    let layout_kind = normalize_worktree_layout(layout.as_deref());
+    let mode = resolve_worktree_create_mode();
 
     // Worktree add materializes a full checkout (spawn + disk-heavy) — the
     // blocking pool keeps it from stalling the async runtime.
     tauri::async_runtime::spawn_blocking(move || {
-        git_worktree_add_blocking(project, safe_name, start, layout_kind)
+        if mode.layout == "cli" {
+            git_worktree_add_via_cli_blocking(&project, &safe_name, start)
+        } else {
+            git_worktree_add_blocking(project, safe_name, start, "sibling")
+        }
     })
     .await
     .map_err(|e| format!("git worktree add worker panicked: {e}"))?
+}
+
+/// Shared mode: create through Grok Build CLI so its registry owns the worktree.
+///
+/// `grok worktree create` returns a detached-HEAD copy; a branch named after
+/// the worktree is checked out afterwards so the App's branch-based flows
+/// (ship / PR, session badge) keep working. A name that already exists as a
+/// branch is checked out when git allows it, else the tree stays detached.
+fn git_worktree_add_via_cli_blocking(
+    project: &str,
+    safe_name: &str,
+    start: Option<String>,
+) -> Result<GitWorktreeAddResult, String> {
+    let path = crate::cli_worktrees::cli_worktree_create_blocking(
+        safe_name,
+        start.as_deref(),
+        std::path::Path::new(project),
+    )?;
+    let branch = checkout_worktree_branch(&path, safe_name);
+    Ok(GitWorktreeAddResult {
+        path,
+        name: safe_name.to_string(),
+        start_point: start,
+        branch,
+    })
+}
+
+/// Check out `name` as a branch inside a freshly created worktree.
+///
+/// Returns the branch now checked out, or `None` when the tree stays detached.
+fn checkout_worktree_branch(path: &str, name: &str) -> Option<String> {
+    let run = |args: &[&str]| {
+        crate::process_util::command("git")
+            .args(["-C", path])
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+    };
+    if run(&["switch", "-c", name]).is_some() || run(&["switch", name]).is_some() {
+        return Some(name.to_string());
+    }
+    // Detached: report the real state instead of inventing a branch name.
+    let head = crate::process_util::command("git")
+        .args(["-C", path, "rev-parse", "--abbrev-ref", "HEAD"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|b| !b.is_empty() && b != "HEAD");
+    head
 }
 
 fn git_worktree_add_blocking(
@@ -680,6 +773,16 @@ fn git_worktree_remove_blocking(
         .find(|w| worktree_paths_equal(&w.path, &target))
         .map(|w| w.path.clone())
         .unwrap_or(target.clone());
+
+    // A worktree tracked by Grok Build CLI must be removed through the CLI so
+    // its registry does not keep a stale row (`grok worktree list / gc`).
+    if let Some(id) = crate::cli_worktrees::cli_registry_id_for_path_blocking(&remove_path) {
+        crate::cli_worktrees::cli_worktree_rm_blocking(&id, forced)?;
+        return Ok(GitWorktreeRemoveResult {
+            path: remove_path,
+            forced,
+        });
+    }
 
     // Safe argv — never go through a shell.
     // `git worktree remove [--force] <path>`
