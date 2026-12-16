@@ -176,6 +176,10 @@ Linux 上是 webkit2gtk。引擎本身完整，缺的是**浏览器产品层**�
 - **证书**：CEF 158 的 `CefSettings` / `CefBrowserSettings` 都没有 `ignore_certificate_errors` 字段，
   改为在 `on_before_command_line_processing` 里追加 `--ignore-certificate-errors` 开关，
   并保留 `on_certificate_error` 直接放行。这是调试用浏览器「全部放行」决定的一部分。
+- **Keychain**：CEF 默认让 Chromium OSCrypt 读写 macOS Keychain 的 `Chromium Safe Storage` 条目，
+  触发系统授权框（重签名后每次启动都会再弹）。在 browser process 的
+  `on_before_command_line_processing` 里追加 `--use-mock-keychain`，改用 Chromium mock keychain；
+  cookie 仍在 profile 里持久化，但不再访问系统 Keychain。
 - **下载**：一律落系统下载目录并去重，不弹保存框（浏览器自然行为）；仍发 `side-browser://download`
   事件给状态条。
 - **弹窗**：只有 http(s) 目标会被创建（空目标 / `about:blank` / `javascript:` / `data:` 一律取消，

@@ -499,6 +499,28 @@ fn drop_popup_target(popup_id: i32) {
 
 // ── CEF 对象 ───────────────────────────────────────────────────────────────
 
+/// 在 Chromium 解析命令行前追加给 browser process 的开关。
+///
+/// CEF 只建议在 browser process（`process_type` 为空）里修改命令行；非 browser 进程
+/// 需要的开关由 Chromium 自己从 browser process 继承，改动它们可能触发未定义行为。
+fn browser_process_switches(process_type: &str) -> &'static [&'static str] {
+    if !process_type.is_empty() {
+        return &[];
+    }
+    &[
+        // 侧栏常年被遮挡：没有这些开关 Chromium 会把浏览器当成后台，停止推进加载与定时器。
+        "disable-backgrounding-occluded-windows",
+        "disable-renderer-backgrounding",
+        "disable-background-timer-throttling",
+        // 调试用浏览器：自签名证书（本地 dev server）直接放行。
+        "ignore-certificate-errors",
+        // Chromium OSCrypt 默认读写 macOS Keychain 的 "Chromium Safe Storage" 条目来加密
+        // cookie，会弹系统授权框（重签名后每次启动都会再弹）。mock keychain 改用固定测试
+        // 密钥，cookie 仍在 profile 里持久化，但不再访问系统 Keychain。
+        "use-mock-keychain",
+    ]
+}
+
 wrap_app! {
     pub struct EngineApp {
         pump: CefExternalPump,
@@ -507,22 +529,16 @@ wrap_app! {
     impl App {
         fn on_before_command_line_processing(
             &self,
-            _process_type: Option<&CefString>,
+            process_type: Option<&CefString>,
             command_line: Option<&mut CommandLine>,
         ) {
             let Some(command_line) = command_line else {
                 return;
             };
-            // 侧栏常年被遮挡：没有这些开关 Chromium 会把浏览器当成后台，停止推进加载与定时器。
-            for switch in [
-                "disable-backgrounding-occluded-windows",
-                "disable-renderer-backgrounding",
-                "disable-background-timer-throttling",
-                // 调试用浏览器：自签名证书（本地 dev server）直接放行。
-                "ignore-certificate-errors",
-            ] {
-                command_line.append_switch(Some(&CefString::from(switch)));
-            }
+            let process_type = process_type.map(ToString::to_string).unwrap_or_default();
+            browser_process_switches(&process_type)
+                .iter()
+                .for_each(|switch| command_line.append_switch(Some(&CefString::from(*switch))));
         }
 
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
@@ -1622,4 +1638,27 @@ pub fn clear_cookies(app: &AppHandle, label: String) -> Result<SideBrowserClearC
         scope: "cookies".into(),
         note: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::browser_process_switches;
+
+    #[test]
+    fn browser_process_switches_use_mock_keychain() {
+        assert!(
+            browser_process_switches("").contains(&"use-mock-keychain"),
+            "the browser process must disable the macOS Keychain-backed OSCrypt"
+        );
+    }
+
+    #[test]
+    fn non_browser_processes_keep_their_command_line() {
+        assert!(
+            ["renderer", "gpu-process", "utility"]
+                .into_iter()
+                .all(|process_type| browser_process_switches(process_type).is_empty()),
+            "non-browser processes must not receive browser-only switches"
+        );
+    }
 }
