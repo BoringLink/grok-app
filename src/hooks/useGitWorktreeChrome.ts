@@ -13,8 +13,6 @@ import {
 import type { SidebarSessionWorktreeBadgeProp } from "@/components/SidebarSessionRow";
 import * as api from "@/lib/api";
 import {
-  mapProjectsList,
-  type Project,
   type SessionRow,
 } from "@/lib/app/sidebarModels";
 import { filterCliWorktreesForProject } from "@/lib/cliWorktrees";
@@ -501,28 +499,37 @@ export function useGitWorktreeChrome(opts: {
       if (!api.isTauri()) return;
       const path = wt.path?.trim();
       if (!path) return;
+      // worktree 归 workspace 后台管理：路径永远不变成侧边栏项目，只绑定
+      // 当前会话（或尚未发送的草稿）。workspace 本身保持不变。
+      const branch = (wt.branch || "").trim() || null;
+      const liveId = h.viewingSessionIdRef.current || h.session.sessionId || null;
+      const isWorkspaceRoot = pathsEqual(path, h.activeProject?.path);
       try {
-        const existing = h.projects.find((p) => pathsEqual(p.path, path));
-        if (existing) {
-          await h.bindSessionProject(existing);
-          return;
-        }
-        const trust = !!h.activeProject?.trusted;
-        const added = (await api.projectAdd(path, trust)) as Project;
-        const list = mapProjectsList((await api.projectsList()) as Project[]);
-        h.setProjects(list);
-        h.assignNewProjects([added.id]);
-        const proj = list.find((p) => p.id === added.id) ?? added;
-        if (!proj.trusted) {
-          await h.finalizeAddedProject(proj, { bindSession: true });
+        if (liveId) {
+          await api.sessionSetWorktree(liveId, {
+            worktreePath: isWorkspaceRoot ? null : path,
+            worktreeBranch: isWorkspaceRoot ? null : branch,
+          });
+          await h.refreshSessions();
+          if (!isWorkspaceRoot) {
+            h.showToast(
+              h.tr("session.worktreeBound", {
+                branch: branch || h.tr("composer.worktreeDetached"),
+              }),
+              3200,
+            );
+          }
+        } else if (isWorkspaceRoot) {
+          h.clearDraftWorktree();
         } else {
-          await h.bindSessionProject(proj);
+          h.setDraftWorktree(path, branch);
         }
+        await refreshGitWorktrees();
       } catch (e) {
         h.showToast(String(e), 4500);
       }
     },
-    [hostRef],
+    [hostRef, refreshGitWorktrees],
   );
 
   const executeWorktreeRemove = useCallback(
@@ -535,7 +542,6 @@ export function useGitWorktreeChrome(opts: {
         h.showToast(h.tr("composer.worktreeRemoveFailed"), 4000);
         return;
       }
-      const wasCurrent = pathsEqual(wt.path, h.activeProject?.path);
       try {
         await api.gitWorktreeRemove({
           projectPath: mainPath,
@@ -566,19 +572,9 @@ export function useGitWorktreeChrome(opts: {
         } catch {
           /* soft-fail */
         }
-        if (wasCurrent) {
-          const main =
-            gitWorktrees.find((w) => w.isMain) ??
-            gitWorktrees.find((w) => pathsEqual(w.path, mainPath)) ??
-            null;
-          if (main) {
-            await switchToWorktree(main);
-          } else {
-            await refreshGitWorktrees();
-          }
-        } else {
-          await refreshGitWorktrees();
-        }
+        // worktree 不再是侧边栏项目，移除后只需要刷新列表；会话绑定已在上面清掉。
+        h.clearDraftWorktree(wt.path);
+        await refreshGitWorktrees();
       } catch (e) {
         const err = String(e);
         if (!force && worktreeRemoveErrorSuggestsForce(err)) {
@@ -597,7 +593,7 @@ export function useGitWorktreeChrome(opts: {
         h.showToast(`${h.tr("composer.worktreeRemoveFailed")}: ${err}`, 5000);
       }
     },
-    [gitWorktrees, hostRef, refreshGitWorktrees, switchToWorktree],
+    [gitWorktrees, hostRef, refreshGitWorktrees],
   );
 
   const confirmRemoveWorktree = useCallback(

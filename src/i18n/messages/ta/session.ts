@@ -87,6 +87,7 @@ export const taSession = {
   "session.worktreeCopyPath": "ஒர்க்ட்ரீ பாதையை நகலெடு",
   "session.worktreePathCopied": "ஒர்க்ட்ரீ பாதை நகலெடுக்கப்பட்டது",
   "session.worktreeCollected": "Worktree சேகரிக்கப்பட்டது: {path}",
+  "session.worktreeBound": "அரட்டை “{branch}” worktree-க்கு இணைக்கப்பட்டது",
   "session.worktreeCollectFailed": "Worktree {path} வைக்கப்பட்டது — {reason}",
   "session.rename": "பெயர் மாற்று",
   "session.renamePrompt": "உரையாடல் பெயரை மாற்று",

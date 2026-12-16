@@ -87,6 +87,7 @@ export const zhTWSession = {
   "session.worktreeCopyPath": "複製 worktree 路徑",
   "session.worktreePathCopied": "已複製 worktree 路徑",
   "session.worktreeCollected": "已回收 worktree：{path}",
+  "session.worktreeBound": "對話已綁定到 worktree「{branch}」",
   "session.worktreeCollectFailed": "保留 worktree {path} — {reason}",
   "session.rename": "重新命名",
   "session.renamePrompt": "重新命名對話",

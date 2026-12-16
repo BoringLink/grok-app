@@ -487,7 +487,6 @@ import {
 import { useApplyAtFile } from "@/hooks/useApplyAtFile";
 
 import {
-  pathsEqual,
   worktreeEntryForPath,
 } from "@/lib/gitWorktree";
 import {
@@ -635,7 +634,6 @@ import {
   isGeneralProject,
   mapProjectsList,
   mapSessionListRow,
-  normalizeProject,
   normalizeProjectId,
   normalizeSessionRow,
   projectDisplayName,
@@ -673,6 +671,7 @@ import {
   createGitWorktreeChromeHost,
   useGitWorktreeChrome,
 } from "@/hooks/useGitWorktreeChrome";
+import { useNewSessionWorktree } from "@/hooks/useNewSessionWorktree";
 import { useComposerController } from "@/hooks/useComposerController";
 import { useTypeToFocusComposer } from "@/hooks/useTypeToFocusComposer";
 import { useAppDialogs } from "@/hooks/useAppDialogs";
@@ -2027,6 +2026,10 @@ export function AppWorkbench() {
   } = useGitWorktreeChrome({
     hostRef: gitWorktreeHostRef,
     projectPath: activeProject?.path ?? null,
+  });
+
+  const newSessionWorktree = useNewSessionWorktree({
+    projectId: activeProject?.id ?? null,
   });
 
   const { gitDirtySummary } = useGitDirtyStatus({
@@ -5491,6 +5494,8 @@ export function AppWorkbench() {
     currentViewFocus,
     patchSessionMessages,
     ensureConnected,
+    getNewSessionWorktreeOption: newSessionWorktree.getOption,
+    clearDraftWorktree: newSessionWorktree.clearDraftWorktree,
     getDraft,
     requestComposerFocus,
     openWorkflowsSettings,
@@ -7578,8 +7583,9 @@ export function AppWorkbench() {
           ? projects.find((p) => p.id === sourceProjectId) ?? null
           : null;
 
-        let bindProject: Project | null = sourceProject;
+        const bindProject: Project | null = sourceProject;
         let restoredWorktree = false;
+        let createdWorktree: api.WorktreeCreateNamedResult | null = null;
 
         if (restoreCode) {
           const projectPath = sourceProject?.path?.trim() || "";
@@ -7641,28 +7647,10 @@ export function AppWorkbench() {
             return;
           }
 
-          const trust = !!sourceProject?.trusted;
-          const existing = projects.find((p) =>
-            pathsEqual(p.path, created!.path),
-          );
-          if (existing) {
-            bindProject = existing;
-          } else {
-            const added = (await api.projectAdd(
-              created.path,
-              trust,
-            )) as Project;
-            const list = mapProjectsList(
-              (await api.projectsList()) as Project[],
-            );
-            setProjects(list);
-            projectSpaces.assignNewProjects([added.id]);
-            bindProject =
-              list.find((p) => p.id === added.id) ??
-              list.find((p) => pathsEqual(p.path, created!.path)) ??
-              normalizeProject(added);
-          }
+          // worktree 归 workspace 后台管理：不新增侧边栏项目，分叉会话留在原
+          // workspace，worktree 只作为这个会话的 cwd。
           restoredWorktree = true;
+          createdWorktree = created;
         }
 
         const base = (source.title || tr("session.untitled")).trim();
@@ -7685,23 +7673,26 @@ export function AppWorkbench() {
           return;
         }
 
-        // Rebind fork to the worktree project when restore-code succeeded.
-        let projectId = meta.projectId ?? source.projectId;
-        if (restoredWorktree && bindProject?.id) {
+        // 分叉会话留在原 workspace；还原代码用的 worktree 只作为会话 cwd 绑定。
+        const projectId = meta.projectId ?? source.projectId;
+        let restoredWorktreePath: string | null = null;
+        let restoredWorktreeBranch: string | null = null;
+        if (restoredWorktree && createdWorktree) {
+          const branch =
+            createdWorktree.branch?.trim() || createdWorktree.name;
           try {
-            const updated = await api.sessionSetProject(
-              meta.id,
-              bindProject.id,
-            );
-            projectId = updated.projectId ?? bindProject.id;
+            await api.sessionSetWorktree(meta.id, {
+              worktreePath: createdWorktree.path,
+              worktreeBranch: branch,
+            });
+            restoredWorktreePath = createdWorktree.path;
+            restoredWorktreeBranch = branch;
           } catch (e) {
             toastSessionForkSoftFail(e, {
               preferredKind: "bind_failed",
               durationMs: 4500,
             });
-            // Fall through: journal fork still exists on source project.
-            bindProject = sourceProject;
-            projectId = meta.projectId ?? source.projectId;
+            // 分叉本身仍然成立，只是没有绑定 worktree。
             restoredWorktree = false;
           }
         }
@@ -7725,17 +7716,14 @@ export function AppWorkbench() {
           agentSessionId:
             (meta as SessionRow).agentSessionId ??
             (forkResolved.fork ? forkResolved.sourceAgentId : null),
+          worktreePath: restoredWorktreePath,
+          worktreeBranch: restoredWorktreeBranch,
+          isWorktreeSession: !!restoredWorktreePath,
         });
-        const proj =
+        const openProj =
           (projectId
             ? projects.find((p) => p.id === projectId) ?? null
-            : null) ??
-          bindProject;
-        // Prefer bindProject when we just added it (may not be in stale projects).
-        const openProj =
-          restoredWorktree && bindProject
-            ? bindProject
-            : proj ?? bindProject;
+            : null) ?? bindProject;
         if (row.projectId) {
           setExpandedProjects((e) => ({ ...e, [row.projectId!]: true }));
         } else {
@@ -7890,35 +7878,7 @@ export function AppWorkbench() {
           return;
         }
 
-        const trust = !!sourceProject?.trusted;
-        const existing = projects.find((p) =>
-          pathsEqual(p.path, created!.path),
-        );
-        let bindProject: Project | null = existing ?? null;
-        if (!bindProject) {
-          const added = (await api.projectAdd(created.path, trust)) as Project;
-          const list = mapProjectsList(
-            (await api.projectsList()) as Project[],
-          );
-          setProjects(list);
-          projectSpaces.assignNewProjects([added.id]);
-          bindProject =
-            list.find((p) => p.id === added.id) ??
-            list.find((p) => pathsEqual(p.path, created!.path)) ??
-            normalizeProject(added);
-        }
-
-        try {
-          await api.sessionSetProject(source.id, bindProject.id);
-        } catch (e) {
-          toastSessionForkSoftFail(e, {
-            op: "resume_restore",
-            preferredKind: "bind_failed",
-            durationMs: 4500,
-          });
-          return;
-        }
-
+        // worktree 归 workspace 后台管理：会话留在原 workspace，不新增侧边栏项目。
         const branch =
           created.branch?.trim() ||
           created.name ||
@@ -7928,8 +7888,13 @@ export function AppWorkbench() {
             worktreePath: created.path,
             worktreeBranch: branch,
           });
-        } catch {
-          /* soft-fail badge meta */
+        } catch (e) {
+          toastSessionForkSoftFail(e, {
+            op: "resume_restore",
+            preferredKind: "bind_failed",
+            durationMs: 4500,
+          });
+          return;
         }
 
         if (forkResolved.fork) {
@@ -7951,14 +7916,16 @@ export function AppWorkbench() {
         await refreshGitWorktrees();
         const row = normalizeSessionRow({
           ...source,
-          projectId: bindProject.id,
+          projectId: sourceProject?.id ?? source.projectId ?? null,
           worktreePath: created.path,
           worktreeBranch: branch,
           isWorktreeSession: true,
           updatedAt: new Date().toISOString(),
         });
-        setExpandedProjects((e) => ({ ...e, [bindProject!.id]: true }));
-        await openSession(row, bindProject);
+        if (row.projectId) {
+          setExpandedProjects((e) => ({ ...e, [row.projectId!]: true }));
+        }
+        await openSession(row, sourceProject);
       } catch (e) {
         toastSessionForkSoftFail(e, {
           op: "resume_restore",
@@ -9659,14 +9626,10 @@ export function AppWorkbench() {
     h.sessions = sessions;
     h.showToast = showToast;
     h.setAppDialog = setAppDialog;
-    h.bindSessionProject = bindSessionProject;
-    h.finalizeAddedProject = finalizeAddedProject;
-    h.setProjects = setProjects;
-    h.setExpandedProjects = setExpandedProjects;
-    h.assignNewProjects = projectSpaces.assignNewProjects;
     h.refreshSessions = refreshSessions;
-    h.openSession = openSession;
     h.viewingSessionIdRef = viewingSessionIdRef;
+    h.setDraftWorktree = newSessionWorktree.setDraftWorktree;
+    h.clearDraftWorktree = newSessionWorktree.clearDraftWorktree;
     h.navigateSettings = navigateSettings;
     h.setPrHubHighlightPr = setPrHubHighlightPr;
     h.setSettingsFocusAnchor = setSettingsFocusAnchor;
@@ -12468,6 +12431,10 @@ export function AppWorkbench() {
             gitWorktreesAvailable={gitWorktreesAvailable}
             gitWorktreesLoading={gitWorktreesLoading}
             gitWorktreesReason={gitWorktreesReason}
+            newSessionWorktreeEnabled={newSessionWorktree.createWorktree}
+            draftWorktree={newSessionWorktree.draftWorktree}
+            onToggleNewSessionWorktree={newSessionWorktree.setCreateWorktree}
+            onClearDraftWorktree={() => newSessionWorktree.clearDraftWorktree()}
             gitBranches={gitBranches}
             gitBranchesAvailable={gitBranchesAvailable}
             gitBranchesLoading={gitBranchesLoading}

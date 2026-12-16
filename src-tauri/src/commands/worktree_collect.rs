@@ -1,10 +1,12 @@
 // Worktree collection on session archive / delete.
 //
-// A chat created from the composer's "New worktree" entry is bound to a linked
-// git worktree. When such a chat is archived or deleted, and no other live
-// (non-archived) chat still uses that worktree, the checkout is collected with
-// a safe `git worktree remove` (never `--force`): a dirty or locked tree stays
-// on disk and the failure is reported to the UI.
+// A chat that runs in its own git worktree (the composer option, or a workspace
+// worktree bound to the draft) is bound to a linked git worktree. When such a
+// chat is archived or deleted, and no other live (non-archived) chat still uses
+// that worktree, the checkout is collected with a safe `git worktree remove`
+// (never `--force`): a dirty or locked tree stays on disk and the failure is
+// reported to the UI. The branch the App created for it is deleted only when
+// git considers it fully merged.
 //
 // 所有权优先：只有 App 登记库（`worktrees.json`）或 Grok Build CLI 登记库里有
 // 记录的 worktree 才会被回收；其余目录按 `unmanaged` 保持不动。回收成功后同步
@@ -115,6 +117,28 @@ pub fn plan_worktree_collects(
     out
 }
 
+/// 回收后清掉 App 为这个 worktree 建的分支。
+///
+/// 只用 `git branch -d`（绝不带 `-D`）：git 判定分支没有完全合并时保留分支，
+/// 归档会话不会带走用户还没合并的提交。返回分支是否被删掉。
+fn forget_app_branch_after_collect(main: &str, row: Option<&AppWorktreeRow>) -> bool {
+    let Some(branch) = row
+        .and_then(|row| row.branch.as_deref())
+        .map(str::trim)
+        .filter(|branch| !branch.is_empty())
+    else {
+        return false;
+    };
+    // 分支名来自登记库，仍然按不可信输入处理：不能是选项形态或带控制字符。
+    if branch.starts_with('-') || branch.contains(['\0', '\n', '\r']) || branch.contains("..") {
+        return false;
+    }
+    crate::process_util::command("git")
+        .args(["-C", main, "branch", "-d", branch])
+        .output()
+        .is_ok_and(|out| out.status.success())
+}
+
 /// Result of a single `git worktree remove` attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CollectResult {
@@ -200,6 +224,7 @@ fn collect_worktree_blocking(path: &str) -> CollectResult {
         return match crate::cli_worktrees::cli_worktree_rm_blocking(&id, false) {
             Ok(()) if !std::path::Path::new(&remove_path).exists() => {
                 forget_owned();
+                forget_app_branch_after_collect(&main, owned_row.as_ref());
                 CollectResult::Removed
             }
             Ok(()) => CollectResult::Failed(
@@ -223,6 +248,7 @@ fn collect_worktree_blocking(path: &str) -> CollectResult {
     match out {
         Ok(out) if out.status.success() => {
             forget_owned();
+            forget_app_branch_after_collect(&main, owned_row.as_ref());
             CollectResult::Removed
         }
         Ok(out) => {
@@ -561,5 +587,78 @@ mod worktree_collect_tests {
             collect_worktree_blocking("/definitely/not/here-9f3a"),
             CollectResult::NotAWorktree
         );
+    }
+
+    fn branch_exists(repo: &std::path::Path, branch: &str) -> bool {
+        let out = git(repo, &["branch", "--list", branch]);
+        !String::from_utf8_lossy(&out.stdout).trim().is_empty()
+    }
+
+    #[test]
+    fn app_created_merged_branch_is_deleted_with_the_worktree() {
+        let _home = crate::test_support::TestAppHome::new("worktree-collect-branch");
+        let repo = scratch_repo("branch-merged");
+        let linked = repo.join("wt-feat");
+        assert!(git(
+            &repo,
+            &["worktree", "add", "-q", "-b", "feat", linked.to_str().unwrap()]
+        )
+        .status
+        .success());
+        record_app_worktree(new_app_worktree_row(
+            linked.to_str().unwrap(),
+            repo.to_str().unwrap(),
+            "feat",
+            Some("feat".to_string()),
+            "independent",
+        ))
+        .expect("record");
+
+        assert_eq!(
+            collect_worktree_blocking(linked.to_str().unwrap()),
+            CollectResult::Removed
+        );
+        assert!(!linked.exists());
+        // 与 main 同提交点的分支已完全合并：回收后不再留在分支列表里。
+        assert!(!branch_exists(&repo, "feat"));
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn app_created_unmerged_branch_is_kept() {
+        let _home = crate::test_support::TestAppHome::new("worktree-collect-branch-unmerged");
+        let repo = scratch_repo("branch-unmerged");
+        let linked = repo.join("wt-work");
+        assert!(git(
+            &repo,
+            &["worktree", "add", "-q", "-b", "work", linked.to_str().unwrap()]
+        )
+        .status
+        .success());
+        std::fs::write(linked.join("NEW.md"), "work\n").expect("new file");
+        assert!(git(&linked, &["add", "NEW.md"]).status.success());
+        assert!(git(
+            &linked,
+            &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "work"]
+        )
+        .status
+        .success());
+        record_app_worktree(new_app_worktree_row(
+            linked.to_str().unwrap(),
+            repo.to_str().unwrap(),
+            "work",
+            Some("work".to_string()),
+            "independent",
+        ))
+        .expect("record");
+
+        assert_eq!(
+            collect_worktree_blocking(linked.to_str().unwrap()),
+            CollectResult::Removed
+        );
+        assert!(!linked.exists());
+        // 分支上有未合并提交：目录回收，分支保留。
+        assert!(branch_exists(&repo, "work"));
+        let _ = std::fs::remove_dir_all(&repo);
     }
 }

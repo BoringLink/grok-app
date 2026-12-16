@@ -60,11 +60,17 @@ fn existing_binding(meta: &crate::store::SessionMeta) -> Option<WorktreeProvisio
     })
 }
 
+/// 用户没有为新会话开启 worktree 时的结果：已有绑定照常复用，否则不创建。
+fn opt_out_result(meta: &crate::store::SessionMeta) -> WorktreeProvisionResult {
+    existing_binding(meta).unwrap_or_else(none_result)
+}
+
 #[tauri::command]
 pub async fn worktree_provision_for_session(
     app: tauri::AppHandle,
     session_id: String,
     first_message: String,
+    create_worktree: bool,
 ) -> Result<WorktreeProvisionResult, String> {
     let lock = session_lock(&session_id);
     let _guard = lock.lock().await;
@@ -77,6 +83,10 @@ pub async fn worktree_provision_for_session(
             .ok_or_else(|| "session not found".to_string())?;
         if let Some(result) = existing_binding(&meta) {
             return Ok(result);
+        }
+        // 用户没有为这个新会话开启 worktree：不创建，只报告现状。
+        if !create_worktree {
+            return Ok(opt_out_result(&meta));
         }
         if crate::store::user_prompt_count(&crate::store::load_messages(&id)) > 0 {
             return Ok(none_result());
@@ -121,7 +131,7 @@ pub async fn worktree_provision_for_session(
                         .collect::<String>()
                 )
             });
-        let created = create_worktree(&project.path, &seed, None)?;
+        let created = create_worktree_core(&project.path, &seed, None)?;
         let path = created.path;
         let name = created.name;
         let branch = created.branch;
@@ -172,7 +182,7 @@ struct CreatedWorktree {
 /// shared → `grok worktree create`（CLI 登记库管理）+ `git switch -c`；
 /// independent → 主检出旁边的 `git worktree add -b`。两种模式都检出与
 /// worktree 同名的分支，名字冲突时追加 `-2`…`-5`。
-fn create_worktree(
+fn create_worktree_core(
     project_path: &str,
     seed: &str,
     start_ref: Option<&str>,
@@ -276,7 +286,8 @@ pub struct WorktreeCreateNamedResult {
 /// 以调用方给定的名字创建 worktree（不绑定会话）。
 ///
 /// 供分叉 / 恢复代码的分叉流使用：它们先拿到路径，再自行绑定已有会话。
-/// 普通会话在首条消息时走 `worktree_provision_for_session`。
+/// 普通会话只有在用户为该会话开启 worktree 选项后，才在首条消息时走
+/// `worktree_provision_for_session`。
 #[tauri::command]
 pub async fn worktree_create_named(
     project_path: String,
@@ -297,7 +308,7 @@ pub async fn worktree_create_named(
             return Err("project path is not a git repository".into());
         }
         let safe_name = crate::commands::sanitize_worktree_name(name.trim())?;
-        let created = create_worktree(project, &safe_name, start_point.as_deref())?;
+        let created = create_worktree_core(project, &safe_name, start_point.as_deref())?;
         Ok(WorktreeCreateNamedResult {
             path: created.path,
             name: created.name,
@@ -463,6 +474,47 @@ mod tests {
         assert_eq!(reused.branch.as_deref(), Some(name));
         assert_eq!(reused.name.as_deref(), Some(name));
         assert_eq!(reused.mode, "independent");
+        git(main, &["worktree", "remove", &target]).expect("remove test worktree");
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    #[test]
+    fn opt_out_never_creates_and_still_reports_an_existing_binding() {
+        let _home = crate::test_support::TestAppHome::new("worktree-provision-opt-out");
+        let repo = scratch_repo();
+        let main = repo.to_str().expect("UTF-8 temp path");
+        let name = "opt-out-test";
+        let target = crate::commands::build_worktree_sibling_path(main, name).unwrap();
+        let unbound: crate::store::SessionMeta = serde_json::from_value(json!({
+            "id": "opt-out-session",
+            "title": "Test",
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z",
+        }))
+        .expect("session metadata");
+        let skipped = opt_out_result(&unbound);
+        assert_eq!(skipped.mode, "none");
+        assert!(skipped.path.is_none());
+        assert!(!skipped.reused);
+        assert!(!Path::new(&target).exists(), "opt-out must not create a worktree");
+
+        git(main, &["worktree", "add", "-b", name, &target]).expect("create independent worktree");
+        crate::commands::record_app_worktree(crate::commands::new_app_worktree_row(
+            &target, main, name, Some(name.to_string()), "independent",
+        ))
+        .expect("record worktree");
+        let bound: crate::store::SessionMeta = serde_json::from_value(json!({
+            "id": "opt-out-bound-session",
+            "title": "Test",
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z",
+            "worktreePath": target,
+            "worktreeBranch": name,
+        }))
+        .expect("session metadata");
+        let reused = opt_out_result(&bound);
+        assert!(reused.reused);
+        assert_eq!(reused.path.as_deref(), Some(target.as_str()));
         git(main, &["worktree", "remove", &target]).expect("remove test worktree");
         let _ = std::fs::remove_dir_all(repo);
     }

@@ -47,6 +47,10 @@ import {
   loadComposerSessionDraft,
   saveComposerSessionDraft,
 } from "@/lib/composerSessionDraft";
+import type {
+  DraftWorktreeBinding,
+  NewSessionWorktreeOption,
+} from "@/lib/newSessionWorktree";
 import {
   nextComposerSubmitSettlement,
   failedSendOptimisticDropIds,
@@ -158,8 +162,20 @@ export type ComposerSendHost = {
     reduce: (prev: ChatMessage[]) => ChatMessage[],
   ) => void;
   ensureConnected: (
-    forceOrOpts?: boolean | { force?: boolean; sessionId?: string | null; firstMessage?: string },
+    forceOrOpts?:
+      | boolean
+      | {
+          force?: boolean;
+          sessionId?: string | null;
+          firstMessage?: string;
+          createWorktree?: boolean;
+          draftWorktree?: DraftWorktreeBinding | null;
+        },
   ) => Promise<string | null>;
+  /** 新会话的 worktree 选项与草稿绑定（发送时读取最新值）。 */
+  getNewSessionWorktreeOption: () => NewSessionWorktreeOption;
+  /** 草稿发送被接受后清掉草稿绑定；失败重排时保留给重试。 */
+  clearDraftWorktree: () => void;
   getDraft: () => string;
   requestComposerFocus: () => void;
   openWorkflowsSettings: () => void;
@@ -241,6 +257,8 @@ export function useComposerSend(host: ComposerSendHost) {
     currentViewFocus,
     patchSessionMessages,
     ensureConnected,
+    getNewSessionWorktreeOption,
+    clearDraftWorktree,
     getDraft,
     requestComposerFocus,
     openWorkflowsSettings,
@@ -515,9 +533,12 @@ const executeSend = async (opts: {
     } else if (backgroundQueueSend) {
       sessionId = sendTargetId;
     } else {
+      const worktreeOption = getNewSessionWorktreeOption();
       sessionId = await ensureConnected({
         sessionId: sendTargetId,
         firstMessage: titleSeed,
+        createWorktree: worktreeOption.createWorktree,
+        draftWorktree: worktreeOption.draftWorktree,
       });
     }
     if (!sessionId) {
@@ -676,6 +697,9 @@ const executeSend = async (opts: {
     }
     // Ghost heal / newer send superseded this await — do not re-dirty UI.
     if (!sendEpochCurrent()) return false;
+    // 草稿发送已被宿主接受：草稿绑定的 worktree 不再需要。发送失败时保留，
+    // 重新排队的重试仍然落在用户选定的 worktree 上。
+    if (!sendTargetId) clearDraftWorktree();
     // Keep liveMap busy for this session if the user already left the thread.
     setLiveMap((prev) =>
       projectHostIntoLiveMap(prev, {

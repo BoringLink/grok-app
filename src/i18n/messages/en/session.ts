@@ -87,6 +87,7 @@ export const enSession = {
   "session.worktreeCopyPath": "Copy worktree path",
   "session.worktreePathCopied": "Worktree path copied",
   "session.worktreeCollected": "Worktree collected: {path}",
+  "session.worktreeBound": "Chat bound to worktree “{branch}”",
   "session.worktreeCollectFailed": "Kept worktree {path} — {reason}",
   "session.rename": "Rename",
   "session.renamePrompt": "Rename chat",

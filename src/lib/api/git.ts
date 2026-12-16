@@ -14,13 +14,20 @@ export interface WorktreeProvisionResult {
   title: string | null;
 }
 
+/**
+ * Ask the host to provision a named worktree for a session's first message.
+ * `createWorktree` is the user's per-new-session choice: when false the host
+ * creates nothing and only reports an already-bound worktree.
+ */
 export async function worktreeProvisionForSession(
   sessionId: string,
   firstMessage: string,
+  createWorktree: boolean,
 ): Promise<WorktreeProvisionResult> {
   return invoke<WorktreeProvisionResult>("worktree_provision_for_session", {
     sessionId,
     firstMessage,
+    createWorktree,
   });
 }
 

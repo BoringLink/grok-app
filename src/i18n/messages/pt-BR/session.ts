@@ -87,6 +87,7 @@ export const ptBRSession = {
   "session.worktreeCopyPath": "Copiar caminho do worktree",
   "session.worktreePathCopied": "Caminho do worktree copiado",
   "session.worktreeCollected": "Worktree recolhido: {path}",
+  "session.worktreeBound": "Chat vinculado ao worktree “{branch}”",
   "session.worktreeCollectFailed": "Worktree {path} mantido — {reason}",
   "session.rename": "Renomear",
   "session.renamePrompt": "Renomear chat",

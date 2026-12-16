@@ -39,6 +39,8 @@ import * as api from "@/lib/api";
 import { ComposerProjectMenu } from "@/components/ComposerProjectMenu";
 import { ComposerRemoteMenu } from "@/components/ComposerRemoteMenu";
 import { ComposerWorktreeMenu } from "@/components/ComposerWorktreeMenu";
+import { ComposerWorktreeOptionChip } from "@/components/ComposerWorktreeOptionChip";
+import type { DraftWorktreeBinding } from "@/lib/newSessionWorktree";
 import { usePrMonitor } from "@/hooks/usePrMonitor";
 import { prListRows } from "@/lib/prMonitor";
 import { buildPrHubDeepLink } from "@/lib/prHubDeepLink";
@@ -247,6 +249,12 @@ export type WorkbenchComposerColumnProps = {
   stop: (sessionId?: string | null) => Promise<boolean>;
   switchToWorktree: (wt: GitWorktreeEntry) => Promise<void>;
   switchToBranch: (branch: GitBranchEntry) => Promise<void>;
+  /** 新会话的 worktree 选项：开启后首条消息时由宿主创建并绑定 worktree。 */
+  newSessionWorktreeEnabled: boolean;
+  /** 草稿已绑定的 workspace worktree（未发送的新会话）。 */
+  draftWorktree: DraftWorktreeBinding | null;
+  onToggleNewSessionWorktree: (next: boolean) => void;
+  onClearDraftWorktree: () => void;
   toggleVoice: () => void;
   voice: VoiceFsmState;
   voiceDictationAutoSend: boolean;
@@ -340,6 +348,10 @@ export function WorkbenchComposerColumn(p: WorkbenchComposerColumnProps) {
     sideDockActive,
     switchToWorktree,
     switchToBranch,
+    newSessionWorktreeEnabled,
+    draftWorktree,
+    onToggleNewSessionWorktree,
+    onClearDraftWorktree,
     welcomeBrandKind,
     welcomeProviderBrandNode,
     welcomeSession,
@@ -888,6 +900,32 @@ export function WorkbenchComposerColumn(p: WorkbenchComposerColumnProps) {
                         head: wt.head ?? null,
                       });
                     }}
+                  />
+                ) : null}
+                {/* 新会话的 worktree 选项：只在尚未发送的草稿上出现。 */}
+                {activeProject &&
+                !activeProject.sshAlias &&
+                gitWorktreesAvailable === true &&
+                !session.sessionId ? (
+                  <ComposerWorktreeOptionChip
+                    enabled={newSessionWorktreeEnabled}
+                    bound={draftWorktree}
+                    disabled={
+                      session.state === "streaming" ||
+                      session.state === "awaiting_permission"
+                    }
+                    labels={{
+                      option: tr("composer.worktreeOption"),
+                      tip: tr("composer.worktreeOptionTip"),
+                      boundTip: tr("composer.worktreeOptionBound", {
+                        branch:
+                          draftWorktree?.branch?.trim() ||
+                          draftWorktree?.path ||
+                          "",
+                      }),
+                    }}
+                    onToggle={onToggleNewSessionWorktree}
+                    onClearBound={onClearDraftWorktree}
                   />
                 ) : null}
                   </>

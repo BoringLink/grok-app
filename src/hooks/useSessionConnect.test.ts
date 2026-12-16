@@ -278,10 +278,11 @@ describe("useSessionConnect", () => {
         force: true,
         sessionId: "session-a",
         firstMessage: "add login",
+        createWorktree: true,
       });
     });
 
-    expect(provision).toHaveBeenCalledWith("session-a", "add login");
+    expect(provision).toHaveBeenCalledWith("session-a", "add login", true);
     // 宿主创建的 worktree 路径优先于项目路径：会话在 worktree 里连接。
     expect(connect).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -325,6 +326,7 @@ describe("useSessionConnect", () => {
     await act(async () => {
       connected = await result.current.ensureConnected({
         firstMessage: "add login",
+        createWorktree: true,
       });
     });
 
@@ -333,6 +335,160 @@ describe("useSessionConnect", () => {
     expect(remove).toHaveBeenCalledWith("session-new");
     expect(host.setLocalError).toHaveBeenCalledWith(
       expect.stringContaining("Grok Build CLI"),
+    );
+    warning.mockRestore();
+  });
+
+  it("never provisions a worktree when the new-session option is off", async () => {
+    vi.spyOn(api, "hasHost").mockReturnValue(true);
+    vi.spyOn(api, "isTauri").mockReturnValue(true);
+    const provision = vi.spyOn(api, "worktreeProvisionForSession");
+    const connect = vi.spyOn(api, "sessionConnect").mockResolvedValue({
+      ...IDLE_SNAPSHOT,
+      sessionId: "session-a",
+      state: "ready",
+    });
+
+    const host = createSessionConnectHost();
+    host.currentViewFocus = () => ({
+      sessionId: host.viewingSessionIdRef.current,
+      epoch: 0,
+    });
+    host.refreshSessions = vi.fn();
+    host.setLocalError = vi.fn();
+    const { result } = renderHook(() =>
+      useSessionConnect({
+        hostRef: { current: host },
+        liveMapEnabled: false,
+        viewedSessionId: null,
+      }),
+    );
+
+    let connected: string | null = null;
+    await act(async () => {
+      connected = await result.current.ensureConnected({
+        force: true,
+        sessionId: "session-a",
+        firstMessage: "add login",
+      });
+    });
+
+    expect(provision).not.toHaveBeenCalled();
+    expect(connect).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: "session-a" }),
+    );
+    expect(connected).toBe("session-a");
+  });
+
+  it("binds a draft worktree to the new session without provisioning", async () => {
+    vi.spyOn(api, "hasHost").mockReturnValue(true);
+    vi.spyOn(api, "isTauri").mockReturnValue(true);
+    vi.spyOn(api, "sessionCreate").mockResolvedValue({
+      id: "session-new",
+      title: "New chat",
+    });
+    const provision = vi.spyOn(api, "worktreeProvisionForSession");
+    const setWorktree = vi
+      .spyOn(api, "sessionSetWorktree")
+      .mockResolvedValue({ id: "session-new", title: "New chat" });
+    const connect = vi.spyOn(api, "sessionConnect").mockResolvedValue({
+      ...IDLE_SNAPSHOT,
+      sessionId: "session-new",
+      state: "ready",
+    });
+
+    const host = createSessionConnectHost();
+    host.activeProject = {
+      id: "project-a",
+      name: "app",
+      path: "/Users/me/app",
+      trusted: true,
+    } as typeof host.activeProject;
+    host.currentViewFocus = () => ({
+      sessionId: host.viewingSessionIdRef.current,
+      epoch: 0,
+    });
+    host.refreshSessions = vi.fn();
+    host.setLocalError = vi.fn();
+    const { result } = renderHook(() =>
+      useSessionConnect({
+        hostRef: { current: host },
+        liveMapEnabled: false,
+        viewedSessionId: null,
+      }),
+    );
+
+    let connected: string | null = null;
+    await act(async () => {
+      connected = await result.current.ensureConnected({
+        firstMessage: "add login",
+        createWorktree: true,
+        draftWorktree: { path: "/Users/me/app-feat", branch: "feat" },
+      });
+    });
+
+    expect(provision).not.toHaveBeenCalled();
+    expect(setWorktree).toHaveBeenCalledWith("session-new", {
+      worktreePath: "/Users/me/app-feat",
+      worktreeBranch: "feat",
+    });
+    expect(connect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: "session-new",
+        projectPath: "/Users/me/app-feat",
+      }),
+    );
+    expect(connected).toBe("session-new");
+  });
+
+  it("aborts the send when a draft worktree cannot be bound", async () => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(api, "hasHost").mockReturnValue(true);
+    vi.spyOn(api, "isTauri").mockReturnValue(true);
+    vi.spyOn(api, "sessionCreate").mockResolvedValue({
+      id: "session-new",
+      title: "New chat",
+    });
+    vi.spyOn(api, "sessionSetWorktree").mockRejectedValue(
+      new Error("worktree path is gone"),
+    );
+    const remove = vi.spyOn(api, "sessionDelete").mockResolvedValue(undefined);
+    const connect = vi.spyOn(api, "sessionConnect");
+
+    const host = createSessionConnectHost();
+    host.activeProject = {
+      id: "project-a",
+      name: "app",
+      path: "/Users/me/app",
+      trusted: true,
+    } as typeof host.activeProject;
+    host.currentViewFocus = () => ({
+      sessionId: host.viewingSessionIdRef.current,
+      epoch: 0,
+    });
+    host.refreshSessions = vi.fn();
+    host.setLocalError = vi.fn();
+    const { result } = renderHook(() =>
+      useSessionConnect({
+        hostRef: { current: host },
+        liveMapEnabled: false,
+        viewedSessionId: null,
+      }),
+    );
+
+    let connected: string | null = "uninitialized";
+    await act(async () => {
+      connected = await result.current.ensureConnected({
+        firstMessage: "add login",
+        draftWorktree: { path: "/Users/me/app-feat", branch: "feat" },
+      });
+    });
+
+    expect(connected).toBeNull();
+    expect(connect).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledWith("session-new");
+    expect(host.setLocalError).toHaveBeenCalledWith(
+      expect.stringContaining("worktree path is gone"),
     );
     warning.mockRestore();
   });

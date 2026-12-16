@@ -155,7 +155,8 @@ type Props = {
   onCliReveal?: (wt: CliWorktreeEntry) => void;
   /**
    * Open CLI worktree as session cwd when safe (path exists).
-   * Parent reuses project-bind path like git worktree switch.
+   * Parent binds the open session (or the unsent draft) to it; the workspace
+   * stays the same and no project is added.
    */
   onCliOpen?: (wt: CliWorktreeEntry) => void;
   /** One row per open PR of this repository. */
@@ -309,7 +310,7 @@ export function ComposerWorktreeMenu({
   const cliHead = labels.cliWorktrees || "CLI worktrees";
   const cliRefreshLabel = labels.cliWorktreeRefresh || "Refresh";
   const cliRevealLabel = labels.cliWorktreeReveal || "Reveal";
-  const cliOpenLabel = labels.cliWorktreeOpen || "Open as project";
+  const cliOpenLabel = labels.cliWorktreeOpen || "Use as chat worktree";
   const cliOpenBlocked =
     labels.cliWorktreeOpenUnavailable || "Path missing — cannot open";
 

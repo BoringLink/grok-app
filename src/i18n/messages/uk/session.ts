@@ -87,6 +87,7 @@ export const ukSession = {
   "session.worktreeCopyPath": "Копіювати шлях worktree",
   "session.worktreePathCopied": "Шлях worktree скопійовано",
   "session.worktreeCollected": "Worktree зібрано: {path}",
+  "session.worktreeBound": "Чат прив’язано до worktree «{branch}»",
   "session.worktreeCollectFailed": "Worktree {path} збережено — {reason}",
   "session.rename": "Перейменувати",
   "session.renamePrompt": "Перейменувати чат",

@@ -87,6 +87,7 @@ export const filSession = {
   "session.worktreeCopyPath": "Kopyahin ang path ng worktree",
   "session.worktreePathCopied": "Nakopya ang path ng worktree",
   "session.worktreeCollected": "Nakolekta ang worktree: {path}",
+  "session.worktreeBound": "Nakatali ang chat sa worktree na “{branch}”",
   "session.worktreeCollectFailed": "Pinananatili ang worktree {path} — {reason}",
   "session.rename": "Palitan ang pangalan",
   "session.renamePrompt": "Palitan ang pangalan ng chat",

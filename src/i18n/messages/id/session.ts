@@ -87,6 +87,7 @@ export const idSession = {
   "session.worktreeCopyPath": "Salin jalur worktree",
   "session.worktreePathCopied": "Jalur worktree disalin",
   "session.worktreeCollected": "Worktree dikumpulkan: {path}",
+  "session.worktreeBound": "Chat terikat ke worktree “{branch}”",
   "session.worktreeCollectFailed": "Worktree {path} dipertahankan — {reason}",
   "session.rename": "Ganti nama",
   "session.renamePrompt": "Ganti nama obrolan",

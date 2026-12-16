@@ -87,6 +87,7 @@ export const deSession = {
   "session.worktreeCopyPath": "Worktree-Pfad kopieren",
   "session.worktreePathCopied": "Worktree-Pfad kopiert",
   "session.worktreeCollected": "Worktree eingesammelt: {path}",
+  "session.worktreeBound": "Chat an Worktree „{branch}“ gebunden",
   "session.worktreeCollectFailed": "Worktree {path} behalten — {reason}",
   "session.rename": "Umbenennen",
   "session.renamePrompt": "Chat umbenennen",

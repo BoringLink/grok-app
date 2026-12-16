@@ -29,6 +29,7 @@ import { isActiveJsonSchema } from "@/lib/jsonSchema";
 import { canLiveParticipate } from "@/lib/multiWindow";
 import { isProjectFolderMissing } from "@/lib/projectPath";
 import { resolveSessionWorktreeBadge } from "@/lib/gitWorktree";
+import type { DraftWorktreeBinding } from "@/lib/newSessionWorktree";
 import { isViewedSessionConnecting } from "@/lib/connStatus";
 import {
   classifyModelEffortError,
@@ -180,7 +181,15 @@ export function useSessionConnect(opts: {
     async (
       forceOrOpts:
         | boolean
-        | { force?: boolean; sessionId?: string | null; firstMessage?: string } = false,
+        | {
+            force?: boolean;
+            sessionId?: string | null;
+            firstMessage?: string;
+            /** 用户为这个新会话开启了 worktree 选项时才创建。 */
+            createWorktree?: boolean;
+            /** 草稿已绑定的 workspace worktree（不新建，只绑定）。 */
+            draftWorktree?: DraftWorktreeBinding | null;
+          } = false,
     ): Promise<string | null> => {
       const h = opts.hostRef.current;
       if (!canLiveParticipate(h.isSecondaryWindowRef.current)) {
@@ -191,6 +200,8 @@ export function useSessionConnect(opts: {
           ? {
               force: forceOrOpts,
               sessionId: undefined as string | null | undefined,
+              createWorktree: false,
+              draftWorktree: null as DraftWorktreeBinding | null,
             }
           : forceOrOpts;
       const force = !!connectOpts.force;
@@ -434,21 +445,39 @@ export function useSessionConnect(opts: {
             projectPath: connectProject?.path || h.generalWorkspacePath || null,
           });
           if (api.isTauri() && connectProject?.path) {
-            const linked = resolveSessionWorktreeBadge(
-              null,
-              connectProject.path,
-              h.gitWorktrees,
-            );
+            // 用户在草稿上选定的 workspace worktree 优先；否则沿用「项目路径本身
+            // 是某个链接 worktree」的既有识别。
+            const chosen = connectOpts.draftWorktree ?? null;
+            const linked = chosen
+              ? { path: chosen.path, branch: chosen.branch }
+              : resolveSessionWorktreeBadge(
+                  null,
+                  connectProject.path,
+                  h.gitWorktrees,
+                );
             if (linked?.path) {
               try {
                 await api.sessionSetWorktree(meta.id, {
                   worktreePath: linked.path,
-                  worktreeBranch: linked.branch,
+                  worktreeBranch: linked.branch ?? null,
                 });
-              } catch {
-                /* soft-fail */
+              } catch (error) {
+                if (chosen) {
+                  // 用户明确选了 worktree：绑定不上就不能在别处连接，否则会话
+                  // 实际目录与持久化绑定不一致。
+                  console.warn("draft worktree bind failed", {
+                    sessionId: meta.id,
+                    error,
+                  });
+                  h.setLocalError(String(error));
+                  await cleanupUnconfiguredSession("draft worktree bind failed");
+                  return null;
+                }
+                /* soft-fail：项目路径识别出的 worktree 只是徽标元数据 */
               }
             }
+            // 草稿绑定在提示被接受之后才清掉（useComposerSend）：发送失败并
+            // 重新排队时，重试仍然落在用户选定的 worktree 上。
           }
           if (shouldAdoptView(originView, h.currentViewFocus(), meta.id)) {
             h.viewingSessionIdRef.current = meta.id;
@@ -467,14 +496,23 @@ export function useSessionConnect(opts: {
           }
           await h.refreshSessions();
         }
-        // 首条消息时由宿主创建 worktree 并绑定会话；宿主按已落盘的提示数
-        // 判断是否首条（乐观消息此时已在内存里，不能作为依据）。
+        // 只有用户为这个新会话开启了 worktree 选项，宿主才会创建并绑定
+        // worktree；宿主按已落盘的提示数判断是否首条（乐观消息此时已在内存里，
+        // 不能作为依据）。
         let provisionedPath: string | null = null;
-        if (sessionId && connectOpts.firstMessage?.trim() && api.isTauri()) {
+        if (
+          sessionId &&
+          connectOpts.createWorktree === true &&
+          // 草稿已经绑定到某个现成 worktree：只绑定，不再新建。
+          !connectOpts.draftWorktree &&
+          connectOpts.firstMessage?.trim() &&
+          api.isTauri()
+        ) {
           try {
             const provision = await api.worktreeProvisionForSession(
               sessionId,
               connectOpts.firstMessage!,
+              true,
             );
             provisionedPath = provision.path;
             if (provision.title) await h.refreshSessions();
@@ -492,7 +530,11 @@ export function useSessionConnect(opts: {
         }
         const snap = await api.sessionConnect({
           projectPath:
-            provisionedPath || connectProject?.path || h.generalWorkspacePath || undefined,
+            provisionedPath ||
+            connectOpts.draftWorktree?.path ||
+            connectProject?.path ||
+            h.generalWorkspacePath ||
+            undefined,
           sessionId: sessionId ?? undefined,
           mode: h.mode,
           sshAlias: connectProject?.sshAlias ?? null,

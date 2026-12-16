@@ -6,9 +6,9 @@
 //    那些。CLI 的 `worktrees.db` 只覆盖 shared 模式，这张表补齐 agent-home 模式，
 //    同时是 collect 的所有权依据：只有登记在册（或 CLI 登记在册）的 worktree
 //    才会被回收，用户手工建的目录永远不动。
-// 2. **分支命名跟随会话命名**：创建 worktree 时不检出任何分支（保持 detached），
-//    第一次会话命名（自动标题或手动重命名）时才在 worktree 里检出分支，之后会话
-//    再次改名则把 App 建的分支一起改名。
+// 2. **回收依据**：collect 只回收登记在册（或 CLI 登记在册）的 worktree，用户
+//    手工建的目录永远不动。登记的 `branch` 是 App 为这个 worktree 检出的分支，
+//    回收时在「已完全合并」的前提下一起删掉。
 
 // 注意：本文件被 `include!` 进 `commands` 模块，模块级 import（`PathBuf` /
 // `tauri::Emitter` 等）已在其它被包含文件里存在，这里不再重复引入。

@@ -158,6 +158,12 @@ button.composer__context-item {
   color: var(--text-primary);
 }
 
+/* 新会话 worktree 选项：开启或已绑定 worktree 时保持高亮。 */
+.composer__context-item.is-active {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
 .composer__context-item:disabled {
   opacity: 0.55;
   cursor: not-allowed;

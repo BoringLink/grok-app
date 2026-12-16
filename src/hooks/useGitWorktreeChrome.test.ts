@@ -1,10 +1,11 @@
 /**
  * @vitest-environment jsdom
  *
- * Ship / GC / switch verbs live in this hook. Worktrees are provisioned by the
- * host on a session's first message, so this hook only reacts to the host's
- * provisioned / collected events. List refresh is a no-op off Tauri unless
- * isTauri is mocked.
+ * Ship / GC / switch verbs live in this hook. A chat only gets a new worktree
+ * when the user turned the new-session option on (host provisions it on the
+ * first message), so this hook reacts to the host's provisioned / collected
+ * events and binds existing worktrees without ever adding a project. List
+ * refresh is a no-op off Tauri unless isTauri is mocked.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
@@ -30,6 +31,8 @@ vi.mock("@/lib/api", async () => {
     gitBranchesList: vi.fn(),
     gitSwitchBranch: vi.fn(),
     sessionSetWorktree: vi.fn(),
+    projectAdd: vi.fn(),
+    projectsList: vi.fn(),
     listen: vi.fn(async () => () => {}),
   };
 });
@@ -76,6 +79,8 @@ describe("useGitWorktreeChrome", () => {
     vi.mocked(api.gitBranchesList).mockReset();
     vi.mocked(api.gitSwitchBranch).mockReset();
     vi.mocked(api.sessionSetWorktree).mockReset();
+    vi.mocked(api.projectAdd).mockReset();
+    vi.mocked(api.projectsList).mockReset();
     vi.mocked(api.listen).mockReset();
     vi.mocked(api.listen).mockResolvedValue(() => {});
   });
@@ -278,5 +283,98 @@ describe("useGitWorktreeChrome", () => {
       });
     });
     expect(refreshSessions).toHaveBeenCalled();
+  });
+
+  it("switchToWorktree binds the open session and never adds a project", async () => {
+    vi.mocked(api.isTauri).mockReturnValue(true);
+    vi.mocked(api.gitWorktreesList).mockResolvedValue({
+      available: true,
+      worktrees: [],
+    });
+    vi.mocked(api.sessionSetWorktree).mockResolvedValue({
+      id: "s1",
+      title: "Chat",
+    });
+    const refreshSessions = vi.fn();
+    const { result, host } = setup({
+      session: { sessionId: "s1" },
+      refreshSessions,
+    });
+    await act(async () => {
+      await result.current.switchToWorktree({
+        path: "/Users/me/app-feat",
+        branch: "feat",
+        detached: false,
+        isMain: false,
+        locked: false,
+        prunable: false,
+      });
+    });
+    expect(api.sessionSetWorktree).toHaveBeenCalledWith("s1", {
+      worktreePath: "/Users/me/app-feat",
+      worktreeBranch: "feat",
+    });
+    expect(api.projectAdd).not.toHaveBeenCalled();
+    expect(refreshSessions).toHaveBeenCalled();
+    expect(host.showToast).toHaveBeenCalledWith(
+      expect.stringContaining("feat"),
+      expect.any(Number),
+    );
+  });
+
+  it("switchToWorktree binds the unsent draft instead of adding a project", async () => {
+    vi.mocked(api.isTauri).mockReturnValue(true);
+    vi.mocked(api.gitWorktreesList).mockResolvedValue({
+      available: true,
+      worktrees: [],
+    });
+    const setDraftWorktree = vi.fn();
+    const { result } = setup({
+      session: { sessionId: null },
+      setDraftWorktree,
+    });
+    await act(async () => {
+      await result.current.switchToWorktree({
+        path: "/Users/me/app-feat",
+        branch: "feat",
+        detached: false,
+        isMain: false,
+        locked: false,
+        prunable: false,
+      });
+    });
+    expect(setDraftWorktree).toHaveBeenCalledWith("/Users/me/app-feat", "feat");
+    expect(api.projectAdd).not.toHaveBeenCalled();
+    expect(api.sessionSetWorktree).not.toHaveBeenCalled();
+  });
+
+  it("switchToWorktree on the workspace root clears the binding", async () => {
+    vi.mocked(api.isTauri).mockReturnValue(true);
+    vi.mocked(api.gitWorktreesList).mockResolvedValue({
+      available: true,
+      worktrees: [],
+    });
+    vi.mocked(api.sessionSetWorktree).mockResolvedValue({
+      id: "s1",
+      title: "Chat",
+    });
+    const { result } = setup({
+      session: { sessionId: "s1" },
+    });
+    await act(async () => {
+      await result.current.switchToWorktree({
+        path: PROJECT.path,
+        branch: "main",
+        detached: false,
+        isMain: true,
+        locked: false,
+        prunable: false,
+      });
+    });
+    expect(api.sessionSetWorktree).toHaveBeenCalledWith("s1", {
+      worktreePath: null,
+      worktreeBranch: null,
+    });
+    expect(api.projectAdd).not.toHaveBeenCalled();
   });
 });
