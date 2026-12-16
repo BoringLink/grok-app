@@ -200,6 +200,7 @@ export const itComposer = {
   "composer.worktreeRefInvalid": "Il punto di partenza non deve iniziare con «-» né contenere interruzioni di riga",
   "composer.worktreePathPreview": "Percorso: {path}",
   "composer.worktreeCreate": "Crea e apri chat",
+  "composer.worktreeKeptUntrusted": "Worktree creato in {path} — approva il progetto per aprirvi una chat.",
   "composer.worktreeCreating": "Creazione…",
   "composer.worktreeCreated": "Creato worktree {name} ({branch})",
   "composer.worktreeCreatedChat": "Creato worktree {name} ({branch}) · nuova chat",

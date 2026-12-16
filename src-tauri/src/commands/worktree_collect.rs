@@ -123,6 +123,25 @@ pub enum CollectResult {
     Failed(String),
 }
 
+/// Find the porcelain entry for `target`.
+///
+/// Falls back to the canonical path: git reports the resolved form (macOS
+/// `/var` → `/private/var`, symlinked project folders), while session meta may
+/// hold the path the user typed.
+fn find_listed_entry<'a>(
+    listed: &'a [GitWorktreeEntry],
+    target: &str,
+) -> Option<&'a GitWorktreeEntry> {
+    if let Some(hit) = listed.iter().find(|w| worktree_paths_equal(&w.path, target)) {
+        return Some(hit);
+    }
+    let canonical = std::fs::canonicalize(target).ok()?;
+    let canonical = canonical.to_string_lossy().to_string();
+    listed
+        .iter()
+        .find(|w| worktree_paths_equal(&w.path, &canonical))
+}
+
 /// Remove one linked worktree with a safe `git worktree remove` (no `--force`).
 ///
 /// Runs git with `-C <main worktree>` so removal never depends on the process
@@ -146,7 +165,7 @@ fn collect_worktree_blocking(path: &str) -> CollectResult {
         return CollectResult::NotAWorktree;
     }
     let listed = parse_worktree_porcelain(&String::from_utf8_lossy(&list_out.stdout));
-    let Some(entry) = listed.iter().find(|w| worktree_paths_equal(&w.path, &target)) else {
+    let Some(entry) = find_listed_entry(&listed, &target) else {
         return CollectResult::NotAWorktree;
     };
     if entry.is_main || listed.first().map(|w| w.path.as_str()) == Some(entry.path.as_str()) {
@@ -362,6 +381,91 @@ mod worktree_collect_tests {
         let plan = plan_worktree_collects(&[a.clone(), b.clone()], &[], &[a, b]);
         assert_eq!(plan.len(), 1);
         assert_eq!(plan[0].session_ids, vec!["a".to_string(), "b".to_string()]);
+    }
+
+    /// Real-git coverage for the safe remove: clean tree is collected, dirty
+    /// tree is kept, main checkout is never touched.
+    fn git(dir: &std::path::Path, args: &[&str]) -> std::process::Output {
+        crate::process_util::command("git")
+            .args(["-C", dir.to_str().expect("utf-8 path")])
+            .args(args)
+            .output()
+            .expect("git runs")
+    }
+
+    fn scratch_repo(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "grok-worktree-collect-{tag}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        assert!(git(&dir, &["init", "-q", "-b", "main"]).status.success());
+        assert!(git(&dir, &["config", "user.email", "t@example.com"])
+            .status
+            .success());
+        assert!(git(&dir, &["config", "user.name", "Test"]).status.success());
+        std::fs::write(dir.join("README.md"), "hello\n").expect("seed file");
+        assert!(git(&dir, &["add", "."]).status.success());
+        // The machine may have a global `commit.gpgsign`; a scratch repo has
+        // no signing key, so signing is off for this commit only.
+        assert!(git(
+            &dir,
+            &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "init"]
+        )
+        .status
+        .success());
+        dir
+    }
+
+    #[test]
+    fn clean_linked_worktree_is_collected() {
+        let repo = scratch_repo("clean");
+        let linked = repo.join("wt-feat");
+        assert!(git(
+            &repo,
+            &["worktree", "add", "-q", "-b", "feat", linked.to_str().unwrap()]
+        )
+        .status
+        .success());
+
+        assert_eq!(
+            collect_worktree_blocking(linked.to_str().unwrap()),
+            CollectResult::Removed
+        );
+        assert!(!linked.exists());
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn dirty_linked_worktree_is_kept() {
+        let repo = scratch_repo("dirty");
+        let linked = repo.join("wt-dirty");
+        assert!(git(
+            &repo,
+            &["worktree", "add", "-q", "-b", "dirty", linked.to_str().unwrap()]
+        )
+        .status
+        .success());
+        std::fs::write(linked.join("README.md"), "changed\n").expect("dirty file");
+
+        match collect_worktree_blocking(linked.to_str().unwrap()) {
+            CollectResult::Failed(detail) => assert!(!detail.is_empty()),
+            other => panic!("expected a kept worktree, got {other:?}"),
+        }
+        assert!(linked.exists());
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn main_checkout_is_never_collected() {
+        let repo = scratch_repo("main");
+        assert_eq!(
+            collect_worktree_blocking(repo.to_str().unwrap()),
+            CollectResult::Main
+        );
+        assert!(repo.exists());
+        let _ = std::fs::remove_dir_all(&repo);
     }
 
     #[test]

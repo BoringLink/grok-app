@@ -202,6 +202,7 @@ export const enComposer = {
   "composer.worktreeRefInvalid": "Start point must not start with '-' or contain line breaks",
   "composer.worktreePathPreview": "Path: {path}",
   "composer.worktreeCreate": "Create & open chat",
+  "composer.worktreeKeptUntrusted": "Worktree created at {path} — trust the project to open a chat in it.",
   "composer.worktreeCreating": "Creating…",
   "composer.worktreeCreated": "Created worktree {name} ({branch})",
   "composer.worktreeCreatedChat": "Created worktree {name} ({branch}) · new chat",

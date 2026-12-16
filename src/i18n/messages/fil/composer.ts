@@ -200,6 +200,7 @@ export const filComposer = {
   "composer.worktreeRefInvalid": "Hindi dapat magsimula sa '-' o maglaman ng line break ang starting point",
   "composer.worktreePathPreview": "Path: {path}",
   "composer.worktreeCreate": "Gumawa at buksan ang chat",
+  "composer.worktreeKeptUntrusted": "Nagawa ang worktree sa {path} — i-trust ang proyekto para magbukas ng chat dito.",
   "composer.worktreeCreating": "Ginagawa…",
   "composer.worktreeCreated": "Nagawa ang worktree {name} ({branch})",
   "composer.worktreeCreatedChat": "Nagawa ang worktree {name} ({branch}) · bagong chat",

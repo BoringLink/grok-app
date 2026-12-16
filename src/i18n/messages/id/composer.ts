@@ -200,6 +200,7 @@ export const idComposer = {
   "composer.worktreeRefInvalid": "Titik mulai tidak boleh dimulai dengan '-' atau berisi baris baru",
   "composer.worktreePathPreview": "Jalur: {path}",
   "composer.worktreeCreate": "Buat & buka chat",
+  "composer.worktreeKeptUntrusted": "Worktree dibuat di {path} — percayai proyek untuk membuka chat di dalamnya.",
   "composer.worktreeCreating": "Membuat…",
   "composer.worktreeCreated": "Worktree {name} ({branch}) dibuat",
   "composer.worktreeCreatedChat": "Worktree {name} ({branch}) dibuat · obrolan baru",

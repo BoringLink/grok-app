@@ -200,6 +200,7 @@ export const jaComposer = {
   "composer.worktreeRefInvalid": "開始点は '-' で始めてはならず、改行も含められません",
   "composer.worktreePathPreview": "パス: {path}",
   "composer.worktreeCreate": "作成してチャットを開く",
+  "composer.worktreeKeptUntrusted": "{path} に worktree を作成しました — チャットを開くにはプロジェクトを信頼してください。",
   "composer.worktreeCreating": "作成中…",
   "composer.worktreeCreated": "worktree {name}（{branch}）を作成しました",
   "composer.worktreeCreatedChat": "worktree {name}（{branch}）を作成 · 新しいチャット",

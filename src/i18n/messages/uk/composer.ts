@@ -200,6 +200,7 @@ export const ukComposer = {
   "composer.worktreeRefInvalid": "Початкова точка не повинна починатися з «-» або містити розриви рядків",
   "composer.worktreePathPreview": "Шлях: {path}",
   "composer.worktreeCreate": "Створити й відкрити чат",
+  "composer.worktreeKeptUntrusted": "Worktree створено в {path} — підтвердьте довіру до проєкту, щоб відкрити в ньому чат.",
   "composer.worktreeCreating": "Створення…",
   "composer.worktreeCreated": "Створено worktree {name} ({branch})",
   "composer.worktreeCreatedChat": "Створено worktree {name} ({branch}) · новий чат",

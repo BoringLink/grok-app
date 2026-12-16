@@ -200,6 +200,7 @@ export const koComposer = {
   "composer.worktreeRefInvalid": "시작점은 '-'로 시작하거나 줄 바꿈을 포함할 수 없습니다",
   "composer.worktreePathPreview": "경로: {path}",
   "composer.worktreeCreate": "만들고 대화 열기",
+  "composer.worktreeKeptUntrusted": "{path}에 worktree를 만들었습니다 — 대화를 열려면 프로젝트를 신뢰하세요.",
   "composer.worktreeCreating": "만드는 중…",
   "composer.worktreeCreated": "worktree {name} ({branch})을(를) 만들었습니다",
   "composer.worktreeCreatedChat": "worktree {name} ({branch})을(를) 만들었습니다 · 새 대화",

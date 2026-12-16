@@ -55,6 +55,7 @@ export const zhTWComposer = {
   "composer.worktreeRefInvalid": "起始點不能以 '-' 開頭，也不能包含換行",
   "composer.worktreePathPreview": "路徑：{path}",
   "composer.worktreeCreate": "建立並開聊",
+  "composer.worktreeKeptUntrusted": "已在 {path} 建立 worktree — 信任該專案後即可在其中開啟對話。",
   "composer.worktreeCreating": "正在建立…",
   "composer.worktreeCreated": "已建立 worktree {name}（{branch}）",
   "composer.worktreeCreatedChat": "已建立 worktree {name}（{branch}）· 已開新對話",

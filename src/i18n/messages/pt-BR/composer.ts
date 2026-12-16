@@ -200,6 +200,7 @@ export const ptBRComposer = {
   "composer.worktreeRefInvalid": "O ponto de partida não deve começar com '-' nem conter quebras de linha",
   "composer.worktreePathPreview": "Caminho: {path}",
   "composer.worktreeCreate": "Criar e abrir chat",
+  "composer.worktreeKeptUntrusted": "Worktree criado em {path} — confie no projeto para abrir um chat nele.",
   "composer.worktreeCreating": "Criando…",
   "composer.worktreeCreated": "Worktree {name} criado ({branch})",
   "composer.worktreeCreatedChat": "Worktree {name} criado ({branch}) · novo chat",

@@ -200,6 +200,7 @@ export const ruComposer = {
   "composer.worktreeRefInvalid": "Начальная точка не должна начинаться с «-» или содержать переносы строк",
   "composer.worktreePathPreview": "Путь: {path}",
   "composer.worktreeCreate": "Создать и открыть чат",
+  "composer.worktreeKeptUntrusted": "Worktree создан в {path} — подтвердите доверие к проекту, чтобы открыть в нём чат.",
   "composer.worktreeCreating": "Создание…",
   "composer.worktreeCreated": "Создан worktree {name} ({branch})",
   "composer.worktreeCreatedChat": "Создан worktree {name} ({branch}) · новый чат",

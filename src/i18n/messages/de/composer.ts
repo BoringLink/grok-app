@@ -200,6 +200,7 @@ export const deComposer = {
   "composer.worktreeRefInvalid": "Startpunkt darf nicht mit '-' beginnen oder Zeilenumbrüche enthalten",
   "composer.worktreePathPreview": "Pfad: {path}",
   "composer.worktreeCreate": "Anlegen & Chat öffnen",
+  "composer.worktreeKeptUntrusted": "Worktree unter {path} erstellt — vertraue dem Projekt, um dort einen Chat zu öffnen.",
   "composer.worktreeCreating": "Anlegen…",
   "composer.worktreeCreated": "Worktree {name} angelegt ({branch})",
   "composer.worktreeCreatedChat": "Worktree {name} angelegt ({branch}) · neuer Chat",

@@ -202,6 +202,7 @@ export const zhComposer = {
   "composer.worktreeRefInvalid": "起始点不能以 '-' 开头，也不能包含换行",
   "composer.worktreePathPreview": "路径：{path}",
   "composer.worktreeCreate": "创建并开聊",
+  "composer.worktreeKeptUntrusted": "已在 {path} 创建 worktree — 信任该项目后即可在其中开启对话。",
   "composer.worktreeCreating": "正在创建…",
   "composer.worktreeCreated": "已创建 worktree {name}（{branch}）",
   "composer.worktreeCreatedChat": "已创建 worktree {name}（{branch}）· 已开新对话",

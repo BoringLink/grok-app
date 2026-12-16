@@ -202,6 +202,7 @@ export const trComposer = {
   "composer.worktreeRefInvalid": "Başlangıç noktası '-' ile başlayamaz ve satır sonu içeremez",
   "composer.worktreePathPreview": "Yol: {path}",
   "composer.worktreeCreate": "Oluştur ve sohbeti aç",
+  "composer.worktreeKeptUntrusted": "{path} konumunda worktree oluşturuldu — içinde sohbet açmak için projeye güvenin.",
   "composer.worktreeCreating": "Oluşturuluyor…",
   "composer.worktreeCreated": "{name} çalışma ağacı oluşturuldu ({branch})",
   "composer.worktreeCreatedChat": "{name} çalışma ağacı oluşturuldu ({branch}) · yeni sohbet",

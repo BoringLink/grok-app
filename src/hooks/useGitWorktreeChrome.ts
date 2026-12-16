@@ -837,6 +837,14 @@ export function useGitWorktreeChrome(opts: {
             path: untrusted.path,
           }),
           confirmLabel: h.tr("project.trustToSend", { name: untrusted.name }),
+          // Declining trust keeps the worktree and the project row; say so
+          // instead of leaving the created checkout unexplained.
+          onDismiss: () => {
+            h.showToast(
+              h.tr("composer.worktreeKeptUntrusted", { path }),
+              5000,
+            );
+          },
           onConfirm: async () => {
             try {
               const trusted = (await api.projectTrust(

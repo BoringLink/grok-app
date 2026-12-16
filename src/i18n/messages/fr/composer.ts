@@ -200,6 +200,7 @@ export const frComposer = {
   "composer.worktreeRefInvalid": "Le point de départ ne doit pas commencer par « - » ni contenir de sauts de ligne",
   "composer.worktreePathPreview": "Chemin : {path}",
   "composer.worktreeCreate": "Créer et ouvrir le chat",
+  "composer.worktreeKeptUntrusted": "Worktree créé dans {path} — approuvez le projet pour y ouvrir un chat.",
   "composer.worktreeCreating": "Création…",
   "composer.worktreeCreated": "Worktree {name} ({branch}) créé",
   "composer.worktreeCreatedChat": "Worktree {name} ({branch}) créé · nouvelle conversation",

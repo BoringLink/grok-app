@@ -200,6 +200,7 @@ export const taComposer = {
   "composer.worktreeRefInvalid": "தொடக்கப் புள்ளி '-' உடன் தொடங்கக்கூடாது அல்லது வரி முறிவுகளைக் கொண்டிருக்கக்கூடாது",
   "composer.worktreePathPreview": "பாதை: {path}",
   "composer.worktreeCreate": "உருவாக்கி அரட்டையைத் திற",
+  "composer.worktreeKeptUntrusted": "{path}-இல் worktree உருவாக்கப்பட்டது — அரட்டையைத் திறக்க திட்டத்தை நம்புங்கள்.",
   "composer.worktreeCreating": "உருவாக்குகிறது…",
   "composer.worktreeCreated": "உருவாக்கப்பட்டது ஒர்க்ட்ரீ {name} ({branch})",
   "composer.worktreeCreatedChat": "உருவாக்கப்பட்டது ஒர்க்ட்ரீ {name} ({branch}) · புதிய உரையாடல்",

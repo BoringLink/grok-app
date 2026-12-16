@@ -322,6 +322,14 @@ describe("useGitWorktreeChrome", () => {
     const dialog = vi.mocked(host.setAppDialog).mock.calls.at(-1)?.[0];
     expect(dialog?.kind).toBe("confirm");
     if (dialog?.kind !== "confirm") throw new Error("expected confirm dialog");
+    // Declining trust keeps the worktree and says so.
+    act(() => {
+      dialog.onDismiss?.();
+    });
+    expect(host.showToast).toHaveBeenCalledWith(
+      expect.stringContaining("/Users/me/.grok/worktrees/app/feat-y"),
+      expect.any(Number),
+    );
     await act(async () => {
       await dialog.onConfirm();
     });
