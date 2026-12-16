@@ -17,6 +17,7 @@ git worktree list --porcelain
 - Soft-fail when `git` is missing or the folder is not a repo (same spirit as Workspace Changes git status).
 - **UI:** branch chip is hidden until host confirms `available: true` (non-git → no branch chip). Project menu no longer embeds worktrees.
 - **Create / remove / GC** live in the branch menu (not the project menu).
+- **Create always opens a new bound chat**; the worktree is collected when its last chat is archived or deleted (see below).
 - **Remove:** per-row trash on **non-main** linked worktrees → in-app confirm → host `git_worktree_remove` (force retry if dirty). Never removes main. Removing the active cwd switches to main. Use **GC** for stale admin records of folders already gone.
 - **Session badge:** worktree-bound chats show a compact chip in the sidebar:
   - **`CLI`** — path under `~/.grok/worktrees/` (Grok Build CLI home layout)
@@ -28,12 +29,11 @@ git worktree list --porcelain
 
 From the branch / worktree menu:
 
-- **New worktree…** — create + bind current session/cwd to the new path.
-- **New worktree & chat…** — create, then open a **new session** whose project path is the worktree (agent cwd) and persist worktree meta on that session.
+- **New worktree…** — the single create entry. Creates the worktree, then opens a **new session** whose project path is the worktree (agent cwd) and persists worktree meta on that session. The current session is never rebound.
 
 1. User enters a **name** (required), chooses **location** (default CLI home; optional sibling), and optional **start point** (branch / tag / commit — same idea as CLI `--worktree-ref` / `--ref`).
 2. Host runs `git worktree add -b <name> <path> [<start_point>]` with argv (no shell).
-3. On success: refresh the list, `project_add` with trust inherited from the source project when possible, then either bind the open session (and tag it) or `session_create` + `session_set_worktree` and open that session.
+3. On success: refresh the list, `project_add` with trust inherited from the source project when possible, then `session_create` + `session_set_worktree` and open that session. An untrusted new project asks for trust in-app first (never `window.confirm`); the new chat opens after the user trusts it.
 
 **Path layout (default — CLI-aligned):**
 
@@ -63,6 +63,17 @@ Name rules: letters, digits, `.` `_` `-` only; max 64; no path separators; must 
 Start-point rules: optional; max 256; no NUL/newlines; must not start with `-`.
 
 Errors are shown when the folder is not a git repository, `git` is missing, the path already exists, or `git worktree add` fails (message surfaced in the dialog).
+
+### Collect on archive / delete
+
+Archiving or deleting a worktree-bound chat collects its worktree when no other **live** (non-archived) chat still claims that path:
+
+1. Host plans candidates from the session index (`plan_worktree_collects`, pure + unit-tested): only rows with `worktree_path` / `is_worktree_session` contribute a path, and a path still claimed by another non-archived session is skipped.
+2. Live agents of the affected sessions are dropped first, so nothing keeps writing into the checkout.
+3. Host runs a **safe** `git worktree remove <path>` from the main worktree (argv, no shell, never `--force`, never the main checkout). A dirty / locked tree stays on disk with its meta intact.
+4. On success the worktree meta is cleared from every session that pointed at the path. Outcomes are emitted as `worktree://collected` and surfaced as a toast (collected path, or the git message when the tree was kept).
+
+Entry points: `session_set_archived(true)`, `project_archive_sessions`, `session_delete` (single, bulk and age-based archive / delete all funnel through these). Archived sessions do not keep a worktree alive; a restored archived chat whose worktree was collected no longer carries a `CLI` / `WT` badge.
 
 ### Remove live worktree
 
@@ -136,6 +147,7 @@ grok worktree db rebuild   # filesystem scan → rebuild index
 
 - Host: `git_worktrees_list` (includes `cliGrokHome`), `git_branches_list`, `git_switch_branch` (in-place `git switch`, `--track` for remote-only; checkout fallback on old git), `git_worktree_add` (`layout`: `cli` \| `sibling`), `git_worktree_remove`, `git_worktree_gc`, `git_push_branch`, `gh_pr_create`, `session_set_worktree` (`src-tauri/src/commands.rs`) — argv only, no shell
 - Host: `cli_worktrees_list` (`src-tauri/src/cli_worktrees.rs`) — `grok worktree list [--json]` soft-fail envelope
+- Host: worktree collection on archive / delete — `src-tauri/src/commands/worktree_collect.rs` (`collect_session_worktrees`, `plan_worktree_collects`, event `worktree://collected`)
 - Store: optional `SessionMeta.worktree_path` / `worktree_branch` / `is_worktree_session` (serde defaults; skip empty)
 - Pure path / name helpers: `sanitize_worktree_name`, `sanitize_worktree_ref`, `build_worktree_cli_path`, `build_worktree_sibling_path`, `build_worktree_path_for_layout` (+ unit tests)
 - Frontend pure helpers: `src/lib/gitWorktree.ts` — list/parse + path builders + `resolveSessionWorktreeBadge` / tooltip / layout detect (+ unit tests)

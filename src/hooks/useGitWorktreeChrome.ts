@@ -31,7 +31,9 @@ import {
   sanitizeWorktreeRef,
   sessionWorktreeTooltip,
   worktreeRemoveErrorSuggestsForce,
+  WORKTREE_COLLECT_EVENT,
   type SessionWorktreeBadge,
+  type WorktreeCollectEvent,
   type WorktreeLayout,
 } from "@/lib/gitWorktree";
 import {
@@ -90,7 +92,6 @@ export function useGitWorktreeChrome(opts: {
   const [worktreeCreateError, setWorktreeCreateError] = useState<string | null>(
     null,
   );
-  const [worktreeCreateStartChat, setWorktreeCreateStartChat] = useState(false);
   const [cliGrokHome, setCliGrokHome] = useState<string | null>(null);
   const [cliWorktrees, setCliWorktrees] = useState<api.CliWorktreeEntry[]>([]);
   const [cliWorktreesAvailable, setCliWorktreesAvailable] = useState<
@@ -245,6 +246,39 @@ export function useGitWorktreeChrome(opts: {
     },
     [],
   );
+
+  // Host collects a bound worktree when its last chat is archived or deleted
+  // (`git worktree remove`, never forced). Report the outcome and resync.
+  useEffect(() => {
+    if (!api.isTauri()) return;
+    let unlisten: (() => void) | null = null;
+    let cancelled = false;
+    void api
+      .listen<WorktreeCollectEvent>(WORKTREE_COLLECT_EVENT, (ev) => {
+        const h = hostRef.current;
+        if (ev.removed && ev.path) {
+          h.showToast(h.tr("session.worktreeCollected", { path: ev.path }), 4000);
+        } else if (ev.reason === "remove-failed" && ev.path) {
+          h.showToast(
+            h.tr("session.worktreeCollectFailed", {
+              path: ev.path,
+              reason: ev.detail || "",
+            }),
+            6000,
+          );
+        }
+        void h.refreshSessions();
+        void refreshGitWorktrees();
+      })
+      .then((off) => {
+        if (cancelled) off();
+        else unlisten = off;
+      });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [hostRef, refreshGitWorktrees]);
 
   const openWorktreeGc = useCallback(() => {
     setWorktreeGcForce(false);
@@ -589,13 +623,12 @@ export function useGitWorktreeChrome(opts: {
     [executeWorktreeRemove, hostRef],
   );
 
-  const openWorktreeCreate = useCallback((optsCreate?: { startNewChat?: boolean }) => {
+  const openWorktreeCreate = useCallback(() => {
     setWorktreeCreateName("");
     setWorktreeCreateRef("");
     setWorktreeCreateLayout("cli");
     setWorktreeCreateError(null);
     setWorktreeCreateBusy(false);
-    setWorktreeCreateStartChat(!!optsCreate?.startNewChat);
     setWorktreeCreateOpen(true);
   }, []);
 
@@ -714,6 +747,31 @@ export function useGitWorktreeChrome(opts: {
     [hostRef, sessionWorktreeBadgeFor],
   );
 
+  /**
+   * Open a new chat whose project is the freshly created worktree, with the
+   * worktree meta persisted before the first send (sidebar CLI / WT badge).
+   */
+  const openBoundWorktreeSession = useCallback(
+    async (target: Project, path: string, branch: string | null) => {
+      const h = hostRef.current;
+      const meta = (await api.sessionCreate(
+        target.id,
+        h.tr("session.new"),
+      )) as SessionRow & { id: string; title?: string };
+      await markSessionWorktree(meta.id, path, branch);
+      const row = normalizeSessionRow({
+        ...meta,
+        projectId: target.id,
+        worktreePath: path,
+        worktreeBranch: branch,
+        isWorktreeSession: true,
+      });
+      h.setExpandedProjects((e) => ({ ...e, [target.id]: true }));
+      await h.openSession(row, target);
+    },
+    [hostRef, markSessionWorktree],
+  );
+
   const submitWorktreeCreate = useCallback(async () => {
     const h = hostRef.current;
     if (!api.isTauri() || !h.activeProject?.path) return;
@@ -739,82 +797,94 @@ export function useGitWorktreeChrome(opts: {
     const layout = normalizeWorktreeLayout(worktreeCreateLayout);
     setWorktreeCreateBusy(true);
     setWorktreeCreateError(null);
+    // Past this point the worktree exists on disk: a later failure must not
+    // keep the create dialog open as if nothing happened.
+    let created = false;
     try {
-      const created = await api.gitWorktreeAdd(
+      const added = await api.gitWorktreeAdd(
         h.activeProject.path,
         safeName,
         start,
         layout,
       );
-      setWorktreeCreateOpen(false);
+      created = true;
       await refreshGitWorktrees();
 
-      const path = created.path;
+      const path = added.path;
       const branch =
-        created.branch?.trim() ||
-        created.name ||
+        added.branch?.trim() ||
+        added.name ||
         h.tr("composer.worktreeDetached");
       const trust = !!h.activeProject.trusted;
-      const startChat = worktreeCreateStartChat;
       const existing = h.projects.find((p) => pathsEqual(p.path, path));
       let target: Project | null = existing ?? null;
       if (!target) {
-        const added = (await api.projectAdd(path, trust)) as Project;
+        const project = (await api.projectAdd(path, trust)) as Project;
         const list = mapProjectsList((await api.projectsList()) as Project[]);
         h.setProjects(list);
-        h.assignNewProjects([added.id]);
-        target = list.find((p) => p.id === added.id) ?? added;
+        h.assignNewProjects([project.id]);
+        target = list.find((p) => p.id === project.id) ?? project;
       }
 
       if (!target.trusted) {
-        await h.finalizeAddedProject(target, { bindSession: true });
+        // Trust is a user decision: confirm in-app, then open the new chat.
+        const untrusted = target;
+        h.setAppDialog({
+          kind: "confirm",
+          title: h.tr("project.trustTitle"),
+          message: h.tr("project.trustConfirm", {
+            name: untrusted.name,
+            path: untrusted.path,
+          }),
+          confirmLabel: h.tr("project.trustToSend", { name: untrusted.name }),
+          onConfirm: async () => {
+            try {
+              const trusted = (await api.projectTrust(
+                untrusted.id,
+              )) as Project;
+              const list = mapProjectsList(
+                (await api.projectsList()) as Project[],
+              );
+              h.setProjects(list);
+              await openBoundWorktreeSession(
+                list.find((p) => p.id === trusted.id) ?? trusted,
+                path,
+                branch,
+              );
+            } catch (e) {
+              h.showToast(String(e), 4500);
+            }
+          },
+        });
+        setWorktreeCreateOpen(false);
         return;
       }
 
-      if (startChat) {
-        // Materialize session now so worktree meta survives before first send.
-        const meta = (await api.sessionCreate(
-          target.id,
-          h.tr("session.new"),
-        )) as SessionRow & { id: string; title?: string };
-        await markSessionWorktree(meta.id, path, branch);
-        const row = normalizeSessionRow({
-          ...meta,
-          projectId: target.id,
-          worktreePath: path,
-          worktreeBranch: branch,
-          isWorktreeSession: true,
-        });
-        h.setExpandedProjects((e) => ({ ...e, [target!.id]: true }));
-        await h.openSession(row, target);
-      } else {
-        await h.bindSessionProject(target);
-        const liveId =
-          h.viewingSessionIdRef.current || h.session.sessionId || null;
-        if (liveId) {
-          await markSessionWorktree(liveId, path, branch);
-        }
-      }
+      await openBoundWorktreeSession(target, path, branch);
+      setWorktreeCreateOpen(false);
     } catch (e) {
-      setWorktreeCreateError(String(e));
+      if (created) {
+        h.showToast(String(e), 5000);
+        setWorktreeCreateOpen(false);
+      } else {
+        setWorktreeCreateError(String(e));
+      }
     } finally {
       setWorktreeCreateBusy(false);
     }
   }, [
     hostRef,
-    markSessionWorktree,
+    openBoundWorktreeSession,
     refreshGitWorktrees,
     worktreeCreateLayout,
     worktreeCreateName,
     worktreeCreateRef,
-    worktreeCreateStartChat,
   ]);
 
   const worktreeChrome: GitWorktreeChromeOverlay = {
     create: {
       open: worktreeCreateOpen,
       busy: worktreeCreateBusy,
-      startChat: worktreeCreateStartChat,
       name: worktreeCreateName,
       layout: worktreeCreateLayout,
       startRef: worktreeCreateRef,

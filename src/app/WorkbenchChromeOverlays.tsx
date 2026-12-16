@@ -147,7 +147,6 @@ export function WorkbenchChromeOverlays(p: WorkbenchChromeOverlaysProps) {
         locale={p.locale}
         open={wt.create.open}
         busy={wt.create.busy}
-        startChat={wt.create.startChat}
         name={wt.create.name}
         layout={wt.create.layout}
         startRef={wt.create.startRef}

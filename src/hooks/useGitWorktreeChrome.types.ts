@@ -11,7 +11,6 @@ type TFn = ReturnType<typeof createT>;
 export type GitWorktreeCreateOverlay = {
   open: boolean;
   busy: boolean;
-  startChat: boolean;
   name: string;
   layout: WorktreeLayout;
   startRef: string;

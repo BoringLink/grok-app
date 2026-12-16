@@ -6,7 +6,6 @@ export function WorktreeCreateModal(props: {
   locale: Locale;
   open: boolean;
   busy: boolean;
-  startChat: boolean;
   name: string;
   layout: WorktreeLayout;
   startRef: string;
@@ -30,11 +29,7 @@ export function WorktreeCreateModal(props: {
         if (props.busy) return;
         props.onClose();
       }}
-      title={
-        props.startChat
-          ? tr("composer.worktreeNewChatTitle")
-          : tr("composer.worktreeNewTitle")
-      }
+      title={tr("composer.worktreeNewTitle")}
       size="sm"
       closeLabel={tr("common.close")}
       closeOnOverlay={!props.busy}
@@ -58,9 +53,7 @@ export function WorktreeCreateModal(props: {
           >
             {props.busy
               ? tr("composer.worktreeCreating")
-              : props.startChat
-                ? tr("composer.worktreeCreateChat")
-                : tr("composer.worktreeCreate")}
+              : tr("composer.worktreeCreate")}
           </button>
         </>
       }
@@ -72,11 +65,7 @@ export function WorktreeCreateModal(props: {
           submit();
         }}
       >
-        <p className="wt-create__hint">
-          {props.startChat
-            ? tr("composer.worktreeNewChatHint")
-            : tr("composer.worktreeNewHint")}
-        </p>
+        <p className="wt-create__hint">{tr("composer.worktreeNewHint")}</p>
         <label className="wt-create__field">
           <span className="wt-create__label">{tr("composer.worktreeName")}</span>
           <input

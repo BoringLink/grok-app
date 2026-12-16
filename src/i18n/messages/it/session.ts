@@ -86,6 +86,8 @@ export const itSession = {
   "session.worktreeReveal": "Mostra worktree",
   "session.worktreeCopyPath": "Copia percorso del worktree",
   "session.worktreePathCopied": "Percorso del worktree copiato",
+  "session.worktreeCollected": "Worktree raccolto: {path}",
+  "session.worktreeCollectFailed": "Worktree {path} mantenuto — {reason}",
   "session.rename": "Rinomina",
   "session.renamePrompt": "Rinomina chat",
   "session.renamePlaceholder": "Titolo della chat",

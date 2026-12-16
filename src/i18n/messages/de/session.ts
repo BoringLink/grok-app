@@ -86,6 +86,8 @@ export const deSession = {
   "session.worktreeReveal": "Worktree zeigen",
   "session.worktreeCopyPath": "Worktree-Pfad kopieren",
   "session.worktreePathCopied": "Worktree-Pfad kopiert",
+  "session.worktreeCollected": "Worktree eingesammelt: {path}",
+  "session.worktreeCollectFailed": "Worktree {path} behalten — {reason}",
   "session.rename": "Umbenennen",
   "session.renamePrompt": "Chat umbenennen",
   "session.renamePlaceholder": "Chat-Titel",

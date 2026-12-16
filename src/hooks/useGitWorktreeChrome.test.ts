@@ -24,6 +24,12 @@ vi.mock("@/lib/api", async () => {
     gitBranchesList: vi.fn(),
     gitSwitchBranch: vi.fn(),
     sessionSetWorktree: vi.fn(),
+    gitWorktreeAdd: vi.fn(),
+    projectAdd: vi.fn(),
+    projectsList: vi.fn(),
+    projectTrust: vi.fn(),
+    sessionCreate: vi.fn(),
+    listen: vi.fn(async () => () => {}),
   };
 });
 
@@ -59,6 +65,13 @@ describe("useGitWorktreeChrome", () => {
     vi.mocked(api.gitBranchesList).mockReset();
     vi.mocked(api.gitSwitchBranch).mockReset();
     vi.mocked(api.sessionSetWorktree).mockReset();
+    vi.mocked(api.gitWorktreeAdd).mockReset();
+    vi.mocked(api.projectAdd).mockReset();
+    vi.mocked(api.projectsList).mockReset();
+    vi.mocked(api.projectTrust).mockReset();
+    vi.mocked(api.sessionCreate).mockReset();
+    vi.mocked(api.listen).mockReset();
+    vi.mocked(api.listen).mockResolvedValue(() => {});
   });
 
   it("openCreate resets the form and opens the dialog", () => {
@@ -68,7 +81,6 @@ describe("useGitWorktreeChrome", () => {
     });
     expect(result.current.worktreeChrome.create.open).toBe(true);
     expect(result.current.worktreeChrome.create.name).toBe("");
-    expect(result.current.worktreeChrome.create.startChat).toBe(false);
     expect(result.current.worktreeChrome.create.layout).toBe("cli");
     act(() => {
       result.current.worktreeChrome.create.setName("feat-x");
@@ -79,14 +91,6 @@ describe("useGitWorktreeChrome", () => {
     expect(result.current.worktreeChrome.create.previewPath).toMatch(
       /\.grok\/worktrees\//,
     );
-  });
-
-  it("openCreate({ startNewChat: true }) marks startChat", () => {
-    const { result } = setup();
-    act(() => {
-      result.current.openWorktreeCreate({ startNewChat: true });
-    });
-    expect(result.current.worktreeChrome.create.startChat).toBe(true);
   });
 
   it("openShipFlow toasts when no project is bound", () => {
@@ -208,5 +212,183 @@ describe("useGitWorktreeChrome", () => {
     );
     const msg = String(vi.mocked(host.showToast).mock.calls.at(-1)?.[0]);
     expect(msg.toLowerCase()).toMatch(/commit|stash|overwritten/);
+  });
+  it("create opens a new chat bound to the new worktree", async () => {
+    vi.mocked(api.isTauri).mockReturnValue(true);
+    vi.mocked(api.gitWorktreeAdd).mockResolvedValue({
+      path: "/Users/me/.grok/worktrees/app/feat-x",
+      name: "feat-x",
+      branch: "feat-x",
+      startPoint: null,
+    });
+    vi.mocked(api.gitWorktreesList).mockResolvedValue({
+      available: true,
+      worktrees: [],
+    });
+    vi.mocked(api.gitBranchesList).mockResolvedValue({
+      available: true,
+      branches: [],
+    });
+    vi.mocked(api.projectAdd).mockResolvedValue({
+      id: "p2",
+      name: "feat-x",
+      path: "/Users/me/.grok/worktrees/app/feat-x",
+      trusted: true,
+      pathOk: true,
+    });
+    vi.mocked(api.projectsList).mockResolvedValue([
+      {
+        id: "p2",
+        name: "feat-x",
+        path: "/Users/me/.grok/worktrees/app/feat-x",
+        trusted: true,
+        pathOk: true,
+      },
+    ]);
+    vi.mocked(api.sessionCreate).mockResolvedValue({ id: "s1", title: "New chat" });
+    const openSession = vi.fn();
+    const refreshSessions = vi.fn();
+    const { result, host } = setup({
+      openSession,
+      refreshSessions,
+      setAppDialog: vi.fn(),
+    });
+    act(() => {
+      result.current.openWorktreeCreate();
+      result.current.worktreeChrome.create.setName("feat-x");
+    });
+    await act(async () => {
+      await result.current.worktreeChrome.create.submit();
+    });
+    expect(api.gitWorktreeAdd).toHaveBeenCalledWith(
+      PROJECT.path,
+      "feat-x",
+      null,
+      "cli",
+    );
+    expect(api.sessionCreate).toHaveBeenCalledWith("p2", expect.any(String));
+    expect(api.sessionSetWorktree).toHaveBeenCalledWith("s1", {
+      worktreePath: "/Users/me/.grok/worktrees/app/feat-x",
+      worktreeBranch: "feat-x",
+    });
+    expect(openSession).toHaveBeenCalledTimes(1);
+    const [row, project] = openSession.mock.calls[0];
+    expect(row.id).toBe("s1");
+    expect(row.worktreePath).toBe("/Users/me/.grok/worktrees/app/feat-x");
+    expect(row.isWorktreeSession).toBe(true);
+    expect(project.id).toBe("p2");
+    expect(result.current.worktreeChrome.create.open).toBe(false);
+    expect(host.setAppDialog).not.toHaveBeenCalled();
+  });
+
+  it("untrusted worktree project asks for trust before opening the chat", async () => {
+    vi.mocked(api.isTauri).mockReturnValue(true);
+    vi.mocked(api.gitWorktreeAdd).mockResolvedValue({
+      path: "/Users/me/.grok/worktrees/app/feat-y",
+      name: "feat-y",
+      branch: "feat-y",
+      startPoint: null,
+    });
+    vi.mocked(api.gitWorktreesList).mockResolvedValue({
+      available: true,
+      worktrees: [],
+    });
+    vi.mocked(api.gitBranchesList).mockResolvedValue({
+      available: true,
+      branches: [],
+    });
+    const untrusted = {
+      id: "p3",
+      name: "feat-y",
+      path: "/Users/me/.grok/worktrees/app/feat-y",
+      trusted: false,
+      pathOk: true,
+    };
+    vi.mocked(api.projectAdd).mockResolvedValue(untrusted);
+    vi.mocked(api.projectsList).mockResolvedValue([untrusted]);
+    vi.mocked(api.projectTrust).mockResolvedValue({ ...untrusted, trusted: true });
+    vi.mocked(api.sessionCreate).mockResolvedValue({ id: "s2", title: "New chat" });
+    const openSession = vi.fn();
+    const { result, host } = setup({ openSession, setAppDialog: vi.fn() });
+    act(() => {
+      result.current.openWorktreeCreate();
+      result.current.worktreeChrome.create.setName("feat-y");
+    });
+    await act(async () => {
+      await result.current.worktreeChrome.create.submit();
+    });
+    expect(api.sessionCreate).not.toHaveBeenCalled();
+    expect(openSession).not.toHaveBeenCalled();
+    const dialog = vi.mocked(host.setAppDialog).mock.calls.at(-1)?.[0];
+    expect(dialog?.kind).toBe("confirm");
+    if (dialog?.kind !== "confirm") throw new Error("expected confirm dialog");
+    await act(async () => {
+      await dialog.onConfirm();
+    });
+    expect(api.projectTrust).toHaveBeenCalledWith("p3");
+    expect(api.sessionCreate).toHaveBeenCalledWith("p3", expect.any(String));
+    expect(openSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a collected worktree from the host event", async () => {
+    vi.mocked(api.isTauri).mockReturnValue(true);
+    vi.mocked(api.gitWorktreesList).mockResolvedValue({
+      available: true,
+      worktrees: [],
+    });
+    let handler: ((ev: unknown) => void) | null = null;
+    vi.mocked(api.listen).mockImplementation(async (_event, h) => {
+      handler = h as (ev: unknown) => void;
+      return () => {};
+    });
+    const refreshSessions = vi.fn();
+    const { host } = setup({ refreshSessions });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(handler).toBeTypeOf("function");
+    act(() => {
+      handler?.({
+        sessionIds: ["s1"],
+        path: "/Users/me/.grok/worktrees/app/feat-x",
+        removed: true,
+        reason: null,
+        detail: null,
+      });
+    });
+    expect(host.showToast).toHaveBeenCalledWith(
+      expect.stringContaining("/Users/me/.grok/worktrees/app/feat-x"),
+      expect.any(Number),
+    );
+    expect(refreshSessions).toHaveBeenCalled();
+  });
+
+  it("reports a kept worktree when safe remove fails", async () => {
+    vi.mocked(api.isTauri).mockReturnValue(true);
+    vi.mocked(api.gitWorktreesList).mockResolvedValue({
+      available: true,
+      worktrees: [],
+    });
+    let handler: ((ev: unknown) => void) | null = null;
+    vi.mocked(api.listen).mockImplementation(async (_event, h) => {
+      handler = h as (ev: unknown) => void;
+      return () => {};
+    });
+    const { host } = setup();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => {
+      handler?.({
+        sessionIds: ["s1"],
+        path: "/wt/feat-x",
+        removed: false,
+        reason: "remove-failed",
+        detail: "contains modified or untracked files",
+      });
+    });
+    const msg = String(vi.mocked(host.showToast).mock.calls.at(-1)?.[0]);
+    expect(msg).toContain("/wt/feat-x");
+    expect(msg).toContain("modified or untracked");
   });
 });

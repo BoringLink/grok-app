@@ -86,6 +86,8 @@ export const esSession = {
   "session.worktreeReveal": "Mostrar worktree",
   "session.worktreeCopyPath": "Copiar ruta del worktree",
   "session.worktreePathCopied": "Ruta del worktree copiada",
+  "session.worktreeCollected": "Worktree recopilado: {path}",
+  "session.worktreeCollectFailed": "Se conserva el worktree {path} — {reason}",
   "session.rename": "Renombrar",
   "session.renamePrompt": "Renombrar chat",
   "session.renamePlaceholder": "Título del chat",

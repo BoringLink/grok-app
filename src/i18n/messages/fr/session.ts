@@ -86,6 +86,8 @@ export const frSession = {
   "session.worktreeReveal": "Afficher le worktree",
   "session.worktreeCopyPath": "Copier le chemin du worktree",
   "session.worktreePathCopied": "Chemin du worktree copié",
+  "session.worktreeCollected": "Worktree récupéré : {path}",
+  "session.worktreeCollectFailed": "Worktree {path} conservé — {reason}",
   "session.rename": "Renommer",
   "session.renamePrompt": "Renommer la conversation",
   "session.renamePlaceholder": "Titre de la conversation",

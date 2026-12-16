@@ -86,6 +86,8 @@ export const trSession = {
   "session.worktreeReveal": "Çalışma ağacını göster",
   "session.worktreeCopyPath": "Çalışma ağacı yolunu kopyala",
   "session.worktreePathCopied": "Çalışma ağacı yolu kopyalandı",
+  "session.worktreeCollected": "Worktree toplandı: {path}",
+  "session.worktreeCollectFailed": "Worktree {path} korundu — {reason}",
   "session.rename": "Yeniden adlandır",
   "session.renamePrompt": "Sohbeti yeniden adlandır",
   "session.renamePlaceholder": "Sohbet başlığı",

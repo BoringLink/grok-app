@@ -86,6 +86,8 @@ export const ruSession = {
   "session.worktreeReveal": "Показать worktree",
   "session.worktreeCopyPath": "Копировать путь worktree",
   "session.worktreePathCopied": "Путь worktree скопирован",
+  "session.worktreeCollected": "Worktree утилизирован: {path}",
+  "session.worktreeCollectFailed": "Worktree {path} сохранён — {reason}",
   "session.rename": "Переименовать",
   "session.renamePrompt": "Переименовать чат",
   "session.renamePlaceholder": "Название чата",

@@ -86,6 +86,8 @@ export const koSession = {
   "session.worktreeReveal": "worktree 보기",
   "session.worktreeCopyPath": "worktree 경로 복사",
   "session.worktreePathCopied": "worktree 경로를 복사했습니다",
+  "session.worktreeCollected": "worktree 회수 완료: {path}",
+  "session.worktreeCollectFailed": "worktree {path} 유지 — {reason}",
   "session.rename": "이름 변경",
   "session.renamePrompt": "대화 이름 변경",
   "session.renamePlaceholder": "대화 제목",

@@ -164,7 +164,7 @@ export type WorkbenchComposerColumnProps = {
   openSession: (s: SessionRow, project?: Project | null | undefined) => Promise<void>;
   openShipFlow: () => void;
   openSideSkillsPanel: () => void;
-  openWorktreeCreate: (optsCreate?: { startNewChat?: boolean | undefined; } | undefined) => void;
+  openWorktreeCreate: () => void;
   openWorktreeGc: () => void;
   askUser: AskUserPayload | null;
   askUserTimeoutSec: number;
@@ -799,7 +799,6 @@ export function WorkbenchComposerColumn(p: WorkbenchComposerColumnProps) {
                       branchRemote: tr("composer.branchRemote"),
                       branchElsewhere: tr("composer.branchElsewhere"),
                       worktreeNew: tr("composer.worktreeNew"),
-                      worktreeNewChat: tr("composer.worktreeNewChat"),
                       worktreeGc: tr("composer.worktreeGc"),
                       worktreeShip: tr("composer.worktreeShip"),
                       worktreeShipTip: tr("composer.worktreeShipTip"),
@@ -857,9 +856,6 @@ export function WorkbenchComposerColumn(p: WorkbenchComposerColumnProps) {
                       void switchToBranch(row);
                     }}
                     onCreate={() => openWorktreeCreate()}
-                    onCreateAndChat={() =>
-                      openWorktreeCreate({ startNewChat: true })
-                    }
                     onGc={openWorktreeGc}
                     onShip={openShipFlow}
                     onRemove={confirmRemoveWorktree}

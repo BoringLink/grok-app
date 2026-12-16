@@ -86,6 +86,8 @@ export const idSession = {
   "session.worktreeReveal": "Tampilkan worktree",
   "session.worktreeCopyPath": "Salin jalur worktree",
   "session.worktreePathCopied": "Jalur worktree disalin",
+  "session.worktreeCollected": "Worktree dikumpulkan: {path}",
+  "session.worktreeCollectFailed": "Worktree {path} dipertahankan — {reason}",
   "session.rename": "Ganti nama",
   "session.renamePrompt": "Ganti nama obrolan",
   "session.renamePlaceholder": "Judul obrolan",

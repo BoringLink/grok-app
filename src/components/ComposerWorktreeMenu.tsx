@@ -56,7 +56,6 @@ export type ComposerWorktreeMenuLabels = {
   /** Trigger tip / aria. */
   worktreeTip: string;
   worktreeNew: string;
-  worktreeNewChat: string;
   worktreeGc: string;
   /** Push branch + open PR (worktree ship flow). */
   worktreeShip?: string;
@@ -140,8 +139,8 @@ type Props = {
   onSwitch: (wt: GitWorktreeEntry) => void;
   /** In-place checkout, or bind the worktree that already holds this branch. */
   onSwitchBranch?: (branch: GitBranchEntry) => void;
+  /** Create a worktree and open a new chat bound to it. */
   onCreate: () => void;
-  onCreateAndChat: () => void;
   onGc: () => void;
   /** Push current branch + open GitHub PR (in-app Ship dialog). */
   onShip?: () => void;
@@ -208,7 +207,6 @@ export function ComposerWorktreeMenu({
   onSwitch,
   onSwitchBranch,
   onCreate,
-  onCreateAndChat,
   onGc,
   onShip,
   onCompare,
@@ -290,7 +288,7 @@ export function ComposerWorktreeMenu({
     !!(labels.worktreeCompare || labels.worktreeCompareTip) &&
     !!current &&
     !current.isMain;
-  const actionCount = 3 + (showShip ? 1 : 0) + (showCompare ? 1 : 0);
+  const actionCount = 2 + (showShip ? 1 : 0) + (showCompare ? 1 : 0);
   const estHeight = Math.min(
     620,
     44 +
@@ -683,18 +681,6 @@ export function ComposerWorktreeMenu({
               >
                 <IconPlus size={14} aria-hidden />
                 <span>{labels.worktreeNew}</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="cwm__action"
-                onClick={() => {
-                  setOpen(false);
-                  onCreateAndChat();
-                }}
-              >
-                <IconPlus size={14} aria-hidden />
-                <span>{labels.worktreeNewChat}</span>
               </button>
               <button
                 type="button"
