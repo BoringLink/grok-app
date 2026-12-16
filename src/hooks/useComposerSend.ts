@@ -158,7 +158,7 @@ export type ComposerSendHost = {
     reduce: (prev: ChatMessage[]) => ChatMessage[],
   ) => void;
   ensureConnected: (
-    forceOrOpts?: boolean | { force?: boolean; sessionId?: string | null },
+    forceOrOpts?: boolean | { force?: boolean; sessionId?: string | null; firstMessage?: string },
   ) => Promise<string | null>;
   getDraft: () => string;
   requestComposerFocus: () => void;
@@ -515,7 +515,10 @@ const executeSend = async (opts: {
     } else if (backgroundQueueSend) {
       sessionId = sendTargetId;
     } else {
-      sessionId = await ensureConnected({ sessionId: sendTargetId });
+      sessionId = await ensureConnected({
+        sessionId: sendTargetId,
+        firstMessage: titleSeed,
+      });
     }
     if (!sessionId) {
       failStrip();

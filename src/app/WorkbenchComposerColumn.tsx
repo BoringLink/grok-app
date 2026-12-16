@@ -164,7 +164,6 @@ export type WorkbenchComposerColumnProps = {
   openSession: (s: SessionRow, project?: Project | null | undefined) => Promise<void>;
   openShipFlow: () => void;
   openSideSkillsPanel: () => void;
-  openWorktreeCreate: () => void;
   openWorktreeGc: () => void;
   askUser: AskUserPayload | null;
   askUserTimeoutSec: number;
@@ -319,7 +318,6 @@ export function WorkbenchComposerColumn(p: WorkbenchComposerColumnProps) {
     gitBranchesBusy,
     openAsidePane,
     openShipFlow,
-    openWorktreeCreate,
     openWorktreeGc,
     askUser,
     askUserTimeoutSec,
@@ -798,7 +796,6 @@ export function WorkbenchComposerColumn(p: WorkbenchComposerColumnProps) {
                       branchesTruncated: tr("composer.branchesTruncated"),
                       branchRemote: tr("composer.branchRemote"),
                       branchElsewhere: tr("composer.branchElsewhere"),
-                      worktreeNew: tr("composer.worktreeNew"),
                       worktreeGc: tr("composer.worktreeGc"),
                       worktreeShip: tr("composer.worktreeShip"),
                       worktreeShipTip: tr("composer.worktreeShipTip"),
@@ -855,7 +852,6 @@ export function WorkbenchComposerColumn(p: WorkbenchComposerColumnProps) {
                     onSwitchBranch={(row) => {
                       void switchToBranch(row);
                     }}
-                    onCreate={() => openWorktreeCreate()}
                     onGc={openWorktreeGc}
                     onShip={openShipFlow}
                     onRemove={confirmRemoveWorktree}

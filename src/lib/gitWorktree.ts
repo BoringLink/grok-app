@@ -611,19 +611,15 @@ export type WorktreeCollectEvent = {
   detail: string | null;
 };
 
-/** Host event: 会话命名后宿主同步了 worktree 的分支。 */
-export const WORKTREE_BRANCH_EVENT = "worktree://branch";
+/** Host event emitted after a session worktree is provisioned. */
+export const WORKTREE_PROVISIONED_EVENT = "worktree://provisioned";
 
-/** Payload of {@link WORKTREE_BRANCH_EVENT} (host `WorktreeBranchEvent`). */
-export type WorktreeBranchEvent = {
+export type WorktreeProvisionedEvent = {
   sessionId: string;
-  path: string;
-  /** 检出 / 改名后的分支；失败或保持不动时为当前分支或 null。 */
+  path: string | null;
   branch: string | null;
-  /** `created` | `renamed` | `kept` | `failed`. */
-  outcome: string;
-  /** `outcome === "failed"` 时的 git 消息。 */
-  detail: string | null;
+  name: string | null;
+  mode: string;
 };
 
 /** Compact sidebar badge + path/branch for tooltip and manage actions. */

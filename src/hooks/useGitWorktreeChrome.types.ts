@@ -7,21 +7,6 @@ import type { SettingsSectionId } from "@/lib/settingsCatalog";
 
 type TFn = ReturnType<typeof createT>;
 
-export type GitWorktreeCreateOverlay = {
-  open: boolean;
-  busy: boolean;
-  name: string;
-  startRef: string;
-  /** Host-resolved placement (`session_data_mode`); null until it loads. */
-  mode: api.GitWorktreeCreateMode | null;
-  previewPath: string | null;
-  error: string | null;
-  close: () => void;
-  submit: () => void;
-  setName: (value: string) => void;
-  setRef: (value: string) => void;
-};
-
 export type GitWorktreeGcOverlay = {
   open: boolean;
   busy: boolean;
@@ -55,7 +40,6 @@ export type GitWorktreeShipOverlay = {
 };
 
 export type GitWorktreeChromeOverlay = {
-  create: GitWorktreeCreateOverlay;
   gc: GitWorktreeGcOverlay;
   ship: GitWorktreeShipOverlay;
 };

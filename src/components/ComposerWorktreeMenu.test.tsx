@@ -15,7 +15,6 @@ const LABELS = {
   worktreeMain: "main",
   worktreeDetached: "detached",
   worktreeTip: "Switch git worktree / branch",
-  worktreeNew: "New worktree",
   worktreeGc: "Clean stale worktrees",
 };
 
@@ -36,7 +35,6 @@ function renderChip(
       labels: LABELS,
       variant: "context",
       onSwitch: vi.fn(),
-      onCreate: vi.fn(),
       onGc: vi.fn(),
       ...extra,
     }),

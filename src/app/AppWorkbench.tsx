@@ -2011,7 +2011,6 @@ export function AppWorkbench() {
     cliWorktreesAvailable,
     cliWorktreesLoading,
     cliWorktreesReason,
-    openWorktreeCreate,
     openWorktreeGc,
     openShipFlow,
     confirmRemoveWorktree,
@@ -7614,7 +7613,7 @@ export function AppWorkbench() {
           }
 
           // Create sibling worktree at current HEAD of the source project.
-          let created: api.GitWorktreeAddResult | null = null;
+          let created: api.WorktreeCreateNamedResult | null = null;
           let lastErr: unknown = null;
           for (let attempt = 0; attempt < 3; attempt++) {
             const name = buildForkWorktreeName(source.id, {
@@ -7622,7 +7621,7 @@ export function AppWorkbench() {
               now: Date.now() + attempt,
             });
             try {
-              created = await api.gitWorktreeAdd(projectPath, name, null);
+              created = await api.worktreeCreateNamed(projectPath, name, null);
               break;
             } catch (e) {
               lastErr = e;
@@ -7863,7 +7862,7 @@ export function AppWorkbench() {
           return;
         }
 
-        let created: api.GitWorktreeAddResult | null = null;
+        let created: api.WorktreeCreateNamedResult | null = null;
         let lastErr: unknown = null;
         for (let attempt = 0; attempt < 3; attempt++) {
           const name = buildResumeWorktreeName(source.id, {
@@ -7871,7 +7870,7 @@ export function AppWorkbench() {
             now: Date.now() + attempt,
           });
           try {
-            created = await api.gitWorktreeAdd(projectPath, name, null);
+            created = await api.worktreeCreateNamed(projectPath, name, null);
             break;
           } catch (e) {
             lastErr = e;
@@ -11477,7 +11476,6 @@ export function AppWorkbench() {
         rewindConfirm ||
         forkConfirm ||
         resumeRestoreConfirm ||
-        worktreeChrome.create.open ||
         worktreeChrome.gc.open ||
         worktreeChrome.ship.open ||
         projectRulesTarget ||
@@ -12499,7 +12497,6 @@ export function AppWorkbench() {
             openSession={openSession}
             openShipFlow={openShipFlow}
             openSideSkillsPanel={openSideSkillsPanel}
-            openWorktreeCreate={openWorktreeCreate}
             openWorktreeGc={openWorktreeGc}
             askUser={askUser}
             askUserTimeoutSec={askUserTimeoutSec}

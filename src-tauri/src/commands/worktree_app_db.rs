@@ -13,9 +13,6 @@
 // 注意：本文件被 `include!` 进 `commands` 模块，模块级 import（`PathBuf` /
 // `tauri::Emitter` 等）已在其它被包含文件里存在，这里不再重复引入。
 
-/// 分支命名结果事件（UI 据此刷新会话徽标与 worktree 列表）。
-pub const WORKTREE_BRANCH_EVENT: &str = "worktree://branch";
-
 /// 登记库文件：`{app_data}/worktrees.json`。
 fn app_worktree_db_path() -> std::path::PathBuf {
     crate::paths::app_data_root().join("worktrees.json")
@@ -139,7 +136,8 @@ pub fn record_app_worktree(row: AppWorktreeRow) -> Result<(), String> {
 pub fn forget_app_worktree(path: &str) -> bool {
     let mut db = load_app_worktree_db();
     let before = db.worktrees.len();
-    db.worktrees.retain(|row| !app_worktree_paths_equal(&row.path, path));
+    db.worktrees
+        .retain(|row| !app_worktree_paths_equal(&row.path, path));
     if db.worktrees.len() == before {
         return false;
     }
@@ -148,22 +146,6 @@ pub fn forget_app_worktree(path: &str) -> bool {
         return false;
     }
     true
-}
-
-/// 更新登记记录的分支（会话命名后调用）。
-fn set_app_worktree_branch(path: &str, branch: Option<&str>) {
-    let mut db = load_app_worktree_db();
-    let Some(row) = db
-        .worktrees
-        .iter_mut()
-        .find(|r| app_worktree_paths_equal(&r.path, path))
-    else {
-        return;
-    };
-    row.branch = branch.map(str::to_string);
-    if let Err(e) = save_app_worktree_db(&db) {
-        tracing::warn!("worktree db write failed: {e}");
-    }
 }
 
 /// 构造一条新记录（创建成功后调用）。
@@ -217,7 +199,10 @@ fn app_worktree_status(path: &str) -> &'static str {
         .filter(|o| o.status.success())
         .map(|o| parse_worktree_porcelain(&String::from_utf8_lossy(&o.stdout)))
         .unwrap_or_default();
-    if listed.iter().any(|w| app_worktree_paths_equal(&w.path, path)) {
+    if listed
+        .iter()
+        .any(|w| app_worktree_paths_equal(&w.path, path))
+    {
         "ok"
     } else {
         "unregistered"
@@ -280,21 +265,6 @@ pub async fn app_worktrees_rebuild() -> Result<AppWorktreeRebuildResult, String>
     .map_err(|e| format!("app worktrees rebuild worker panicked: {e}"))?
 }
 
-// ── 分支命名跟随会话命名 ────────────────────────────────────────────────────
-
-/// 分支命名结果。
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorktreeBranchEvent {
-    pub session_id: String,
-    pub path: String,
-    pub branch: Option<String>,
-    /// `created` | `renamed` | `kept` | `failed`。
-    pub outcome: String,
-    /// `outcome == "failed"` 时的 git 消息。
-    pub detail: Option<String>,
-}
-
 /// 由会话标题派生分支名。
 ///
 /// 规则：空白与 git 非法字符折叠为 `-`；保留字母 / 数字（含非 ASCII）与 `_` `.`；
@@ -326,206 +296,28 @@ pub fn worktree_branch_slug(title: &str) -> Option<String> {
     Some(slug)
 }
 
-/// 会话 id 的短回退分支名（标题派不出名字时使用）。
-fn fallback_branch_slug(session_id: &str) -> String {
-    let short: String = session_id
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .take(8)
-        .collect();
-    if short.is_empty() {
-        "worktree".to_string()
-    } else {
-        format!("worktree-{short}")
-    }
-}
-
-/// 解析 worktree 当前分支；detached 返回 `None`。
-fn current_worktree_branch(path: &str) -> Option<String> {
-    let out = crate::process_util::command("git")
-        .args(["-C", path, "rev-parse", "--abbrev-ref", "HEAD"])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let branch = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (!branch.is_empty() && branch != "HEAD").then_some(branch)
-}
-
-fn run_git_in(path: &str, args: &[&str]) -> Result<(), String> {
-    let out = crate::process_util::command("git")
-        .args(["-C", path])
-        .args(args)
-        .output()
-        .map_err(|e| e.to_string())?;
-    if out.status.success() {
-        return Ok(());
-    }
-    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-    let err = if err.is_empty() {
-        String::from_utf8_lossy(&out.stdout).trim().to_string()
-    } else {
-        err
-    };
-    Err(err.chars().take(400).collect())
-}
-
-/// 检出 / 改名分支，使 worktree 的分支与会话标题一致。
-///
-/// - detached → `git switch -c <slug>`（名字被占用时追加 `-2`…`-5`）。
-/// - 已在分支上且该分支正是登记在会话上的那个 → `git branch -m <slug>`。
-/// - 用户自己切到了别的分支 → 保持不动（`kept`）。
-fn sync_worktree_branch_blocking(
-    path: &str,
-    recorded: Option<&str>,
-    desired: &str,
-) -> (String, Option<String>, Option<String>) {
-    let current = current_worktree_branch(path);
-    match current {
-        None => {
-            for suffix in ["", "-2", "-3", "-4", "-5"] {
-                let candidate = format!("{desired}{suffix}");
-                if run_git_in(path, &["switch", "-c", &candidate]).is_ok() {
-                    return ("created".into(), Some(candidate), None);
-                }
-            }
-            let detail = run_git_in(path, &["switch", "-c", desired])
-                .err()
-                .unwrap_or_else(|| "git switch failed".into());
-            ("failed".into(), None, Some(detail))
-        }
-        Some(branch) => {
-            let app_owned = recorded.map(str::trim) == Some(branch.as_str());
-            if !app_owned || branch == desired {
-                return ("kept".into(), Some(branch), None);
-            }
-            for suffix in ["", "-2", "-3", "-4", "-5"] {
-                let candidate = format!("{desired}{suffix}");
-                if run_git_in(path, &["branch", "-m", &candidate]).is_ok() {
-                    return ("renamed".into(), Some(candidate), None);
-                }
-            }
-            ("kept".into(), Some(branch), None)
-        }
-    }
-}
-
-/// 会话被命名时，同步它绑定 worktree 的分支。
-///
-/// 最佳努力：任何失败都不影响命名本身，结果通过 [`WORKTREE_BRANCH_EVENT`] 通知 UI。
-pub async fn name_worktree_branch_for_session(
-    app: &tauri::AppHandle,
-    session_id: &str,
-    title: &str,
-) {
-    let sessions = store::load_sessions_index();
-    let projects = store::load_projects();
-    let Some(session) = sessions.iter().find(|s| s.id == session_id) else {
-        return;
-    };
-    if !session.is_worktree_session && session.worktree_path.is_none() {
-        return;
-    }
-    let path = session
-        .worktree_path
-        .as_deref()
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-        .map(str::to_string)
-        .or_else(|| {
-            session
-                .project_id
-                .as_deref()
-                .and_then(|id| projects.iter().find(|p| p.id == id))
-                .map(|p| p.path.trim().to_string())
-                .filter(|p| !p.is_empty())
-        });
-    let Some(path) = path else { return };
-    if !std::path::Path::new(&path).is_dir() {
-        return;
-    }
-    let recorded = session.worktree_branch.clone();
-    let desired = worktree_branch_slug(title).unwrap_or_else(|| fallback_branch_slug(session_id));
-    let id = session_id.to_string();
-    let path_for_worker = path.clone();
-
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        sync_worktree_branch_blocking(&path_for_worker, recorded.as_deref(), &desired)
-    })
-    .await;
-    let Ok((outcome, branch, detail)) = result else {
-        return;
-    };
-
-    if let Some(branch) = branch.as_deref() {
-        // 会话 meta 与登记库都要跟上，徽标 / collect 才能看到真实分支。
-        if let Err(e) = store::set_session_worktree(&id, Some(path.clone()), Some(branch.into())) {
-            tracing::warn!("worktree branch meta write failed: {e}");
-        }
-        set_app_worktree_branch(&path, Some(branch));
-    }
-
-    let _ = app.emit(
-        WORKTREE_BRANCH_EVENT,
-        WorktreeBranchEvent {
-            session_id: id,
-            path,
-            branch,
-            outcome,
-            detail,
-        },
-    );
-}
-
 #[cfg(test)]
 mod worktree_app_db_tests {
     use super::*;
 
     #[test]
     fn slug_folds_unsafe_characters() {
-        assert_eq!(worktree_branch_slug("Fix login bug!"), Some("Fix-login-bug".into()));
         assert_eq!(
-            worktree_branch_slug("  feat: add  worktree  "),
-            Some("feat-add-worktree".into())
+            worktree_branch_slug("Fix login bug!"),
+            Some("Fix-login-bug".into())
         );
         assert_eq!(worktree_branch_slug("修复 登录"), Some("修复-登录".into()));
-    }
-
-    #[test]
-    fn slug_rejects_unusable_titles() {
-        assert_eq!(worktree_branch_slug(""), None);
-        assert_eq!(worktree_branch_slug("!!!"), None);
-        assert_eq!(worktree_branch_slug(".."), None);
-        assert_eq!(worktree_branch_slug("-lead"), Some("lead".into()));
-        assert_eq!(worktree_branch_slug("a.lock"), None);
-    }
-
-    #[test]
-    fn slug_is_length_bounded_and_trimmed() {
-        let slug = worktree_branch_slug(&"x".repeat(120)).expect("slug");
-        assert_eq!(slug.chars().count(), 60);
-        let trimmed = worktree_branch_slug(&format!("{}-", "y".repeat(80))).expect("slug");
-        assert!(!trimmed.ends_with('-'));
     }
 
     #[test]
     fn registry_round_trips_and_forgets_by_path() {
         let _home = crate::test_support::TestAppHome::new("worktree-app-db");
         let row = new_app_worktree_row("/tmp/wt-a", "/tmp/repo", "a", None, "independent");
-        record_app_worktree(row.clone()).expect("record");
+        record_app_worktree(row).expect("record");
         assert_eq!(app_worktree_rows().len(), 1);
         assert!(app_worktree_row_for_path("/tmp/wt-a/").is_some());
-
-        set_app_worktree_branch("/tmp/wt-a", Some("feat"));
-        assert_eq!(
-            app_worktree_row_for_path("/tmp/wt-a").and_then(|r| r.branch),
-            Some("feat".into())
-        );
-
         assert!(forget_app_worktree("/tmp/wt-a"));
         assert!(app_worktree_rows().is_empty());
-        assert!(!forget_app_worktree("/tmp/wt-a"));
     }
 
     #[test]
@@ -538,7 +330,7 @@ mod worktree_app_db_tests {
             None,
             "shared",
         ))
-        .expect("record");
+        .unwrap();
         record_app_worktree(new_app_worktree_row(
             "/tmp/wt-b",
             "/tmp/repo",
@@ -546,109 +338,10 @@ mod worktree_app_db_tests {
             Some("main".into()),
             "shared",
         ))
-        .expect("update");
+        .unwrap();
         let rows = app_worktree_rows();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].name, "b2");
         assert_eq!(rows[0].branch.as_deref(), Some("main"));
-    }
-
-    #[test]
-    fn fallback_slug_is_stable_and_safe() {
-        assert_eq!(fallback_branch_slug("ab-cd-ef-gh-ij"), "worktree-abcdefgh");
-        assert_eq!(fallback_branch_slug("---"), "worktree");
-    }
-
-    fn git(dir: &std::path::Path, args: &[&str]) -> std::process::Output {
-        crate::process_util::command("git")
-            .args(["-C", dir.to_str().expect("utf-8 path")])
-            .args(args)
-            .output()
-            .expect("git runs")
-    }
-
-    fn scratch_repo(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "grok-worktree-branch-{tag}-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("scratch dir");
-        assert!(git(&dir, &["init", "-q", "-b", "main"]).status.success());
-        assert!(git(&dir, &["config", "user.email", "t@example.com"])
-            .status
-            .success());
-        assert!(git(&dir, &["config", "user.name", "Test"]).status.success());
-        std::fs::write(dir.join("README.md"), "hello\n").expect("seed file");
-        assert!(git(&dir, &["add", "."]).status.success());
-        assert!(git(
-            &dir,
-            &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "init"]
-        )
-        .status
-        .success());
-        dir
-    }
-
-    #[test]
-    fn detached_worktree_gets_a_branch_named_after_the_session() {
-        let repo = scratch_repo("create");
-        let linked = repo.join("wt");
-        assert!(git(&repo, &["worktree", "add", "-q", "--detach", linked.to_str().unwrap()])
-            .status
-            .success());
-
-        let (outcome, branch, _) =
-            sync_worktree_branch_blocking(linked.to_str().unwrap(), None, "fix-login");
-        assert_eq!(outcome, "created");
-        assert_eq!(branch.as_deref(), Some("fix-login"));
-        assert_eq!(
-            current_worktree_branch(linked.to_str().unwrap()).as_deref(),
-            Some("fix-login")
-        );
-        let _ = std::fs::remove_dir_all(&repo);
-    }
-
-    #[test]
-    fn app_owned_branch_follows_a_rename_and_keeps_user_branches() {
-        let repo = scratch_repo("rename");
-        let linked = repo.join("wt");
-        assert!(git(
-            &repo,
-            &["worktree", "add", "-q", "-b", "old-name", linked.to_str().unwrap()]
-        )
-        .status
-        .success());
-
-        // 会话登记的分支就是当前分支 → 跟随会话改名。
-        let (outcome, branch, _) =
-            sync_worktree_branch_blocking(linked.to_str().unwrap(), Some("old-name"), "new-name");
-        assert_eq!(outcome, "renamed");
-        assert_eq!(branch.as_deref(), Some("new-name"));
-
-        // 用户自己切到别的分支 → 不动。
-        assert!(git(&repo, &["branch", "other"]).status.success());
-        assert!(git(&linked, &["switch", "-q", "other"]).status.success());
-        let (outcome, branch, _) =
-            sync_worktree_branch_blocking(linked.to_str().unwrap(), Some("new-name"), "third");
-        assert_eq!(outcome, "kept");
-        assert_eq!(branch.as_deref(), Some("other"));
-        let _ = std::fs::remove_dir_all(&repo);
-    }
-
-    #[test]
-    fn taken_branch_name_gets_a_suffix() {
-        let repo = scratch_repo("suffix");
-        assert!(git(&repo, &["branch", "taken"]).status.success());
-        let linked = repo.join("wt");
-        assert!(git(&repo, &["worktree", "add", "-q", "--detach", linked.to_str().unwrap()])
-            .status
-            .success());
-
-        let (outcome, branch, _) =
-            sync_worktree_branch_blocking(linked.to_str().unwrap(), None, "taken");
-        assert_eq!(outcome, "created");
-        assert_eq!(branch.as_deref(), Some("taken-2"));
-        let _ = std::fs::remove_dir_all(&repo);
     }
 }

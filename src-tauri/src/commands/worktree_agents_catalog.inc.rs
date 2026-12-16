@@ -102,22 +102,6 @@ pub struct AgentsListResult {
     pub bundled_agents_dir: String,
 }
 
-// from PR #64
-
-/// Result of creating a linked worktree (`git worktree add`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GitWorktreeAddResult {
-    /// Absolute path of the new worktree directory.
-    pub path: String,
-    /// Sanitized worktree / new-branch name.
-    pub name: String,
-    /// Optional start-point / commit-ish that was used.
-    pub start_point: Option<String>,
-    /// 创建后检出的分支。创建阶段不检出分支，会话被命名时才填入。
-    pub branch: Option<String>,
-}
-
 // from PR #83
 
 /// Result of `git worktree prune` (gc / clean stale admin files).

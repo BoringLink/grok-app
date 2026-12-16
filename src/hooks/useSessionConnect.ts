@@ -180,7 +180,7 @@ export function useSessionConnect(opts: {
     async (
       forceOrOpts:
         | boolean
-        | { force?: boolean; sessionId?: string | null } = false,
+        | { force?: boolean; sessionId?: string | null; firstMessage?: string } = false,
     ): Promise<string | null> => {
       const h = opts.hostRef.current;
       if (!canLiveParticipate(h.isSecondaryWindowRef.current)) {
@@ -467,9 +467,32 @@ export function useSessionConnect(opts: {
           }
           await h.refreshSessions();
         }
+        // 首条消息时由宿主创建 worktree 并绑定会话；宿主按已落盘的提示数
+        // 判断是否首条（乐观消息此时已在内存里，不能作为依据）。
+        let provisionedPath: string | null = null;
+        if (sessionId && connectOpts.firstMessage?.trim() && api.isTauri()) {
+          try {
+            const provision = await api.worktreeProvisionForSession(
+              sessionId,
+              connectOpts.firstMessage!,
+            );
+            provisionedPath = provision.path;
+            if (provision.title) await h.refreshSessions();
+          } catch (error) {
+            h.setLocalError(String(error));
+            if (!preferredId) {
+              try {
+                await api.sessionDelete(sessionId);
+              } catch (cleanupError) {
+                console.warn("failed to remove session after worktree provisioning failure", cleanupError);
+              }
+            }
+            return null;
+          }
+        }
         const snap = await api.sessionConnect({
           projectPath:
-            connectProject?.path || h.generalWorkspacePath || undefined,
+            provisionedPath || connectProject?.path || h.generalWorkspacePath || undefined,
           sessionId: sessionId ?? undefined,
           mode: h.mode,
           sshAlias: connectProject?.sshAlias ?? null,

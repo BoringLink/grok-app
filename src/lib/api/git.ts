@@ -5,6 +5,25 @@ import {
 } from "./host";
 
 /** One linked git worktree from `git worktree list --porcelain`. */
+export interface WorktreeProvisionResult {
+  path: string | null;
+  branch: string | null;
+  name: string | null;
+  mode: string;
+  reused: boolean;
+  title: string | null;
+}
+
+export async function worktreeProvisionForSession(
+  sessionId: string,
+  firstMessage: string,
+): Promise<WorktreeProvisionResult> {
+  return invoke<WorktreeProvisionResult>("worktree_provision_for_session", {
+    sessionId,
+    firstMessage,
+  });
+}
+
 export interface GitWorktreeEntry {
   path: string;
   head?: string | null;
@@ -219,14 +238,13 @@ export async function cliWorktreeDbRebuild() {
 }
 
 /** Result of creating a linked worktree (`git worktree add` / `grok worktree create`). */
-export interface GitWorktreeAddResult {
+export interface WorktreeCreateNamedResult {
   path: string;
   name: string;
-  startPoint?: string | null;
-  /**
-   * 创建阶段不检出分支，因此这里为 null；分支在会话被命名时由宿主检出。
-   */
-  branch?: string | null;
+  /** 检出后的分支名；宿主无法检出时为 null。 */
+  branch: string | null;
+  /** `shared` | `independent`. */
+  mode: string;
 }
 
 /** App 登记库（`{app_data}/worktrees.json`）里的一条 worktree 记录。 */
@@ -267,35 +285,23 @@ export async function appWorktreesRebuild() {
   return invoke<AppWorktreeRebuildResult>("app_worktrees_rebuild");
 }
 
-/** Where new worktrees go, derived by the host from `session_data_mode`. */
-export interface GitWorktreeCreateMode {
-  /** `shared` | `independent`. */
-  mode: string;
-  /** `cli` | `sibling`. */
-  layout: "cli" | "sibling";
-  /** Shared mode creates through Grok Build CLI and needs the binary. */
-  cliFound: boolean;
-}
-
-/** Resolve the create mode (shared → CLI-managed, independent → sibling). */
-export async function gitWorktreeCreateMode() {
-  return invoke<GitWorktreeCreateMode>("git_worktree_create_mode");
-}
-
 /**
- * Create a linked worktree for a project folder and return its path.
+ * Create a linked worktree with a caller-chosen name and return its path.
  *
  * The location is decided by the host from `session_data_mode`:
  * shared → `grok worktree create` (CLI-managed), independent → sibling of the
- * main checkout. See docs/llm-wiki/git-worktrees.md.
+ * main checkout. The host also records the worktree in the App registry and
+ * checks out a branch named after the worktree. Used by the fork /
+ * resume-restore flows, which bind an existing session afterwards; regular
+ * chats provision on their first message via {@link worktreeProvisionForSession}.
  * Throws when not a git repo / git or CLI missing / path exists / invalid name.
  */
-export async function gitWorktreeAdd(
+export async function worktreeCreateNamed(
   projectPath: string,
   name: string,
   startPoint?: string | null,
 ) {
-  return invoke<GitWorktreeAddResult>("git_worktree_add", {
+  return invoke<WorktreeCreateNamedResult>("worktree_create_named", {
     projectPath,
     name,
     startPoint: startPoint?.trim() || null,

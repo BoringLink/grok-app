@@ -14,7 +14,6 @@ import {
   IconFileDiff,
   IconFolder,
   IconGitBranch,
-  IconPlus,
   IconRefresh,
   IconTrash,
   IconUpload,
@@ -55,7 +54,6 @@ export type ComposerWorktreeMenuLabels = {
   worktreeDetached: string;
   /** Trigger tip / aria. */
   worktreeTip: string;
-  worktreeNew: string;
   worktreeGc: string;
   /** Push branch + open PR (worktree ship flow). */
   worktreeShip?: string;
@@ -140,7 +138,6 @@ type Props = {
   /** In-place checkout, or bind the worktree that already holds this branch. */
   onSwitchBranch?: (branch: GitBranchEntry) => void;
   /** Create a worktree and open a new chat bound to it. */
-  onCreate: () => void;
   onGc: () => void;
   /** Push current branch + open GitHub PR (in-app Ship dialog). */
   onShip?: () => void;
@@ -206,7 +203,6 @@ export function ComposerWorktreeMenu({
   labels,
   onSwitch,
   onSwitchBranch,
-  onCreate,
   onGc,
   onShip,
   onCompare,
@@ -670,18 +666,6 @@ export function ComposerWorktreeMenu({
             )}
 
             <div className="cwm__actions">
-              <button
-                type="button"
-                role="menuitem"
-                className="cwm__action"
-                onClick={() => {
-                  setOpen(false);
-                  onCreate();
-                }}
-              >
-                <IconPlus size={14} aria-hidden />
-                <span>{labels.worktreeNew}</span>
-              </button>
               <button
                 type="button"
                 role="menuitem"

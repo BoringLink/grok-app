@@ -1,0 +1,469 @@
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeProvisionResult {
+    pub path: Option<String>,
+    pub branch: Option<String>,
+    pub name: Option<String>,
+    pub mode: String,
+    pub reused: bool,
+    pub title: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorktreeProvisionedEvent {
+    session_id: String,
+    path: String,
+    branch: String,
+    name: String,
+    mode: String,
+}
+
+static SESSION_LOCKS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>,
+> = std::sync::OnceLock::new();
+
+fn session_lock(id: &str) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+    SESSION_LOCKS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(id.to_string())
+        .or_default()
+        .clone()
+}
+
+fn none_result() -> WorktreeProvisionResult {
+    WorktreeProvisionResult {
+        path: None,
+        branch: None,
+        name: None,
+        mode: "none".into(),
+        reused: false,
+        title: None,
+    }
+}
+
+fn existing_binding(meta: &crate::store::SessionMeta) -> Option<WorktreeProvisionResult> {
+    let path = meta.worktree_path.as_deref()?.trim();
+    if !Path::new(path).is_dir() {
+        return None;
+    }
+    let row = crate::commands::app_worktree_row_for_path(path);
+    Some(WorktreeProvisionResult {
+        path: Some(path.to_string()),
+        branch: meta.worktree_branch.clone(),
+        name: row.as_ref().map(|row| row.name.clone()),
+        mode: row.map(|row| row.mode).unwrap_or_else(|| "none".into()),
+        reused: true,
+        title: None,
+    })
+}
+
+#[tauri::command]
+pub async fn worktree_provision_for_session(
+    app: tauri::AppHandle,
+    session_id: String,
+    first_message: String,
+) -> Result<WorktreeProvisionResult, String> {
+    let lock = session_lock(&session_id);
+    let _guard = lock.lock().await;
+    let id = session_id.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut sessions = crate::store::load_sessions_index();
+        let meta = sessions
+            .drain(..)
+            .find(|meta| meta.id == id)
+            .ok_or_else(|| "session not found".to_string())?;
+        if let Some(result) = existing_binding(&meta) {
+            return Ok(result);
+        }
+        if crate::store::user_prompt_count(&crate::store::load_messages(&id)) > 0 {
+            return Ok(none_result());
+        }
+        let project = crate::store::load_projects()
+            .into_iter()
+            .find(|p| Some(p.id.as_str()) == meta.project_id.as_deref());
+        let Some(project) = project else {
+            return Ok(none_result());
+        };
+        if project.id == crate::store::GENERAL_PROJECT_ID
+            || project.ssh_alias.is_some()
+            || !Path::new(&project.path).is_dir()
+        {
+            return Ok(none_result());
+        }
+        let probe = crate::process_util::command("git")
+            .args(["-C", &project.path, "rev-parse", "--is-inside-work-tree"])
+            .output();
+        if !probe.is_ok_and(|o| {
+            o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "true"
+        }) {
+            return Ok(none_result());
+        }
+        let (title, named_branch) =
+            crate::session_title::name_work_for_provision(&id, &first_message).unwrap_or_default();
+        let seed = named_branch
+            .filter(|name| valid_provision_name(name))
+            .or_else(|| {
+                crate::commands::worktree_branch_slug(&crate::session_title::heuristic_title(
+                    &first_message,
+                ))
+                .map(|slug| slugify_name(&slug))
+                .filter(|name| valid_provision_name(name))
+            })
+            .unwrap_or_else(|| {
+                format!(
+                    "wt-{}",
+                    id.chars()
+                        .filter(char::is_ascii_alphanumeric)
+                        .take(8)
+                        .collect::<String>()
+                )
+            });
+        let created = create_worktree(&project.path, &seed, None)?;
+        let path = created.path;
+        let name = created.name;
+        let branch = created.branch;
+        let mode = created.mode;
+        crate::store::set_session_worktree(&id, Some(path.clone()), Some(branch.clone()))?;
+        let applied_title = if crate::session_title::is_placeholder_title(&meta.title) {
+            title
+        } else {
+            None
+        };
+        if let Some(title) = applied_title.as_deref() {
+            crate::store::rename_session(&id, title)?;
+        }
+        let result = WorktreeProvisionResult {
+            path: Some(path.clone()),
+            branch: Some(branch.clone()),
+            name: Some(name.clone()),
+            mode: mode.clone(),
+            reused: false,
+            title: applied_title,
+        };
+        let _ = app.emit(
+            "worktree://provisioned",
+            WorktreeProvisionedEvent {
+                session_id: id,
+                path,
+                branch,
+                name,
+                mode,
+            },
+        );
+        Ok(result)
+    })
+    .await
+    .map_err(|e| format!("worktree provisioning worker panicked: {e}"))?
+}
+
+/// 创建结果：worktree 路径、名称、已检出的分支与创建模式。
+struct CreatedWorktree {
+    path: String,
+    name: String,
+    branch: String,
+    mode: String,
+}
+
+/// 按 `session_data_mode` 决定的位置创建 worktree，并登记到 App 登记库。
+///
+/// shared → `grok worktree create`（CLI 登记库管理）+ `git switch -c`；
+/// independent → 主检出旁边的 `git worktree add -b`。两种模式都检出与
+/// worktree 同名的分支，名字冲突时追加 `-2`…`-5`。
+fn create_worktree(
+    project_path: &str,
+    seed: &str,
+    start_ref: Option<&str>,
+) -> Result<CreatedWorktree, String> {
+    if !valid_provision_name(seed) {
+        return Err("invalid worktree name".into());
+    }
+    let start_ref = sanitize_start_ref(start_ref)?;
+    let settings = crate::store::load_settings();
+    let mode = crate::agent_home_config::normalize_mode(&settings.session_data_mode).to_string();
+    let main = resolve_main_worktree_path(project_path).unwrap_or_else(|| project_path.to_string());
+    let (path, name, branch) = if mode == "shared" {
+        if !crate::cli_worktrees::cli_available() {
+            return Err("Grok Build CLI is required to create a shared worktree".into());
+        }
+        let path = crate::cli_worktrees::cli_worktree_create_blocking(
+            seed,
+            start_ref.as_deref(),
+            Path::new(project_path),
+        )?;
+        let mut selected = None;
+        let mut last_error = String::from("git switch failed");
+        for suffix in ["", "-2", "-3", "-4", "-5"] {
+            let candidate = format!("{seed}{suffix}");
+            match git(&path, &["switch", "-c", &candidate]) {
+                Ok(()) => {
+                    selected = Some(candidate);
+                    break;
+                }
+                Err(error) => last_error = error,
+            }
+        }
+        let branch = selected.ok_or(last_error)?;
+        (path, seed.to_string(), branch)
+    } else {
+        let mut created = None;
+        let mut last_error = String::from("could not create worktree");
+        for suffix in ["", "-2", "-3", "-4", "-5"] {
+            let name = format!("{seed}{suffix}");
+            let target = crate::commands::build_worktree_sibling_path(&main, &name)?;
+            if Path::new(&target).exists() {
+                continue;
+            }
+            // 参数块单独成域：借用的 name / target 在移动进 created 之前释放。
+            let result = {
+                let mut args = vec!["worktree", "add", "-b", name.as_str(), target.as_str()];
+                if let Some(reference) = start_ref.as_deref() {
+                    args.push(reference);
+                }
+                git(project_path, &args)
+            };
+            match result {
+                Ok(()) => {
+                    created = Some((target, name.clone(), name));
+                    break;
+                }
+                Err(error) => last_error = error,
+            }
+        }
+        created.ok_or(last_error)?
+    };
+    crate::commands::record_app_worktree(crate::commands::new_app_worktree_row(
+        &path,
+        &main,
+        &name,
+        Some(branch.clone()),
+        &mode,
+    ))?;
+    Ok(CreatedWorktree {
+        path,
+        name,
+        branch,
+        mode,
+    })
+}
+
+/// 起始点（分支 / 提交）校验：单个 argv 元素，禁止选项形态与控制字符。
+fn sanitize_start_ref(raw: Option<&str>) -> Result<Option<String>, String> {
+    let Some(value) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    if value.len() > 256
+        || value.contains(['\0', '\n', '\r'])
+        || value.starts_with('-')
+        || value.contains("..")
+    {
+        return Err("invalid branch / ref".into());
+    }
+    Ok(Some(value.to_string()))
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeCreateNamedResult {
+    pub path: String,
+    pub name: String,
+    pub branch: Option<String>,
+    pub mode: String,
+}
+
+/// 以调用方给定的名字创建 worktree（不绑定会话）。
+///
+/// 供分叉 / 恢复代码的分叉流使用：它们先拿到路径，再自行绑定已有会话。
+/// 普通会话在首条消息时走 `worktree_provision_for_session`。
+#[tauri::command]
+pub async fn worktree_create_named(
+    project_path: String,
+    name: String,
+    start_point: Option<String>,
+) -> Result<WorktreeCreateNamedResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let project = project_path.trim();
+        if project.is_empty() || !Path::new(project).is_dir() {
+            return Err("project path is not a directory".into());
+        }
+        let probe = crate::process_util::command("git")
+            .args(["-C", project, "rev-parse", "--is-inside-work-tree"])
+            .output();
+        if !probe.is_ok_and(|output| {
+            output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == "true"
+        }) {
+            return Err("project path is not a git repository".into());
+        }
+        let safe_name = crate::commands::sanitize_worktree_name(name.trim())?;
+        let created = create_worktree(project, &safe_name, start_point.as_deref())?;
+        Ok(WorktreeCreateNamedResult {
+            path: created.path,
+            name: created.name,
+            branch: Some(created.branch),
+            mode: created.mode,
+        })
+    })
+    .await
+    .map_err(|e| format!("worktree create worker panicked: {e}"))?
+}
+
+fn slugify_name(value: &str) -> String {
+    let mut slug = String::new();
+    let mut separator = false;
+    for character in value.chars() {
+        if character.is_ascii_alphanumeric() {
+            if separator && !slug.is_empty() {
+                slug.push('-');
+            }
+            separator = false;
+            slug.push(character.to_ascii_lowercase());
+        } else {
+            separator = true;
+        }
+    }
+    slug.chars().take(64).collect()
+}
+
+fn valid_provision_name(value: &str) -> bool {
+    crate::commands::sanitize_worktree_name(value).is_ok() && valid_branch_name(value)
+}
+
+fn valid_branch_name(value: &str) -> bool {
+    !value.is_empty()
+        && !value.contains("..")
+        && !value.ends_with(".lock")
+        && !value.starts_with(['-', '.'])
+        && !value.ends_with(['-', '.'])
+}
+
+fn git(path: &str, args: &[&str]) -> Result<(), String> {
+    let output = crate::process_util::command("git")
+        .args(["-C", path])
+        .args(args)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(if message.is_empty() {
+            String::from_utf8_lossy(&output.stdout).trim().to_string()
+        } else {
+            message
+        })
+    }
+}
+
+fn resolve_main_worktree_path(path: &str) -> Option<String> {
+    let output = crate::process_util::command("git")
+        .args(["-C", path, "worktree", "list", "--porcelain"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    crate::commands::parse_worktree_porcelain(&String::from_utf8_lossy(&output.stdout))
+        .first()
+        .map(|entry| entry.path.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::path::{Path, PathBuf};
+
+    fn git_output(path: &Path, args: &[&str]) -> std::process::Output {
+        crate::process_util::command("git")
+            .args(["-C", path.to_str().expect("UTF-8 temp path")])
+            .args(args)
+            .output()
+            .expect("git runs")
+    }
+
+    fn scratch_repo() -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "grok-worktree-provision-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&path).expect("create repository directory");
+        assert!(git_output(&path, &["init", "-q", "-b", "main"]).status.success());
+        assert!(git_output(&path, &["config", "user.email", "test@example.com"])
+            .status
+            .success());
+        assert!(git_output(&path, &["config", "user.name", "Test"])
+            .status
+            .success());
+        std::fs::write(path.join("README.md"), "test\n").expect("write initial file");
+        assert!(git_output(&path, &["add", "README.md"]).status.success());
+        // 本机可能有全局 `commit.gpgsign`，临时仓库没有签名密钥。
+        assert!(git_output(
+            &path,
+            &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "initial"]
+        )
+        .status
+        .success());
+        path
+    }
+
+    #[test]
+    fn slugifies_names_and_truncates_to_branch_limit() {
+        assert_eq!(slugify_name("Fix Login Bug!"), "fix-login-bug");
+        assert_eq!(slugify_name("修复 登录"), "");
+        assert_eq!(slugify_name(&"a".repeat(70)), "a".repeat(64));
+    }
+
+    #[test]
+    fn validates_provision_names_and_branch_boundaries() {
+        for valid in ["feature-1", "fix.login", "release_v2"] {
+            assert!(valid_provision_name(valid), "{valid}");
+        }
+        for invalid in ["", "-feature", ".feature", "feature-", "feature.", "a..b", "name.lock", "bad name"] {
+            assert!(!valid_branch_name(invalid), "{invalid}");
+        }
+        assert!(!valid_provision_name("bad name"));
+    }
+
+    #[test]
+    fn resolves_main_worktree_path_from_a_real_repository() {
+        let repo = scratch_repo();
+        // macOS 的临时目录是符号链接（/var → /private/var），git 返回解析后的路径。
+        let resolved = resolve_main_worktree_path(repo.to_str().unwrap()).expect("main worktree");
+        let expected = std::fs::canonicalize(&repo).expect("canonical repo path");
+        let actual = std::fs::canonicalize(&resolved).expect("canonical resolved path");
+        assert_eq!(actual, expected);
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    #[test]
+    fn independent_worktree_creation_is_registered_and_existing_binding_reuses_it() {
+        let _home = crate::test_support::TestAppHome::new("worktree-provision");
+        let repo = scratch_repo();
+        let main = repo.to_str().expect("UTF-8 temp path");
+        let name = "provision-test";
+        let target = crate::commands::build_worktree_sibling_path(main, name).unwrap();
+        git(main, &["worktree", "add", "-b", name, &target]).expect("create independent worktree");
+        crate::commands::record_app_worktree(crate::commands::new_app_worktree_row(
+            &target, main, name, Some(name.to_string()), "independent",
+        )).expect("record worktree");
+        let meta: crate::store::SessionMeta = serde_json::from_value(json!({
+            "id": "provision-session",
+            "title": "Test",
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z",
+            "worktreePath": target,
+            "worktreeBranch": name,
+        })).expect("session metadata");
+        let reused = existing_binding(&meta).expect("existing binding");
+        assert!(reused.reused);
+        assert_eq!(reused.path.as_deref(), Some(target.as_str()));
+        assert_eq!(reused.branch.as_deref(), Some(name));
+        assert_eq!(reused.name.as_deref(), Some(name));
+        assert_eq!(reused.mode, "independent");
+        git(main, &["worktree", "remove", &target]).expect("remove test worktree");
+        let _ = std::fs::remove_dir_all(repo);
+    }
+}

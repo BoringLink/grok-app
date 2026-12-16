@@ -238,6 +238,105 @@ describe("useSessionConnect", () => {
     expect(connectedSession).toBe("plan-session");
   });
 
+  it("provisions a session worktree on the first message and connects inside it", async () => {
+    vi.spyOn(api, "hasHost").mockReturnValue(true);
+    vi.spyOn(api, "isTauri").mockReturnValue(true);
+    const provision = vi
+      .spyOn(api, "worktreeProvisionForSession")
+      .mockResolvedValue({
+        path: "/Users/me/app-add-login",
+        branch: "add-login",
+        name: "add-login",
+        mode: "independent",
+        reused: false,
+        title: "Add login",
+      });
+    const connect = vi.spyOn(api, "sessionConnect").mockResolvedValue({
+      ...IDLE_SNAPSHOT,
+      sessionId: "session-a",
+      state: "ready",
+    });
+
+    const host = createSessionConnectHost();
+    host.currentViewFocus = () => ({
+      sessionId: host.viewingSessionIdRef.current,
+      epoch: 0,
+    });
+    host.refreshSessions = vi.fn();
+    host.setLocalError = vi.fn();
+    const { result } = renderHook(() =>
+      useSessionConnect({
+        hostRef: { current: host },
+        liveMapEnabled: false,
+        viewedSessionId: null,
+      }),
+    );
+
+    let connected: string | null = null;
+    await act(async () => {
+      connected = await result.current.ensureConnected({
+        force: true,
+        sessionId: "session-a",
+        firstMessage: "add login",
+      });
+    });
+
+    expect(provision).toHaveBeenCalledWith("session-a", "add login");
+    // 宿主创建的 worktree 路径优先于项目路径：会话在 worktree 里连接。
+    expect(connect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: "session-a",
+        projectPath: "/Users/me/app-add-login",
+      }),
+    );
+    expect(connected).toBe("session-a");
+  });
+
+  it("removes the freshly created session when worktree provisioning fails", async () => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(api, "hasHost").mockReturnValue(true);
+    vi.spyOn(api, "isTauri").mockReturnValue(true);
+    vi.spyOn(api, "sessionCreate").mockResolvedValue({
+      id: "session-new",
+      title: "New chat",
+    });
+    vi.spyOn(api, "worktreeProvisionForSession").mockRejectedValue(
+      new Error("Grok Build CLI is required to create a shared worktree"),
+    );
+    const remove = vi.spyOn(api, "sessionDelete").mockResolvedValue(undefined);
+    const connect = vi.spyOn(api, "sessionConnect");
+
+    const host = createSessionConnectHost();
+    host.currentViewFocus = () => ({
+      sessionId: host.viewingSessionIdRef.current,
+      epoch: 0,
+    });
+    host.refreshSessions = vi.fn();
+    host.setLocalError = vi.fn();
+    const { result } = renderHook(() =>
+      useSessionConnect({
+        hostRef: { current: host },
+        liveMapEnabled: false,
+        viewedSessionId: null,
+      }),
+    );
+
+    let connected: string | null = "uninitialized";
+    await act(async () => {
+      connected = await result.current.ensureConnected({
+        firstMessage: "add login",
+      });
+    });
+
+    expect(connected).toBeNull();
+    expect(connect).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledWith("session-new");
+    expect(host.setLocalError).toHaveBeenCalledWith(
+      expect.stringContaining("Grok Build CLI"),
+    );
+    warning.mockRestore();
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });

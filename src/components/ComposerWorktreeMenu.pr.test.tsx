@@ -30,7 +30,6 @@ const LABELS = {
   worktreeMain: "main",
   worktreeDetached: "detached",
   worktreeTip: "Switch git worktree / branch",
-  worktreeNew: "New worktree",
   worktreeGc: "Clean stale worktrees",
   pr: "Pull request",
   prEmpty: "No open pull requests",
@@ -85,7 +84,6 @@ function renderMenu(
       worktreesAvailable
       labels={LABELS}
       onSwitch={vi.fn()}
-      onCreate={vi.fn()}
       onGc={vi.fn()}
       onTogglePrWatch={onTogglePrWatch}
       onOpenPrHub={onOpenPrHub}

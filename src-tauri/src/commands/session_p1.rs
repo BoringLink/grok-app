@@ -10,7 +10,11 @@ fn windows_grok_go_config_candidates() -> Option<Vec<String>> {
             out.push(format!(r"{local}\com.grokgo.desktop\config.json"));
             out.push(format!(r"{local}\GrokGo\config.json"));
         }
-        if out.is_empty() { None } else { Some(out) }
+        if out.is_empty() {
+            None
+        } else {
+            Some(out)
+        }
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -415,7 +419,11 @@ pub async fn cli_install_latest(
 ) -> Result<crate::cli_install::CliInstallResult, String> {
     let allow = match allow_unverified {
         Some(v) => v,
-        None => store::load_settings_async().await.allow_unverified_cli_install,
+        None => {
+            store::load_settings_async()
+                .await
+                .allow_unverified_cli_install
+        }
     };
     let result = crate::cli_install::install_cli_latest(app, allow).await?;
     // Remember last install verification for Doctor.
@@ -546,11 +554,7 @@ pub async fn project_add(path: String, trust: bool) -> Result<Project, String> {
 }
 
 #[tauri::command]
-pub async fn project_add_ssh(
-    alias: String,
-    path: String,
-    trust: bool,
-) -> Result<Project, String> {
+pub async fn project_add_ssh(alias: String, path: String, trust: bool) -> Result<Project, String> {
     store::add_ssh_project(&alias, path, trust)
 }
 
@@ -980,8 +984,6 @@ pub async fn session_rename(
     let meta = store::rename_session(&id, &title)?;
     // Sync live session so streaming state events do not revive the old title.
     let _ = mgr.apply_title(&app, &meta.id, &meta.title);
-    // 会话命名即分支命名：绑定的 worktree 在这里检出 / 改名分支。
-    name_worktree_branch_for_session(&app, &meta.id, &meta.title).await;
     Ok(meta)
 }
 
@@ -1207,12 +1209,8 @@ pub async fn session_set_system_prompt_override(
     system_prompt_override: Option<String>,
 ) -> Result<SessionMeta, String> {
     let meta = store::set_session_system_prompt_override(&id, system_prompt_override)?;
-    mgr.invalidate_spawn_flags_for_session(
-        &app,
-        &meta.id,
-        "session_system_prompt_override",
-    )
-    .await;
+    mgr.invalidate_spawn_flags_for_session(&app, &meta.id, "session_system_prompt_override")
+        .await;
     Ok(meta)
 }
 
