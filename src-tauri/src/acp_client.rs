@@ -34,6 +34,10 @@ pub enum AcpEvent {
         message_id: Option<String>,
         done: bool,
     },
+    /// Payload-free progress tick emitted only while Thinking blocks are hidden:
+    /// thought chunks were dropped before decoding, so this keeps the turn's
+    /// stall watchdog alive without forwarding any reasoning text.
+    StreamActivity,
     ToolCall {
         tool_call_id: String,
         title: String,
@@ -503,6 +507,9 @@ pub struct AcpClient {
     last_update_by_session: ParkingMutex<HashMap<String, Instant>>,
     /// Unstamped `session/update` (CLI omitted sessionId) — process-level only.
     last_update_unstamped: ParkingMutex<Option<Instant>>,
+    /// Per-session coalescing for payload-free progress ticks of dropped
+    /// hidden-thinking chunks (one process may host several sessions).
+    last_hidden_thought_progress: ParkingMutex<HashMap<String, Instant>>,
     /// Official side-channel: skip App MCP inject on session/new.
     empty_mcp_servers: bool,
     /// App session (chat) this process serves: scopes the per-session MCP tools
@@ -1361,6 +1368,7 @@ impl AcpClient {
             stderr_tail: ParkingMutex::new(Vec::new()),
             last_update_by_session: ParkingMutex::new(HashMap::new()),
             last_update_unstamped: ParkingMutex::new(None),
+            last_hidden_thought_progress: ParkingMutex::new(HashMap::new()),
             empty_mcp_servers,
             app_session_id: app_session_id.clone(),
             sandbox_profile: ParkingMutex::new(sandbox.map(|sb| sb.profile.clone())),
@@ -1458,6 +1466,7 @@ impl AcpClient {
             stderr_tail: ParkingMutex::new(Vec::new()),
             last_update_by_session: ParkingMutex::new(HashMap::new()),
             last_update_unstamped: ParkingMutex::new(None),
+            last_hidden_thought_progress: ParkingMutex::new(HashMap::new()),
             // TCP connect path keeps default MCP inject (not official side-channel).
             empty_mcp_servers: false,
             app_session_id: None,
@@ -2185,6 +2194,29 @@ impl AcpClient {
         }
     }
 
+    /// Hidden Thinking blocks: emit at most one payload-free progress tick per
+    /// throttle window so a long reasoning phase does not trip stall detection
+    /// while thought content itself never enters the event pump.
+    async fn note_hidden_thought_progress(&self, sid: Option<&str>) {
+        const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(2000);
+        let now = Instant::now();
+        let key = sid.unwrap_or("").to_string();
+        {
+            let mut last = self.last_hidden_thought_progress.lock();
+            if last
+                .get(&key)
+                .is_some_and(|t| now.saturating_duration_since(*t) < HEARTBEAT_INTERVAL)
+            {
+                return;
+            }
+            last.insert(key, now);
+        }
+        let _ = self
+            .event_tx
+            .send((sid.map(str::to_string), AcpEvent::StreamActivity))
+            .await;
+    }
+
     async fn handle_session_update(&self, params: &Value) {
         // Proof of life for the turn: re-arms the `prompt_complete` fallback so
         // an early completion notification cannot cut the answer short.
@@ -2196,6 +2228,14 @@ impl AcpClient {
             .and_then(|v| v.as_str())
             .map(|s| s.to_string());
         self.touch_last_update(sid.as_deref(), Instant::now());
+        // Hidden Thinking blocks: drop reasoning chunks before decoding so no
+        // thought text is parsed, journaled, or emitted. Keep a coalesced
+        // payload-free progress tick so stall detection still sees the turn.
+        let hidden_thought =
+            crate::thinking_display::thoughts_hidden() && is_thought_session_update(params);
+        if hidden_thought {
+            self.note_hidden_thought_progress(sid.as_deref()).await;
+        }
         // Multi-session routing: every update notification carries its
         // `sessionId` at params top level (Grok gateway envelope). Stamp the
         // decoded events so the SessionManager can route them to the right
@@ -2210,8 +2250,12 @@ impl AcpClient {
         // removes the pending entry. Stream and tool chunks of that turn are
         // wrapped so a busy user turn cannot absorb them.
         let during_load = self.session_load_blocks(sid.as_deref());
-        let events = adopt_session_update(params, during_load, sid.as_deref());
-        if events.is_empty() {
+        let events = if hidden_thought {
+            finalize_session_update(params, during_load, sid.as_deref(), Vec::new())
+        } else {
+            adopt_session_update(params, during_load, sid.as_deref())
+        };
+        if events.is_empty() && !hidden_thought {
             let update = params.get("update").unwrap_or(params);
             let kind = update
                 .get("sessionUpdate")
@@ -2892,6 +2936,7 @@ impl AcpClient {
             stderr_tail: ParkingMutex::new(Vec::new()),
             last_update_by_session: ParkingMutex::new(HashMap::new()),
             last_update_unstamped: ParkingMutex::new(None),
+            last_hidden_thought_progress: ParkingMutex::new(HashMap::new()),
             empty_mcp_servers: false,
             app_session_id: None,
             sandbox_profile: ParkingMutex::new(None),
@@ -4457,7 +4502,17 @@ pub(crate) fn adopt_session_update(
     during_session_load: bool,
     event_session: Option<&str>,
 ) -> Vec<AcpEvent> {
-    let mut events = decode_session_update(params);
+    let events = decode_session_update(params);
+    finalize_session_update(params, during_session_load, event_session, events)
+}
+
+/// Admit any workflow follow-up and scope decoded output for one update.
+fn finalize_session_update(
+    params: &Value,
+    during_session_load: bool,
+    event_session: Option<&str>,
+    mut events: Vec<AcpEvent>,
+) -> Vec<AcpEvent> {
     if let Some(wire) = crate::workflow_followup::decode_followup(params) {
         if let Some(place) =
             crate::workflow_followup::admission(during_session_load, event_session, &wire)
@@ -4508,6 +4563,24 @@ pub fn wire_session_new_params(cwd: &str, mcp_servers: &Value, rules: Option<&st
     params
 }
 
+/// Wire `sessionUpdate` kinds that carry model reasoning chunks.
+fn is_thought_update_kind(kind: &str) -> bool {
+    // Grok/Gemini emit agent_thought_chunk; some paths also use "thought".
+    matches!(kind, "agent_thought_chunk" | "thought")
+}
+
+/// True when `session/update` params carry model reasoning chunks.
+pub(crate) fn is_thought_session_update(params: &Value) -> bool {
+    let update = params.get("update").unwrap_or(params);
+    is_thought_update_kind(
+        update
+            .get("sessionUpdate")
+            .or_else(|| update.get("session_update"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(""),
+    )
+}
+
 /// Pure decode of `session/update` params → host events (no I/O).
 /// Used by the live client and golden fixture tests.
 pub fn decode_session_update(params: &Value) -> Vec<AcpEvent> {
@@ -4547,8 +4620,7 @@ pub fn decode_session_update(params: &Value) -> Vec<AcpEvent> {
                 out.push(AcpEvent::SubagentUserMessage);
             }
         }
-        // Grok/Gemini emit agent_thought_chunk; some paths also use "thought".
-        "agent_thought_chunk" | "thought" => {
+        kind if is_thought_update_kind(kind) => {
             let text = update
                 .pointer("/content/text")
                 .and_then(|v| v.as_str())
@@ -7889,6 +7961,56 @@ mod workflow_followup_host_tests {
                 .any(|ev| matches!(ev, AcpEvent::WorkflowFollowup(_)))
         );
     }
+
+    #[test]
+    fn hidden_thinking_drops_thought_chunks_before_decode() {
+        let thought = json!({
+            "sessionId": "agent-a",
+            "update": {
+                "sessionUpdate": "agent_thought_chunk",
+                "content": { "type": "text", "text": "secret reasoning" }
+            }
+        });
+        assert!(is_thought_session_update(&thought));
+        // Hidden mode skips decode: no stream event for the thought chunk.
+        assert!(finalize_session_update(&thought, false, Some("agent-a"), Vec::new()).is_empty());
+        // Visible mode still decodes the same chunk.
+        let visible = adopt_session_update(&thought, false, Some("agent-a"));
+        assert!(matches!(
+            visible.as_slice(),
+            [AcpEvent::Stream { kind: StreamKind::Thought, text, .. }] if text == "secret reasoning"
+        ));
+
+        let body = json!({
+            "sessionId": "agent-a",
+            "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": { "type": "text", "text": "answer" }
+            }
+        });
+        assert!(!is_thought_session_update(&body));
+        assert!(matches!(
+            adopt_session_update(&body, false, Some("agent-a")).as_slice(),
+            [AcpEvent::Stream { kind: StreamKind::Assistant, text, .. }] if text == "answer"
+        ));
+
+        // Workflow follow-up admission still rides a thought chunk while hidden.
+        let followup = json!({
+            "sessionId": "agent-a",
+            "update": {
+                "sessionUpdate": "agent_thought_chunk",
+                "content": { "type": "text", "text": "still working" }
+            },
+            "_meta": { "promptId": "workflow-completed-wf_hidden_drop-1" }
+        });
+        let events = finalize_session_update(&followup, false, Some("agent-a"), Vec::new());
+        assert!(events
+            .iter()
+            .any(|ev| matches!(ev, AcpEvent::WorkflowFollowup(_))));
+        assert!(events
+            .iter()
+            .all(|ev| !matches!(ev, AcpEvent::Stream { .. })));
+    }
 }
 
 #[cfg(test)]
@@ -7918,6 +8040,7 @@ mod prompt_settle_tests {
                 stderr_tail: ParkingMutex::new(Vec::new()),
                 last_update_by_session: ParkingMutex::new(HashMap::new()),
                 last_update_unstamped: ParkingMutex::new(None),
+                last_hidden_thought_progress: ParkingMutex::new(HashMap::new()),
                 empty_mcp_servers: false,
                 app_session_id: None,
                 sandbox_profile: ParkingMutex::new(None),

@@ -50,7 +50,7 @@ import {
 } from "@/lib/transcriptFilterPref";
 import {
   saveThinkingExpandPref,
-  type ThinkingExpandPref,
+  normalizeThinkingExpandPref,
 } from "@/lib/thinkingPref";
 import { saveCodeWrapPref } from "@/lib/codeWrapPref";
 import { saveCodeLineNumbersPref } from "@/lib/codeLineNumbersPref";
@@ -1137,8 +1137,7 @@ export function AppearanceSection() {
                 value={thinkingExpand}
                 aria-label={t("settings.thinkingExpand")}
                 onChange={(v) => {
-                  const pref: ThinkingExpandPref =
-                    v === "keep-open" ? "keep-open" : "auto-collapse";
+                  const pref = normalizeThinkingExpandPref(v);
                   saveThinkingExpandPref(pref);
                   setThinkingExpand(pref);
                 }}
@@ -1150,6 +1149,10 @@ export function AppearanceSection() {
                   {
                     value: "keep-open",
                     label: t("settings.thinkingExpand.keepOpen"),
+                  },
+                  {
+                    value: "hide",
+                    label: t("settings.thinkingExpand.hide"),
                   },
                 ]}
               />

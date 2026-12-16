@@ -538,6 +538,7 @@ Presentation rules (non-intrusive, audited 2026-07; timeline 2026-07-26):
 7. **Thinking labels**: content gist or duration — **never** 「思考 1 / 思考 2」 numbering.
 8. **End of turn**: stop / stall / agent exit / permission deny / error → one **EndOfTurnChip** family. User Stop arms a **2s latch**.
 9. Quiet “thinking” only when busy with no running tool and no streaming assistant.
+10. **Hide thinking**: Settings → Appearance → Thinking blocks → Hide omits thought segments (live + history), thinking placeholders, and subagent thought activity. Host mirrors the pref and drops `agent_thought_chunk` updates before decoding; only a payload-free liveness tick reaches the session manager so stall detection keeps working.
 
 | Piece | Behavior |
 |-------|----------|

@@ -49,6 +49,12 @@ impl SessionManager {
             return;
         }
         match ev {
+            AcpEvent::StreamActivity => {
+                let mut bg = self.background.lock();
+                if let Some(s) = bg.get_mut(app_session_id) {
+                    Self::touch_stream_progress_unless_replay(s);
+                }
+            }
             AcpEvent::Stream {
                 kind,
                 text,

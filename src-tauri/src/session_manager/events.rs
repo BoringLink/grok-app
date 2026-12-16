@@ -529,6 +529,14 @@ impl SessionManager {
         }
 
         match ev {
+            AcpEvent::StreamActivity => {
+                // Hidden Thinking blocks dropped the thought chunks; keep the
+                // same liveness touch a streamed thought would have given.
+                let mut guard = self.inner.lock();
+                if let Some(s) = guard.as_mut() {
+                    Self::touch_stream_progress_unless_replay(s);
+                }
+            }
             AcpEvent::Stream {
                 kind,
                 text,

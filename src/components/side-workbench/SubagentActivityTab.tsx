@@ -18,6 +18,7 @@ import {
 } from "@/lib/session/subagents";
 import { useSubagentLive } from "@/hooks/useSubagentLive";
 import { useSubagents } from "@/hooks/useSubagents";
+import { useThinkingHidden } from "@/hooks/useThinkingHidden";
 
 type Props = { locale: Locale | string; sessionId: string | null };
 const toolRunningStatuses = new Set(["in_progress", "pending", "running"]);
@@ -55,15 +56,19 @@ function timelineUnitKey(unit: TimelineUnit): string {
 /** Live text and thought stream for one parent session's lifecycle-linked children. */
 export function SubagentActivityTab({ locale, sessionId }: Props) {
   const t = useMemo(() => createT(locale as Locale), [locale]);
+  const thinkingHidden = useThinkingHidden();
   const runs = useSubagents(sessionId);
   const { children, selectedChildId } = useSubagentLive(sessionId);
   const selectedRun = runs.find((run) => run.subagentId === selectedChildId);
   const selectedActivity = children.find((child) => child.childId === selectedChildId);
-  const events = selectedActivity?.events.filter((event) => event.kind !== "boundary") ?? [];
-  const lastEvent = selectedActivity?.events.at(-1);
+  const rawEvents = selectedActivity?.events.filter((event) => event.kind !== "boundary") ?? [];
+  const events = thinkingHidden
+    ? rawEvents.filter((event) => event.kind !== "thought")
+    : rawEvents;
+  const tailIsBoundary = selectedActivity?.events.at(-1)?.kind === "boundary";
   const lastActivity = events.at(-1);
   const runIsActive = !!selectedRun && subagentDisplayStatus(selectedRun) === "running";
-  const activeTextTail = runIsActive && lastEvent === lastActivity &&
+  const activeTextTail = runIsActive && !tailIsBoundary &&
     (lastActivity?.kind === "thought" || lastActivity?.kind === "assistant");
   const activeToolTail = runIsActive && lastActivity?.kind === "tool" &&
     toToolSegment(lastActivity).streaming === true;

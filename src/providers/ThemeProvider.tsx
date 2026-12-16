@@ -86,6 +86,7 @@ import {
   notifyAppearanceChanged,
   subscribeAppearanceChanged,
 } from "@/lib/appearanceLiveSync";
+import { notifyThinkingExpandPrefChanged } from "@/lib/thinkingPref";
 import { isThemeEditorDocument } from "@/lib/themeEditorShell";
 import {
   ThemeShellContext,
@@ -256,6 +257,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     applySkinToDocument(skin);
   }, [skin]);
+
+  useEffect(() => {
+    // Mirror the persisted Thinking-blocks pref to the Host ACP runtime on
+    // boot so `hide` filters thought chunks from the very first turn.
+    notifyThinkingExpandPrefChanged();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

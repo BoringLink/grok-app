@@ -227,6 +227,8 @@ mod store;
 
 mod store_lock;
 
+mod thinking_display;
+
 mod stream_emit;
 
 mod pending_quit;
@@ -334,6 +336,7 @@ pub fn run() {
     }
 
     let _ = paths::ensure_app_dirs();
+    crate::thinking_display::load_persisted();
     crate::skin_staging::gc_expired_staging();
 
     logging::init();
