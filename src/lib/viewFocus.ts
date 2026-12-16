@@ -72,3 +72,53 @@ export function resolveComposerSendSessionId(opts: {
   if (view && shell && view !== shell) return view;
   return view ?? shell;
 }
+
+/**
+ * Which chat a composer send ended up targeting once it settles.
+ *
+ * A draft send may materialize a real session while `ensureConnected` runs;
+ * the caller captured `origin.sessionId: null` and a stale shell id before
+ * that. Settlement (draft restore / clear) must still name the materialized
+ * session so it is not mistaken for a navigation away.
+ */
+export function settledSendTargetId(opts: {
+  originSessionId: string | null;
+  shellSessionId: string | null;
+  materializedSessionId: string | null;
+}): string | null {
+  return (
+    resolveComposerSendSessionId({
+      viewingSessionId: opts.originSessionId,
+      shellSessionId: opts.shellSessionId,
+    }) ??
+    opts.materializedSessionId ??
+    null
+  );
+}
+
+/**
+ * Whether the user is still looking at the view a composer send started from.
+ *
+ * - A real session send is still here while viewing that session id.
+ * - A draft send is still here while viewing the draft (same epoch), even if
+ *   the send materialized a session that the view did not adopt (e.g. the
+ *   newly created session was rolled back after a setup failure).
+ * - A draft send that materialized and was adopted is still here while
+ *   viewing the materialized session id.
+ */
+export function isSendOriginStillViewed(opts: {
+  origin: ViewFocus;
+  current: ViewFocus;
+  targetSessionId: string | null;
+}): boolean {
+  if (
+    opts.targetSessionId != null &&
+    isViewingSendTarget(opts.origin, opts.current, opts.targetSessionId)
+  ) {
+    return true;
+  }
+  return (
+    opts.origin.sessionId == null &&
+    isViewingSendTarget(opts.origin, opts.current, null)
+  );
+}

@@ -86,8 +86,11 @@ import {
 } from "@/lib/sessionLiveStore";
 import { migrateDraftTurnClock, resolveTurnClockKey } from "@/lib/turnClock";
 import {
+  isSendOriginStillViewed,
+  isSameView,
   isViewingSendTarget,
   resolveComposerSendSessionId,
+  settledSendTargetId,
   type ViewFocus,
 } from "@/lib/viewFocus";
 import { classifyContextSlashLine } from "@/lib/contextInfoSnapshot";
@@ -95,6 +98,11 @@ import { classifyWorkflowSlashLine } from "@/lib/workflowSlash";
 import type { ExecuteSendFromQueue } from "@/hooks/useSendQueue";
 
 type TFn = ReturnType<typeof createT>;
+
+export type ExecuteSendOutcome = {
+  /** Real App session a draft send materialized into, if any. */
+  materializedSessionId: string | null;
+};
 
 export type ExecuteSendOpts = {
   storedDisplay: string;
@@ -104,6 +112,8 @@ export type ExecuteSendOpts = {
   fromQueue?: boolean;
   targetSessionId?: string | null;
   agentTextOverride?: string;
+  /** Optional sink for the materialized session id (draft sends only). */
+  outcome?: ExecuteSendOutcome;
 };
 
 export type ComposerSendQueueApi = {
@@ -171,6 +181,7 @@ export type ComposerSendHost = {
           createWorktree?: boolean;
           draftWorktree?: DraftWorktreeBinding | null;
           onSessionMaterialized?: (sessionId: string) => void;
+          onSessionRetained?: (sessionId: string) => void;
           pendingSessionId?: string | null;
         },
   ) => Promise<string | null>;
@@ -302,15 +313,7 @@ export function useComposerSend(host: ComposerSendHost) {
  * @param targetSessionId When set (queue flush), bind optimistic UI to this id.
  * @param fromQueue Drop user+assistant on failure so requeue does not duplicate.
  */
-const executeSend = async (opts: {
-  storedDisplay: string;
-  att: Attachment[];
-  quotes?: ComposerQuote[];
-  goalMode: boolean;
-  fromQueue?: boolean;
-  targetSessionId?: string | null;
-  agentTextOverride?: string;
-}): Promise<boolean> => {
+const executeSend = async (opts: ExecuteSendOpts): Promise<boolean> => {
   // Session-keyed pool: secondary may send via shared Host (session-targeted).
   if (!canLiveParticipate(isSecondaryWindowRef.current)) {
     setLocalError(tr("session.secondaryLiveBanner"));
@@ -350,16 +353,54 @@ const executeSend = async (opts: {
     );
   /** prompt 是否已真正交给 Host；只有确认后才保留乐观用户消息。 */
   let promptAccepted = false;
+  // A draft send may materialize a real session while `ensureConnected` runs.
+  // Everything keyed to the send target (claim, optimistic cache key, view
+  // predicate, failure rollback) must follow that id as soon as it exists, or
+  // a failed first send leaks its claim and leaves rows under the new chat
+  // that the empty journal can never rewind.
+  let resolvedSessionId: string | null = sendTargetId;
+  let connectedSessionId: string | null = null;
+  let paintedLiveMapSessionId: string | null = null;
+  let tookOptimisticLive = false;
+  let liveHostBefore = liveHostRef.current;
+  const priorSessionState = session.state;
+  const priorSessionLastError = session.lastError;
+  const adoptMaterializedSession = (materializedId: string) => {
+    const trimmed = materializedId.trim();
+    if (!trimmed) return;
+    resolvedSessionId = trimmed;
+    if (opts.outcome) opts.outcome.materializedSessionId = trimmed;
+    const newKey = queueSessionKey(trimmed);
+    if (!heldSendKeys.has(newKey)) {
+      const claims = sendInFlightBySessionRef.current;
+      const epochs = sendEpochBySessionRef.current;
+      if (!claims.has(newKey)) {
+        claims.add(newKey);
+        epochs.set(newKey, sendEpoch);
+        heldSendKeys.add(newKey);
+      } else if (epochs.get(newKey) === sendEpoch) {
+        heldSendKeys.add(newKey);
+      }
+      if (sendKey !== newKey) {
+        heldSendKeys.delete(sendKey);
+        if (epochs.get(sendKey) === sendEpoch) {
+          claims.delete(sendKey);
+          epochs.delete(sendKey);
+        }
+      }
+      sendInFlightRef.current = sendInFlightBySessionRef.current.size > 0;
+    }
+  };
   // Prefer viewing id over shell sessionId — openSession points viewing at
   // the new chat before journal load finishes setSession; using only shell
   // mis-routed sends into the previous (often stuck) chat.
   const cacheKey = sendTargetId ?? "__draft__";
   // Draft sends have no id to compare, so pin them to the view they came from:
   // otherwise the optimistic bubbles / streaming state paint whatever *new*
-  // draft the user opened in the meantime.
+  // draft the user opened in the meantime. Once materialized, compare by id.
   const originView = currentViewFocus();
   const viewingTarget = () =>
-    isViewingSendTarget(originView, currentViewFocus(), sendTargetId);
+    isViewingSendTarget(originView, currentViewFocus(), resolvedSessionId);
 
   const pluginSkills = pluginSkillsMap(skillInfos);
   const agentBody = serializeQuotesForAgent(
@@ -459,6 +500,10 @@ const executeSend = async (opts: {
   }
   // Optimistic liveHost only when we already own the live slot (or nothing is live).
   // Never stamp streaming onto a foreign mid-turn — ensureConnected demotes first.
+  liveHostBefore = liveHostRef.current;
+  tookOptimisticLive =
+    !liveHostBefore.sessionId ||
+    (!!sendTargetId && liveHostBefore.sessionId === sendTargetId);
   setLiveHost((prev) => {
     if (prev.sessionId) {
       if (sendTargetId && prev.sessionId !== sendTargetId) return prev;
@@ -485,38 +530,100 @@ const executeSend = async (opts: {
       }),
     );
     const strip = (m: ChatMessage[]) => m.filter((x) => !ids.has(x.id));
-    if (sendTargetId) {
-      patchSessionMessages(sendTargetId, strip);
-    } else {
-      const draftMsgs = messagesBySessionRef.current.get("__draft__");
-      if (draftMsgs) {
-        messagesBySessionRef.current.set("__draft__", strip(draftMsgs));
-      }
-      if (viewingTarget()) setMessages((m) => strip(m));
+    const targetId = resolvedSessionId;
+    if (targetId) {
+      // Reduces that session's own cache and commits the viewing transcript
+      // when it is the chat on screen (including a materialized draft).
+      patchSessionMessages(targetId, strip);
     }
-    if (viewingTarget()) {
-      setSession((prev) =>
-        prev.state === "streaming"
-          ? { ...prev, state: prev.sessionId ? "ready" : prev.state }
-          : prev,
-      );
+    const draftMsgs = messagesBySessionRef.current.get("__draft__");
+    if (draftMsgs) {
+      messagesBySessionRef.current.set("__draft__", strip(draftMsgs));
+    }
+    const focus = currentViewFocus();
+    // Draft send that never materialized (or materialized a session the view
+    // did not adopt yet): the visible transcript still lives on the draft.
+    const stillViewingDraft =
+      originView.sessionId == null &&
+      focus.sessionId == null &&
+      isSameView(originView, focus);
+    if (stillViewingDraft) {
+      setMessages((m) => strip(m));
+    }
+    const viewing = viewingTarget() || stillViewingDraft;
+    if (viewing) {
+      setSession((prev) => {
+        if (prev.state !== "streaming") return prev;
+        const owner = targetId ?? sendTargetId;
+        if (owner && prev.sessionId && prev.sessionId !== owner) return prev;
+        if (connectedSessionId) {
+          if (prev.sessionId && prev.sessionId !== connectedSessionId) {
+            return prev;
+          }
+          return { ...prev, state: "ready", lastError: null };
+        }
+        if (sendTargetId) {
+          return {
+            ...prev,
+            state: priorSessionState,
+            lastError: priorSessionLastError,
+          };
+        }
+        // A draft that materialized but never connected must not fall back to
+        // "ready": ensureConnected's ready fast path would skip reconnect.
+        return { ...prev, state: "idle" };
+      });
     }
     // Symmetric rollback of optimistic liveHost streaming — otherwise
     // useSendQueue.flush sees streaming forever and auto-flush starves.
     // Mirror the optimistic guard: never rewind a foreign mid-turn we did not claim.
-    setLiveHost((prev) => {
-      if (prev.sessionId) {
-        if (sendTargetId && prev.sessionId !== sendTargetId) return prev;
-        if (!sendTargetId && prev.sessionId) return prev;
-      }
-      if (prev.state !== "streaming") return prev;
-      const next = {
-        ...prev,
-        state: (prev.sessionId ? "ready" : "idle") as SessionSnapshot["state"],
-      };
-      liveHostRef.current = next;
-      return next;
-    });
+    if (connectedSessionId) {
+      const sid = connectedSessionId;
+      setLiveHost((prev) => {
+        if (prev.sessionId !== sid) return prev;
+        if (prev.state !== "streaming") return prev;
+        const next = {
+          ...prev,
+          state: "ready" as SessionSnapshot["state"],
+          lastError: null,
+        };
+        liveHostRef.current = next;
+        return next;
+      });
+    } else if (tookOptimisticLive) {
+      const owner = targetId ?? sendTargetId;
+      setLiveHost((prev) => {
+        if (prev.state !== "streaming") return prev;
+        if (owner) {
+          if (prev.sessionId && prev.sessionId !== owner) return prev;
+        } else if (prev.sessionId) {
+          return prev;
+        }
+        liveHostRef.current = liveHostBefore;
+        return liveHostBefore;
+      });
+    }
+    if (paintedLiveMapSessionId) {
+      const sid = paintedLiveMapSessionId;
+      const hostNow = liveHostRef.current;
+      // Follow the host snapshot when it already moved off our optimistic
+      // streaming (e.g. a cold reconnect failed into disconnected); otherwise
+      // the turn never started, so clear busy to ready (connected) or idle.
+      const rollbackState: SessionSnapshot["state"] =
+        hostNow.sessionId === sid && hostNow.state !== "streaming"
+          ? hostNow.state
+          : connectedSessionId
+            ? "ready"
+            : "idle";
+      setLiveMap((prev) => {
+        if (prev[sid]?.state !== "streaming") return prev;
+        return projectHostIntoLiveMap(prev, {
+          sessionId: sid,
+          state: rollbackState,
+          streamingMessageId: null,
+        });
+      });
+    }
   };
 
   try {
@@ -537,6 +644,7 @@ const executeSend = async (opts: {
       !live.lastError
     ) {
       sessionId = sendTargetId;
+      connectedSessionId = sessionId;
     } else if (backgroundQueueSend) {
       sessionId = sendTargetId;
     } else {
@@ -549,8 +657,15 @@ const executeSend = async (opts: {
         firstMessage: titleSeed,
         createWorktree: worktreeOption.createWorktree,
         draftWorktree: worktreeOption.draftWorktree,
-        onSessionMaterialized: rememberPendingSession,
+        onSessionMaterialized: adoptMaterializedSession,
+        onSessionRetained: rememberPendingSession,
       });
+      if (sessionId) {
+        if (resolvedSessionId !== sessionId) {
+          adoptMaterializedSession(sessionId);
+        }
+        connectedSessionId = sessionId;
+      }
     }
     if (!sessionId) {
       failStrip();
@@ -588,6 +703,7 @@ const executeSend = async (opts: {
     // Painting it first sticks the chat on "working" when the send fails,
     // and the next queued line waits forever.
     if (!backgroundQueueSend) {
+      paintedLiveMapSessionId = sessionId;
       setLiveMap((prev) =>
         projectHostIntoLiveMap(prev, {
           sessionId,
@@ -666,8 +782,8 @@ const executeSend = async (opts: {
       // Do not retry and do not treat as CONNECT_FAILED (P0-2).
       if (isTurnCancelledError(sendErr)) {
         // Journal already has the user row; drop only the empty assistant shell.
-        if (sendTargetId) {
-          patchSessionMessages(sendTargetId, (m) =>
+        if (resolvedSessionId || sessionId) {
+          patchSessionMessages(resolvedSessionId ?? sessionId, (m) =>
             m.filter((x) => x.id !== pendingAssistantId),
           );
         } else if (viewingTarget()) {
@@ -701,7 +817,10 @@ const executeSend = async (opts: {
         sessionId,
         force: true,
       });
-      if (reconnected !== sessionId) throw sendErr;
+      if (reconnected !== sessionId) {
+        connectedSessionId = null;
+        throw sendErr;
+      }
       if (!sendEpochCurrent()) return false;
       await api.sessionSend(agentText, journalDisplay, sessionId, att);
       promptAccepted = true;
@@ -982,11 +1101,13 @@ const send = async () => {
   const originView = currentViewFocus();
   resetComposerUiAfterSubmit();
 
+  const sendOutcome: ExecuteSendOutcome = { materializedSessionId: null };
   const sent = await executeSend({
     storedDisplay,
     att,
     quotes: sendQuotes,
     goalMode,
+    outcome: sendOutcome,
   });
   if (sent && refs.length) {
     showToastRef.current(
@@ -1007,15 +1128,16 @@ const send = async () => {
     currentAttachments: attachmentsRef.current,
     currentQuotes: quotesRef.current,
   });
-  const sendTargetId = resolveComposerSendSessionId({
-    viewingSessionId: originView.sessionId,
+  const settledTargetId = settledSendTargetId({
+    originSessionId: originView.sessionId,
     shellSessionId: session.sessionId,
+    materializedSessionId: sendOutcome.materializedSessionId,
   });
-  const stillHere = isViewingSendTarget(
-    originView,
-    currentViewFocus(),
-    sendTargetId,
-  );
+  const stillHere = isSendOriginStillViewed({
+    origin: originView,
+    current: currentViewFocus(),
+    targetSessionId: settledTargetId,
+  });
   if (stillHere) {
     if (action === "persist-clear") persistComposerSubmitClear(clearDraftOpts);
     else if (action === "restore") {
@@ -1028,9 +1150,6 @@ const send = async () => {
   }
   // Navigated away: leaving already persisted the composer-at-leave
   // (follow-up text stays). Only refill an empty origin buffer on fail.
-  // New-chat send adopts the materialized session, so stillHere is false —
-  // still wipe the per-project new-session buffer or the next "New session"
-  // restores the just-sent prompt (#620).
   if (sent) {
     persistComposerSubmitClear({
       clearProjectDraft: shouldClearProjectDraftAfterNewChatSend({
