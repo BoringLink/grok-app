@@ -13,6 +13,12 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+### Fixed
+- The in-app browser no longer prompts for macOS Keychain access.
+
+**中文 · 修复**
+- 应用内浏览器不再弹出 macOS 钥匙串授权请求。
+
 ## [0.3.5] - 2026-12-16
 
 > **Highlight:** Subagents move to the chat header, and light theme text is easier to read.

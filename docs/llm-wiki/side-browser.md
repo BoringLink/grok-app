@@ -323,6 +323,9 @@ webpack-dev-server（`__webpack_dev_server__` / `sockjs-node`）。
 | Linux | wry（webkit2gtk） | 同上 |
 
 - macOS 上 `cef` 是普通依赖（没有 cargo feature 开关），`build.rs` 要求 `CEF_PATH` 指向 CEF 分发目录。
+- browser process 追加 `--use-mock-keychain`：Chromium OSCrypt 默认会读写 macOS Keychain 的
+  `Chromium Safe Storage` 条目来加密 cookie，触发系统授权框；mock keychain 改用固定测试密钥，
+  cookie 仍在 profile 里持久化，但完全不访问系统 Keychain。
 - 引擎没就绪（framework 解析不到 / `cef::initialize` 失败）时 `side_browser_cef::require_ready()` 返回明确错误，
   宿主命令面原样透出：侧浏览器不可用，应用其余功能照常。
 - 下载桥（`side_browser_blob.rs` + `sbdl://` 协议 + polyfill）、意图/手势门槛、暂存目录与保存框、弹窗 Deny、
