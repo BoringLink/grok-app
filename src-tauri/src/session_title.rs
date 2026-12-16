@@ -354,6 +354,18 @@ pub fn refine_title_in_background(
                         "title": meta.title,
                     }),
                 );
+                // 分支跟随会话命名：细化后的标题同样会改名 App 建的分支。
+                let app_for_branch = app.clone();
+                let branch_id = meta.id.clone();
+                let branch_title = meta.title.clone();
+                tauri::async_runtime::spawn(async move {
+                    crate::commands::name_worktree_branch_for_session(
+                        &app_for_branch,
+                        &branch_id,
+                        &branch_title,
+                    )
+                    .await;
+                });
             }
         }
     });

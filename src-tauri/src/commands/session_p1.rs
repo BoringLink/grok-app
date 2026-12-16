@@ -980,6 +980,8 @@ pub async fn session_rename(
     let meta = store::rename_session(&id, &title)?;
     // Sync live session so streaming state events do not revive the old title.
     let _ = mgr.apply_title(&app, &meta.id, &meta.title);
+    // 会话命名即分支命名：绑定的 worktree 在这里检出 / 改名分支。
+    name_worktree_branch_for_session(&app, &meta.id, &meta.title).await;
     Ok(meta)
 }
 

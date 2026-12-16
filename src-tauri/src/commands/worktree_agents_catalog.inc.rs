@@ -114,7 +114,7 @@ pub struct GitWorktreeAddResult {
     pub name: String,
     /// Optional start-point / commit-ish that was used.
     pub start_point: Option<String>,
-    /// Branch checked out after add (best-effort from re-list).
+    /// 创建后检出的分支。创建阶段不检出分支，会话被命名时才填入。
     pub branch: Option<String>,
 }
 

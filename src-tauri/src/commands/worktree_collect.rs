@@ -5,6 +5,10 @@
 // (non-archived) chat still uses that worktree, the checkout is collected with
 // a safe `git worktree remove` (never `--force`): a dirty or locked tree stays
 // on disk and the failure is reported to the UI.
+//
+// 所有权优先：只有 App 登记库（`worktrees.json`）或 Grok Build CLI 登记库里有
+// 记录的 worktree 才会被回收；其余目录按 `unmanaged` 保持不动。回收成功后同步
+// 清理 App 登记库记录。
 
 use tauri::Emitter;
 
@@ -119,6 +123,9 @@ pub enum CollectResult {
     NotAWorktree,
     /// The path is the main checkout — never collected.
     Main,
+    /// 目录既不在 App 登记库也不在 CLI 登记库里：不是 App 创建的 worktree，
+    /// 可能是用户手工建的，保持不动。
+    Unmanaged,
     /// `git worktree remove` refused (dirty / locked / busy).
     Failed(String),
 }
@@ -177,12 +184,24 @@ fn collect_worktree_blocking(path: &str) -> CollectResult {
     // Use git's own spelling of the path (preserves real casing).
     let remove_path = entry.path.clone();
 
+    // App 登记库里的记录要在删除前解析：删除后目录不存在，`/var` 与
+    // `/private/var` 这类写法差异就再也对不上了。
+    let owned_row = app_worktree_row_for_path(&remove_path);
+    let forget_owned = || {
+        if let Some(row) = owned_row.as_ref() {
+            forget_app_worktree(&row.path);
+        }
+    };
+
     // A worktree created through Grok Build CLI (shared mode) is owned by the
     // CLI registry: remove it with `grok worktree rm <id>` (never forced) so
     // `grok worktree list` does not keep a stale row.
     if let Some(id) = crate::cli_worktrees::cli_registry_id_for_path_blocking(&remove_path) {
         return match crate::cli_worktrees::cli_worktree_rm_blocking(&id, false) {
-            Ok(()) if !std::path::Path::new(&remove_path).exists() => CollectResult::Removed,
+            Ok(()) if !std::path::Path::new(&remove_path).exists() => {
+                forget_owned();
+                CollectResult::Removed
+            }
             Ok(()) => CollectResult::Failed(
                 "grok worktree rm reported success but the directory remains".to_string(),
             ),
@@ -190,12 +209,22 @@ fn collect_worktree_blocking(path: &str) -> CollectResult {
         };
     }
 
+    // agent-home 模式（以及 App 自己登记的 shared 记录）由 App 登记库证明所有权。
+    // 没有登记的目录可能是用户手工建的 worktree，只因为某个会话绑过它就被删掉
+    // 不可接受 —— 保持不动。
+    if owned_row.is_none() {
+        return CollectResult::Unmanaged;
+    }
+
     // Safe argv — never a shell, never `--force`.
     let out = crate::process_util::command("git")
         .args(["-C", &main, "worktree", "remove", &remove_path])
         .output();
     match out {
-        Ok(out) if out.status.success() => CollectResult::Removed,
+        Ok(out) if out.status.success() => {
+            forget_owned();
+            CollectResult::Removed
+        }
         Ok(out) => {
             let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
             let err = if err.is_empty() {
@@ -290,6 +319,7 @@ pub async fn collect_session_worktrees(
             CollectResult::Removed => (true, None, None),
             CollectResult::NotAWorktree => (false, Some("not-a-worktree".to_string()), None),
             CollectResult::Main => (false, Some("main".to_string()), None),
+            CollectResult::Unmanaged => (false, Some("unmanaged".to_string()), None),
             CollectResult::Failed(detail) => {
                 (false, Some("remove-failed".to_string()), Some(detail))
             }
@@ -438,16 +468,46 @@ mod worktree_collect_tests {
         let linked = repo.join("wt-feat");
         assert!(git(
             &repo,
-            &["worktree", "add", "-q", "-b", "feat", linked.to_str().unwrap()]
+            &["worktree", "add", "-q", "--detach", linked.to_str().unwrap()]
         )
         .status
         .success());
+        record_app_worktree(new_app_worktree_row(
+            linked.to_str().unwrap(),
+            repo.to_str().unwrap(),
+            "feat",
+            None,
+            "independent",
+        ))
+        .expect("record");
 
         assert_eq!(
             collect_worktree_blocking(linked.to_str().unwrap()),
             CollectResult::Removed
         );
         assert!(!linked.exists());
+        // 登记库里的记录必须跟着回收一起清掉。
+        assert!(app_worktree_row_for_path(linked.to_str().unwrap()).is_none());
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn unregistered_worktree_is_never_collected() {
+        let _home = crate::test_support::TestAppHome::new("worktree-collect-unmanaged");
+        let repo = scratch_repo("unmanaged");
+        let linked = repo.join("wt-manual");
+        assert!(git(
+            &repo,
+            &["worktree", "add", "-q", "--detach", linked.to_str().unwrap()]
+        )
+        .status
+        .success());
+
+        assert_eq!(
+            collect_worktree_blocking(linked.to_str().unwrap()),
+            CollectResult::Unmanaged
+        );
+        assert!(linked.exists());
         let _ = std::fs::remove_dir_all(&repo);
     }
 
@@ -458,10 +518,18 @@ mod worktree_collect_tests {
         let linked = repo.join("wt-dirty");
         assert!(git(
             &repo,
-            &["worktree", "add", "-q", "-b", "dirty", linked.to_str().unwrap()]
+            &["worktree", "add", "-q", "--detach", linked.to_str().unwrap()]
         )
         .status
         .success());
+        record_app_worktree(new_app_worktree_row(
+            linked.to_str().unwrap(),
+            repo.to_str().unwrap(),
+            "dirty",
+            None,
+            "independent",
+        ))
+        .expect("record");
         std::fs::write(linked.join("README.md"), "changed\n").expect("dirty file");
 
         match collect_worktree_blocking(linked.to_str().unwrap()) {
@@ -469,11 +537,14 @@ mod worktree_collect_tests {
             other => panic!("expected a kept worktree, got {other:?}"),
         }
         assert!(linked.exists());
+        // 保留的 worktree 仍然登记在册，Settings 面板能看到它。
+        assert!(app_worktree_row_for_path(linked.to_str().unwrap()).is_some());
         let _ = std::fs::remove_dir_all(&repo);
     }
 
     #[test]
     fn main_checkout_is_never_collected() {
+        let _home = crate::test_support::TestAppHome::new("worktree-collect-main");
         let repo = scratch_repo("main");
         assert_eq!(
             collect_worktree_blocking(repo.to_str().unwrap()),
@@ -485,6 +556,7 @@ mod worktree_collect_tests {
 
     #[test]
     fn missing_folder_is_not_a_worktree() {
+        let _home = crate::test_support::TestAppHome::new("worktree-collect-missing");
         assert_eq!(
             collect_worktree_blocking("/definitely/not/here-9f3a"),
             CollectResult::NotAWorktree

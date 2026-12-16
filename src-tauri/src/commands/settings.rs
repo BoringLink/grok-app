@@ -515,6 +515,8 @@ pub async fn session_auto_title(
     let meta = crate::session_title::auto_title_session_fast(&id, &first_message)?;
     // Keep Host live meta aligned so mid-stream session://state does not wipe the title.
     let _ = mgr.apply_title(&app, &meta.id, &meta.title);
+    // 首次命名即首次检出分支（此前 worktree 一直是 detached HEAD）。
+    name_worktree_branch_for_session(&app, &meta.id, &meta.title).await;
     let mgr_arc = Arc::clone(&*mgr);
     crate::session_title::refine_title_in_background(app, mgr_arc, id, first_message);
     Ok(meta)

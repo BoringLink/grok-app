@@ -390,7 +390,10 @@ pub async fn git_worktree_create_mode() -> Result<GitWorktreeCreateMode, String>
 ///
 /// Placement follows `session_data_mode` (see [`resolve_worktree_create_mode`]):
 /// shared mode delegates to `grok worktree create`, independent mode adds a
-/// sibling of the main checkout with `git worktree add -b <name> <path>`.
+/// sibling of the main checkout with `git worktree add --detach <path>`.
+///
+/// **创建时不检出任何分支**：两种模式都留下 detached HEAD，分支在会话被命名时
+/// 才检出并跟随会话标题（见 `name_worktree_branch_for_session`）。
 ///
 /// Args are passed to `git` / `grok` as argv arrays (no shell).
 #[tauri::command]
@@ -416,22 +419,48 @@ pub async fn git_worktree_add(
     // Worktree add materializes a full checkout (spawn + disk-heavy) — the
     // blocking pool keeps it from stalling the async runtime.
     tauri::async_runtime::spawn_blocking(move || {
-        if mode.layout == "cli" {
-            git_worktree_add_via_cli_blocking(&project, &safe_name, start)
+        let added = if mode.layout == "cli" {
+            git_worktree_add_via_cli_blocking(&project, &safe_name, start)?
         } else {
-            git_worktree_add_blocking(project, safe_name, start, "sibling")
+            git_worktree_add_blocking(project.clone(), safe_name.clone(), start, "sibling")?
+        };
+        // 两种模式都登记进 App 库：agent-home 模式的 worktree 只有这里有记录，
+        // collect 也据此判断所有权。
+        let main_path = resolve_main_worktree_path(&added.path)
+            .unwrap_or_else(|| project.clone());
+        if let Err(e) = record_app_worktree(new_app_worktree_row(
+            &added.path,
+            &main_path,
+            &added.name,
+            added.branch.clone(),
+            mode.mode,
+        )) {
+            tracing::warn!("worktree db record failed: {e}");
         }
+        Ok(added)
     })
     .await
     .map_err(|e| format!("git worktree add worker panicked: {e}"))?
 }
 
+/// 主检出路径（`git worktree list --porcelain` 第一条）。
+fn resolve_main_worktree_path(path: &str) -> Option<String> {
+    let out = crate::process_util::command("git")
+        .args(["-C", path, "worktree", "list", "--porcelain"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    let listed = parse_worktree_porcelain(&String::from_utf8_lossy(&out.stdout));
+    listed
+        .first()
+        .map(|w| w.path.clone())
+        .filter(|p| !p.is_empty())
+}
+
 /// Shared mode: create through Grok Build CLI so its registry owns the worktree.
 ///
-/// `grok worktree create` returns a detached-HEAD copy; a branch named after
-/// the worktree is checked out afterwards so the App's branch-based flows
-/// (ship / PR, session badge) keep working. A name that already exists as a
-/// branch is checked out when git allows it, else the tree stays detached.
+/// `grok worktree create` 返回 detached-HEAD 副本；App 不再自行检出分支，
+/// 分支留到会话命名时创建。
 fn git_worktree_add_via_cli_blocking(
     project: &str,
     safe_name: &str,
@@ -442,39 +471,12 @@ fn git_worktree_add_via_cli_blocking(
         start.as_deref(),
         std::path::Path::new(project),
     )?;
-    let branch = checkout_worktree_branch(&path, safe_name);
     Ok(GitWorktreeAddResult {
         path,
         name: safe_name.to_string(),
         start_point: start,
-        branch,
+        branch: None,
     })
-}
-
-/// Check out `name` as a branch inside a freshly created worktree.
-///
-/// Returns the branch now checked out, or `None` when the tree stays detached.
-fn checkout_worktree_branch(path: &str, name: &str) -> Option<String> {
-    let run = |args: &[&str]| {
-        crate::process_util::command("git")
-            .args(["-C", path])
-            .args(args)
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-    };
-    if run(&["switch", "-c", name]).is_some() || run(&["switch", name]).is_some() {
-        return Some(name.to_string());
-    }
-    // Detached: report the real state instead of inventing a branch name.
-    let head = crate::process_util::command("git")
-        .args(["-C", path, "rev-parse", "--abbrev-ref", "HEAD"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .filter(|b| !b.is_empty() && b != "HEAD");
-    head
 }
 
 fn git_worktree_add_blocking(
@@ -523,14 +525,14 @@ fn git_worktree_add_blocking(
     }
 
     // Safe argv — never go through a shell.
-    // `git worktree add -b <name> <path> [start_point]`
+    // `git worktree add --detach <path> [start_point]`：不建分支、不检出分支，
+    // 分支在会话被命名时才创建并跟随会话标题。
     let mut args: Vec<String> = vec![
         "-C".into(),
         project.clone(),
         "worktree".into(),
         "add".into(),
-        "-b".into(),
-        safe_name.clone(),
+        "--detach".into(),
         target.clone(),
     ];
     if let Some(ref sp) = start {
@@ -555,32 +557,11 @@ fn git_worktree_add_blocking(
         });
     }
 
-    // Best-effort: re-list to pick up branch field for the new path.
-    let branch = {
-        let re = crate::process_util::command("git")
-            .args(["-C", &project, "worktree", "list", "--porcelain"])
-            .output()
-            .ok();
-        re.and_then(|o| {
-            if !o.status.success() {
-                return None;
-            }
-            let list = parse_worktree_porcelain(&String::from_utf8_lossy(&o.stdout));
-            list.into_iter()
-                .find(|w| {
-                    let p = normalize_fs_path(&w.path);
-                    p.eq_ignore_ascii_case(&target) || p == target
-                })
-                .and_then(|w| w.branch)
-        })
-        .or_else(|| Some(safe_name.clone()))
-    };
-
     Ok(GitWorktreeAddResult {
         path: target,
         name: safe_name,
         start_point: start,
-        branch,
+        branch: None,
     })
 }
 

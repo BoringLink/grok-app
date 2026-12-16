@@ -40,12 +40,12 @@ From the branch / worktree menu:
 | `session_data_mode` | How it is created | Why |
 |---------------------|-------------------|-----|
 | `shared` (default) | `grok worktree create <name> [--ref <ref>]` run in the project folder; the printed path is used | Same as `grok -w`: the CLI owns placement and registers the worktree in its index, so `grok worktree list / show / rm / gc` manage it. |
-| `independent` (agent-home) | `git worktree add -b <name> <sibling path> [<start_point>]` | Agent-home mode keeps everything out of the shared CLI home; the tree sits beside the main checkout. |
+| `independent` (agent-home) | `git worktree add --detach <sibling path> [<start_point>]` | Agent-home mode keeps everything out of the shared CLI home; the tree sits beside the main checkout. |
 
 Shared-mode details:
 
 - Path shape is the CLI's own: `{GROK_HOME}/worktrees/<repo-slug>/<name>` (Grok Build 1.0.112: slug is the parent folder + repo name). The App never computes it — it reads the path the CLI prints.
-- The CLI returns a detached-HEAD copy; the host then checks out a branch named after the worktree (`git switch -c <name>`, falling back to `git switch <name>`) so branch-based flows (ship / PR, session badge) keep working. When git refuses, the session is bound with `worktreeBranch = null` (detached) instead of a made-up branch.
+- The CLI returns a detached-HEAD copy and **创建时不检出任何分支**（independent 模式同样是 `--detach`）。分支在**会话被命名时**才检出并跟随会话标题，见下文「分支命名跟随会话命名」。创建后到命名前，会话绑定 `worktreeBranch = null`（detached），徽标如实显示 detached。
 - Shared mode needs the CLI binary: without it the dialog reports `composer.worktreeCliMissing` and creates nothing (no silent fallback to a layout the CLI cannot manage).
 
 Independent-mode path:
@@ -61,14 +61,32 @@ Start-point rules: optional; max 256; no NUL/newlines; must not start with `-`.
 
 Errors are shown when the folder is not a git repository, `git` / the CLI is missing, the path already exists, or the create command fails (message surfaced in the dialog).
 
+### 分支命名跟随会话命名
+
+创建阶段不建分支、不检出分支（两种模式都留下 detached HEAD）。会话第一次被命名时，宿主在它绑定的 worktree 里检出分支，之后会话再次改名则把 App 建的分支一起改名：
+
+1. 入口与命名一致：`session_rename`、`session_auto_title`（首条消息的启发式标题）、后台标题细化（`session://title`）以及 mirror RPC 的 `session.rename` / `session.autoTitle`。
+2. 标题 → 分支名（`worktree_branch_slug`）：空白与 git 非法字符折叠为 `-`，保留字母 / 数字（含非 ASCII）与 `_` `.`；不以 `-` `.` 开头，不以 `.` / `.lock` 结尾，不含 `..`；最长 60 字符。标题派不出名字时回退到 `worktree-<会话 id 前 8 位>`。
+3. detached → `git switch -c <slug>`；名字被占用时依次尝试 `-2`…`-5`，都失败则保持 detached 并上报失败。
+4. 已在分支上：只有当**当前分支正是登记在会话上的那个**（App 建的）才 `git branch -m <slug>`；用户自己切到别的分支时保持不动（`kept`）。
+5. 成功后写回 `SessionMeta.worktree_branch` 与 App 登记库，并发出 `worktree://branch`（UI 刷新会话徽标与 worktree 列表）。
+
+### App worktree 登记库（`{app_data}/worktrees.json`）
+
+App 创建的每一个 worktree 都会登记一行（`path` / `mainPath` / `name` / `branch` / `mode` / `createdAt`），shared 与 agent-home 两种模式都记。CLI 的 `worktrees.db` 只覆盖 shared 模式，agent-home 模式建在主检出旁边的 worktree 只有这张表有记录。
+
+- 所有权依据：collect 只回收登记在册（或 CLI 登记在册）的 worktree，见下节。
+- Settings → **Runtime → CLI → App worktree registry**：`app_worktrees_list` 列出记录 + 磁盘现状（`ok` / `missing` / `unregistered`）；`app_worktrees_rebuild` 只清理失效记录，**不删除磁盘上的任何目录**（in-app 确认，`GlassModal`）。
+
 ### Collect on archive / delete
 
 Archiving or deleting a worktree-bound chat collects its worktree when no other **live** (non-archived) chat still claims that path:
 
 1. Host plans candidates from the session index (`plan_worktree_collects`, pure + unit-tested): only rows with `worktree_path` / `is_worktree_session` contribute a path, and a path still claimed by another non-archived session is skipped.
 2. Live agents of the affected sessions are dropped first, so nothing keeps writing into the checkout.
-3. Host removes the tree **safely**, never forced, never the main checkout: a worktree tracked by Grok Build CLI goes through `grok worktree rm <id>` (so the CLI index does not keep a stale row), everything else through `git worktree remove <path>` from the main worktree (argv, no shell). A dirty / locked / in-use tree stays on disk with its meta intact.
-4. On success the worktree meta is cleared from every session that pointed at the path. Outcomes are emitted as `worktree://collected` and surfaced as a toast (collected path, or the git message when the tree was kept).
+3. **所有权优先**：只有 App 登记库或 Grok Build CLI 登记库里有记录的 worktree 才会被回收。用户手工建的 worktree 即使被某个会话绑定也保持不动（`reason: unmanaged`）。
+4. Host removes the tree **safely**, never forced, never the main checkout: a worktree tracked by Grok Build CLI goes through `grok worktree rm <id>` (so the CLI index does not keep a stale row), an App-registered one through `git worktree remove <path>` from the main worktree (argv, no shell). A dirty / locked / in-use tree stays on disk with its meta and its registry row intact.
+5. On success the worktree meta is cleared from every session that pointed at the path, and the App registry row is dropped. Outcomes are emitted as `worktree://collected` and surfaced as a toast (collected path, or the git message when the tree was kept).
 
 Entry points: `session_set_archived(true)`, `project_archive_sessions`, `session_delete` (single, bulk and age-based archive / delete all funnel through these). Archived sessions do not keep a worktree alive; a restored archived chat whose worktree was collected no longer carries a `CLI` / `WT` badge.
 
@@ -145,6 +163,7 @@ grok worktree db rebuild   # filesystem scan → rebuild index
 - Host: `cli_worktrees_list` (`src-tauri/src/cli_worktrees.rs`) — `grok worktree list [--json]` soft-fail envelope
 - Host: `cli_worktree_create_blocking` · `cli_registry_id_for_path_blocking` · `cli_worktree_rm_blocking` (`src-tauri/src/cli_worktrees.rs`) — shared-mode create / remove through the CLI registry
 - Host: worktree collection on archive / delete — `src-tauri/src/commands/worktree_collect.rs` (`collect_session_worktrees`, `plan_worktree_collects`, event `worktree://collected`)
+- Host: App 登记库 + 分支命名 — `src-tauri/src/commands/worktree_app_db.rs` (`app_worktrees_list`, `app_worktrees_rebuild`, `name_worktree_branch_for_session`, `worktree_branch_slug`, event `worktree://branch`)
 - Store: optional `SessionMeta.worktree_path` / `worktree_branch` / `is_worktree_session` (serde defaults; skip empty)
 - Pure path / name helpers: `sanitize_worktree_name`, `sanitize_worktree_ref`, `build_worktree_cli_path`, `build_worktree_sibling_path`, `build_worktree_path_for_layout` (+ unit tests)
 - Frontend pure helpers: `src/lib/gitWorktree.ts` — list/parse + path builders + `resolveSessionWorktreeBadge` / tooltip / layout detect (+ unit tests)

@@ -9,6 +9,7 @@ import { act, renderHook } from "@testing-library/react";
 import { createT } from "@/i18n";
 import type { Project } from "@/lib/app/sidebarModels";
 import * as api from "@/lib/api";
+import { WORKTREE_BRANCH_EVENT, WORKTREE_COLLECT_EVENT } from "@/lib/gitWorktree";
 import {
   createGitWorktreeChromeHost,
   useGitWorktreeChrome,
@@ -33,6 +34,16 @@ vi.mock("@/lib/api", async () => {
     listen: vi.fn(async () => () => {}),
   };
 });
+
+/** 捕获按事件名注册的宿主监听器（hook 会同时监听 collect 与 branch 事件）。 */
+function captureListenHandlers() {
+  const handlers = new Map<string, (ev: unknown) => void>();
+  vi.mocked(api.listen).mockImplementation(async (event, h) => {
+    handlers.set(String(event), h as (ev: unknown) => void);
+    return () => {};
+  });
+  return handlers;
+}
 
 const PROJECT: Project = {
   id: "p1",
@@ -399,19 +410,15 @@ describe("useGitWorktreeChrome", () => {
       available: true,
       worktrees: [],
     });
-    let handler: ((ev: unknown) => void) | null = null;
-    vi.mocked(api.listen).mockImplementation(async (_event, h) => {
-      handler = h as (ev: unknown) => void;
-      return () => {};
-    });
+    const handlers = captureListenHandlers();
     const refreshSessions = vi.fn();
     const { host } = setup({ refreshSessions });
     await act(async () => {
       await Promise.resolve();
     });
-    expect(handler).toBeTypeOf("function");
+    expect(handlers.get(WORKTREE_COLLECT_EVENT)).toBeTypeOf("function");
     act(() => {
-      handler?.({
+      handlers.get(WORKTREE_COLLECT_EVENT)?.({
         sessionIds: ["s1"],
         path: "/Users/me/.grok/worktrees/app/feat-x",
         removed: true,
@@ -432,17 +439,13 @@ describe("useGitWorktreeChrome", () => {
       available: true,
       worktrees: [],
     });
-    let handler: ((ev: unknown) => void) | null = null;
-    vi.mocked(api.listen).mockImplementation(async (_event, h) => {
-      handler = h as (ev: unknown) => void;
-      return () => {};
-    });
+    const handlers = captureListenHandlers();
     const { host } = setup();
     await act(async () => {
       await Promise.resolve();
     });
     act(() => {
-      handler?.({
+      handlers.get(WORKTREE_COLLECT_EVENT)?.({
         sessionIds: ["s1"],
         path: "/wt/feat-x",
         removed: false,
@@ -492,5 +495,30 @@ describe("useGitWorktreeChrome", () => {
       worktreePath: "/Users/me/.grok/worktrees/app/feat-z",
       worktreeBranch: null,
     });
+  });
+
+  it("resyncs sessions when the host names the worktree branch", async () => {
+    vi.mocked(api.isTauri).mockReturnValue(true);
+    vi.mocked(api.gitWorktreesList).mockResolvedValue({
+      available: true,
+      worktrees: [],
+    });
+    const handlers = captureListenHandlers();
+    const refreshSessions = vi.fn();
+    setup({ refreshSessions });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(handlers.get(WORKTREE_BRANCH_EVENT)).toBeTypeOf("function");
+    act(() => {
+      handlers.get(WORKTREE_BRANCH_EVENT)?.({
+        sessionId: "s1",
+        path: "/Users/me/app-feat",
+        branch: "fix-login",
+        outcome: "created",
+        detail: null,
+      });
+    });
+    expect(refreshSessions).toHaveBeenCalled();
   });
 });

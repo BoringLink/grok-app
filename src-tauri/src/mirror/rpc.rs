@@ -227,6 +227,13 @@ pub async fn dispatch(
             // mid-stream session://state does not revive the old title.
             if let (Some(app), Some(mgr)) = (app, mgr) {
                 let _ = mgr.apply_title(app, &meta.id, &meta.title);
+                // 与桌面命令一致：会话命名同步 worktree 分支。
+                let app = app.clone();
+                let id = meta.id.clone();
+                let title = meta.title.clone();
+                tauri::async_runtime::spawn(async move {
+                    crate::commands::name_worktree_branch_for_session(&app, &id, &title).await;
+                });
             }
             super::notify_sessions_changed(app, "rename", &meta.id);
             Ok(serde_json::to_value(meta).map_err(|e| RpcError::host(e.to_string()))?)
@@ -240,6 +247,18 @@ pub async fn dispatch(
                 .map_err(RpcError::host)?;
             if let (Some(app), Some(mgr)) = (app, mgr) {
                 let _ = mgr.apply_title(app, &meta.id, &meta.title);
+                // 与桌面命令一致：首次命名时检出 worktree 分支。
+                let app_for_branch = app.clone();
+                let branch_id = meta.id.clone();
+                let branch_title = meta.title.clone();
+                tauri::async_runtime::spawn(async move {
+                    crate::commands::name_worktree_branch_for_session(
+                        &app_for_branch,
+                        &branch_id,
+                        &branch_title,
+                    )
+                    .await;
+                });
                 crate::session_title::refine_title_in_background(
                     app.clone(),
                     Arc::clone(mgr),

@@ -223,7 +223,48 @@ export interface GitWorktreeAddResult {
   path: string;
   name: string;
   startPoint?: string | null;
+  /**
+   * 创建阶段不检出分支，因此这里为 null；分支在会话被命名时由宿主检出。
+   */
   branch?: string | null;
+}
+
+/** App 登记库（`{app_data}/worktrees.json`）里的一条 worktree 记录。 */
+export interface AppWorktreeRow {
+  id: string;
+  path: string;
+  mainPath: string;
+  name: string;
+  branch?: string | null;
+  /** `shared`（CLI 登记）| `independent`（agent-home，App 登记）。 */
+  mode: string;
+  createdAt: string;
+}
+
+/** 登记记录 + 磁盘现状。 */
+export interface AppWorktreeEntry extends AppWorktreeRow {
+  /** `ok` | `missing` | `unregistered`. */
+  status: string;
+}
+
+export interface AppWorktreeListResult {
+  dbPath: string;
+  worktrees: AppWorktreeEntry[];
+}
+
+export interface AppWorktreeRebuildResult {
+  removed: number;
+  remaining: number;
+}
+
+/** 列出 App 创建并登记的 worktree（含 agent-home 模式）。 */
+export async function appWorktreesList() {
+  return invoke<AppWorktreeListResult>("app_worktrees_list");
+}
+
+/** 清理登记库：丢弃目录已不存在或已不是注册 worktree 的记录（不动磁盘）。 */
+export async function appWorktreesRebuild() {
+  return invoke<AppWorktreeRebuildResult>("app_worktrees_rebuild");
 }
 
 /** Where new worktrees go, derived by the host from `session_data_mode`. */

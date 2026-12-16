@@ -30,8 +30,10 @@ import {
   sanitizeWorktreeRef,
   sessionWorktreeTooltip,
   worktreeRemoveErrorSuggestsForce,
+  WORKTREE_BRANCH_EVENT,
   WORKTREE_COLLECT_EVENT,
   type SessionWorktreeBadge,
+  type WorktreeBranchEvent,
   type WorktreeCollectEvent,
 } from "@/lib/gitWorktree";
 import {
@@ -266,6 +268,27 @@ export function useGitWorktreeChrome(opts: {
             6000,
           );
         }
+        void h.refreshSessions();
+        void refreshGitWorktrees();
+      })
+      .then((off) => {
+        if (cancelled) off();
+        else unlisten = off;
+      });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [hostRef, refreshGitWorktrees]);
+
+  // 会话被命名后，宿主在绑定的 worktree 里检出 / 改名分支。徽标与列表都要跟上。
+  useEffect(() => {
+    if (!api.isTauri()) return;
+    let unlisten: (() => void) | null = null;
+    let cancelled = false;
+    void api
+      .listen<WorktreeBranchEvent>(WORKTREE_BRANCH_EVENT, () => {
+        const h = hostRef.current;
         void h.refreshSessions();
         void refreshGitWorktrees();
       })
