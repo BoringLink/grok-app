@@ -145,6 +145,7 @@ pub fn app_invoke_handler(
         commands::settings_get,
         commands::store_take_quarantine,
         commands::settings_set,
+        commands::thinking_display_set,
         commands::memory_clear,
         commands::memory_list,
         commands::memory_delete_file,

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  isThinkingHidden,
   loadThinkingExpandPref,
+  normalizeThinkingExpandPref,
   saveThinkingExpandPref,
   thinkingDefaultOpenWhenDone,
 } from "./thinkingPref";
@@ -36,5 +38,17 @@ describe("thinkingPref", () => {
     expect(loadThinkingExpandPref(s)).toBe("keep-open");
     saveThinkingExpandPref("auto-collapse", s);
     expect(loadThinkingExpandPref(s)).toBe("auto-collapse");
+  });
+
+  it("supports hide mode and normalizes invalid values", () => {
+    const s = memoryStorage();
+    saveThinkingExpandPref("hide", s);
+    expect(loadThinkingExpandPref(s)).toBe("hide");
+    expect(isThinkingHidden("hide")).toBe(true);
+    expect(isThinkingHidden("auto-collapse")).toBe(false);
+    expect(isThinkingHidden("keep-open")).toBe(false);
+    expect(thinkingDefaultOpenWhenDone("hide")).toBe(false);
+    expect(normalizeThinkingExpandPref("bogus")).toBe("auto-collapse");
+    expect(normalizeThinkingExpandPref(null)).toBe("auto-collapse");
   });
 });

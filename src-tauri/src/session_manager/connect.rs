@@ -2420,6 +2420,7 @@ impl SessionManager {
         match ev {
             AcpEvent::State { .. } => "state",
             AcpEvent::Stream { .. } => "stream",
+            AcpEvent::StreamActivity => "stream_activity",
             AcpEvent::ToolCall { .. } => "tool_call",
             AcpEvent::ToolOpenReleased { .. } => "tool_open_released",
             AcpEvent::Plan { .. } => "plan",

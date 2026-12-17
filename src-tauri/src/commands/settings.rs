@@ -9,6 +9,18 @@ pub fn store_take_quarantine() -> Option<String> {
     store::take_store_quarantine()
 }
 
+/// Sync the UI's Thinking-blocks preference to the ACP runtime.
+/// `hide` makes the ACP reader drop thought chunks before decoding, so thinking
+/// text never enters the Host, journal, or UI.
+#[tauri::command]
+pub async fn thinking_display_set(mode: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        crate::thinking_display::save_persisted(&mode).map(str::to_string)
+    })
+    .await
+    .map_err(|e| format!("thinking display save task failed: {e}"))?
+}
+
 #[tauri::command]
 pub async fn settings_set(
     app: tauri::AppHandle,

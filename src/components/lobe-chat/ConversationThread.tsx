@@ -23,7 +23,7 @@ import {
   formatTurnErrorBody,
   turnErrorContinuesOnRetry,
   lastRegenerableAssistantId,
-  messageSegments,
+  displayMessageSegments,
   isInjectedPromptMarker,
   isTurnPromptMessage,
   weaveToolsIntoAssistantSegments,
@@ -66,6 +66,7 @@ import { ContextMenu, type ContextMenuItem } from "@/components/ContextMenu";
 import { UserAttachments } from "@/components/lobe-chat/UserAttachments";
 import { TranscriptSelectionToolbarHost } from "@/components/TranscriptSelectionToolbarHost";
 import { useComposerSendKeyPref } from "@/hooks/useComposerSendKeyPref";
+import { useThinkingHidden } from "@/hooks/useThinkingHidden";
 import { isSelectionInsideTranscript } from "@/lib/transcriptSelectionBar";
 import type { ResourceOpenTarget } from "@/components/resource-viewer/types";
 import {
@@ -827,6 +828,7 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
   sessionChanges,
 }: TranscriptMessageRowProps) {
   void _timeTick;
+  const thinkingHidden = useThinkingHidden();
   const renderStartRef = useRef<number | null>(null);
   if (import.meta.env.DEV && renderStartRef.current === null) {
     renderStartRef.current = performance.now();
@@ -1272,7 +1274,10 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
   }
 
   // Assistant — thought / tool / body in true stream order.
-  const segs = messageSegments(m);
+  // Hidden thinking drops thought segments before timeline projection so no
+  // Thought block (or phase "Thinking" step) paints. Live ACP thoughts are
+  // already dropped Host-side; this covers journals and mid-turn pref flips.
+  const segs = displayMessageSegments(m, thinkingHidden);
   let precedingUserAtts: typeof m.attachments;
   for (let i = msgIndex - 1; i >= 0; i--) {
     const row = wovenMessages[i];
@@ -1297,6 +1302,7 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
     isActiveAssistant &&
     !hasInlinedRunningTool;
   const showThinkingPlaceholder =
+    !thinkingHidden &&
     !!m.streaming &&
     segs.length === 0 &&
     !showLiveToolBelow;
@@ -1325,10 +1331,11 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
   // Live chrome follows the *current* episode (trailing thought / phase),
   // not “this message already has some body text”. Grok 4.x think→tool
   // loops keep reasoning after the first status sentence.
-  const showTrailingThinking = shouldShowTrailingLiveThinking(timelineUnits, {
-    messageStreaming: !!m.streaming,
-    hasRunningTool: hasInlinedRunningTool || !!showLiveToolBelow,
-  });
+  const showTrailingThinking = !thinkingHidden &&
+    shouldShowTrailingLiveThinking(timelineUnits, {
+      messageStreaming: !!m.streaming,
+      hasRunningTool: hasInlinedRunningTool || !!showLiveToolBelow,
+    });
 
   return wrap(
     <ChatItem
@@ -1759,6 +1766,7 @@ export function ConversationThread({
   turnStartedAt = null,
 }: ConversationThreadProps) {
   const tr = useMemo(() => createT(locale), [locale]);
+  const thinkingHidden = useThinkingHidden();
 
   /** Re-render relative labels roughly once a minute. */
   const [relativeTick, setRelativeTick] = useState(0);
@@ -2472,7 +2480,7 @@ export function ConversationThread({
 
   // Quiet thinking when busy, no tool motion, no assistant yet.
   const showQuietThinking =
-    turnBusy && !liveTool && !hasStreamingAssistant;
+    !thinkingHidden && turnBusy && !liveTool && !hasStreamingAssistant;
 
   const empty =
     messages.length === 0 &&

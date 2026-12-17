@@ -61,6 +61,7 @@ import {
   SIDEBAR_SHOW_RELATIVE_TIME_CHANGE_EVENT,
 } from "@/lib/sidebarShowRelativeTimePref";
 import { loadZenMode, ZEN_MODE_CHANGE_EVENT } from "@/lib/zenMode";
+import { notifyThinkingExpandPrefChanged } from "@/lib/thinkingPref";
 
 export const APPEARANCE_CHANGED_EVENT = "grok://appearance-changed";
 
@@ -146,6 +147,9 @@ export function hydrateDocumentAppearancePrefs(): void {
     loadSidebarShowRelativeTimePref(),
   );
   dispatchBool(ZEN_MODE_CHANGE_EVENT, loadZenMode());
+  // Push Thinking-blocks pref to live transcript listeners and the Host ACP
+  // runtime after a cross-window appearance sync.
+  notifyThinkingExpandPrefChanged();
   try {
     window.dispatchEvent(
       new CustomEvent(MESSAGE_TIME_FORMAT_CHANGE_EVENT, {

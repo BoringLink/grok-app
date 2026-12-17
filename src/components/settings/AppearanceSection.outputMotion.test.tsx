@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { SettingsModelProvider } from "@/providers/SettingsModelContext";
 import { AppearanceSection } from "@/components/settings/AppearanceSection";
+import { notifyThinkingExpandPrefChanged } from "@/lib/thinkingPref";
 import type { SettingsViewModel } from "./types";
 
 function buildModel(overrides: Partial<SettingsViewModel> = {}): SettingsViewModel {
@@ -135,5 +136,28 @@ describe("AppearanceSection output motion", () => {
       name: "settings.outputMotion",
     });
     expect(check.getAttribute("aria-checked")).toBe("false");
+  });
+});
+
+describe("AppearanceSection thinking blocks", () => {
+  it("offers Hide and stores it as the thinking preference", () => {
+    localStorage.removeItem("grok.thinkingExpanded");
+    notifyThinkingExpandPrefChanged();
+    const setThinkingExpand = vi.fn();
+    renderSection(
+      buildModel({ thinkingExpand: "auto-collapse", setThinkingExpand }),
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "settings.thinkingExpand" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "settings.thinkingExpand.hide" }),
+    );
+
+    expect(setThinkingExpand).toHaveBeenCalledWith("hide");
+    expect(localStorage.getItem("grok.thinkingExpanded")).toBe("hide");
+    localStorage.removeItem("grok.thinkingExpanded");
+    notifyThinkingExpandPrefChanged();
   });
 });

@@ -5,7 +5,7 @@
 - 标题栏（`main__top-actions`，仅 chat 面板）的子代理入口跟随当前会话：会话有子代理才显示，没有则隐藏；每个会话的子代理各自保留，切走再切回会带着自己的子代理重新出现；徽标只显示**当前运行中**的子代理数（0 运行时不显示徽标）。单击入口打开气泡面板，列出该会话全部子代理：状态点、描述、状态文案、`类型 · 模型 · child session ID` 身份行（只显示 CLI 实际提供的字段，模型若为 `provider__model` 则只显示 `model`，不显示 `agentAddress`）以及运行统计行（CLI 未上报任何计数时不显示）。单击某一行进入右侧“子代理”栏目并选中该子代理，同时关闭气泡；不提供复制按钮。最终输出只在右侧查看器展示，气泡内不显示。
 - 右侧栏目只列出当前 App 会话的子代理。首次选择优先运行中的任务，否则选择最新任务；用户选择按 App 会话保留在当前进程内，切换会话后切回会恢复。
 - 输出面板不重复显示任务行标题、状态或身份 metadata，也不显示主 Agent 派发给 child 的提示词；任务行展开区仍可显示 lifecycle 提供的简短 description。输出内容从 thought、assistant、tool 活动及可用 final output 开始。
-- Output viewer 不展示 child ACP session 的 `user_message_chunk` 提示词，只展示思考文本、助手文本和工具调用/更新。思考与助手 chunk 优先按 `messageId` 合并；无 ID 时合并连续同类 chunk，metadata-only 更新不会成为边界，工具调用及后续更新都会切断无 ID 文本聚合。工具更新边界不重复显示。
+- Output viewer 不展示 child ACP session 的 `user_message_chunk` 提示词，只展示思考文本、助手文本和工具调用/更新。思考与助手 chunk 优先按 `messageId` 合并；无 ID 时合并连续同类 chunk，metadata-only 更新不会成为边界，工具调用及后续更新都会切断无 ID 文本聚合。工具更新边界不重复显示。主聊天「思考过程」设为隐藏时，Host 在解码前丢弃 thought chunk，右侧活动也不显示思考条目（保留助手文本与工具调用）。
 - 助手消息复用主聊天的 `ChatItem` / `MarkdownChat`；thought/tool 序列经 `buildAssistantTimeline` 投影为主聊天 `TimelinePhaseBlock` 的“工作了”折叠阶段。进入新 thought 阶段时，先前 work phase 收纳到该折叠组，阶段内已完成的 tool step 默认折叠；与主聊天一致，相邻无正文 phase 合并，阶段完成后整体自动折叠。独立 thought/tool 使用主聊天 `Thinking` / `TimelineToolRow` 样式和交互。工具输入/输出由现有工具详情组件作为纯文本展示。工具活动保留 CLI 提供的标题、状态、输入和输出；稀疏更新按 tool call ID 合并，缺失、null 或空字段不覆盖已收到的值。Lifecycle 最终 output 仅在没有实时助手 chunk 时作为回退显示；不显示兼容性警告或伪造事件。
 - 没有活动时显示本地化空态。
 

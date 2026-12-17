@@ -853,6 +853,13 @@ impl SessionManager {
         s.last_stall_emit = None;
     }
 
+    /// Touch stream liveness only while a prompt owns the turn (skip replay).
+    pub(super) fn touch_stream_progress_unless_replay(s: &mut LiveSession) {
+        if !Self::is_session_load_replay(s) {
+            Self::touch_stream_progress_locked(s);
+        }
+    }
+
     pub(super) fn stream_stall_seconds_from_settings() -> u32 {
         normalize_stream_stall_seconds(store::load_settings().stream_stall_seconds)
     }

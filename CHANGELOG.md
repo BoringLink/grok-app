@@ -15,9 +15,11 @@ See `docs/llm-wiki/release.md`.
 
 ### Added
 - A new chat can run in its own git worktree: turn on Worktree before sending.
+- Thinking blocks can now be hidden from Settings. With Hide selected, thinking stays out of the chat and is not received by the app.
 
 **中文 · 新增**
 - 新会话可以在独立 git worktree 里工作：发送前打开 Worktree 开关。
+- 设置中可以把思考过程设为隐藏。选择隐藏后，思考不会显示，应用也不再接收思考事件。
 
 ### Fixed
 - A failed first send no longer leaves a stuck chat or a phantom turn.

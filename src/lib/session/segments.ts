@@ -408,6 +408,19 @@ export function messageSegments(m: ChatMessage): MessageSegment[] {
   return buildSegmentsFromLegacy(m.content, m.thought, m.thoughtPhases);
 }
 
+/**
+ * Segments used for painting a message. When Thinking blocks are hidden, drop
+ * thought segments before timeline phase projection so no Thought block or
+ * phase "Thinking" step renders; tool/content order is preserved.
+ */
+export function displayMessageSegments(
+  m: ChatMessage,
+  thinkingHidden: boolean,
+): MessageSegment[] {
+  const segs = messageSegments(m);
+  return thinkingHidden ? segs.filter((s) => s.kind !== "thought") : segs;
+}
+
 export function ensureSegments(prev: ChatMessage): MessageSegment[] {
   if (prev.segments?.length) {
     return syncContentIntoSegments(
