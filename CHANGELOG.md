@@ -19,6 +19,12 @@ See `docs/llm-wiki/release.md`.
 **中文 · 变更**
 - 权限设置合并为一个五选一控件，与 Grok Build CLI 模式一致：默认、自动、计划、接受编辑、绕过权限。
 
+### Fixed
+- Deleting a worktree chat now collects its worktree and branch. Generated ignored files no longer block cleanup, and squash-merged branches are removed once their tree matches main.
+
+**中文 · 修复**
+- 删除 worktree 会话后会回收对应 worktree 和分支。忽略的生成文件不再阻止清理，squash 合并后内容与 main 一致的分支也会被删除。
+
 ## [0.3.6] - 2026-12-17
 
 > **Highlight:** New chats can run in their own git worktree, and thinking blocks can be hidden.

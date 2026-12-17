@@ -1698,6 +1698,20 @@ pub fn cli_registry_id_for_path_blocking(path: &str) -> Option<String> {
         .map(|entry| entry.id)
 }
 
+/// `grok worktree rm` 失败时优先返回 "kept: …" 那行原因。
+///
+/// CLI 把具体拒绝原因（`ignored-content` / `dirty` / `in use` 等）写在 stdout
+/// 的 `kept:` 行，stderr 只有泛泛的 "N of N removals failed"；取 stderr 首行
+/// 会丢掉调用方需要判断的原因。
+pub fn cli_worktree_rm_error_detail(stdout: &str, stderr: &str) -> String {
+    let kept = stdout
+        .lines()
+        .map(str::trim)
+        .find(|line| line.starts_with("kept:") || line.starts_with("would keep:"))
+        .map(|line| line.chars().take(400).collect::<String>());
+    kept.unwrap_or_else(|| cli_error_detail(stdout, stderr))
+}
+
 /// Remove a CLI-tracked worktree through `grok worktree rm <id>`.
 ///
 /// Without `force` the CLI keeps worktrees that are in use or hold unsaved
@@ -1714,13 +1728,27 @@ pub fn cli_worktree_rm_blocking(id: &str, force: bool) -> Result<(), String> {
     if ok {
         Ok(())
     } else {
-        Err(cli_error_detail(&stdout, &stderr))
+        Err(cli_worktree_rm_error_detail(&stdout, &stderr))
     }
 }
 
 #[cfg(test)]
 mod cli_worktree_manage_tests {
     use super::*;
+
+    #[test]
+    fn rm_error_detail_prefers_the_kept_reason_line() {
+        let stdout =
+            "  kept: /tmp/wt  (unsaved work: ignored-content: gen); pass -f to remove it anyway\n";
+        assert_eq!(
+            cli_worktree_rm_error_detail(stdout, "Error: 1 of 1 worktree removals failed"),
+            "kept: /tmp/wt  (unsaved work: ignored-content: gen); pass -f to remove it anyway"
+        );
+        assert_eq!(
+            cli_worktree_rm_error_detail("", "Error: boom"),
+            "Error: boom"
+        );
+    }
 
     #[test]
     fn create_path_is_read_from_the_last_path_line() {
