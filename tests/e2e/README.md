@@ -30,6 +30,7 @@ tests/e2e/
 | 流程 | 守的风险 | 最近实测 |
 |---|---|---|
 | [app-menu-window-lifecycle.md](app-menu-window-lifecycle.md) | 菜单条由 app 持有（⌘W 不是系统 Close）、About 面板的产品名与版本、`File → 关闭` 是隐藏到托盘而非退出、隐藏后经单实例 relaunch 恢复窗口与 bounds | 2026-11-19，dev 0.2.55 |
+| [permissions.md](permissions.md) | 单一权限控件（默认 / 自动 / 计划 / 接受编辑 / 绕过权限）、绕过权限两步确认、设置页与 composer 同步、relaunch 持久化 | 2026-12-17，dev 0.3.6 |
 
 写流程时先读目标机器上的实测标识符，不要照抄 `productName`：dev 跑的是未打包的 `target/debug/grok-app`，`agent-desktop --app` 要用进程名 `grok-app`，窗口 title 也是 `grok-app`；`--app "Grok Dev"` 会返回 `APP_NOT_FOUND`。
 
