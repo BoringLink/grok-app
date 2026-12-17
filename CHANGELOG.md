@@ -13,6 +13,12 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-17
+
+> **Highlight:** Permissions use one five-option control, and worktree chats clean up reliably.
+>
+> **中文 · 亮点：** 权限改为五选一控件，worktree 会话的清理更可靠。
+
 ### Changed
 - Permissions now use one five-option control matching Grok Build CLI modes.
 
@@ -20,10 +26,12 @@ See `docs/llm-wiki/release.md`.
 - 权限设置合并为一个五选一控件，与 Grok Build CLI 模式一致：默认、自动、计划、接受编辑、绕过权限。
 
 ### Fixed
-- Deleting a worktree chat now collects its worktree and branch. Generated ignored files no longer block cleanup, and squash-merged branches are removed once their tree matches main.
+- Opening a worktree chat now keeps the branch menu and chat directory on that worktree.
+- Deleting a worktree chat now collects its worktree and branch. Side terminals close first; ignored files no longer block cleanup, and branches whose tree matches main after a squash merge are removed.
 
 **中文 · 修复**
-- 删除 worktree 会话后会回收对应 worktree 和分支。忽略的生成文件不再阻止清理，squash 合并后内容与 main 一致的分支也会被删除。
+- 打开 worktree 会话后，分支菜单和聊天工作目录会跟随该 worktree。
+- 删除 worktree 会话后会回收对应 worktree 和分支。先关闭侧边终端；忽略的生成文件不再阻止清理，squash 合并后内容与 main 一致的分支也会被删除。
 
 ## [0.3.6] - 2026-12-17
 
