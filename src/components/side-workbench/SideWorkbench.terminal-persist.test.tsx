@@ -19,7 +19,7 @@ import { SideWorkbench } from "./SideWorkbench";
 
 const counters = vi.hoisted(() => ({ mounts: 0, unmounts: 0 }));
 const propsSeen = vi.hoisted(() => ({
-  byTab: new Map<string, { projectPath: string | null }>(),
+  byTab: new Map<string, { projectPath: string | null; ownerKey: string | null }>(),
 }));
 
 class ResizeObserverStub {
@@ -35,12 +35,17 @@ vi.mock("./TerminalTab", async () => {
   return {
     TerminalTab: ({
       tabId,
+      ownerKey,
       projectPath,
     }: {
       tabId: string;
+      ownerKey?: string | null;
       projectPath?: string | null;
     }) => {
-      propsSeen.byTab.set(tabId, { projectPath: projectPath ?? null });
+      propsSeen.byTab.set(tabId, {
+        projectPath: projectPath ?? null,
+        ownerKey: ownerKey ?? null,
+      });
       React.useEffect(() => {
         counters.mounts += 1;
         return () => {
@@ -102,6 +107,7 @@ describe("SideWorkbench terminal session scope", () => {
     expect(counters.mounts).toBe(1);
     expect(screen.queryByTestId("side-tab-terminal")).toBeTruthy();
     expect(propsSeen.byTab.get("term-a")?.projectPath).toBe("/A");
+    expect(propsSeen.byTab.get("term-a")?.ownerKey).toBe(SCOPE_A);
 
     view.rerender(
       <Harness projectId="proj-b" projectPath="/B" sessionId="session-b" />,

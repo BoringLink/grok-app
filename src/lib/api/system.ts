@@ -46,6 +46,7 @@ export type TerminalPtyExitEvent = {
 
 export async function terminalPtySpawn(opts: {
   sessionId?: string | null;
+  ownerKey?: string | null;
   projectPath?: string | null;
   sshAlias?: string | null;
   cols?: number;
@@ -53,6 +54,7 @@ export async function terminalPtySpawn(opts: {
 }) {
   return invoke<TerminalPtySpawnResult>("terminal_pty_spawn", {
     sessionId: opts.sessionId ?? null,
+    ownerKey: opts.ownerKey ?? null,
     projectPath: opts.projectPath ?? null,
     sshAlias: opts.sshAlias ?? null,
     cols: opts.cols ?? 80,
