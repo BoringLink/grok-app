@@ -171,6 +171,7 @@ fn sample_live_for_empty_run(body: &str, thought: &str, tools: u32, mode: &str) 
         sent_prompt_this_visit: false,
         pending_stream_emit: None,
         stream_emit_flush_gen: 0,
+        stream_emit_timer_armed: false,
         last_tool_heartbeat_emit: None,
     }
 }
@@ -468,13 +469,59 @@ fn ask_user_event_never_dropped_as_load_replay() {
     assert!(!SessionManager::should_drop_ask_user_event(true));
 }
 
-fn hint(app: &str, process: &str, agent: Option<&str>, pif: bool) -> SessionRouteHint {
-    SessionRouteHint {
+struct RouteHint {
+    app_session_id: String,
+    process_id: String,
+    agent_session_id: Option<String>,
+    prompt_in_flight: bool,
+}
+
+fn hint(app: &str, process: &str, agent: Option<&str>, pif: bool) -> RouteHint {
+    RouteHint {
         app_session_id: app.into(),
         process_id: process.into(),
         agent_session_id: agent.map(|s| s.into()),
         prompt_in_flight: pif,
     }
+}
+
+fn resolve_turn_event_route(
+    process_id: &str,
+    agent_session_id: Option<&str>,
+    live: Option<&RouteHint>,
+    backgrounds: &[RouteHint],
+    _parked: &[RouteHint],
+) -> TurnEventRoute {
+    resolve_turn_event_route_with(
+        process_id,
+        agent_session_id,
+        |proc_id, agent_id| {
+            live.is_some_and(|l| {
+                l.process_id == proc_id
+                    && match agent_id {
+                        Some(sid) => l.agent_session_id.as_deref() == Some(sid),
+                        None => true,
+                    }
+            })
+        },
+        |agent_id| match agent_id {
+            Some(sid) => backgrounds
+                .iter()
+                .find(|b| b.process_id == process_id && b.agent_session_id.as_deref() == Some(sid))
+                .map(|b| BackgroundRoute::One(b.app_session_id.clone()))
+                .unwrap_or(BackgroundRoute::None),
+            None => {
+                let mut busy = backgrounds
+                    .iter()
+                    .filter(|b| b.process_id == process_id && b.prompt_in_flight);
+                match (busy.next(), busy.next()) {
+                    (Some(one), None) => BackgroundRoute::One(one.app_session_id.clone()),
+                    (Some(_), Some(_)) => BackgroundRoute::Many,
+                    _ => BackgroundRoute::None,
+                }
+            }
+        },
+    )
 }
 
 #[test]
@@ -577,6 +624,42 @@ fn rescue_parked_never_forces_prompt_in_flight() {
     // Safety net if rescue is ever called again: must not invent a mid-turn.
     let mgr = SessionManager::new();
     assert!(mgr.rescue_parked_to_background("no-such-process").is_none());
+}
+
+#[test]
+fn route_now_reads_live_and_background_maps_without_snapshots() {
+    let mgr = SessionManager::new();
+    let mut live = sample_live_for_empty_run("", "", 0, "agent");
+    live.app_session_id = "chat-live".into();
+    live.process_id = "proc-p".into();
+    live.meta.agent_session_id = Some("agent-live".into());
+    live.prompt_in_flight = false;
+    *mgr.inner.lock() = Some(live);
+
+    let mut bg = sample_live_for_empty_run("", "", 0, "agent");
+    bg.app_session_id = "chat-bg".into();
+    bg.process_id = "proc-p".into();
+    bg.meta.agent_session_id = Some("agent-bg".into());
+    bg.prompt_in_flight = true;
+    mgr.background.lock().insert("chat-bg".into(), bg);
+
+    assert_eq!(
+        mgr.resolve_turn_event_route_now("proc-p", Some("agent-live")),
+        TurnEventRoute::Live
+    );
+    assert_eq!(
+        mgr.resolve_turn_event_route_now("proc-p", Some("agent-bg")),
+        TurnEventRoute::Background("chat-bg".into())
+    );
+    assert_eq!(
+        mgr.resolve_turn_event_route_now("proc-p", Some("agent-other")),
+        TurnEventRoute::Drop
+    );
+    // Unstamped traffic prefers the unique busy background shell.
+    assert_eq!(
+        mgr.resolve_turn_event_route_now("proc-p", None),
+        TurnEventRoute::Background("chat-bg".into())
+    );
 }
 
 #[test]

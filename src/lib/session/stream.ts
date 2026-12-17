@@ -431,6 +431,25 @@ function turnToolMissingFromAssistant(
   const asst = messages[aIdx];
   const segs = asst?.segments;
   if (!asst || !segs?.length) return true;
+  let lastUser = -1;
+  for (let i = aIdx - 1; i >= 0; i--) {
+    if (messages[i]!.role === "user") {
+      lastUser = i;
+      break;
+    }
+  }
+  const siblings: ChatMessage[] = [];
+  let anyToolRow = false;
+  for (let i = lastUser + 1; i < messages.length; i++) {
+    if (i === aIdx) continue;
+    const m = messages[i]!;
+    if (m.role === "user") break;
+    if (m.role === "assistant" && i > aIdx) break;
+    if (!isToolStepMessage(m)) continue;
+    anyToolRow = true;
+    siblings.push(m);
+  }
+  if (!anyToolRow) return false;
   const have = new Set<string>();
   const families = new Set<string>();
   for (const s of segs) {
@@ -439,19 +458,7 @@ function turnToolMissingFromAssistant(
     const fam = hostToolFamilyKey(s.toolCallId, s.toolKind, s.title);
     if (fam) families.add(fam);
   }
-  let lastUser = -1;
-  for (let i = aIdx - 1; i >= 0; i--) {
-    if (messages[i]!.role === "user") {
-      lastUser = i;
-      break;
-    }
-  }
-  for (let i = lastUser + 1; i < messages.length; i++) {
-    if (i === aIdx) continue;
-    const m = messages[i]!;
-    if (m.role === "user") break;
-    if (m.role === "assistant" && i > aIdx) break;
-    if (!isToolStepMessage(m)) continue;
+  for (const m of siblings) {
     const tcid =
       (m.toolCallId || "").trim() ||
       (m.id.startsWith("tool-") ? m.id.slice(5) : m.id);

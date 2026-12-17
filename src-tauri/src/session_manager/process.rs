@@ -494,6 +494,7 @@ impl SessionManager {
             }
         } else {
             s.pending_stream_emit = None;
+            s.stream_emit_timer_armed = false;
         }
         s.prompt_in_flight = false;
         s.streaming_message_id = None;
@@ -510,6 +511,7 @@ impl SessionManager {
         s.pending_plan_rpc_id = None;
         s.pending_ask_user_rpc_id = None;
         s.pending_stream_emit = None;
+        s.stream_emit_timer_armed = false;
         s.journal_throttle.reset();
         s.last_stall_emit = None;
         s.stall_soft_emits = 0;
@@ -790,6 +792,7 @@ impl SessionManager {
             sent_prompt_this_visit: parked.sent_prompt_this_visit,
             pending_stream_emit: None,
             stream_emit_flush_gen: 0,
+            stream_emit_timer_armed: false,
             last_tool_heartbeat_emit: None,
         })
     }
@@ -1423,7 +1426,7 @@ impl SessionManager {
         // whatever is still buffered, then store the error under its own id.
         let keep_partial = turn_has_kept_partial(s);
         let stream_flush = if keep_partial {
-            Self::prepare_stream_journal_flush(s, true, false)
+            Self::prepare_stream_journal_flush(s, true)
         } else {
             None
         };

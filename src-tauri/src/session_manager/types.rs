@@ -326,6 +326,8 @@ pub(crate) struct LiveSession {
     pub(super) pending_stream_emit: Option<PendingStreamEmit>,
     /// Bumped when a delayed flush is scheduled; stale tasks no-op.
     pub(super) stream_emit_flush_gen: u64,
+    /// True while one timer task is already waiting for this pending emit.
+    pub(super) stream_emit_timer_armed: bool,
     /// Last `session://tool_heartbeat` emit (long open tools).
     pub(super) last_tool_heartbeat_emit: Option<Instant>,
 }
@@ -522,15 +524,13 @@ fn extract_chatcut_url_from_raw_text(raw: &serde_json::Value) -> Option<String> 
         "/content/text",
     ];
     for p in PTRS {
-        if let Some(s) = raw.pointer(p).and_then(|v| {
-            if let Some(t) = v.as_str() {
-                Some(t.to_string())
-            } else {
-                // Serialize small objects that may contain browserHandoff
-                serde_json::to_string(v).ok()
+        let Some(v) = raw.pointer(p) else { continue };
+        if let Some(t) = v.as_str() {
+            if let Some(url) = find_chatcut_editor_url_in_text(t) {
+                return Some(url);
             }
-        }) {
-            if let Some(url) = find_chatcut_editor_url_in_text(&s) {
+        } else if let Ok(serialized) = serde_json::to_string(v) {
+            if let Some(url) = find_chatcut_editor_url_in_text(&serialized) {
                 return Some(url);
             }
         }
@@ -566,6 +566,10 @@ fn extract_chatcut_detail_snippet(raw: &serde_json::Value) -> Option<String> {
 }
 
 fn find_chatcut_editor_url_in_text(text: &str) -> Option<String> {
+    // 绝大多数工具输出与 ChatCut 无关：快速拒绝，避免逐字节扫描多 MB 文本。
+    if !text.contains("chatcut") && !text.contains("ChatCut") && !text.contains("CHATCUT") {
+        return None;
+    }
     // Prefer browserHandoff.url JSON field when present.
     if let Some(idx) = text.find("browserHandoff") {
         let slice = &text[idx..];
@@ -1224,10 +1228,14 @@ pub(crate) const TOOL_OUTPUT_SENTINEL: &str = "\u{1}output";
 pub(super) fn extract_tool_output(raw: &serde_json::Value) -> Option<String> {
     let items = raw.get("content")?.as_array()?;
     let mut out = String::new();
+    let mut out_chars = 0usize;
     for item in items {
+        if out_chars >= TOOL_OUTPUT_MAX {
+            break;
+        }
         // Bare string entries (lenient wrappers).
         if let Some(s) = item.as_str() {
-            push_output_chunk(&mut out, s);
+            push_output_chunk(&mut out, &mut out_chars, s);
             continue;
         }
         let obj = match item.as_object() {
@@ -1238,7 +1246,8 @@ pub(super) fn extract_tool_output(raw: &serde_json::Value) -> Option<String> {
         if ty == "diff" {
             let path = obj.get("path").and_then(|v| v.as_str()).unwrap_or("");
             if !path.is_empty() {
-                push_output_chunk(&mut out, &format!("--- {path}"));
+                let line = format!("--- {path}");
+                push_output_chunk(&mut out, &mut out_chars, &line);
             }
             continue;
         }
@@ -1250,27 +1259,40 @@ pub(super) fn extract_tool_output(raw: &serde_json::Value) -> Option<String> {
             // Some wrappers inline the text one level up.
             .or_else(|| obj.get("text").and_then(|v| v.as_str()));
         if let Some(t) = text {
-            push_output_chunk(&mut out, t);
-        }
-        if out.chars().count() >= TOOL_OUTPUT_MAX {
-            break;
+            push_output_chunk(&mut out, &mut out_chars, t);
         }
     }
     let trimmed = out.trim_end();
     if trimmed.is_empty() {
         return None;
     }
-    Some(trimmed.chars().take(TOOL_OUTPUT_MAX).collect())
+    Some(trimmed.to_string())
 }
 
-fn push_output_chunk(out: &mut String, chunk: &str) {
-    if chunk.trim().is_empty() {
+/// Append a chunk capped to [`TOOL_OUTPUT_MAX`] **chars**, without copying or
+/// scanning a multi-MB tool output further than the remaining budget.
+fn push_output_chunk(out: &mut String, out_chars: &mut usize, chunk: &str) {
+    if *out_chars >= TOOL_OUTPUT_MAX || chunk.trim().is_empty() {
         return;
     }
     if !out.is_empty() {
         out.push('\n');
+        *out_chars = out_chars.saturating_add(1);
+        if *out_chars >= TOOL_OUTPUT_MAX {
+            return;
+        }
     }
-    out.push_str(chunk);
+    let remaining = TOOL_OUTPUT_MAX - *out_chars;
+    match chunk.char_indices().nth(remaining) {
+        Some((cut, _)) => {
+            out.push_str(&chunk[..cut]);
+            *out_chars = TOOL_OUTPUT_MAX;
+        }
+        None => {
+            out.push_str(chunk);
+            *out_chars = out_chars.saturating_add(chunk.chars().count());
+        }
+    }
 }
 
 /// When user asks to open a Grok App / foreign agent session by UUID, steer tools.

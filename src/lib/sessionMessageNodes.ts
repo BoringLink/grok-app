@@ -74,10 +74,26 @@ export function truncateNodePreview(
   content: string | undefined | null,
   max = PREVIEW_MAX,
 ): string {
-  const raw = (content ?? "").replace(/\s+/g, " ").trim();
+  const raw = content ?? "";
   if (!raw) return "…";
-  if (raw.length <= max) return raw;
-  return `${raw.slice(0, Math.max(1, max - 1))}…`;
+  const limit = Math.max(1, max);
+  let out = "";
+  let pendingSpace = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]!;
+    if (/\s/.test(ch)) {
+      if (out.length > 0) pendingSpace = true;
+      continue;
+    }
+    if (pendingSpace) {
+      if (out.length >= limit) return `${out.slice(0, limit - 1)}…`;
+      out += " ";
+      pendingSpace = false;
+    }
+    if (out.length >= limit) return `${out.slice(0, limit - 1)}…`;
+    out += ch;
+  }
+  return out || "…";
 }
 
 function nodeStatus(m: ChatMessage): SessionMessageNodeStatus {
@@ -85,6 +101,17 @@ function nodeStatus(m: ChatMessage): SessionMessageNodeStatus {
   if (m.streaming) return "pending";
   return "done";
 }
+
+type CachedNode = {
+  messageIndex: number;
+  nodeIndex: number;
+  promptIndex: number | null;
+  node: SessionMessageNode;
+};
+
+/** Per-message cached node row: history nodes keep object identity while the
+ * streaming tail grows, so rail props/effects stay stable. */
+const nodeCache = new WeakMap<ChatMessage, CachedNode>();
 
 /**
  * Build ordered per-message nodes from the live journal.
@@ -102,16 +129,36 @@ export function buildSessionMessageNodes(
     const role: SessionMessageNodeRole =
       m.role === "user" ? "user" : "assistant";
     const isPrompt = role === "user" && isTurnPromptMessage(m);
-    out.push({
-      id: m.id,
-      messageIndex,
-      nodeIndex: nodeIndex++,
-      role,
-      // Always preview the reply/user body — never thought/reasoning text.
-      preview: truncateNodePreview(m.content),
-      status: nodeStatus(m),
-      promptIndex: isPrompt ? promptIndex++ : null,
-    });
+    const nextNodeIndex = nodeIndex++;
+    const nextPromptIndex = isPrompt ? promptIndex++ : null;
+    const cached = nodeCache.get(m);
+    let node: SessionMessageNode;
+    if (
+      cached &&
+      cached.messageIndex === messageIndex &&
+      cached.nodeIndex === nextNodeIndex &&
+      cached.promptIndex === nextPromptIndex
+    ) {
+      node = cached.node;
+    } else {
+      node = {
+        id: m.id,
+        messageIndex,
+        nodeIndex: nextNodeIndex,
+        role,
+        // Always preview the reply/user body — never thought/reasoning text.
+        preview: truncateNodePreview(m.content),
+        status: nodeStatus(m),
+        promptIndex: nextPromptIndex,
+      };
+      nodeCache.set(m, {
+        messageIndex,
+        nodeIndex: nextNodeIndex,
+        promptIndex: nextPromptIndex,
+        node,
+      });
+    }
+    out.push(node);
   }
   return out;
 }

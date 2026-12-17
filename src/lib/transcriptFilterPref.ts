@@ -94,7 +94,16 @@ export function filterMessagesForTranscript(
 ): ChatMessage[] {
   const base = filterTranscriptMessages(messages);
   if (mode !== "conversation") return base;
-  return base.filter((m) => !isToolStepMessage(m));
+  let out: ChatMessage[] | null = null;
+  for (let i = 0; i < base.length; i++) {
+    const m = base[i]!;
+    if (isToolStepMessage(m)) {
+      if (!out) out = base.slice(0, i);
+    } else if (out) {
+      out.push(m);
+    }
+  }
+  return out ?? base;
 }
 
 /**

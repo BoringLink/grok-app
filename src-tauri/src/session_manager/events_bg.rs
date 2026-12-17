@@ -6,9 +6,8 @@ use tauri::{AppHandle, Emitter};
 
 use crate::acp_client::{
     provider_retry_abort_error, provider_retry_abort_rpc_message, should_abort_provider_retry_ex,
-    AcpEvent, PermissionOutcome, StreamKind, HOST_PROVIDER_MAX_RETRIES,
+    AcpEvent, PermissionOutcome, HOST_PROVIDER_MAX_RETRIES,
 };
-use crate::journal_throttle::is_paragraph_break;
 use crate::permission::{
     coerce_wire_option_id_for_tool, extract_shell_command, may_auto_allow, may_auto_deny,
     permission_path_target, permission_preview_text, resolve_reject_option_id, scope_key,
@@ -26,6 +25,52 @@ impl SessionManager {
         agent_session_id: Option<&str>,
         ev: AcpEvent,
     ) {
+        // Fast path for background stream chunks: route check + apply under one
+        // `background` lock (previously two locks per token).
+        if let AcpEvent::Stream {
+            kind,
+            text,
+            message_id,
+            done,
+        } = ev
+        {
+            let applied = {
+                let mut bg = self.background.lock();
+                let Some(s) = bg.get_mut(app_session_id) else {
+                    tracing::debug!(
+                        session = %app_session_id,
+                        process = %process_id,
+                        agent = ?agent_session_id,
+                        "background ACP event dropped after route changed"
+                    );
+                    return;
+                };
+                let route_matches = s.process_id == process_id
+                    && agent_session_id.is_none_or(|sid| {
+                        // Stamped events must name this background session
+                        // exactly; an unset owner is not a safe wildcard while a
+                        // focus/park transition is moving the same process.
+                        s.meta.agent_session_id.as_deref() == Some(sid)
+                    });
+                if !route_matches {
+                    tracing::debug!(
+                        session = %app_session_id,
+                        process = %process_id,
+                        agent = ?agent_session_id,
+                        "background ACP event dropped after route changed"
+                    );
+                    return;
+                }
+                // Same rule as the live path: gate on `prompt_in_flight`,
+                // never on the FSM (early prompt_complete + more text). A
+                // background chat never runs `session/load` — a drop here
+                // after the RPC resolved is a real lost chunk and must leave
+                // a trace.
+                Self::apply_background_stream_chunk(s, kind, message_id, text, done)
+            };
+            self.finish_stream_apply(app, applied);
+            return;
+        }
         // Routing is decided from a snapshot, but focus/park transitions can
         // move the map before this async handler is polled. Re-check the
         // process and (when stamped) ACP session identity at the application
@@ -49,92 +94,7 @@ impl SessionManager {
             return;
         }
         match ev {
-            AcpEvent::Stream {
-                kind,
-                text,
-                message_id,
-                done,
-            } => {
-                let (need_schedule, pending_journal, pending_emits) = {
-                    let mut bg = self.background.lock();
-                    let Some(s) = bg.get_mut(app_session_id) else {
-                        return;
-                    };
-                    // Same rule as the live path: gate on `prompt_in_flight`,
-                    // never on the FSM (early prompt_complete + more text).
-                    //
-                    // A background chat never runs `session/load` — a drop here
-                    // after the RPC resolved is a real lost chunk and must leave
-                    // a trace.
-                    if Self::is_session_load_replay(s) {
-                        tracing::warn!(
-                            "background stream chunk dropped after turn close sid={} fsm={:?} len={}",
-                            app_session_id,
-                            s.fsm.state(),
-                            text.len()
-                        );
-                        return;
-                    }
-                    if s.fsm.state() == SessionState::Ready {
-                        let _ = s.fsm.begin_stream();
-                    }
-                    Self::touch_stream_progress_locked(s);
-                    Self::ensure_stream_message_id(s, kind, message_id);
-                    let thought_phase = match kind {
-                        StreamKind::Thought => {
-                            let phase = if s.stream_last_was_assistant {
-                                if !s.stream_thought.is_empty() {
-                                    s.stream_thought.push_str("\n\n⟪phase⟫\n\n");
-                                }
-                                s.stream_last_was_assistant = false;
-                                "new"
-                            } else if s.stream_thought.is_empty() {
-                                "open"
-                            } else {
-                                "continue"
-                            };
-                            s.stream_thought.push_str(&text);
-                            phase
-                        }
-                        StreamKind::Assistant => {
-                            s.stream_buf.push_str(&text);
-                            // Only real body text flips the phase boundary.
-                            if !text.trim().is_empty() {
-                                s.stream_last_was_assistant = true;
-                                s.saw_model_output = true;
-                            }
-                            "none"
-                        }
-                    };
-                    let para = is_paragraph_break(&text);
-                    // Prepare only — disk write runs after `background` is
-                    // released so a contended store file lock can't stall
-                    // every other session command (same rule as the live path).
-                    let pending_journal = Self::prepare_stream_journal_flush(s, done, para);
-                    let mid = s.streaming_message_id.clone().unwrap_or_default();
-                    let (need, pending_emits) =
-                        Self::queue_stream_emit(s, kind, mid, text, thought_phase, done, true);
-                    let need_schedule = if need {
-                        let delay_ms = s
-                            .pending_stream_emit
-                            .as_ref()
-                            .map(|p| p.interval.as_millis() as u64)
-                            .unwrap_or(crate::stream_emit::BACKGROUND_STREAM_EMIT_MS);
-                        s.stream_emit_flush_gen = s.stream_emit_flush_gen.wrapping_add(1);
-                        Some((s.app_session_id.clone(), s.stream_emit_flush_gen, delay_ms))
-                    } else {
-                        None
-                    };
-                    (need_schedule, pending_journal, pending_emits)
-                };
-                Self::emit_stream_payloads(app, pending_emits);
-                if let Some(pending) = pending_journal {
-                    Self::commit_stream_journal_flush(pending);
-                }
-                if let Some((sid, gen, delay_ms)) = need_schedule {
-                    self.schedule_stream_emit_flush(app.clone(), sid, gen, delay_ms);
-                }
-            }
+            AcpEvent::Stream { .. } => unreachable!("stream handled above"),
             AcpEvent::PromptComplete {
                 stop_reason,
                 authoritative,
@@ -671,8 +631,7 @@ impl SessionManager {
                                 "background agent process exited mid-turn sid={}",
                                 s.app_session_id
                             );
-                        } else if let Some(flush) =
-                            Self::prepare_stream_journal_flush(&mut s, true, false)
+                        } else if let Some(flush) = Self::prepare_stream_journal_flush(&mut s, true)
                         {
                             pending_persists
                                 .push(PendingSessionPersist::StreamJournal(Box::new(flush)));

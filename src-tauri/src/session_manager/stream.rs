@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use uuid::Uuid;
 
@@ -28,18 +29,30 @@ type StreamEmitTestHook = Box<dyn Fn(&StreamEmitPayload) + Send>;
 static STREAM_EMIT_TEST_HOOK: parking_lot::Mutex<Option<StreamEmitTestHook>> =
     parking_lot::Mutex::new(None);
 
-/// Wire shape of `session://stream` — kept separate so tests can pin the
-/// camelCase field names without an `AppHandle`.
-fn stream_payload_event(payload: &StreamEmitPayload) -> serde_json::Value {
-    serde_json::json!({
-        "sessionId": payload.session_id,
-        "messageId": payload.message_id,
-        "text": payload.text,
-        "done": payload.done,
-        "kind": payload.kind,
-        "thoughtPhase": payload.thought_phase,
-        "chunkLens": payload.chunk_lens,
-    })
+/// Borrowed wire shape of `session://stream` — avoids copying the whole
+/// streamed `text` into a `serde_json::Value` on every coalesced flush.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StreamWire<'a> {
+    session_id: &'a str,
+    message_id: &'a str,
+    text: &'a str,
+    done: bool,
+    kind: &'a str,
+    thought_phase: &'a str,
+    chunk_lens: &'a [usize],
+}
+
+fn stream_payload_event(payload: &StreamEmitPayload) -> StreamWire<'_> {
+    StreamWire {
+        session_id: &payload.session_id,
+        message_id: &payload.message_id,
+        text: &payload.text,
+        done: payload.done,
+        kind: &payload.kind,
+        thought_phase: &payload.thought_phase,
+        chunk_lens: &payload.chunk_lens,
+    }
 }
 
 use crate::acp_client::{AcpClient, StreamKind};
@@ -66,16 +79,6 @@ pub(crate) fn utf16_len(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
-/// Snapshot used by pure multi-session event routing (no locks).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct SessionRouteHint {
-    pub app_session_id: String,
-    pub process_id: String,
-    pub agent_session_id: Option<String>,
-    /// Only meaningful for live/background. Parked is always idle Ready.
-    pub prompt_in_flight: bool,
-}
-
 /// Where an ACP event for `process_id` should be delivered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TurnEventRoute {
@@ -85,6 +88,13 @@ pub(crate) enum TurnEventRoute {
     Background(String),
     /// Drop — never rewrite a journal (foreign load / parked co-tenant / orphan).
     Drop,
+}
+
+/// Background-table lookup result for event routing.
+pub(crate) enum BackgroundRoute {
+    None,
+    One(String),
+    Many,
 }
 
 /// P0 multi-session routing.
@@ -97,39 +107,30 @@ pub(crate) enum TurnEventRoute {
 ///
 /// Parked means idle Ready (`prompt_in_flight` blocks parking). App journal
 /// is the source of truth for resume — drop load/orphan tails.
-pub(crate) fn resolve_turn_event_route(
+///
+/// Production callers pass lock-taking closures instead of snapshot vectors,
+/// so the per-token hot path copies only the matched app session id.
+pub(crate) fn resolve_turn_event_route_with(
     process_id: &str,
     agent_session_id: Option<&str>,
-    live: Option<&SessionRouteHint>,
-    backgrounds: &[SessionRouteHint],
-    parked: &[SessionRouteHint],
+    live_matches: impl FnOnce(&str, Option<&str>) -> bool,
+    find_background: impl FnOnce(Option<&str>) -> BackgroundRoute,
 ) -> TurnEventRoute {
     if let Some(sid) = agent_session_id {
-        if live.is_some_and(|l| {
+        if live_matches(process_id, Some(sid)) {
             // A stamped event is authoritative: an unknown owner must not be
             // treated as a wildcard. During connect/open the live hint can
             // briefly lack an agent id; dropping that handshake-side event is
             // safer than allowing a late foreign session update to mutate the
             // current chat.
-            l.process_id == process_id && l.agent_session_id.as_deref() == Some(sid)
-        }) {
             return TurnEventRoute::Live;
         }
-        if let Some(bg) = backgrounds
-            .iter()
-            .find(|b| b.process_id == process_id && b.agent_session_id.as_deref() == Some(sid))
-        {
-            return TurnEventRoute::Background(bg.app_session_id.clone());
-        }
-        // Matched a parked agent session: do **not** rescue-and-write.
-        // Idle park + load/orphan must not mutate the App journal.
-        if parked
-            .iter()
-            .any(|p| p.process_id == process_id && p.agent_session_id.as_deref() == Some(sid))
-        {
-            return TurnEventRoute::Drop;
-        }
-        return TurnEventRoute::Drop;
+        // Unmatched / parked co-tenant: do **not** rescue-and-write. Idle park
+        // + load/orphan must not mutate the App journal.
+        return match find_background(Some(sid)) {
+            BackgroundRoute::One(id) => TurnEventRoute::Background(id),
+            BackgroundRoute::Many | BackgroundRoute::None => TurnEventRoute::Drop,
+        };
     }
 
     // Unstamped (process-scoped):
@@ -138,19 +139,17 @@ pub(crate) fn resolve_turn_event_route(
     // 2) Else the live shell that owns this process (connect binds
     //    process_id before session/load; prompt_in_flight=false → drop).
     // 3) Never rescue parked co-tenants (idle Ready) for unstamped traffic.
-    let busy_bg: Vec<&SessionRouteHint> = backgrounds
-        .iter()
-        .filter(|b| b.process_id == process_id && b.prompt_in_flight)
-        .collect();
-    match busy_bg.as_slice() {
-        [one] => return TurnEventRoute::Background(one.app_session_id.clone()),
-        [] => {}
-        _ => return TurnEventRoute::Drop,
+    match find_background(None) {
+        BackgroundRoute::One(id) => TurnEventRoute::Background(id),
+        BackgroundRoute::Many => TurnEventRoute::Drop,
+        BackgroundRoute::None => {
+            if live_matches(process_id, None) {
+                TurnEventRoute::Live
+            } else {
+                TurnEventRoute::Drop
+            }
+        }
     }
-    if live.is_some_and(|l| l.process_id == process_id) {
-        return TurnEventRoute::Live;
-    }
-    TurnEventRoute::Drop
 }
 
 /// Disk payload for one stream journal flush, prepared under the session
@@ -159,7 +158,8 @@ pub(crate) fn resolve_turn_event_route(
 pub(crate) struct PendingStreamJournalFlush {
     pub(crate) session_id: String,
     pub(crate) message: ChatMessageStored,
-    pub(crate) meta: store::SessionMeta,
+    /// 仅在需要刷新会话索引行时携带（turn end 或距上次元数据刷新 ≥2s）。
+    pub(crate) meta: Option<store::SessionMeta>,
     /// turn end / stop / disconnect：调用方需要等到落盘完成再返回。
     pub(crate) durable: bool,
 }
@@ -183,6 +183,52 @@ pub(crate) enum PendingSessionPersist {
 }
 
 impl SessionManager {
+    /// Resolve an ACP event's target without snapshot vectors or per-session
+    /// String clones. Only the matched background session id is cloned.
+    pub(super) fn resolve_turn_event_route_now(
+        &self,
+        process_id: &str,
+        agent_session_id: Option<&str>,
+    ) -> TurnEventRoute {
+        resolve_turn_event_route_with(
+            process_id,
+            agent_session_id,
+            |proc_id, agent_id| {
+                let guard = self.inner.lock();
+                guard.as_ref().is_some_and(|s| {
+                    s.process_id == proc_id
+                        && match agent_id {
+                            Some(sid) => s.meta.agent_session_id.as_deref() == Some(sid),
+                            None => true,
+                        }
+                })
+            },
+            |agent_id| {
+                let bg = self.background.lock();
+                match agent_id {
+                    Some(sid) => bg
+                        .values()
+                        .find(|s| {
+                            s.process_id == process_id
+                                && s.meta.agent_session_id.as_deref() == Some(sid)
+                        })
+                        .map(|s| BackgroundRoute::One(s.app_session_id.clone()))
+                        .unwrap_or(BackgroundRoute::None),
+                    None => {
+                        let mut busy = bg
+                            .values()
+                            .filter(|s| s.process_id == process_id && s.prompt_in_flight);
+                        match (busy.next(), busy.next()) {
+                            (Some(one), None) => BackgroundRoute::One(one.app_session_id.clone()),
+                            (Some(_), Some(_)) => BackgroundRoute::Many,
+                            _ => BackgroundRoute::None,
+                        }
+                    }
+                }
+            },
+        )
+    }
+
     pub(super) fn touch_activity_locked(s: &mut LiveSession) {
         s.last_activity = Instant::now();
     }
@@ -473,7 +519,7 @@ impl SessionManager {
         } else {
             crate::turn_lease::clear_lease(&s.app_session_id);
             // Force-flush assistant turn (I04 end-of-turn path).
-            if let Some(flush) = Self::prepare_stream_journal_flush(s, true, false) {
+            if let Some(flush) = Self::prepare_stream_journal_flush(s, true) {
                 Self::push_session_persist(
                     pending_persists,
                     PendingSessionPersist::StreamJournal(Box::new(flush)),
@@ -527,7 +573,7 @@ impl SessionManager {
         if has_turn_end_marker_after_last_user(&s.app_session_id) {
             return None;
         }
-        let stream_flush = Self::prepare_stream_journal_flush(s, true, false);
+        let stream_flush = Self::prepare_stream_journal_flush(s, true);
         let reason = normalize_hard_end_reason(reason);
         if reason == "host_exit" || reason == "agent_exit" {
             crate::turn_lease::mark_interrupted(&s.app_session_id);
@@ -705,7 +751,7 @@ impl SessionManager {
         // Take any buffered stream IPC first — dropping it left the journal
         // complete while the chat bubble stopped mid-sentence.
         Self::take_pending_stream_emit_done_into(s, pending_emits);
-        Self::maybe_flush_stream_journal(s, true, false);
+        Self::maybe_flush_stream_journal(s, true);
         s.stream_buf.clear();
         s.stream_thought.clear();
         s.stream_last_was_assistant = false;
@@ -845,12 +891,8 @@ impl SessionManager {
     /// mid-stream flushes must NOT use this: call
     /// `prepare_stream_journal_flush` under the lock and
     /// `commit_stream_journal_flush` after dropping it.
-    pub(super) fn maybe_flush_stream_journal(
-        s: &mut LiveSession,
-        force: bool,
-        paragraph_break: bool,
-    ) {
-        if let Some(pending) = Self::prepare_stream_journal_flush(s, force, paragraph_break) {
+    pub(super) fn maybe_flush_stream_journal(s: &mut LiveSession, force: bool) {
+        if let Some(pending) = Self::prepare_stream_journal_flush(s, force) {
             Self::commit_stream_journal_flush(pending);
         }
     }
@@ -871,7 +913,6 @@ impl SessionManager {
     pub(super) fn prepare_stream_journal_flush(
         s: &mut LiveSession,
         force: bool,
-        paragraph_break: bool,
     ) -> Option<PendingStreamJournalFlush> {
         let has_content = !s.stream_buf.is_empty()
             || !s.stream_thought.is_empty()
@@ -880,9 +921,6 @@ impl SessionManager {
             return None;
         }
         let now = Instant::now();
-        // Paragraph breaks must not bypass the interval: markdown answers emit
-        // `\n\n` constantly, and each bypass rewrote the whole messages.json.
-        let _ = paragraph_break;
         let content_bytes = s.stream_buf.len().saturating_add(s.stream_thought.len());
         let interval = Duration::from_millis(crate::journal_throttle::journal_flush_interval_ms(
             content_bytes,
@@ -892,7 +930,6 @@ impl SessionManager {
             interval,
             now,
             force,
-            false,
         ) {
             return None;
         }
@@ -922,7 +959,17 @@ impl SessionManager {
             attachments: atts,
             marker: None,
         };
-        s.meta.updated_at = chrono::Utc::now();
+        let now_wall = chrono::Utc::now();
+        // 会话索引是跨会话共享文件：流式 flush 每 500ms 重写整份索引代价过高，
+        // 只在 turn 边界或元数据超过 2s 未刷新时更新（侧栏排序仍足够新鲜）。
+        let meta = if force
+            || now_wall.signed_duration_since(s.meta.updated_at) >= chrono::Duration::seconds(2)
+        {
+            s.meta.updated_at = now_wall;
+            Some(s.meta.clone())
+        } else {
+            None
+        };
         s.journal_throttle.mark_flushed(now);
         if force {
             s.journal_throttle.reset();
@@ -930,7 +977,7 @@ impl SessionManager {
         Some(PendingStreamJournalFlush {
             session_id: s.app_session_id.clone(),
             message,
-            meta: s.meta.clone(),
+            meta,
             durable: force,
         })
     }
@@ -949,14 +996,19 @@ impl SessionManager {
             meta,
             durable,
         } = pending;
-        crate::journal_lane::global().enqueue(
-            crate::journal_lane::JournalSnapshot {
-                session_id,
-                message,
-                meta,
-            },
-            durable,
-        );
+        let snapshot = crate::journal_lane::JournalSnapshot {
+            session_id,
+            message,
+            meta,
+        };
+        let lane = crate::journal_lane::global();
+        if durable {
+            // durable 会等待落盘；把等待挪到 blocking 语义，避免阻塞 tokio
+            // worker（仍在该事件路径上保持 turn-end 顺序）。
+            crate::journal_lane::run_blocking(move || lane.enqueue(snapshot, true));
+        } else {
+            lane.enqueue(snapshot, false);
+        }
     }
 
     /// Commit one turn-boundary persist (optional stream flush + row + emit).
@@ -965,24 +1017,37 @@ impl SessionManager {
         app: Option<&AppHandle>,
         pending: PendingTurnBoundaryPersist,
     ) {
-        if let Some(flush) = pending.stream_flush {
-            Self::commit_stream_journal_flush(flush);
-        }
-        if let Err(e) = store::append_message(&pending.session_id, pending.message) {
-            tracing::error!(
-                session = %pending.session_id,
-                "turn-boundary journal append failed: {e}"
-            );
-        }
-        if let Err(e) = store::update_session_meta(&pending.meta) {
-            tracing::warn!(
-                session = %pending.session_id,
-                "turn-boundary metadata update failed: {e}"
-            );
-        }
+        let PendingTurnBoundaryPersist {
+            stream_flush,
+            session_id,
+            message,
+            meta,
+            emit_event,
+            emit_payload,
+        } = pending;
+        // 整段磁盘 RMW / durable flush 在 blocking 语义里执行：不占用 tokio
+        // worker（其它会话的后台任务继续跑），同时仍保持本事件的写入顺序。
+        let session_id = crate::journal_lane::run_blocking(move || {
+            if let Some(flush) = stream_flush {
+                Self::commit_stream_journal_flush(flush);
+            }
+            if let Err(e) = store::append_message(&session_id, message) {
+                tracing::error!(
+                    session = %session_id,
+                    "turn-boundary journal append failed: {e}"
+                );
+            }
+            if let Err(e) = store::update_session_meta(&meta) {
+                tracing::warn!(
+                    session = %session_id,
+                    "turn-boundary metadata update failed: {e}"
+                );
+            }
+            session_id
+        });
         if let Some(app) = app {
-            let _ = app.emit(pending.emit_event, pending.emit_payload);
-            crate::mirror::notify_sessions_changed(Some(app), "turn", &pending.session_id);
+            let _ = app.emit(emit_event, emit_payload);
+            crate::mirror::notify_sessions_changed(Some(app), "turn", &session_id);
         }
     }
 
@@ -1012,6 +1077,7 @@ impl SessionManager {
     /// Take one coalesced stream payload under lock (or None). Does not emit.
     pub(super) fn take_pending_stream_emit(s: &mut LiveSession) -> Option<StreamEmitPayload> {
         let p = s.pending_stream_emit.take()?;
+        s.stream_emit_timer_armed = false;
         if p.text.is_empty() && !p.done {
             return None;
         }
@@ -1067,7 +1133,7 @@ impl SessionManager {
     pub(super) fn queue_stream_emit(
         s: &mut LiveSession,
         kind: StreamKind,
-        message_id: String,
+        message_id: Option<&str>,
         text: String,
         thought_phase: &str,
         done: bool,
@@ -1080,11 +1146,12 @@ impl SessionManager {
             || thought_phase.eq_ignore_ascii_case("open");
 
         if let Some(pending) = s.pending_stream_emit.as_ref() {
+            let mid = message_id.unwrap_or_else(|| s.streaming_message_id.as_deref().unwrap_or(""));
             let can = stream_emit_can_merge(
                 Self::stream_kind_str(pending.kind),
                 &pending.message_id,
                 kind_s,
-                &message_id,
+                mid,
                 thought_phase,
             );
             if !can {
@@ -1123,6 +1190,9 @@ impl SessionManager {
         // Fresh buffer
         if force || text.is_empty() {
             // Immediate payload (done tick / phase boundary / empty marker).
+            let message_id = message_id
+                .map(str::to_string)
+                .unwrap_or_else(|| s.streaming_message_id.clone().unwrap_or_default());
             let chunk_lens = if text.is_empty() {
                 Vec::new()
             } else {
@@ -1145,6 +1215,9 @@ impl SessionManager {
         } else {
             (DEFAULT_STREAM_EMIT_MS, DEFAULT_STREAM_EMIT_MAX_CHARS)
         };
+        let message_id = message_id
+            .map(str::to_string)
+            .unwrap_or_else(|| s.streaming_message_id.clone().unwrap_or_default());
         s.pending_stream_emit = Some(PendingStreamEmit {
             kind,
             message_id,
@@ -1173,6 +1246,59 @@ impl SessionManager {
         });
     }
 
+    /// Decide whether a stream coalesce window needs a timer task. The armed
+    /// flag keeps long turns to one sleeping task per window instead of
+    /// spawning (and waking) a task for every model token.
+    pub(super) fn take_stream_emit_schedule(
+        s: &mut LiveSession,
+        need: bool,
+    ) -> Option<(String, u64, u64)> {
+        if !need || s.stream_emit_timer_armed {
+            return None;
+        }
+        let delay_ms = {
+            let pending = s.pending_stream_emit.as_ref()?;
+            let elapsed = Instant::now().saturating_duration_since(pending.first_at);
+            let remaining = pending.interval.saturating_sub(elapsed);
+            (remaining.as_millis() as u64).max(1)
+        };
+        s.stream_emit_timer_armed = true;
+        s.stream_emit_flush_gen = s.stream_emit_flush_gen.wrapping_add(1);
+        Some((s.app_session_id.clone(), s.stream_emit_flush_gen, delay_ms))
+    }
+
+    /// Timer callback body under the session lock.
+    /// Returns `(payload_to_emit, reschedule_delay_ms)`.
+    fn flush_stream_emit_window(
+        s: &mut LiveSession,
+        gen: u64,
+        now: Instant,
+    ) -> (Option<StreamEmitPayload>, Option<u64>) {
+        if s.stream_emit_flush_gen != gen {
+            return (None, None);
+        }
+        let Some(pending) = s.pending_stream_emit.as_ref() else {
+            s.stream_emit_timer_armed = false;
+            return (None, None);
+        };
+        if should_flush_stream_emit(
+            pending.first_at,
+            pending.text.len(),
+            now,
+            false,
+            pending.max_chars,
+            pending.interval,
+        ) {
+            return (Self::take_pending_stream_emit(s), None);
+        }
+        // Early wake (timer granularity / clock): keep the same generation and
+        // wait out the remainder instead of dropping the tail.
+        let remaining = pending
+            .interval
+            .saturating_sub(now.saturating_duration_since(pending.first_at));
+        (None, Some((remaining.as_millis() as u64).max(1)))
+    }
+
     /// Flush a focused session's coalesced stream tail after it is promoted
     /// into the live slot, so a background coalesce window is not still held.
     pub(super) fn emit_live_pending_stream(&self, app: &AppHandle) {
@@ -1186,62 +1312,51 @@ impl SessionManager {
     }
 
     /// Take under lock, then emit after the guard is dropped.
-    pub(super) fn flush_stream_emit_if_gen(&self, app: &AppHandle, session_id: &str, gen: u64) {
+    pub(super) fn flush_stream_emit_if_gen(
+        self: &Arc<Self>,
+        app: &AppHandle,
+        session_id: &str,
+        gen: u64,
+    ) {
         {
             let mut guard = self.inner.lock();
             if let Some(s) = guard.as_mut() {
                 if s.app_session_id == session_id && s.stream_emit_flush_gen == gen {
-                    let should = s.pending_stream_emit.as_ref().is_some_and(|p| {
-                        should_flush_stream_emit(
-                            p.first_at,
-                            p.text.len(),
-                            Instant::now(),
-                            false,
-                            p.max_chars,
-                            p.interval,
-                        )
-                    });
-                    let payload = if should {
-                        Self::take_pending_stream_emit(s)
-                    } else {
-                        None
-                    };
+                    let (payload, reschedule) =
+                        Self::flush_stream_emit_window(s, gen, Instant::now());
                     drop(guard);
                     if let Some(p) = payload {
                         Self::emit_stream_payload(app, p);
+                    }
+                    if let Some(delay_ms) = reschedule {
+                        self.schedule_stream_emit_flush(
+                            app.clone(),
+                            session_id.to_string(),
+                            gen,
+                            delay_ms,
+                        );
                     }
                     return;
                 }
             }
         }
-        let payload = {
+        let (payload, reschedule) = {
             let mut bg = self.background.lock();
             if let Some(s) = bg.get_mut(session_id) {
                 if s.stream_emit_flush_gen == gen {
-                    let should = s.pending_stream_emit.as_ref().is_some_and(|p| {
-                        should_flush_stream_emit(
-                            p.first_at,
-                            p.text.len(),
-                            Instant::now(),
-                            false,
-                            p.max_chars,
-                            p.interval,
-                        )
-                    });
-                    if should {
-                        Self::take_pending_stream_emit(s)
-                    } else {
-                        None
-                    }
+                    Self::flush_stream_emit_window(s, gen, Instant::now())
                 } else {
-                    None
+                    (None, None)
                 }
             } else {
-                None
+                (None, None)
             }
         };
         if let Some(p) = payload {
             Self::emit_stream_payload(app, p);
+        }
+        if let Some(delay_ms) = reschedule {
+            self.schedule_stream_emit_flush(app.clone(), session_id.to_string(), gen, delay_ms);
         }
     }
 
@@ -1411,7 +1526,7 @@ impl SessionManager {
                 "interjection: turn no longer active (app={expected_app_session_id} turn={expected_turn_id}); journal best-effort after ACP ok"
             );
         } else {
-            Self::maybe_flush_stream_journal(s, true, false);
+            Self::maybe_flush_stream_journal(s, true);
         }
         // ACP interject already landed — journal is best-effort.
         if let Err(e) = store::append_message(&s.app_session_id, message.clone()) {
@@ -1699,6 +1814,7 @@ mod stream_emit_lock_tests {
             sent_prompt_this_visit: false,
             pending_stream_emit: None,
             stream_emit_flush_gen: 0,
+            stream_emit_timer_armed: false,
             last_tool_heartbeat_emit: None,
         }
     }
@@ -1805,7 +1921,7 @@ mod stream_emit_lock_tests {
         let (_, first) = SessionManager::queue_stream_emit(
             &mut s,
             StreamKind::Assistant,
-            "m1".into(),
+            Some("m1"),
             "Hello ".into(),
             "none",
             false,
@@ -1815,7 +1931,7 @@ mod stream_emit_lock_tests {
         let (_, second) = SessionManager::queue_stream_emit(
             &mut s,
             StreamKind::Assistant,
-            "m1".into(),
+            Some("m1"),
             "世界😀".into(),
             "none",
             false,
@@ -1833,12 +1949,123 @@ mod stream_emit_lock_tests {
     }
 
     #[test]
+    fn stream_emit_timer_is_armed_only_once_per_pending_window() {
+        let mut s = minimal_streaming_session();
+        let (need, _) = SessionManager::queue_stream_emit(
+            &mut s,
+            StreamKind::Assistant,
+            Some("m1"),
+            "a".into(),
+            "none",
+            false,
+            false,
+        );
+        assert!(need);
+        let first = SessionManager::take_stream_emit_schedule(&mut s, need)
+            .expect("first chunk schedules a timer");
+        assert!(first.2 > 0);
+        assert!(s.stream_emit_timer_armed);
+
+        let (need, _) = SessionManager::queue_stream_emit(
+            &mut s,
+            StreamKind::Assistant,
+            Some("m1"),
+            "b".into(),
+            "none",
+            false,
+            false,
+        );
+        assert!(need);
+        assert!(
+            SessionManager::take_stream_emit_schedule(&mut s, need).is_none(),
+            "merged chunks reuse the already-armed timer"
+        );
+
+        let _ = SessionManager::take_pending_stream_emit(&mut s).expect("payload");
+        assert!(!s.stream_emit_timer_armed);
+        let (need, _) = SessionManager::queue_stream_emit(
+            &mut s,
+            StreamKind::Assistant,
+            Some("m1"),
+            "c".into(),
+            "none",
+            false,
+            false,
+        );
+        assert!(need);
+        assert!(SessionManager::take_stream_emit_schedule(&mut s, need).is_some());
+    }
+
+    fn pending_stream_at(first_at: Instant) -> PendingStreamEmit {
+        PendingStreamEmit {
+            kind: StreamKind::Assistant,
+            message_id: "m1".into(),
+            text: "tail".into(),
+            chunk_lens: vec![4],
+            thought_phase: "none".into(),
+            done: false,
+            first_at,
+            interval: Duration::from_millis(50),
+            max_chars: DEFAULT_STREAM_EMIT_MAX_CHARS,
+        }
+    }
+
+    #[test]
+    fn stream_emit_window_early_wake_reschedules_and_stale_gen_is_ignored() {
+        let mut s = minimal_streaming_session();
+        let t0 = Instant::now();
+        s.pending_stream_emit = Some(pending_stream_at(t0));
+        s.stream_emit_flush_gen = 3;
+        s.stream_emit_timer_armed = true;
+
+        // Stale generation from an older timer must not touch the payload.
+        let (payload, reschedule) =
+            SessionManager::flush_stream_emit_window(&mut s, 2, t0 + Duration::from_millis(60));
+        assert!(payload.is_none());
+        assert!(reschedule.is_none());
+        assert!(s.pending_stream_emit.is_some());
+
+        // Early wake keeps the same window and re-arms for the remaining time.
+        let (payload, reschedule) =
+            SessionManager::flush_stream_emit_window(&mut s, 3, t0 + Duration::from_millis(10));
+        assert!(payload.is_none());
+        let delay = reschedule.expect("early wake reschedules");
+        assert!(
+            (30..=50).contains(&delay),
+            "unexpected remaining delay {delay}"
+        );
+        assert!(s.pending_stream_emit.is_some());
+        assert!(s.stream_emit_timer_armed);
+
+        // Due timer flushes the payload and clears the armed state.
+        let (payload, reschedule) =
+            SessionManager::flush_stream_emit_window(&mut s, 3, t0 + Duration::from_millis(60));
+        let payload = payload.expect("due timer emits");
+        assert_eq!(payload.text, "tail");
+        assert!(reschedule.is_none());
+        assert!(s.pending_stream_emit.is_none());
+        assert!(!s.stream_emit_timer_armed);
+    }
+
+    #[test]
+    fn stream_emit_window_without_pending_clears_armed_flag() {
+        let mut s = minimal_streaming_session();
+        s.stream_emit_flush_gen = 7;
+        s.stream_emit_timer_armed = true;
+        let (payload, reschedule) =
+            SessionManager::flush_stream_emit_window(&mut s, 7, Instant::now());
+        assert!(payload.is_none());
+        assert!(reschedule.is_none());
+        assert!(!s.stream_emit_timer_armed);
+    }
+
+    #[test]
     fn forced_emit_carries_one_chunk_len_and_empty_text_none() {
         let mut s = minimal_streaming_session();
         let (_, out) = SessionManager::queue_stream_emit(
             &mut s,
             StreamKind::Assistant,
-            "m1".into(),
+            Some("m1"),
             "Hi".into(),
             "none",
             true,
@@ -1851,7 +2078,7 @@ mod stream_emit_lock_tests {
         let (_, out) = SessionManager::queue_stream_emit(
             &mut empty,
             StreamKind::Assistant,
-            "m1".into(),
+            Some("m1"),
             String::new(),
             "none",
             true,
@@ -1872,9 +2099,10 @@ mod stream_emit_lock_tests {
             thought_phase: "none".into(),
             chunk_lens: vec![1, 1],
         };
-        let event = stream_payload_event(&payload);
+        let event = serde_json::to_value(stream_payload_event(&payload)).expect("wire json");
         assert_eq!(event["sessionId"], "s1");
         assert_eq!(event["chunkLens"], serde_json::json!([1, 1]));
+        assert_eq!(event["thoughtPhase"], "none");
     }
 
     #[test]
@@ -1884,7 +2112,7 @@ mod stream_emit_lock_tests {
         let (need, out) = SessionManager::queue_stream_emit(
             &mut live,
             StreamKind::Assistant,
-            "m".into(),
+            Some("m"),
             chunk.clone(),
             "none",
             false,
@@ -1895,7 +2123,7 @@ mod stream_emit_lock_tests {
         let (need, out) = SessionManager::queue_stream_emit(
             &mut live,
             StreamKind::Assistant,
-            "m".into(),
+            Some("m"),
             chunk.clone(),
             "none",
             false,
@@ -1914,7 +2142,7 @@ mod stream_emit_lock_tests {
         let (need, out) = SessionManager::queue_stream_emit(
             &mut bg,
             StreamKind::Assistant,
-            "m".into(),
+            Some("m"),
             chunk.clone(),
             "none",
             false,
@@ -1925,7 +2153,7 @@ mod stream_emit_lock_tests {
         let (need, out) = SessionManager::queue_stream_emit(
             &mut bg,
             StreamKind::Assistant,
-            "m".into(),
+            Some("m"),
             chunk,
             "none",
             false,
@@ -1952,7 +2180,7 @@ mod stream_emit_lock_tests {
         let (need, out) = SessionManager::queue_stream_emit(
             &mut bg_uni,
             StreamKind::Assistant,
-            "m".into(),
+            Some("m"),
             "Hello ".into(),
             "none",
             false,
@@ -1963,7 +2191,7 @@ mod stream_emit_lock_tests {
         let (need, out) = SessionManager::queue_stream_emit(
             &mut bg_uni,
             StreamKind::Assistant,
-            "m".into(),
+            Some("m"),
             "世界😀".into(),
             "none",
             false,

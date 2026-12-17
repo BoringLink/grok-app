@@ -219,6 +219,12 @@ impl MirrorHost {
         self.hub.broadcast(name, payload);
     }
 
+    /// Cheap check used by hot event fan-out to skip mirror serialization when
+    /// no remote client is attached.
+    pub fn has_clients(&self) -> bool {
+        self.hub.client_count() > 0
+    }
+
     pub fn env(&self) -> MirrorEnvConfig {
         self.inner.lock().env.clone()
     }
@@ -683,15 +689,24 @@ pub fn fanout_event<R: tauri::Runtime>(
     name: &str,
     payload: impl Serialize + Clone,
 ) {
-    let _ = app.emit(name, payload.clone());
-    if let Some(host) = app.try_state::<Arc<MirrorHost>>() {
+    if let Some(host) = app
+        .try_state::<Arc<MirrorHost>>()
+        .filter(|host| host.has_clients())
+    {
         match serde_json::to_value(&payload) {
-            Ok(v) => host.broadcast(name, &v),
+            Ok(v) => {
+                let _ = app.emit(name, payload);
+                host.broadcast(name, &v);
+                return;
+            }
             Err(e) => {
                 tracing::warn!(error = %e, event = name, "mirror fanout: serialize failed");
             }
         }
     }
+    // Common desktop path: exactly one emit, no payload clone, no mirror
+    // JSON conversion / WS framing.
+    let _ = app.emit(name, payload);
 }
 
 /// Resolve SPA root: env override → compile-time ../dist → cwd candidates.

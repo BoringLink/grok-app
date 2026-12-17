@@ -2164,13 +2164,13 @@ pub fn update_sessions_index<R>(
         let before = serde_json::to_vec(&list).map_err(|e| e.to_string())?;
         let result = mutate(&mut list)?;
         sort_sessions_by_pin_then_updated(&mut list);
-        let serialized = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
         // Avoid rewriting the index for no-op migrations (load_projects calls
         // the legacy rehome check on every read), while still keeping the
-        // comparison inside the transaction boundary.
+        // comparison inside the transaction boundary. Compact JSON halves the
+        // serialize/write/parse cost on the shared session index.
         let after = serde_json::to_vec(&list).map_err(|e| e.to_string())?;
         if before != after {
-            crate::store_lock::write_bytes_replace(&path, serialized.as_bytes())?;
+            crate::store_lock::write_bytes_replace(&path, &after)?;
         }
         Ok(result)
     })
@@ -2780,8 +2780,8 @@ pub(crate) fn load_messages_strict(session_id: &str) -> Result<Vec<ChatMessageSt
 fn write_messages_locked(path: &Path, messages: &[ChatMessageStored]) -> Result<(), String> {
     // Compact JSON: mid-stream flushes rewrite the whole journal. Pretty
     // indent made long chats a disk sink. `from_str` still accepts pretty files.
-    let serialized = serde_json::to_string(messages).map_err(|e| e.to_string())?;
-    crate::store_lock::write_bytes_replace(path, serialized.as_bytes())
+    let serialized = serde_json::to_vec(messages).map_err(|e| e.to_string())?;
+    crate::store_lock::write_bytes_replace(path, &serialized)
 }
 
 /// Merge an incoming message snapshot with the latest on-disk journal.
@@ -3503,9 +3503,9 @@ fn collect_agent_home_api_keys() -> Vec<String> {
     out
 }
 
-/// Redact secrets from a string for logs/Doctor export.
-pub fn redact_text(input: &str) -> String {
-    let mut out = input.to_string();
+/// 当前需要脱敏的密钥列表（secrets 缓存 + agent-home config）。
+/// 批量处理多条日志时可复用同一份快照，避免每条都读盘/加载设置。
+pub(crate) fn redaction_keys() -> Vec<String> {
     let secrets = load_secrets();
     let mut keys: Vec<String> = [
         secrets.official_api_key.clone(),
@@ -3515,9 +3515,15 @@ pub fn redact_text(input: &str) -> String {
     .flatten()
     .collect();
     keys.extend(collect_agent_home_api_keys());
+    keys
+}
+
+/// 用给定密钥快照脱敏（避免重复加载 secrets/settings）。
+pub(crate) fn redact_text_with_keys(input: &str, keys: &[String]) -> String {
+    let mut out = input.to_string();
     for key in keys {
         if key.len() >= 8 {
-            out = out.replace(&key, "[REDACTED]");
+            out = out.replace(key, "[REDACTED]");
         }
     }
     // common token scrubbing without regex crate
@@ -3533,6 +3539,12 @@ pub fn redact_text(input: &str) -> String {
         cleaned.push(' ');
     }
     cleaned
+}
+
+/// Redact secrets from a string for logs/Doctor export.
+pub fn redact_text(input: &str) -> String {
+    let keys = redaction_keys();
+    redact_text_with_keys(input, &keys)
 }
 
 fn global_prefs(settings: &AppSettings) -> (String, String, String, String) {

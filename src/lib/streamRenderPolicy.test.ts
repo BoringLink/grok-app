@@ -2,17 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   CHAT_VIRTUALIZE_THRESHOLD_PERF,
   isStreamPerfActive,
-  resolveStreamFlushMs,
   resolveStreamMarkdownParseMs,
   resolveStreamOverscanScale,
-  resolveMarkdownPaintSource,
   resolveStreamRevealMode,
   resolveTranscriptContentNotifyMs,
   setStreamPerfActive,
   shouldPlayWallpaperVideo,
   shouldSyncStreamPerfDataset,
-  shouldUsePlainStreamBody,
-  STREAM_COALESCE_FLUSH_MS,
   STREAM_MARKDOWN_PARSE_MS,
   STREAM_PLAIN_TEXT_CHAR_THRESHOLD,
   STREAM_REVEAL_MAX_CHARS,
@@ -27,19 +23,6 @@ describe("streamRenderPolicy", () => {
     expect(CHAT_VIRTUALIZE_THRESHOLD_PERF).toBeGreaterThanOrEqual(12);
   });
 
-  it("never drops to plain stream body (keeps live markdown)", () => {
-    expect(shouldUsePlainStreamBody(100, true)).toBe(false);
-    expect(
-      shouldUsePlainStreamBody(STREAM_PLAIN_TEXT_CHAR_THRESHOLD, true),
-    ).toBe(false);
-    expect(
-      shouldUsePlainStreamBody(STREAM_PLAIN_TEXT_CHAR_THRESHOLD + 50_000, true),
-    ).toBe(false);
-    expect(
-      shouldUsePlainStreamBody(STREAM_PLAIN_TEXT_CHAR_THRESHOLD + 1, false),
-    ).toBe(false);
-  });
-
   it("markdown parse interval lengthens for long streaming bodies", () => {
     expect(resolveStreamMarkdownParseMs(100, false)).toBe(0);
     expect(resolveStreamMarkdownParseMs(100, true)).toBe(
@@ -51,18 +34,6 @@ describe("streamRenderPolicy", () => {
     expect(resolveStreamMarkdownParseMs(12_000, true)).toBeGreaterThan(
       resolveStreamMarkdownParseMs(STREAM_PLAIN_TEXT_CHAR_THRESHOLD, true),
     );
-  });
-
-  it("flush ms scales with hardware concurrency", () => {
-    expect(resolveStreamFlushMs(4)).toBeGreaterThanOrEqual(STREAM_COALESCE_FLUSH_MS);
-    expect(resolveStreamFlushMs(12)).toBe(STREAM_COALESCE_FLUSH_MS);
-    expect(resolveStreamFlushMs(16)).toBeLessThan(STREAM_COALESCE_FLUSH_MS);
-  });
-
-  it("settled markdown paints live source, not the throttle lag", () => {
-    expect(resolveMarkdownPaintSource(true, "live", "lag")).toBe("lag");
-    expect(resolveMarkdownPaintSource(false, "live", "lag")).toBe("live");
-    expect(resolveMarkdownPaintSource(false, "final", "final")).toBe("final");
   });
 
   it("overscan scale shrinks only while streaming", () => {

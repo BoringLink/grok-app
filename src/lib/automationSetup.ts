@@ -244,27 +244,37 @@ export function extractAutomationPayload(text: string): ExtractedAutomation {
   let existingId: string | null = null;
   let action: AutomationFenceAction = "upsert";
   FENCE_RE.lastIndex = 0;
-  let cleanText = text.replace(FENCE_RE, (full, body: string) => {
-    const jsonBody = fenceJsonBody(body || "");
-    const isGrok = /^```[ \t]*grok-automation\b/i.test(full);
-    const parsed = parseAutomationConfigJson(jsonBody);
-    if (parsed) {
-      input = parsed;
-      rawJson = jsonBody;
-      try {
-        const o = JSON.parse(jsonBody) as Record<string, unknown>;
-        existingId =
-          typeof o.id === "string" && o.id.trim() ? o.id.trim() : null;
-        action = parseFenceAction(o.action);
-      } catch {
-        existingId = null;
-        action = "upsert";
-      }
-    }
-    if (isGrok || parsed) return "";
-    return full;
-  });
-  cleanText = cleanText.replace(/\n{3,}/g, "\n\n").trimEnd();
+  // Most streamed answers contain no automation/json fence: skip the global
+  // replace and collapse passes over the whole growing body.
+  let cleanText = FENCE_RE.test(text)
+    ? text.replace(FENCE_RE, (full, body: string) => {
+        const jsonBody = fenceJsonBody(body || "");
+        const isGrok = /^```[ \t]*grok-automation\b/i.test(full);
+        const parsed = parseAutomationConfigJson(jsonBody);
+        if (parsed) {
+          input = parsed;
+          rawJson = jsonBody;
+          try {
+            const o = JSON.parse(jsonBody) as Record<string, unknown>;
+            existingId =
+              typeof o.id === "string" && o.id.trim() ? o.id.trim() : null;
+            action = parseFenceAction(o.action);
+          } catch {
+            existingId = null;
+            action = "upsert";
+          }
+        }
+        if (isGrok || parsed) return "";
+        return full;
+      })
+    : text;
+  FENCE_RE.lastIndex = 0;
+  if (cleanText.includes("\n\n\n")) {
+    cleanText = cleanText.replace(/\n{3,}/g, "\n\n");
+  }
+  if (cleanText && /\s$/.test(cleanText)) {
+    cleanText = cleanText.trimEnd();
+  }
   if (!cleanText.trim() && input) {
     cleanText = "";
   }

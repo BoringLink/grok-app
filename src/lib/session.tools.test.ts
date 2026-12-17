@@ -724,3 +724,132 @@ describe("tool output memory (#1029)", () => {
     expect(step?.toolOutput).toBeUndefined();
   });
 });
+
+describe("identity-preserving transcript hot paths", () => {
+  it("keeps compact segment arrays when already compact", () => {
+    const segs: NonNullable<ChatMessage["segments"]> = [
+      { kind: "thought", text: "plan" },
+      {
+        kind: "tool",
+        toolCallId: "t1",
+        title: "Read",
+        status: "completed",
+      },
+      { kind: "thought", text: "more plan" },
+      { kind: "content", text: "answer" },
+    ];
+    expect(compactMessageSegments(segs)).toBe(segs);
+  });
+
+  it("compacts segments when empty text, adjacent kinds, or duplicate tools exist", () => {
+    const empty: NonNullable<ChatMessage["segments"]> = [
+      { kind: "thought", text: "  " },
+      { kind: "content", text: "answer" },
+    ];
+    expect(compactMessageSegments(empty)).toEqual([
+      { kind: "content", text: "answer" },
+    ]);
+
+    const adjacent: NonNullable<ChatMessage["segments"]> = [
+      { kind: "content", text: "a" },
+      { kind: "content", text: "b" },
+    ];
+    expect(compactMessageSegments(adjacent)).toEqual([
+      { kind: "content", text: "ab" },
+    ]);
+
+    const duplicate: NonNullable<ChatMessage["segments"]> = [
+      {
+        kind: "tool",
+        toolCallId: "t1",
+        title: "Read",
+        status: "in_progress",
+      },
+      {
+        kind: "tool",
+        toolCallId: "t1",
+        title: "Read",
+        status: "completed",
+      },
+    ];
+    const compacted = compactMessageSegments(duplicate);
+    expect(compacted).toHaveLength(1);
+    expect(compacted[0]).toMatchObject({ status: "completed" });
+  });
+
+  it("keeps tool segment arrays when an upsert changes nothing", () => {
+    const original = toolSegmentFromFields({
+      toolCallId: "t1",
+      title: "Read",
+      status: "completed",
+      detail: "a.ts",
+      output: "body",
+      createdAt: "2026-01-01T00:00:00Z",
+    });
+    const segs: NonNullable<ChatMessage["segments"]> = [original];
+    expect(upsertToolInSegments(segs, { ...original })).toBe(segs);
+    const changed = upsertToolInSegments(segs, {
+      ...original,
+      status: "failed",
+    });
+    expect(changed).not.toBe(segs);
+    expect(changed[0]).toMatchObject({ status: "failed" });
+    expect(segs[0]).toMatchObject({ status: "completed" });
+  });
+
+  it("hides only the host family already inlined into an assistant", () => {
+    const unrelatedTool: ChatMessage = {
+      id: "tool-host-x-1",
+      role: "tool",
+      content: "搜索 X 信息",
+      marker: "tool_step",
+      toolCallId: "host-x-1",
+      toolStatus: "completed",
+    };
+    const messages: ChatMessage[] = [
+      {
+        id: "a1",
+        role: "assistant",
+        content: "done",
+        segments: [
+          {
+            kind: "tool",
+            toolCallId: "host-vision-1",
+            toolKind: "vision",
+            title: "识别图片内容",
+            status: "completed",
+          },
+          { kind: "content", text: "done" },
+        ],
+      },
+      unrelatedTool,
+    ];
+    const filtered = filterTranscriptMessages(messages);
+    expect(filtered).toHaveLength(2);
+    expect(filtered[1]).toBe(unrelatedTool);
+  });
+
+  it("keeps transcript arrays when filtering or weaving changes nothing", () => {
+    const messages: ChatMessage[] = [
+      { id: "u1", role: "user", content: "q" },
+      {
+        id: "a1",
+        role: "assistant",
+        content: "done",
+        streaming: false,
+        segments: [
+          { kind: "thought", text: "plan" },
+          {
+            kind: "tool",
+            toolCallId: "t1",
+            title: "Read",
+            status: "completed",
+          },
+          { kind: "content", text: "done" },
+        ],
+      },
+    ];
+    expect(filterTranscriptMessages(messages)).toBe(messages);
+    expect(weaveToolsIntoAssistantSegments(messages)).toBe(messages);
+  });
+});

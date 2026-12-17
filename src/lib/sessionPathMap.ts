@@ -83,6 +83,8 @@ export function isToolInputFilePath(raw: string | null | undefined): boolean {
  */
 export function extractAbsoluteFilePathsFromText(content: string): string[] {
   if (typeof content !== "string" || !content) return [];
+  // Every absolute / home path contains a slash or a Windows backslash.
+  if (!content.includes("/") && !content.includes("\\")) return [];
   const out: string[] = [];
   const seen = new Set<string>();
   const push = (raw: string) => {
@@ -183,7 +185,7 @@ export function extractAbsoluteFilePathsFromText(content: string): string[] {
 }
 
 /** Collect absolute file paths referenced by a single message (order preserved). */
-export function collectAbsolutePathsFromMessage(m: ChatMessage): string[] {
+function computeAbsolutePathsFromMessage(m: ChatMessage): string[] {
   const out: string[] = [];
   const push = (raw?: string | null) => {
     const text = pathTokenText(raw);
@@ -280,6 +282,16 @@ export function collectAbsolutePathsFromMessage(m: ChatMessage): string[] {
   }
 
   return out;
+}
+
+const messageAbsolutePathsCache = new WeakMap<ChatMessage, string[]>();
+
+export function collectAbsolutePathsFromMessage(m: ChatMessage): string[] {
+  const cached = messageAbsolutePathsCache.get(m);
+  if (cached) return cached;
+  const paths = computeAbsolutePathsFromMessage(m);
+  messageAbsolutePathsCache.set(m, paths);
+  return paths;
 }
 
 /**
@@ -389,16 +401,35 @@ export function buildUniquePathMap(
 }
 
 /** Session-wide map used by markdown path cards. */
+const sessionPathsCache = new WeakMap<
+  readonly ChatMessage[],
+  string[]
+>();
+
+export function collectSessionAbsoluteFilePaths(
+  messages: readonly ChatMessage[],
+): string[] {
+  const cached = sessionPathsCache.get(messages);
+  if (cached) return cached;
+  const abs: string[] = [];
+  for (const m of messages) {
+    for (const p of collectAbsolutePathsFromMessage(m)) abs.push(p);
+  }
+  sessionPathsCache.set(messages, abs);
+  return abs;
+}
+
+/** Session-wide map used by markdown path cards. */
 export function buildSessionFilePathMap(
   messages: ChatMessage[],
   projectPath?: string | null,
 ): Record<string, string> {
-  const abs: string[] = [];
-  for (const m of messages) {
-    abs.push(...collectAbsolutePathsFromMessage(m));
-  }
   // Prefer last tool-touched file for homonyms like many `04-正文/正文.md`.
-  return buildUniquePathMap(abs, projectPath, { onAmbiguous: "last" });
+  return buildUniquePathMap(
+    collectSessionAbsoluteFilePaths(messages),
+    projectPath,
+    { onAmbiguous: "last" },
+  );
 }
 
 /** Merge media attachment map + session file map (session wins on conflict only if unique). */
