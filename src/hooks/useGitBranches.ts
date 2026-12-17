@@ -113,12 +113,13 @@ export function useGitBranches(opts: {
   const switchToBranch = useCallback(
     async (row: GitBranchEntry) => {
       const h = hostRef.current;
-      const projectPath = h.activeProject?.path?.trim() || "";
-      if (!projectPath || !api.isTauri()) return;
+      // 当前聊天目录可能是会话绑定的 worktree；切分支必须落在同一个工作树里。
+      const cwd = projectPath?.trim() || "";
+      if (!cwd || !api.isTauri()) return;
       if (row.current) return;
       if (gitBranchesBusy) return;
 
-      if (branchCheckedOutElsewhere(row, projectPath)) {
+      if (branchCheckedOutElsewhere(row, cwd)) {
         const wt =
           gitWorktrees.find((w) => pathsEqual(w.path, row.worktreePath)) ??
           null;
@@ -165,7 +166,7 @@ export function useGitBranches(opts: {
       // session change cannot bind the new branch onto the wrong chat.
       const ownedSessionId =
         h.viewingSessionIdRef.current || h.session.sessionId || null;
-      const ownedProjectPath = projectPath;
+      const ownedProjectPath = cwd;
       setGitBranchesBusy(true);
       try {
         const res = await api.gitSwitchBranch(ownedProjectPath, name, startPoint);
@@ -213,6 +214,7 @@ export function useGitBranches(opts: {
       gitWorktrees,
       hostRef,
       markSessionWorktree,
+      projectPath,
       refreshGitBranches,
       refreshGitWorktrees,
       switchToWorktree,

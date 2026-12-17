@@ -130,6 +130,8 @@ export type WorkbenchComposerColumnProps = {
   cycleAttachedChatScope: (id: string) => void;
   effectiveCanSend: boolean;
   effectiveCanStop: boolean;
+  /** 当前聊天的工作目录（会话 worktree → 草稿 worktree → 项目根）。 */
+  effectiveProjectPath: string | null;
   effort: string;
   formatPermCountdown: (seconds: string) => string;
   gitDirtySummary: GitDirtySummary | null;
@@ -317,6 +319,7 @@ export function WorkbenchComposerColumn(p: WorkbenchComposerColumnProps) {
     gitWorktreesAvailable,
     gitWorktreesLoading,
     gitWorktreesReason,
+    effectiveProjectPath,
     gitBranches,
     gitBranchesAvailable,
     gitBranchesLoading,
@@ -767,7 +770,7 @@ export function WorkbenchComposerColumn(p: WorkbenchComposerColumnProps) {
                 {activeProject && gitWorktreesAvailable === true ? (
                   <ComposerWorktreeMenu
                     variant="context"
-                    activePath={activeProject.path}
+                    activePath={effectiveProjectPath || activeProject.path}
                     worktrees={gitWorktrees}
                     worktreesAvailable={gitWorktreesAvailable}
                     worktreesLoading={gitWorktreesLoading}

@@ -19,6 +19,7 @@ import {
   normalizeWorktreePath,
   parseWorktreePorcelain,
   pathsEqual,
+  resolveEffectiveChatPath,
   resolveSessionWorktreeBadge,
   sanitizeWorktreeGcMaxAge,
   sanitizeWorktreeName,
@@ -397,6 +398,46 @@ describe("session worktree badge helpers", () => {
         },
       ),
     ).toBe("CLI home\ndetached\n/Users/me/.grok/worktrees/repo/feat");
+  });
+});
+
+describe("resolveEffectiveChatPath", () => {
+  it("prefers the session worktree over draft and workspace project", () => {
+    expect(
+      resolveEffectiveChatPath({
+        sessionWorktreePath: "/Users/me/.grok/worktrees/app/fix-ci/",
+        draftWorktreePath: "/Users/me/app-draft",
+        projectPath: "/Users/me/app",
+        generalWorkspacePath: "/Users/me/workspaces/general",
+      }),
+    ).toBe("/Users/me/.grok/worktrees/app/fix-ci");
+  });
+
+  it("uses the draft worktree before the workspace project", () => {
+    expect(
+      resolveEffectiveChatPath({
+        sessionWorktreePath: null,
+        draftWorktreePath: "/Users/me/app-feat",
+        projectPath: "/Users/me/app",
+        generalWorkspacePath: "/Users/me/workspaces/general",
+      }),
+    ).toBe("/Users/me/app-feat");
+  });
+
+  it("falls back to the project, then the general workspace", () => {
+    expect(
+      resolveEffectiveChatPath({
+        projectPath: " /Users/me/app ",
+        generalWorkspacePath: "/Users/me/workspaces/general",
+      }),
+    ).toBe("/Users/me/app");
+    expect(
+      resolveEffectiveChatPath({
+        projectPath: "   ",
+        generalWorkspacePath: " /Users/me/workspaces/general ",
+      }),
+    ).toBe("/Users/me/workspaces/general");
+    expect(resolveEffectiveChatPath({})).toBeNull();
   });
 });
 

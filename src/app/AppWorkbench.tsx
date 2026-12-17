@@ -488,6 +488,7 @@ import {
 import { useApplyAtFile } from "@/hooks/useApplyAtFile";
 
 import {
+  resolveEffectiveChatPath,
   worktreeEntryForPath,
 } from "@/lib/gitWorktree";
 import {
@@ -1221,9 +1222,23 @@ export function AppWorkbench() {
   const [generalWorkspacePath, setGeneralWorkspacePath] = useState<string | null>(
     null,
   );
-  /** Effective agent / resource root: bound project, else general workspace dir. */
-  const effectiveProjectPath =
-    activeProject?.path?.trim() || generalWorkspacePath || null;
+  const newSessionWorktree = useNewSessionWorktree({
+    projectId: activeProject?.id ?? null,
+  });
+  const activeSessionRow = session.sessionId
+    ? sessions.find((s) => s.id === session.sessionId) ?? null
+    : null;
+  /**
+   * Effective agent / resource root for the open chat: session worktree,
+   * draft worktree, bound project, else general workspace dir. The workspace
+   * project in the sidebar stays unchanged; only the chat cwd moves.
+   */
+  const effectiveProjectPath = resolveEffectiveChatPath({
+    sessionWorktreePath: activeSessionRow?.worktreePath,
+    draftWorktreePath: newSessionWorktree.draftWorktree?.path,
+    projectPath: activeProject?.path,
+    generalWorkspacePath,
+  });
   const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({});
   /** Avoid writing collapse prefs before settings hydrate on launch. */
   const expandedProjectsHydratedRef = useRef(false);
@@ -2022,15 +2037,12 @@ export function AppWorkbench() {
     worktreeChrome,
   } = useGitWorktreeChrome({
     hostRef: gitWorktreeHostRef,
-    projectPath: activeProject?.path ?? null,
-  });
-
-  const newSessionWorktree = useNewSessionWorktree({
-    projectId: activeProject?.id ?? null,
+    // 会话绑定了 worktree 时，分支列表 / 切换 / Ship 都落在该 worktree 上。
+    projectPath: activeProject ? effectiveProjectPath : null,
   });
 
   const { gitDirtySummary } = useGitDirtyStatus({
-    projectPath: activeProject?.path,
+    projectPath: activeProject ? effectiveProjectPath : null,
     busy:
       session.state === "streaming" || session.state === "awaiting_permission",
     busyKey: session.sessionId,
@@ -12343,6 +12355,7 @@ export function AppWorkbench() {
           <WorkbenchComposerColumn
             account={account}
             activeProject={activeProject}
+            effectiveProjectPath={effectiveProjectPath}
             addProjectFromPicker={addProjectFromPicker}
             applyAtFile={applyAtFile}
             applyAttachedChat={applyAttachedChat}

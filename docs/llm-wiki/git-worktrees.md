@@ -32,6 +32,7 @@ Worktrees are managed in the background. The user works in one **workspace** (th
 - Picking a worktree row in the branch menu (or a CLI worktree row, or a branch checked out elsewhere) binds the **open session** through `session_set_worktree`, or the **unsent draft** through the draft binding; picking the workspace root again clears the binding.
 - Fork-with-restore and resume-with-restore create their worktree with `worktree_create_named` and bind it to the session; the session keeps its original project.
 - The workspace's worktrees stay visible in the branch chip (git worktrees + CLI worktrees), and Settings → Runtime → CLI → App worktree registry.
+- **Chat working directory in the UI:** composer branch chip, side terminal, files/review root and git dirty status follow the open chat's effective cwd — **session worktree → draft worktree → bound project → default workspace** (`resolveEffectiveChatPath`). The chip's current row, branch list and in-place branch switch, plus Ship push / PR, run in that cwd, so a worktree-bound chat updates as soon as the worktree binding is written and new terminals start inside the worktree. The sidebar workspace project does not change.
 
 ### Worktree provisioning on the first message (opt-in)
 
@@ -170,7 +171,7 @@ grok worktree db rebuild   # filesystem scan → rebuild index
 - Host: App 登记库 — `src-tauri/src/commands/worktree_app_db.rs` (`app_worktrees_list`, `app_worktrees_rebuild`, `record_app_worktree`, `app_worktree_row_for_path`)
 - Store: optional `SessionMeta.worktree_path` / `worktree_branch` / `is_worktree_session` (serde defaults; skip empty)
 - Pure path / name helpers: `sanitize_worktree_name`, `build_worktree_sibling_path` (+ unit tests)
-- Frontend pure helpers: `src/lib/gitWorktree.ts` — list/parse + path builders + `resolveSessionWorktreeBadge` / tooltip / layout detect (+ unit tests)
+- Frontend pure helpers: `src/lib/gitWorktree.ts` — list/parse + path builders + `resolveEffectiveChatPath` + `resolveSessionWorktreeBadge` / tooltip / layout detect (+ unit tests)
 - Frontend pure helpers: `src/lib/gitBranches.ts` — `for-each-ref` parse, sanitize, remote merge, switch-error classify (+ unit tests)
 - Frontend pure helpers: `src/lib/cliWorktrees.ts` — CLI JSON/text parse, project filter, open-as-cwd gate (+ unit tests)
 - Frontend pure helpers: `src/lib/wtShipFlow.ts` — push/PR argv builders, remote/fork head resolve, outcome combine (no fake success) (+ unit tests)

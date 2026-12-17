@@ -542,7 +542,9 @@ export function useSessionConnect(opts: {
               true,
             );
             provisionedPath = provision.path;
-            if (provision.title) await h.refreshSessions();
+            // 绑定信息写进会话索引后要让侧栏行立刻带上 worktreePath，
+            // 否则同一帧里的 composer 分支条 / 终端仍会沿用工作区根目录。
+            if (provision.path || provision.title) await h.refreshSessions();
           } catch (error) {
             // 会话保留：发送会重排，重试通过 `onSessionMaterialized` 复用这个
             // 会话并在它上面重新尝试创建 worktree。删掉会话会让视图停在一个

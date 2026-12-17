@@ -641,6 +641,30 @@ export type SessionWorktreeBadge = {
   layoutKind: "cli" | "sibling" | "other";
 };
 
+/**
+ * Resolve the working directory for UI surfaces that follow the open chat
+ * (composer branch chip, side terminal, files/review root, git dirty status).
+ *
+ * Precedence: session worktree → draft worktree → bound project → default
+ * workspace. A worktree session keeps its workspace project in the sidebar,
+ * but the chat itself runs inside the worktree.
+ */
+export function resolveEffectiveChatPath(opts: {
+  sessionWorktreePath?: string | null;
+  draftWorktreePath?: string | null;
+  projectPath?: string | null;
+  generalWorkspacePath?: string | null;
+}): string | null {
+  const sessionWorktree = normalizeWorktreePath(opts.sessionWorktreePath);
+  if (sessionWorktree) return sessionWorktree;
+  const draftWorktree = normalizeWorktreePath(opts.draftWorktreePath);
+  if (draftWorktree) return draftWorktree;
+  const projectPath = (opts.projectPath || "").trim();
+  if (projectPath) return projectPath;
+  const general = (opts.generalWorkspacePath || "").trim();
+  return general || null;
+}
+
 /** Linked (non-main) worktrees only — main checkout is not a "WT session". */
 export function isLinkedWorktreeEntry(
   wt: GitWorktreeEntry | null | undefined,
