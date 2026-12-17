@@ -377,7 +377,7 @@ fn take_permission(session_id: &str, rpc_id: u64) -> Option<PendingPermission> {
 enum AuditWriteCmd {
     Entry {
         path: PathBuf,
-        entry: AuditLedgerEntry,
+        entry: Box<AuditLedgerEntry>,
     },
     Flush(mpsc::Sender<()>),
 }
@@ -459,7 +459,7 @@ pub fn append_entry(entry: &AuditLedgerEntry) {
     if audit_writer()
         .send(AuditWriteCmd::Entry {
             path: path.clone(),
-            entry: entry.clone(),
+            entry: Box::new(entry.clone()),
         })
         .is_err()
     {
