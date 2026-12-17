@@ -25,7 +25,6 @@ function prefs(modelId: string): ComposerPrefs {
   return {
     modelId,
     effort: "ultra",
-    mode: "agent",
     permissionPolicy: "ask",
     scope: "session",
     source: "session",

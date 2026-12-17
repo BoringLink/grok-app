@@ -210,7 +210,7 @@ export const zhTWComposer = {
   "composer.permission": "授權",
   "composer.access": "存取",
   "composer.accessHint": "應如何執行並核准 Agent 操作？",
-  "composer.permissionTitle": "對齊 Grok Build：default Ask / acceptEdits / 對話允許 / dontAsk / YOLO bypass。",
+  "composer.permissionTitle": "對齊 Grok Build 的單一權限設定：預設、自動、計畫、接受編輯、略過權限。",
   "composer.dropAttachTitle": "附加到訊息",
   "composer.dropAttachHint": "拖入檔案或資料夾，將隨下一則訊息傳給 Agent",
   "composer.dropProjectTitle": "新增為專案",

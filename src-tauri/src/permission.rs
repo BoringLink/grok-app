@@ -11,18 +11,15 @@ use serde::{Deserialize, Serialize};
 pub enum PermissionPolicy {
     /// Grok Build `default` — ask every tool that needs approval (unless session cache hits).
     #[default]
-    Ask,
-    AllowOnce,
-    AllowForSession,
-    /// Grok Build CLI `auto` — fewer prompts with safety checks (Host treats like Ask when prompted).
+    Default,
+    /// Grok Build CLI `auto` — fewer prompts with safety checks.
     Auto,
-    /// Grok Build `dontAsk` — deny anything not pre-approved (no interactive prompt).
-    DontAsk,
+    /// Grok Build CLI `plan` — plan before edits.
+    Plan,
     /// Grok Build `acceptEdits` — auto-approve file edit tools inside project.
     AcceptEdits,
-    Deny,
-    /// Grok Build `bypassPermissions` / YOLO — settings only, never default chip.
-    AlwaysApprove,
+    /// Grok Build `bypassPermissions` + `--always-approve`.
+    BypassPermissions,
 }
 
 impl PermissionPolicy {
@@ -30,30 +27,24 @@ impl PermissionPolicy {
         let t = s.trim();
         let lower = t.to_ascii_lowercase().replace(['_', '-'], "");
         match lower.as_str() {
-            "allowforsession" | "allowsession" => Self::AllowForSession,
-            "allowonce" => Self::AllowOnce,
-            "deny" => Self::Deny,
-            "dontask" => Self::DontAsk,
             "acceptedits" => Self::AcceptEdits,
             "auto" => Self::Auto,
-            "alwaysapprove" | "always" | "bypasspermissions" | "yolo" => Self::AlwaysApprove,
-            // CLI tokens
-            "default" | "ask" => Self::Ask,
-            "plan" => Self::Ask, // product plan is session mode; policy baseline stays ask
-            _ => Self::Ask,
+            "plan" => Self::Plan,
+            "bypasspermissions" | "alwaysapprove" | "always" | "yolo" => Self::BypassPermissions,
+            // CLI `default` plus legacy App ids map to Default.
+            "default" | "ask" | "allowforsession" | "allowsession" | "allowonce" | "deny"
+            | "dontask" => Self::Default,
+            _ => Self::Default,
         }
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Ask => "ask",
-            Self::AllowOnce => "allow_once",
-            Self::AllowForSession => "allow_for_session",
+            Self::Default => "default",
             Self::Auto => "auto",
-            Self::DontAsk => "dont_ask",
-            Self::AcceptEdits => "accept_edits",
-            Self::Deny => "deny",
-            Self::AlwaysApprove => "always_approve",
+            Self::Plan => "plan",
+            Self::AcceptEdits => "acceptEdits",
+            Self::BypassPermissions => "bypassPermissions",
         }
     }
 }
@@ -109,12 +100,9 @@ pub fn is_shell_tool(tool_name: &str) -> bool {
         || t == "run-terminal-command"
 }
 
-/// `allow_for_session` / `auto`: "Allow for session" remembers the tool family.
+/// `auto`: "Allow for session" remembers the tool family.
 pub fn should_widen_session_allow(policy: PermissionPolicy) -> bool {
-    matches!(
-        policy,
-        PermissionPolicy::AllowForSession | PermissionPolicy::Auto
-    )
+    matches!(policy, PermissionPolicy::Auto)
 }
 
 /// Path used for outside-project checks.
@@ -517,21 +505,20 @@ pub fn may_auto_allow_download(
     project_root: Option<&Path>,
     command: &str,
 ) -> bool {
-    if matches!(policy, PermissionPolicy::Deny | PermissionPolicy::DontAsk) {
+    if matches!(policy, PermissionPolicy::BypassPermissions) {
         return false;
     }
     if !is_download_command(command) {
         return false;
     }
     let Some(root) = project_root else {
-        // No project bound — only YOLO downloads freely.
-        return matches!(policy, PermissionPolicy::AlwaysApprove);
+        return false;
     };
     let dests = extract_download_destinations(command);
     if dests.is_empty() {
         // wget/curl -O without -o writes into agent cwd, which is not
-        // guaranteed to be the project root (P1-22). Ask unless YOLO.
-        return matches!(policy, PermissionPolicy::AlwaysApprove);
+        // guaranteed to be the project root (P1-22). Ask.
+        return false;
     }
     dests.iter().all(|d| download_dest_in_project(root, d))
 }
@@ -540,11 +527,10 @@ pub fn may_auto_allow_download(
 ///
 /// Rules (H05 + §17.3 + Grok Build permission modes):
 /// - Outside project → never auto (even with session cache; AlwaysApprove is the only global YOLO)
-/// - Deny / DontAsk policy → never auto-allow
 /// - Session cache hit + in-project → auto (even when chip policy is Ask — "Allow for session")
 /// - AcceptEdits → auto for edit tools in-project
 /// - Download shell (curl -o / wget / …) into project → auto (default-allow asset download)
-/// - AlwaysApprove → auto (settings YOLO / bypassPermissions)
+/// - BypassPermissions → Host guard disabled (CLI `--always-approve` owns it)
 /// - else → false (must prompt)
 pub fn may_auto_allow(
     policy: PermissionPolicy,
@@ -555,6 +541,12 @@ pub fn may_auto_allow(
     tool_name: &str,
     command: &str,
 ) -> bool {
+    // CLI `bypassPermissions` + `--always-approve` owns approval; the Host
+    // permission guard does not auto-resolve anything under this mode.
+    if matches!(policy, PermissionPolicy::BypassPermissions) {
+        return false;
+    }
+
     let outside = if path_target.is_empty() {
         false
     } else {
@@ -565,10 +557,6 @@ pub fn may_auto_allow(
 
     // §17.3: 项目外路径永不被 session allow 覆盖
     if outside {
-        return matches!(policy, PermissionPolicy::AlwaysApprove);
-    }
-
-    if matches!(policy, PermissionPolicy::Deny | PermissionPolicy::DontAsk) {
         return false;
     }
 
@@ -586,12 +574,12 @@ pub fn may_auto_allow(
         return true;
     }
 
-    matches!(policy, PermissionPolicy::AlwaysApprove)
+    false
 }
 
-/// `dontAsk`: deny without interactive prompt when not auto-allowed.
-pub fn may_auto_deny(policy: PermissionPolicy) -> bool {
-    matches!(policy, PermissionPolicy::DontAsk | PermissionPolicy::Deny)
+/// No App permission auto-denies; the CLI owns `dontAsk`-style behavior.
+pub fn may_auto_deny(_policy: PermissionPolicy) -> bool {
+    false
 }
 
 /// Resolve effective permission tier for a project/session context (L10).
@@ -606,7 +594,7 @@ pub fn effective_permission_policy(
     session_policy: Option<&str>,
 ) -> PermissionPolicy {
     if project_trusted == Some(false) {
-        return PermissionPolicy::Ask;
+        return PermissionPolicy::Default;
     }
     if let Some(s) = session_policy.map(str::trim).filter(|s| !s.is_empty()) {
         return PermissionPolicy::parse(s);
@@ -616,7 +604,7 @@ pub fn effective_permission_policy(
     }
     let g = global.trim();
     if g.is_empty() {
-        PermissionPolicy::Ask
+        PermissionPolicy::Default
     } else {
         PermissionPolicy::parse(g)
     }
@@ -993,19 +981,19 @@ mod tests {
     }
 
     #[test]
-    fn default_policy_is_ask_not_always() {
-        assert_eq!(PermissionPolicy::default(), PermissionPolicy::Ask);
+    fn default_policy_is_default() {
+        assert_eq!(PermissionPolicy::default(), PermissionPolicy::Default);
     }
 
     #[test]
-    fn effective_permission_defaults_to_ask() {
+    fn effective_permission_defaults_to_default() {
         assert_eq!(
             effective_permission_policy("", None, None, None),
-            PermissionPolicy::Ask
+            PermissionPolicy::Default
         );
         assert_eq!(
             effective_permission_policy("always_approve", None, None, None),
-            PermissionPolicy::AlwaysApprove
+            PermissionPolicy::BypassPermissions
         );
     }
 
@@ -1013,20 +1001,20 @@ mod tests {
     fn effective_permission_cascades_session_over_project_over_global() {
         assert_eq!(
             effective_permission_policy(
-                "ask",
+                "default",
                 Some(true),
-                Some("accept_edits"),
-                Some("always_approve"),
+                Some("acceptEdits"),
+                Some("bypassPermissions"),
             ),
-            PermissionPolicy::AlwaysApprove
+            PermissionPolicy::BypassPermissions
         );
         assert_eq!(
-            effective_permission_policy("ask", Some(true), Some("accept_edits"), None),
+            effective_permission_policy("default", Some(true), Some("acceptEdits"), None),
             PermissionPolicy::AcceptEdits
         );
         assert_eq!(
-            effective_permission_policy("dont_ask", Some(true), None, None),
-            PermissionPolicy::DontAsk
+            effective_permission_policy("plan", Some(true), None, None),
+            PermissionPolicy::Plan
         );
     }
 
@@ -1039,22 +1027,22 @@ mod tests {
                 Some("always_approve"),
                 Some("always_approve"),
             ),
-            PermissionPolicy::Ask
+            PermissionPolicy::Default
         );
         assert_eq!(
-            effective_permission_policy("accept_edits", Some(false), Some("accept_edits"), None),
-            PermissionPolicy::Ask
+            effective_permission_policy("acceptEdits", Some(false), Some("acceptEdits"), None),
+            PermissionPolicy::Default
         );
     }
 
     #[test]
     fn empty_session_or_project_tier_falls_through() {
         assert_eq!(
-            effective_permission_policy("ask", Some(true), Some(""), Some("  ")),
-            PermissionPolicy::Ask
+            effective_permission_policy("default", Some(true), Some(""), Some("  ")),
+            PermissionPolicy::Default
         );
         assert_eq!(
-            effective_permission_policy("accept_edits", Some(true), Some(""), None),
+            effective_permission_policy("acceptEdits", Some(true), Some(""), None),
             PermissionPolicy::AcceptEdits
         );
     }
@@ -1080,7 +1068,7 @@ mod tests {
 
         assert!(
             may_auto_allow(
-                PermissionPolicy::Ask,
+                PermissionPolicy::Default,
                 &c,
                 &sk,
                 Some(&root),
@@ -1101,7 +1089,7 @@ mod tests {
         let sk_out = scope_key("fs.write", outside);
         c.allow(sk_out.clone());
         assert!(!may_auto_allow(
-            PermissionPolicy::Ask,
+            PermissionPolicy::Default,
             &c,
             &sk_out,
             Some(&root),
@@ -1118,7 +1106,7 @@ mod tests {
         let _ = std::fs::create_dir_all(&root);
         let inside = root.join("f.txt");
         assert!(!may_auto_allow(
-            PermissionPolicy::Ask,
+            PermissionPolicy::Default,
             &c,
             "fs.write:/x",
             Some(&root),
@@ -1168,7 +1156,7 @@ mod tests {
         );
         assert!(is_download_command(&cmd));
         assert!(may_auto_allow(
-            PermissionPolicy::AllowForSession,
+            PermissionPolicy::Default,
             &c,
             "execute:run_terminal_command",
             Some(&root),
@@ -1177,7 +1165,7 @@ mod tests {
             &cmd,
         ));
         assert!(may_auto_allow(
-            PermissionPolicy::Ask,
+            PermissionPolicy::Default,
             &c,
             "execute:run_terminal_command",
             Some(&root),
@@ -1195,7 +1183,7 @@ mod tests {
         let cmd = "curl -sL -O https://example.com/a.png";
         assert!(is_download_command(cmd));
         assert!(!may_auto_allow(
-            PermissionPolicy::Ask,
+            PermissionPolicy::Default,
             &c,
             "execute:run_terminal_command",
             Some(&root),
@@ -1203,8 +1191,8 @@ mod tests {
             "run_terminal_command",
             cmd,
         ));
-        assert!(may_auto_allow(
-            PermissionPolicy::AlwaysApprove,
+        assert!(!may_auto_allow(
+            PermissionPolicy::BypassPermissions,
             &c,
             "execute:run_terminal_command",
             Some(&root),
@@ -1222,7 +1210,7 @@ mod tests {
         let cmd = "curl -sL -o /etc/passwd https://example.com/x";
         assert!(is_download_command(cmd));
         assert!(!may_auto_allow(
-            PermissionPolicy::AllowForSession,
+            PermissionPolicy::Default,
             &c,
             "execute:run_terminal_command",
             Some(&root),
@@ -1306,7 +1294,7 @@ mod tests {
         let sk = scope_key("fs.write", &inside.to_string_lossy());
         c.allow(sk.clone());
         assert!(may_auto_allow(
-            PermissionPolicy::AllowForSession,
+            PermissionPolicy::Default,
             &c,
             &sk,
             Some(&root),
@@ -1318,7 +1306,7 @@ mod tests {
         let sk_out = scope_key("fs.write", outside);
         c.allow(sk_out.clone());
         assert!(!may_auto_allow(
-            PermissionPolicy::AllowForSession,
+            PermissionPolicy::Default,
             &c,
             &sk_out,
             Some(&root),
@@ -1535,12 +1523,12 @@ mod tests {
     }
 
     #[test]
-    fn allow_for_session_family_cache_auto_allows_other_shell() {
+    fn auto_family_cache_auto_allows_other_shell() {
         let mut c = SessionAllowCache::default();
         c.allow("run_terminal_command:Write-Host".into());
         c.allow_tool_family("run_terminal_command");
         assert!(may_auto_allow(
-            PermissionPolicy::AllowForSession,
+            PermissionPolicy::Auto,
             &c,
             "run_terminal_command:Get-ChildItem",
             None,
@@ -1550,7 +1538,7 @@ mod tests {
         ));
         let ask_only = SessionAllowCache::default();
         assert!(!may_auto_allow(
-            PermissionPolicy::Ask,
+            PermissionPolicy::Default,
             &ask_only,
             "run_terminal_command:Get-ChildItem",
             None,
@@ -1565,7 +1553,7 @@ mod tests {
         let mut c = SessionAllowCache::default();
         c.allow("run_terminal_command:Write-Host".into());
         assert!(may_auto_allow(
-            PermissionPolicy::Ask,
+            PermissionPolicy::Default,
             &c,
             "run_terminal_command:Write-Host",
             None,
@@ -1574,7 +1562,7 @@ mod tests {
             "Write-Host hi",
         ));
         assert!(!may_auto_allow(
-            PermissionPolicy::Ask,
+            PermissionPolicy::Default,
             &c,
             "run_terminal_command:Get-Process",
             None,

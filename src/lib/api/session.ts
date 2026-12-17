@@ -28,13 +28,11 @@ export async function sessionGetState(): Promise<SessionSnapshot> {
 export async function sessionConnect(opts?: {
   projectPath?: string;
   sessionId?: string;
-  mode?: string;
   sshAlias?: string | null;
 }): Promise<SessionSnapshot> {
   const payload = {
     projectPath: opts?.projectPath ?? null,
     sessionId: opts?.sessionId ?? null,
-    mode: opts?.mode ?? null,
     sshAlias: opts?.sshAlias?.trim() || null,
   };
   if (isMirrorClient()) {
@@ -806,4 +804,3 @@ export async function sessionResolveRelativeMedia(
     Array<{ path: string; name: string; isDir?: boolean }>
   >("session_resolve_relative_media", { id, relatives });
 }
-

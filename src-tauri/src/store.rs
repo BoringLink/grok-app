@@ -14,7 +14,7 @@ use crate::paths::{
     settings_file,
 };
 
-/// Where composer model / effort / mode / permission choices are remembered.
+/// Where composer model / effort / permission choices are remembered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ComposerPrefsScope {
@@ -47,7 +47,6 @@ impl ComposerPrefsScope {
 pub struct ComposerPrefs {
     pub model_id: String,
     pub effort: String,
-    pub mode: String,
     pub permission_policy: String,
     /// Scope that was used when resolving (after reading settings).
     pub scope: String,
@@ -64,8 +63,7 @@ impl Default for ComposerPrefs {
             model_id: DEFAULT_OFFICIAL_MODEL_ID.into(),
             // Official product default effort stays Extra High on 4.7 / 4.6.
             effort: "xhigh".into(),
-            mode: "agent".into(),
-            permission_policy: "ask".into(),
+            permission_policy: "default".into(),
             scope: "global".into(),
             source: "global".into(),
             provider_id: None,
@@ -107,8 +105,6 @@ pub struct Project {
     pub model_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_policy: Option<String>,
     /// Per-project OS sandbox profile override (`off` / `workspace` / …).
@@ -260,8 +256,6 @@ pub struct SessionMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mode: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_policy: Option<String>,
     /// Optional JSON Schema for structured model output (`grok --json-schema`).
     /// Empty / unset → no constraint. Validated on the client before save.
@@ -366,7 +360,6 @@ pub struct AppSettings {
     pub permission_policy: String,
     pub model_id: Option<String>,
     pub effort: Option<String>,
-    pub mode: String,
     pub onboarding_done: bool,
     pub setup_skipped: bool,
     /// First-run setup wizard finished (CLI gate + optional auth step).
@@ -891,10 +884,9 @@ impl Default for AppSettings {
             wsl_distro: None,
             wsl_cli_path: None,
             wsl_grok_home: None,
-            permission_policy: "ask".into(),
+            permission_policy: "default".into(),
             model_id: Some(DEFAULT_OFFICIAL_MODEL_ID.into()),
             effort: Some("xhigh".into()),
-            mode: "agent".into(),
             onboarding_done: false,
             setup_skipped: false,
             setup_wizard_completed: false,
@@ -1715,7 +1707,6 @@ pub fn add_project(path: String, trust: bool) -> Result<Project, String> {
         system: false,
         model_id: None,
         effort: None,
-        mode: None,
         permission_policy: None,
         sandbox_profile: None,
         color: None,
@@ -1779,7 +1770,6 @@ pub fn add_ssh_project(alias: &str, path: String, trust: bool) -> Result<Project
         system: false,
         model_id: None,
         effort: None,
-        mode: None,
         permission_policy: None,
         sandbox_profile: None,
         color: None,
@@ -1997,7 +1987,6 @@ pub fn set_project_permission_policy(id: &str, policy: Option<String>) -> Result
             if t.is_empty()
                 || t.eq_ignore_ascii_case("inherit")
                 || t.eq_ignore_ascii_case("app_default")
-                || t.eq_ignore_ascii_case("default")
             {
                 None
             } else {
@@ -2233,7 +2222,6 @@ pub fn create_session(
         archived: false,
         pinned: false,
         effort: None,
-        mode: None,
         permission_policy: None,
         json_schema: None,
         scheduled,
@@ -3097,7 +3085,6 @@ pub fn fork_session(
     // Inherit composer prefs from source so the fork feels continuous.
     meta.model_id = source.model_id.clone();
     meta.effort = source.effort.clone();
-    meta.mode = source.mode.clone();
     meta.permission_policy = source.permission_policy.clone();
     // Forked remote chats keep the GC marker so shared refs stay marked.
     meta.remote_im = source.remote_im.clone();
@@ -3547,7 +3534,7 @@ pub fn redact_text(input: &str) -> String {
     redact_text_with_keys(input, &keys)
 }
 
-fn global_prefs(settings: &AppSettings) -> (String, String, String, String) {
+fn global_prefs(settings: &AppSettings) -> (String, String, String) {
     (
         settings
             .model_id
@@ -3559,40 +3546,24 @@ fn global_prefs(settings: &AppSettings) -> (String, String, String, String) {
             .clone()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "xhigh".into()),
-        if settings.mode.trim().is_empty() {
-            "agent".into()
-        } else {
-            // Heal a `plan` default already written by an older build: plan mode
-            // must never be inherited by a new session.
-            non_plan_mode(&settings.mode)
-        },
-        if settings.permission_policy.trim().is_empty() {
-            "ask".into()
-        } else {
-            settings.permission_policy.clone()
-        },
+        crate::permission::PermissionPolicy::parse(&settings.permission_policy)
+            .as_str()
+            .to_string(),
     )
 }
 
 /// Resolve effective composer prefs for the active project/session + configured scope.
 ///
-/// Model / mode follow `composer_prefs_scope`.
-/// Permission and effort always cascade session → project → global (L10), and
-/// untrusted projects force Ask regardless of stored tiers.
+/// Model follows `composer_prefs_scope`. Permission and effort always cascade
+/// session → project → global (L10), and untrusted projects force Default.
 pub fn resolve_composer_prefs(project_id: Option<&str>, session_id: Option<&str>) -> ComposerPrefs {
     use crate::permission::effective_permission_policy;
 
     let settings = load_settings();
     let scope = ComposerPrefsScope::parse(&settings.composer_prefs_scope);
-    let (g_model, g_effort, g_mode, g_policy) = global_prefs(&settings);
+    let (g_model, g_effort, g_policy) = global_prefs(&settings);
 
     let sess = session_id.and_then(|id| load_sessions_index().into_iter().find(|s| s.id == id));
-    let transient_plan_mode = sess.as_ref().is_some_and(|session| {
-        session
-            .mode
-            .as_deref()
-            .is_some_and(|mode| mode.trim().eq_ignore_ascii_case("plan"))
-    });
     // A chat that already chose a model keeps it across restart, whatever the
     // memory scope says. Chats that never chose one still follow the scope.
     let session_model = sess
@@ -3639,7 +3610,6 @@ pub fn resolve_composer_prefs(project_id: Option<&str>, session_id: Option<&str>
         ComposerPrefsScope::Global => ComposerPrefs {
             model_id: g_model,
             effort,
-            mode: g_mode,
             permission_policy,
             scope: scope.as_str().into(),
             source: "global".into(),
@@ -3650,12 +3620,6 @@ pub fn resolve_composer_prefs(project_id: Option<&str>, session_id: Option<&str>
                 ComposerPrefs {
                     model_id: p.model_id.filter(|s| !s.is_empty()).unwrap_or(g_model),
                     effort,
-                    mode: p
-                        .mode
-                        .filter(|s| !s.is_empty())
-                        // Project defaults never carry plan mode (heals old data).
-                        .map(|m| non_plan_mode(&m))
-                        .unwrap_or(g_mode),
                     permission_policy,
                     scope: scope.as_str().into(),
                     source: "project".into(),
@@ -3665,7 +3629,6 @@ pub fn resolve_composer_prefs(project_id: Option<&str>, session_id: Option<&str>
                 ComposerPrefs {
                     model_id: g_model,
                     effort,
-                    mode: g_mode,
                     permission_policy,
                     scope: scope.as_str().into(),
                     source: "global".into(),
@@ -3679,19 +3642,10 @@ pub fn resolve_composer_prefs(project_id: Option<&str>, session_id: Option<&str>
                 .and_then(|p| p.model_id.clone())
                 .filter(|s| !s.is_empty())
                 .unwrap_or(g_model.clone());
-            let p_mode = proj
-                .as_ref()
-                .and_then(|p| p.mode.clone())
-                .filter(|s| !s.is_empty())
-                // A project default of `plan` is never inherited (heals old data).
-                .map(|m| non_plan_mode(&m))
-                .unwrap_or(g_mode.clone());
-
             if let Some(s) = sess {
                 ComposerPrefs {
                     model_id: s.model_id.filter(|x| !x.is_empty()).unwrap_or(p_model),
                     effort,
-                    mode: s.mode.filter(|x| !x.is_empty()).unwrap_or(p_mode),
                     permission_policy,
                     scope: scope.as_str().into(),
                     source: "session".into(),
@@ -3701,7 +3655,6 @@ pub fn resolve_composer_prefs(project_id: Option<&str>, session_id: Option<&str>
                 ComposerPrefs {
                     model_id: p_model,
                     effort,
-                    mode: p_mode,
                     permission_policy,
                     scope: scope.as_str().into(),
                     source: if proj.is_some() { "project" } else { "global" }.into(),
@@ -3714,30 +3667,9 @@ pub fn resolve_composer_prefs(project_id: Option<&str>, session_id: Option<&str>
         prefs.model_id = m;
     }
     prefs.provider_id = session_provider;
-    if transient_plan_mode {
-        prefs.mode = "plan".into();
-    }
     prefs.effort =
         clamp_effort_for_model(prefs.provider_id.as_deref(), &prefs.model_id, &prefs.effort);
     prefs
-}
-
-/// Plan mode is a **transient, per-session** state, never a sticky default.
-/// Global / project scopes store it on the selected session row only.
-fn sticky_mode(mode: Option<String>) -> Option<String> {
-    match mode {
-        Some(m) if m.trim().eq_ignore_ascii_case("plan") => None,
-        other => other,
-    }
-}
-
-/// Read a stored default mode, healing a `plan` value already on disk.
-pub(crate) fn non_plan_mode(mode: &str) -> String {
-    let m = mode.trim();
-    if m.is_empty() || m.eq_ignore_ascii_case("plan") {
-        return "agent".into();
-    }
-    m.to_string()
 }
 
 /// Move chats from a deleted provider to an official model route.
@@ -3830,48 +3762,20 @@ fn save_effort_on_session(
     })
 }
 
-fn persist_transient_session_mode(
-    session_id: Option<&str>,
-    mode: Option<&str>,
-) -> Result<(), String> {
-    let (Some(session_id), Some(mode)) = (
-        session_id.map(str::trim).filter(|id| !id.is_empty()),
-        mode.map(str::trim).filter(|mode| !mode.is_empty()),
-    ) else {
-        return Ok(());
-    };
-    let is_plan = mode.eq_ignore_ascii_case("plan");
-    update_sessions_index(|sessions| {
-        let Some(session) = sessions.iter_mut().find(|session| session.id == session_id) else {
-            return Ok(false);
-        };
-        if is_plan {
-            session.mode = Some("plan".into());
-        } else if session
-            .mode
-            .as_deref()
-            .is_some_and(|stored| stored.trim().eq_ignore_ascii_case("plan"))
-        {
-            session.mode = None;
-        } else {
-            return Ok(false);
-        }
-        session.updated_at = Utc::now();
-        Ok(true)
-    })?;
-    Ok(())
-}
-
 /// Persist a partial composer prefs update at the configured scope.
 pub fn save_composer_prefs(
     project_id: Option<&str>,
     session_id: Option<&str>,
     model_id: Option<String>,
     effort: Option<String>,
-    mode: Option<String>,
     permission_policy: Option<String>,
     provider_id: Option<String>,
 ) -> Result<ComposerPrefs, String> {
+    let permission_policy = permission_policy.map(|v| {
+        crate::permission::PermissionPolicy::parse(&v)
+            .as_str()
+            .to_string()
+    });
     if let Some(provider) = provider_id.clone() {
         save_provider_on_session(session_id, provider)?;
     }
@@ -3912,14 +3816,10 @@ pub fn save_composer_prefs(
             if let Some(v) = effort {
                 s.effort = Some(v);
             }
-            if let Some(v) = sticky_mode(mode.clone()) {
-                s.mode = v;
-            }
             if let Some(v) = permission_policy {
                 s.permission_policy = v;
             }
             save_settings(&s)?;
-            persist_transient_session_mode(session_id, mode.as_deref())?;
         }
         ComposerPrefsScope::Project => {
             let pid = project_id.filter(|s| !s.is_empty());
@@ -3931,9 +3831,6 @@ pub fn save_composer_prefs(
                     }
                     if let Some(v) = effort.clone() {
                         p.effort = Some(v);
-                    }
-                    if let Some(v) = sticky_mode(mode.clone()) {
-                        p.mode = Some(v);
                     }
                     if let Some(v) = permission_policy.clone() {
                         p.permission_policy = Some(v);
@@ -3949,14 +3846,10 @@ pub fn save_composer_prefs(
             if let Some(v) = effort {
                 s.effort = Some(v);
             }
-            if let Some(v) = sticky_mode(mode.clone()) {
-                s.mode = v;
-            }
             if let Some(v) = permission_policy {
                 s.permission_policy = v;
             }
             save_settings(&s)?;
-            persist_transient_session_mode(session_id, mode.as_deref())?;
         }
         ComposerPrefsScope::Session => {
             let sid = session_id.filter(|s| !s.is_empty());
@@ -3971,9 +3864,6 @@ pub fn save_composer_prefs(
                     }
                     if let Some(v) = effort.clone() {
                         sess.effort = Some(v);
-                    }
-                    if let Some(v) = mode.clone() {
-                        sess.mode = Some(v);
                     }
                     if let Some(v) = permission_policy.clone() {
                         sess.permission_policy = Some(v);
@@ -3990,9 +3880,6 @@ pub fn save_composer_prefs(
                     if let Some(v) = effort {
                         s.effort = Some(v);
                     }
-                    if let Some(v) = sticky_mode(mode) {
-                        s.mode = v;
-                    }
                     if let Some(v) = permission_policy {
                         s.permission_policy = v;
                     }
@@ -4005,9 +3892,6 @@ pub fn save_composer_prefs(
                 }
                 if let Some(v) = effort {
                     s.effort = Some(v);
-                }
-                if let Some(v) = sticky_mode(mode) {
-                    s.mode = v;
                 }
                 if let Some(v) = permission_policy {
                     s.permission_policy = v;
@@ -4134,61 +4018,24 @@ mod tests {
     }
 
     #[test]
-    fn non_plan_mode_heals_plan_default() {
-        // Plan mode must never be a sticky default: empty or "plan" → "agent".
-        assert_eq!(non_plan_mode(""), "agent");
-        assert_eq!(non_plan_mode("plan"), "agent");
-        assert_eq!(non_plan_mode("PLAN"), "agent");
-        assert_eq!(non_plan_mode("agent"), "agent");
-        assert_eq!(non_plan_mode("ask"), "ask");
-    }
-
-    #[test]
-    fn plan_mode_is_kept_on_a_session_without_becoming_a_global_default() {
-        with_temp_app_home("plan-mode-session", |_| {
-            let mut settings = load_settings();
-            settings.composer_prefs_scope = "global".into();
-            settings.mode = "agent".into();
-            save_settings(&settings).expect("seed global mode");
-            let session =
-                create_session(None, Some("Plan chat".into()), false).expect("create session");
-
-            save_composer_prefs(
-                None,
-                Some(&session.id),
-                None,
-                None,
-                Some("plan".into()),
-                None,
-                None,
-            )
-            .expect("save transient plan mode");
-
-            assert_eq!(resolve_composer_prefs(None, Some(&session.id)).mode, "plan");
-            assert_eq!(load_settings().mode, "agent");
-
-            save_composer_prefs(
-                None,
-                Some(&session.id),
-                None,
-                None,
-                Some("ask".into()),
-                None,
-                None,
-            )
-            .expect("clear transient plan mode");
-            assert_eq!(resolve_composer_prefs(None, Some(&session.id)).mode, "ask");
-        });
-    }
-
-    #[test]
-    fn sticky_mode_drops_plan_for_global_persistence() {
-        assert_eq!(sticky_mode(None), None);
-        assert_eq!(sticky_mode(Some("plan".into())), None);
-        assert_eq!(sticky_mode(Some("PLAN".into())), None);
-        // Real sticky modes pass through.
-        assert_eq!(sticky_mode(Some("agent".into())), Some("agent".into()));
-        assert_eq!(sticky_mode(Some("ask".into())), Some("ask".into()));
+    fn permission_parse_normalizes_legacy_values() {
+        // Legacy / empty permission values are normalized to the five CLI modes.
+        assert_eq!(
+            crate::permission::PermissionPolicy::parse("").as_str(),
+            "default"
+        );
+        assert_eq!(
+            crate::permission::PermissionPolicy::parse("ask").as_str(),
+            "default"
+        );
+        assert_eq!(
+            crate::permission::PermissionPolicy::parse("plan").as_str(),
+            "plan"
+        );
+        assert_eq!(
+            crate::permission::PermissionPolicy::parse("always_approve").as_str(),
+            "bypassPermissions"
+        );
     }
 
     #[test]
@@ -4388,7 +4235,7 @@ mod tests {
     fn default_settings_shared_mode() {
         let s = AppSettings::default();
         assert_eq!(s.session_data_mode, "shared");
-        assert_eq!(s.permission_policy, "ask");
+        assert_eq!(s.permission_policy, "default");
         assert_eq!(s.theme, "system");
         assert_eq!(s.locale, "system");
         assert!(s.locale_follow_system_migrated);
@@ -4939,7 +4786,6 @@ mod tests {
             archived: false,
             pinned,
             effort: None,
-            mode: None,
             permission_policy: None,
             json_schema: None,
             scheduled: false,
@@ -5304,7 +5150,6 @@ mod tests {
             system: true,
             model_id: None,
             effort: None,
-            mode: None,
             permission_policy: None,
             sandbox_profile: None,
             color: None,
@@ -5327,7 +5172,6 @@ mod tests {
                 archived: false,
                 pinned: false,
                 effort: None,
-                mode: None,
                 permission_policy: None,
                 json_schema: None,
                 scheduled: false,
@@ -5388,7 +5232,6 @@ mod tests {
             system: false,
             model_id: None,
             effort: None,
-            mode: None,
             permission_policy: None,
             sandbox_profile: None,
             color: None,
@@ -5496,19 +5339,10 @@ mod tests {
             None,
             None,
             None,
-            None,
         )
         .expect("a model");
-        save_composer_prefs(
-            None,
-            Some(&b.id),
-            Some("grok-4.7".into()),
-            None,
-            None,
-            None,
-            None,
-        )
-        .expect("b model");
+        save_composer_prefs(None, Some(&b.id), Some("grok-4.7".into()), None, None, None)
+            .expect("b model");
 
         assert_eq!(
             resolve_composer_prefs(None, Some(&a.id)).model_id,
@@ -5543,7 +5377,6 @@ mod tests {
             Some("deepseek-v4-flash".into()),
             None,
             None,
-            None,
             Some("yunyi".into()),
         )
         .expect("a provider");
@@ -5551,7 +5384,6 @@ mod tests {
             None,
             Some(&b.id),
             Some("grok-4.7".into()),
-            None,
             None,
             None,
             Some("official".into()),
@@ -5585,7 +5417,6 @@ mod tests {
             None,
             None,
             Some("grok-4.7".into()),
-            None,
             None,
             None,
             Some("other".into()),
@@ -5891,26 +5722,10 @@ mod tests {
 
         let a = create_session(None, Some("a".into()), false).expect("create a");
         let b = create_session(None, Some("b".into()), false).expect("create b");
-        save_composer_prefs(
-            None,
-            Some(&a.id),
-            None,
-            Some("low".into()),
-            None,
-            None,
-            None,
-        )
-        .expect("a low");
-        save_composer_prefs(
-            None,
-            Some(&b.id),
-            None,
-            Some("max".into()),
-            None,
-            None,
-            None,
-        )
-        .expect("b max");
+        save_composer_prefs(None, Some(&a.id), None, Some("low".into()), None, None)
+            .expect("a low");
+        save_composer_prefs(None, Some(&b.id), None, Some("max".into()), None, None)
+            .expect("b max");
 
         assert_eq!(resolve_composer_prefs(None, Some(&a.id)).effort, "low");
         assert_eq!(resolve_composer_prefs(None, Some(&b.id)).effort, "max");
@@ -5935,12 +5750,10 @@ mod tests {
             Some("max".into()),
             None,
             None,
-            None,
         )
         .expect("existing max");
 
-        save_composer_prefs(None, None, None, Some("low".into()), None, None, None)
-            .expect("draft low");
+        save_composer_prefs(None, None, None, Some("low".into()), None, None).expect("draft low");
 
         assert_eq!(
             resolve_composer_prefs(None, Some(&existing.id)).effort,
@@ -6366,7 +6179,6 @@ mod tests {
             None,
             Some(&snap.id),
             Some("deepseek-v4-flash".into()),
-            None,
             None,
             None,
             Some("relay-b".into()),

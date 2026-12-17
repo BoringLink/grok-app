@@ -44,7 +44,7 @@ mod host_permission_e2e {
 
         assert!(
             may_auto_allow(
-                PermissionPolicy::Ask,
+                PermissionPolicy::Default,
                 &cache,
                 &sk_in,
                 Some(&root),
@@ -60,7 +60,7 @@ mod host_permission_e2e {
         cache.allow(sk_out.clone());
         assert!(
             !may_auto_allow(
-                PermissionPolicy::Ask,
+                PermissionPolicy::Default,
                 &cache,
                 &sk_out,
                 Some(&root),
@@ -102,7 +102,7 @@ mod host_permission_e2e {
     fn ask_without_cache_prompts() {
         let cache = SessionAllowCache::default();
         assert!(!may_auto_allow(
-            PermissionPolicy::Ask,
+            PermissionPolicy::Default,
             &cache,
             "write:/x",
             Some(&PathBuf::from("/tmp")),

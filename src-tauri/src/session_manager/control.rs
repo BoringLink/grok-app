@@ -938,38 +938,6 @@ impl SessionManager {
         acp.session_info(&agent_sid).await
     }
 
-    /// Apply product mode via session/set_mode; soft-respawn if agent rejects.
-    pub async fn apply_product_mode(&self, app: &AppHandle, mode: String) -> Result<(), String> {
-        let mode = mode.trim().to_ascii_lowercase();
-        if !matches!(mode.as_str(), "agent" | "plan" | "ask") {
-            return Err(format!("invalid mode: {mode}"));
-        }
-        let (acp, sid) = {
-            let mut guard = self.inner.lock();
-            if let Some(s) = guard.as_mut() {
-                let same = s.product_mode.as_deref() == Some(mode.as_str());
-                s.product_mode = Some(mode.clone());
-                s.meta.mode = Some(mode.clone());
-                let _ = store::update_session_meta(&s.meta);
-                if same {
-                    (None, None)
-                } else {
-                    (s.acp.clone(), s.meta.agent_session_id.clone())
-                }
-            } else {
-                (None, None)
-            }
-        };
-        // Target the live session explicitly (shared process safety).
-        if let (Some(acp), Some(sid)) = (acp, sid) {
-            if let Err(e) = acp.set_mode_for(&sid, &mode).await {
-                tracing::warn!("set_mode failed, soft-respawn: {e}");
-                self.soft_respawn(app).await;
-            }
-        }
-        Ok(())
-    }
-
     /// Soft-respawn when MCP enable prefs change so the next connect injects
     /// the updated `mcpServers` set (and agent-home config is re-read).
     ///
@@ -2195,7 +2163,6 @@ mod recycle_tests {
                 archived: false,
                 pinned: false,
                 effort: None,
-                mode: None,
                 permission_policy: None,
                 json_schema: None,
                 scheduled: false,
@@ -2228,7 +2195,6 @@ mod recycle_tests {
             stream_attachments: Vec::new(),
             model_id: None,
             effort: None,
-            product_mode: None,
             project_path: None,
             allow_cache: SessionAllowCache::default(),
             policy: PermissionPolicy::default(),
@@ -2494,7 +2460,6 @@ mod recycle_tests {
                 archived: false,
                 pinned: false,
                 effort: None,
-                mode: None,
                 permission_policy: None,
                 json_schema: None,
                 scheduled: false,
@@ -2527,7 +2492,6 @@ mod recycle_tests {
             stream_attachments: Vec::new(),
             model_id: None,
             effort: None,
-            product_mode: None,
             project_path: None,
             allow_cache: SessionAllowCache::default(),
             policy: PermissionPolicy::default(),

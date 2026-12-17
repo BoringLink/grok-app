@@ -173,7 +173,7 @@ export function registerGateAndMetaSubscriptions(
           }>("session://plan", (p) => {
             if (isCancelled()) return;
             const readyTitle = c.trRef.current("plan.ready");
-            const composerMode = c.modeRef.current;
+            const composerMode = c.policyRef.current === "plan" ? "plan" : "agent";
             const targetSid =
               (p.sessionId && p.sessionId.trim()) ||
               c.viewingSessionIdRef.current ||

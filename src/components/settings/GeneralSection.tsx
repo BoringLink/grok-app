@@ -57,15 +57,9 @@ import {
 } from "@/lib/todoGate";
 import {
   COMPOSER_PREFS_SCOPES,
-  PERMISSION_POLICIES,
+  PERMISSION_MODES,
 } from "@/lib/grokCatalog";
-import type { ComposerPrefsScope, PermissionPolicyId } from "@/lib/grokCatalog";
-import {
-  CLI_PERMISSION_MODES,
-  cliPermissionModeToPolicy,
-  isPolicyCliOneToOne,
-  policyToCliPermissionMode,
-} from "@/lib/permissionModeMap";
+import type { ComposerPrefsScope, PermissionModeId } from "@/lib/grokCatalog";
 import {
   saveComposerSendKeyPref,
   type ComposerSendKeyPref,
@@ -510,84 +504,22 @@ export function GeneralSection() {
                 </div>
                 <Select
                   value={policy}
-                  onChange={(v) => onPolicy(v as PermissionPolicyId)}
-                  options={PERMISSION_POLICIES.map((p) => ({
+                  onChange={(v) => onPolicy(v as PermissionModeId)}
+                  options={PERMISSION_MODES.map((p) => ({
                     value: p.id,
                     label: t(
                       (
                         {
-                          ask: "policy.ask",
-                          accept_edits: "policy.accept_edits",
-                          allow_for_session: "policy.allow_for_session",
+                          default: "policy.default",
                           auto: "policy.auto",
-                          dont_ask: "policy.dont_ask",
-                          always_approve: "policy.always_approve",
+                          plan: "policy.plan",
+                          acceptEdits: "policy.acceptEdits",
+                          bypassPermissions: "policy.bypassPermissions",
                         } as const
                       )[p.id],
                     ),
                   }))}
                 />
-                <div
-                  className="settings-row__desc"
-                  id="settings-anchor-cliPermissionMode"
-                >
-                  {t("settings.permissionCliMode", {
-                    mode: policyToCliPermissionMode(policy),
-                  })}
-                  {!isPolicyCliOneToOne(policy) ? (
-                    <>
-                      {" "}
-                      {t("settings.permissionCliModeNotOneToOne")}
-                    </>
-                  ) : null}
-                </div>
-              </div>
-              <div
-                className={
-                  "settings-row settings-row--stack" +
-                  rowHighlight("settings-anchor-cliPermissionModeAdvanced")
-                }
-                id="settings-anchor-cliPermissionModeAdvanced"
-              >
-                <div className="settings-row__text">
-                  <div className="settings-row__label">
-                    {t("settings.permissionCliAdvanced")}
-                  </div>
-                  <div className="settings-row__desc">
-                    {t("settings.permissionCliAdvancedDesc")}
-                  </div>
-                </div>
-                <Select
-                  value={policyToCliPermissionMode(policy)}
-                  onChange={(v) => {
-                    if (v === "plan") {
-                      // Plan is a product session mode, not a stored policy.
-                      // Keep current policy; user switches Plan from the composer.
-                      return;
-                    }
-                    onPolicy(cliPermissionModeToPolicy(v));
-                  }}
-                  options={CLI_PERMISSION_MODES.map((mode) => ({
-                    value: mode,
-                    label: t(
-                      (
-                        {
-                          default: "cliPermission.default",
-                          acceptEdits: "cliPermission.acceptEdits",
-                          auto: "cliPermission.auto",
-                          dontAsk: "cliPermission.dontAsk",
-                          bypassPermissions: "cliPermission.bypassPermissions",
-                          plan: "cliPermission.plan",
-                        } as const
-                      )[mode],
-                    ),
-                  }))}
-                />
-                <div className="settings-row__desc">
-                  {t("settings.permissionCliAdvancedHint", {
-                    mode: policyToCliPermissionMode(policy),
-                  })}
-                </div>
               </div>
               <div
                 className={

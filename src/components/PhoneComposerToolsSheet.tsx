@@ -21,14 +21,13 @@ import {
 import { installDialogFocus } from "@/lib/a11yFocus";
 import {
   GROK_BUILD_MODELS,
-  PERMISSION_POLICIES,
-  SESSION_MODES,
+  PERMISSION_MODES,
   effortDisplayLabel,
   effortsForModel,
   findModel,
   type EffortOption,
   type ModelOption,
-  type PermissionPolicyId,
+  type PermissionModeId,
 } from "@/lib/grokCatalog";
 import {
   buildComposerModelGroups,
@@ -76,21 +75,16 @@ export type PhoneComposerToolsSheetProps = {
     context: string;
     noProject: string;
     addProject: string;
-    mode: string;
     permission: string;
-    modeAgent: string;
-    modePlan: string;
-    modeAsk: string;
     /** Section header for official catalog models. */
     modelGroupOfficial: string;
     /** @deprecated Prefer real custom groups via `providers`. */
     modelViaProvider?: string;
-    policyAsk: string;
+    policyDefault: string;
     policyAcceptEdits: string;
-    policySession: string;
     policyAuto: string;
-    policyDontAsk: string;
-    policyYolo: string;
+    policyPlan: string;
+    policyBypass: string;
     effortHigh: string;
     effortMedium: string;
     effortLow: string;
@@ -130,7 +124,6 @@ export type PhoneComposerToolsSheetProps = {
   effortOptionsPending?: boolean;
   /** 自定义 provider 目录加载失败时，档位区显示错误而非中性加载态。 */
   effortOptionsFailed?: boolean;
-  mode: string;
   policy: string;
   contextDisplay: ContextUsageDisplay;
   /** Resolved UI locale — fallback token counts use K/M (en) vs 万/千 (zh). */
@@ -142,8 +135,7 @@ export type PhoneComposerToolsSheetProps = {
   onModelPick?: (pick: ComposerModelPick) => void;
   onModel?: (id: string) => void;
   onEffort: (id: EffortOption["id"]) => void;
-  onMode: (id: string) => void;
-  onPolicy: (id: PermissionPolicyId) => void;
+  onPolicy: (id: PermissionModeId) => void;
   onCompact: () => void;
 };
 
@@ -161,32 +153,21 @@ function effortLabel(
   });
 }
 
-function modeLabel(
-  id: string,
-  labels: PhoneComposerToolsSheetProps["labels"],
-): string {
-  if (id === "plan") return labels.modePlan;
-  if (id === "ask") return labels.modeAsk;
-  return labels.modeAgent;
-}
-
 function policyLabel(
   id: string,
   labels: PhoneComposerToolsSheetProps["labels"],
 ): string {
   switch (id) {
-    case "accept_edits":
+    case "acceptEdits":
       return labels.policyAcceptEdits;
-    case "allow_for_session":
-      return labels.policySession;
     case "auto":
       return labels.policyAuto;
-    case "dont_ask":
-      return labels.policyDontAsk;
-    case "always_approve":
-      return labels.policyYolo;
+    case "plan":
+      return labels.policyPlan;
+    case "bypassPermissions":
+      return labels.policyBypass;
     default:
-      return labels.policyAsk;
+      return labels.policyDefault;
   }
 }
 
@@ -235,7 +216,6 @@ export function PhoneComposerToolsSheet({
   efforts,
   effortOptionsPending = false,
   effortOptionsFailed = false,
-  mode,
   policy,
   contextDisplay,
   locale = "en",
@@ -245,7 +225,6 @@ export function PhoneComposerToolsSheet({
   onModelPick,
   onModel,
   onEffort,
-  onMode,
   onPolicy,
   onCompact,
 }: PhoneComposerToolsSheetProps) {
@@ -424,7 +403,7 @@ export function PhoneComposerToolsSheet({
               <SheetRow
                 icon={<IconHandStop size={20} />}
                 label={labels.access}
-                value={`${modeLabel(mode, labels)} · ${policyLabel(policy, labels)}`}
+                value={policyLabel(policy, labels)}
                 chevron
                 onClick={() => setPanel("access")}
               />
@@ -571,28 +550,8 @@ export function PhoneComposerToolsSheet({
 
           {panel === "access" && (
             <>
-              <div className="phone-sheet__section">{labels.mode}</div>
-              {SESSION_MODES.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  className={
-                    "phone-sheet__row" + (m.id === mode ? " is-active" : "")
-                  }
-                  onClick={() => onMode(m.id)}
-                >
-                  <span className="phone-sheet__row-label">
-                    {modeLabel(m.id, labels)}
-                  </span>
-                  {m.id === mode ? (
-                    <span className="phone-sheet__row-value" aria-hidden>
-                      <IconCheck size={18} />
-                    </span>
-                  ) : null}
-                </button>
-              ))}
               <div className="phone-sheet__section">{labels.permission}</div>
-              {PERMISSION_POLICIES.map((p) => (
+              {PERMISSION_MODES.map((p) => (
                 <button
                   key={p.id}
                   type="button"
@@ -600,7 +559,7 @@ export function PhoneComposerToolsSheet({
                     "phone-sheet__row" +
                     (p.id === policy ? " is-active" : "")
                   }
-                  onClick={() => onPolicy(p.id as PermissionPolicyId)}
+                  onClick={() => onPolicy(p.id)}
                 >
                   <span className="phone-sheet__row-label">
                     {policyLabel(p.id, labels)}

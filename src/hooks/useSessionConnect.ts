@@ -56,7 +56,6 @@ type TFn = ReturnType<typeof createT>;
 export type SessionConnectHost = {
   tr: TFn;
   session: SessionSnapshot;
-  mode: string;
   connecting: boolean;
   activeProject: Project | null;
   generalWorkspacePath: string | null;
@@ -98,7 +97,6 @@ function emptyHost(): SessionConnectHost {
   return {
     tr: ((k: string) => k) as TFn,
     session: IDLE_SNAPSHOT,
-    mode: "agent",
     connecting: false,
     activeProject: null,
     generalWorkspacePath: null,
@@ -387,23 +385,6 @@ export function useSessionConnect(opts: {
               });
             }
           };
-          if (api.isTauri() && h.mode.trim().toLowerCase() === "plan") {
-            try {
-              await api.composerPrefsSet({
-                sessionId: meta.id,
-                projectId: connectProject?.id ?? null,
-                mode: "plan",
-              });
-            } catch (error) {
-              console.warn("draft plan mode save failed", {
-                sessionId: meta.id,
-                error,
-              });
-              h.setLocalError(h.tr("error.deck.generic.problem"));
-              await cleanupUnconfiguredSession("draft plan mode save");
-              return null;
-            }
-          }
           const pendingRoute = h.draftComposerRouteRef.current;
           if (pendingRoute && api.isTauri()) {
             const result = await saveCurrentDraftComposerRoute({
@@ -578,7 +559,6 @@ export function useSessionConnect(opts: {
             h.generalWorkspacePath ||
             undefined,
           sessionId: sessionId ?? undefined,
-          mode: h.mode,
           sshAlias: connectProject?.sshAlias ?? null,
         });
         h.setLiveHost(snap);

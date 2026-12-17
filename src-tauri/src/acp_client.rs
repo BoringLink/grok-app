@@ -557,10 +557,8 @@ pub struct SpawnOptions {
     /// `official` or a custom section id. `None` follows the global route.
     pub route_provider_id: Option<String>,
     pub effort: Option<String>,
-    /// App permission policy id (ask / accept_edits / …).
+    /// App permission value (default / auto / plan / acceptEdits / bypassPermissions).
     pub permission_policy: Option<String>,
-    /// Product session mode (`agent` | `plan` | `ask`) — plan maps to CLI `--permission-mode plan`.
-    pub product_mode: Option<String>,
     /// Effective OS sandbox profile (`off` / `workspace` / …).
     /// When set, overrides `AppSettings.sandbox_profile` for this spawn.
     pub sandbox_profile: Option<String>,
@@ -615,7 +613,6 @@ impl Default for SpawnOptions {
             route_provider_id: None,
             effort: None,
             permission_policy: None,
-            product_mode: None,
             sandbox_profile: None,
             json_schema: None,
             plugin_dirs: Vec::new(),
@@ -928,8 +925,12 @@ impl AcpClient {
         ));
         let compaction_mode = settings.compaction_mode.clone();
         let compaction_detail = settings.compaction_detail.clone();
-        let spawn_policy = opts.permission_policy.as_deref().unwrap_or("ask");
-        let spawn_product_mode = opts.product_mode.as_deref();
+        let spawn_policy = opts.permission_policy.as_deref().unwrap_or("default");
+        // An explicit Plan permission wins over the global "allow plan mode"
+        // toggle so `--no-plan` never disables the selected permission mode.
+        let plan_enabled = plan_enabled
+            || crate::permission::PermissionPolicy::parse(spawn_policy)
+                == crate::permission::PermissionPolicy::Plan;
         // Headless-only in effect; still pass top-level when CLI ≥ 0.2.117 so
         // automations / future ACP paths share one policy. Soft-fail older CLIs.
         let cli_ver = version_raw.clone();
@@ -1049,7 +1050,7 @@ impl AcpClient {
             pass_compaction_flags,
         );
         // Pin CLI permission mode so agent-side enforcement matches App policy / plan.
-        for a in permission_mode_spawn_flags(spawn_policy, spawn_product_mode) {
+        for a in permission_mode_spawn_flags(spawn_policy) {
             cmd.arg(a);
         }
         if let Some(ref sb) = sandbox_cli {
@@ -1169,7 +1170,7 @@ impl AcpClient {
             cmd.args(["--model", &spawn_model]);
         }
         cmd.args(reasoning_effort_spawn_flags(opts.effort.as_deref()));
-        if should_pass_always_approve(spawn_policy, spawn_product_mode) {
+        if should_pass_always_approve(spawn_policy) {
             cmd.arg("--always-approve");
         }
         // Session-only plugins (Agent SDKs / App): process-scoped, always trusted.
@@ -3729,56 +3730,6 @@ impl AcpClient {
                 .await;
         }
         Ok(())
-    }
-
-    /// Switch product session mode (`session/set_mode`). Tries candidate modeIds.
-    /// Uses the process's most recently bound agent session id.
-    pub async fn set_mode(&self, product_mode: &str) -> Result<String, String> {
-        let sid = self
-            .agent_session_id
-            .lock()
-            .clone()
-            .ok_or_else(|| "no agent session".to_string())?;
-        self.set_mode_for(&sid, product_mode).await
-    }
-
-    /// Switch product session mode on an explicit session (`session/set_mode`).
-    pub async fn set_mode_for(
-        &self,
-        session_id: &str,
-        product_mode: &str,
-    ) -> Result<String, String> {
-        let sid = session_id.to_string();
-        let candidates = crate::agent_prefs::product_mode_candidates(product_mode);
-        let mut last_err = String::from("no mode candidates");
-        for mode_id in candidates {
-            match self
-                .request(
-                    "session/set_mode",
-                    json!({
-                        "sessionId": sid,
-                        "modeId": mode_id,
-                    }),
-                )
-                .await
-            {
-                Ok(_) => {
-                    tracing::info!("acp session/set_mode ok modeId={mode_id}");
-                    return Ok(mode_id.to_string());
-                }
-                Err(e) => {
-                    last_err = e;
-                    tracing::debug!("acp session/set_mode {mode_id} soft-fail: {last_err}");
-                    // Unknown modeId fails fast. A timeout / dead transport is
-                    // not "try the next alias" — agent mode has 5 candidates ×
-                    // 45s and left fork + parent chats stuck on 连接中.
-                    if set_mode_abort_remaining_candidates(&last_err) {
-                        break;
-                    }
-                }
-            }
-        }
-        Err(format!("session/set_mode: {last_err}"))
     }
 
     fn map_handshake_err(&self, phase: &str, e: String) -> AgentError {
@@ -7206,25 +7157,6 @@ mod background_wait_policy_tests {
         assert_eq!(cli_supports_background_wait("0.2.116"), Some(false));
         assert_eq!(cli_supports_background_wait(""), None);
     }
-
-    #[test]
-    fn set_mode_stops_on_transport_errors_not_unknown_mode() {
-        assert!(set_mode_abort_remaining_candidates(
-            "rpc timeout on session/set_mode (id=5) after 45s"
-        ));
-        assert!(set_mode_abort_remaining_candidates(
-            "rpc channel closed while waiting for session/set_mode (id=6)"
-        ));
-        assert!(set_mode_abort_remaining_candidates(
-            "agent stdout closed before session/set_mode; process dead"
-        ));
-        assert!(!set_mode_abort_remaining_candidates(
-            "Method not found (code -32601)"
-        ));
-        assert!(!set_mode_abort_remaining_candidates(
-            "invalid params: unknown modeId"
-        ));
-    }
 }
 
 #[cfg(test)]
@@ -7496,43 +7428,33 @@ mod permission_mode_spawn_tests {
     use super::*;
 
     #[test]
-    fn maps_app_policies_to_cli_modes() {
-        assert_eq!(cli_permission_mode("ask"), "default");
-        assert_eq!(cli_permission_mode("accept_edits"), "acceptEdits");
-        assert_eq!(cli_permission_mode("allow_for_session"), "default");
+    fn maps_app_permissions_to_cli_modes() {
+        assert_eq!(cli_permission_mode("default"), "default");
+        assert_eq!(cli_permission_mode("acceptEdits"), "acceptEdits");
         assert_eq!(cli_permission_mode("auto"), "auto");
-        assert_eq!(cli_permission_mode("dont_ask"), "dontAsk");
-        assert_eq!(cli_permission_mode("always_approve"), "bypassPermissions");
-        assert_eq!(cli_permission_mode("yolo"), "bypassPermissions");
-    }
-
-    #[test]
-    fn resolve_yolo_beats_plan_and_policy() {
+        assert_eq!(cli_permission_mode("plan"), "plan");
         assert_eq!(
-            resolve_cli_permission_mode("always_approve", Some("plan")),
+            cli_permission_mode("bypassPermissions"),
             "bypassPermissions"
         );
-        assert_eq!(
-            resolve_cli_permission_mode("accept_edits", Some("plan")),
-            "plan"
-        );
-        assert_eq!(resolve_cli_permission_mode("ask", Some("agent")), "default");
-        assert_eq!(resolve_cli_permission_mode("auto", Some("agent")), "auto");
+        // Legacy App ids heal to the five CLI-aligned values.
+        assert_eq!(cli_permission_mode("ask"), "default");
+        assert_eq!(cli_permission_mode("always_approve"), "bypassPermissions");
     }
 
     #[test]
     fn spawn_flags_pin_permission_mode_and_yolo() {
         assert_eq!(
-            permission_mode_spawn_flags("accept_edits", Some("agent")),
+            permission_mode_spawn_flags("acceptEdits"),
             ["--permission-mode".to_string(), "acceptEdits".to_string()]
         );
         assert_eq!(
-            permission_mode_spawn_flags("ask", Some("plan")),
+            permission_mode_spawn_flags("plan"),
             ["--permission-mode".to_string(), "plan".to_string()]
         );
-        assert!(should_pass_always_approve("always_approve", None));
-        assert!(!should_pass_always_approve("auto", None));
-        assert!(!should_pass_always_approve("ask", Some("plan")));
+        assert!(should_pass_always_approve("bypassPermissions"));
+        assert!(!should_pass_always_approve("auto"));
+        assert!(!should_pass_always_approve("plan"));
     }
 }
 

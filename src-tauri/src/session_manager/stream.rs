@@ -307,16 +307,14 @@ impl SessionManager {
     pub(super) fn empty_run_signal_from_live(
         s: &LiveSession,
         stop_reason: &str,
-    ) -> Option<(String, String, String)> {
+    ) -> Option<(String, String)> {
         let had_body = !s.stream_buf.trim().is_empty() || s.saw_model_output;
         let tools = s.tools_this_turn;
-        let mode = s.product_mode.clone().unwrap_or_else(|| "agent".into());
         let app_sid = s.app_session_id.clone();
         // Zero tools + no body: agent "finished" without a reply the user can read
         // (thought-only / blank). Body without tools is a normal Q&A turn.
         let empty = tools == 0
             && !had_body
-            && mode != "ask"
             && !s.provider_retry_aborted
             && stop_reason != "cancelled"
             && stop_reason != "stop";
@@ -329,7 +327,7 @@ impl SessionManager {
                 );
                 return None;
             }
-            Some((app_sid, stop_reason.to_string(), mode))
+            Some((app_sid, stop_reason.to_string()))
         } else {
             None
         }
@@ -459,7 +457,7 @@ impl SessionManager {
         s: &mut LiveSession,
         pending_emits: Option<&mut Vec<StreamEmitPayload>>,
         pending_persists: Option<&mut Vec<PendingSessionPersist>>,
-    ) -> Option<Option<(String, String, String)>> {
+    ) -> Option<Option<(String, String)>> {
         let stop_reason = s.deferred_prompt_complete.clone()?;
         // The `session/prompt` RPC has not resolved → the agent may still emit
         // more text (it fires `prompt_complete` early). Ending the turn here is
@@ -824,15 +822,14 @@ impl SessionManager {
     }
 
     /// Emit empty-run toast event if the finish result says so.
-    pub(super) fn emit_empty_run_if_any(app: &AppHandle, empty: Option<(String, String, String)>) {
-        let Some((app_sid, reason, mode)) = empty else {
+    pub(super) fn emit_empty_run_if_any(app: &AppHandle, empty: Option<(String, String)>) {
+        let Some((app_sid, reason)) = empty else {
             return;
         };
         tracing::info!(
             target: "session",
             session = %app_sid,
             stop_reason = %reason,
-            mode = %mode,
             "turn ended with no assistant body and zero tool calls (soft empty-run signal)"
         );
         let _ = app.emit(
@@ -840,7 +837,6 @@ impl SessionManager {
             serde_json::json!({
                 "sessionId": app_sid,
                 "stopReason": reason,
-                "mode": mode,
                 "toolCount": 0,
             }),
         );
@@ -1758,7 +1754,6 @@ mod stream_emit_lock_tests {
                 archived: false,
                 pinned: false,
                 effort: None,
-                mode: None,
                 permission_policy: None,
                 json_schema: None,
                 scheduled: false,
@@ -1791,7 +1786,6 @@ mod stream_emit_lock_tests {
             stream_attachments: Vec::new(),
             model_id: None,
             effort: None,
-            product_mode: None,
             project_path: Some("/tmp".into()),
             allow_cache: SessionAllowCache::default(),
             policy: PermissionPolicy::default(),

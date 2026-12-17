@@ -17,14 +17,13 @@ import {
 import { createPortal } from "react-dom";
 import {
   GROK_BUILD_MODELS,
-  PERMISSION_POLICIES,
-  SESSION_MODES,
+  PERMISSION_MODES,
   effortDisplayLabel,
   effortsForModel,
   findModel,
   type EffortOption,
   type ModelOption,
-  type PermissionPolicyId,
+  type PermissionModeId,
 } from "@/lib/grokCatalog";
 import {
   buildComposerModelGroups,
@@ -45,9 +44,7 @@ import {
   IconCheck,
   IconChevronDown,
   IconChevronRight,
-  IconHandStop,
   IconList,
-  IconRobot,
   IconShield,
   IconShieldCheck,
 } from "@/components/icons";
@@ -872,55 +869,31 @@ export function ComposerModelMenu({
   );
 }
 
-/* ---------- Access: mode + permission (Codex-style one entry) ---------- */
+/* ---------- Access: single permission control ---------- */
 
 export interface ComposerAccessMenuProps {
-  mode: string;
   policy: string;
   labels: {
     access: string;
     accessHint: string;
-    mode: string;
-    modeAgent: string;
-    modePlan: string;
-    modeAsk: string;
-    modeAgentDesc: string;
-    modePlanDesc: string;
-    modeAskDesc: string;
     permission: string;
-    policyAsk: string;
+    policyDefault: string;
     policyAcceptEdits: string;
-    policySession: string;
     policyAuto: string;
-    policyDontAsk: string;
-    policyYolo: string;
-    policyAskDesc: string;
+    policyPlan: string;
+    policyBypass: string;
+    policyDefaultDesc: string;
     policyAcceptEditsDesc: string;
-    policySessionDesc: string;
     policyAutoDesc: string;
-    policyDontAskDesc: string;
-    policyYoloDesc: string;
-    policyShortAsk: string;
+    policyPlanDesc: string;
+    policyBypassDesc: string;
+    policyShortDefault: string;
     policyShortAccept: string;
-    policyShortSession: string;
     policyShortAuto: string;
-    policyShortDontAsk: string;
-    policyShortYolo: string;
+    policyShortPlan: string;
+    policyShortBypass: string;
   };
-  onMode: (id: string) => void;
-  onPolicy: (id: PermissionPolicyId) => void;
-}
-
-function modeLabel(id: string, labels: ComposerAccessMenuProps["labels"]): string {
-  if (id === "plan") return labels.modePlan;
-  if (id === "ask") return labels.modeAsk;
-  return labels.modeAgent;
-}
-
-function modeDesc(id: string, labels: ComposerAccessMenuProps["labels"]): string {
-  if (id === "plan") return labels.modePlanDesc;
-  if (id === "ask") return labels.modeAskDesc;
-  return labels.modeAgentDesc;
+  onPolicy: (id: PermissionModeId) => void;
 }
 
 function policyLabel(
@@ -928,18 +901,16 @@ function policyLabel(
   labels: ComposerAccessMenuProps["labels"],
 ): string {
   switch (id) {
-    case "accept_edits":
+    case "acceptEdits":
       return labels.policyAcceptEdits;
-    case "allow_for_session":
-      return labels.policySession;
     case "auto":
       return labels.policyAuto;
-    case "dont_ask":
-      return labels.policyDontAsk;
-    case "always_approve":
-      return labels.policyYolo;
+    case "plan":
+      return labels.policyPlan;
+    case "bypassPermissions":
+      return labels.policyBypass;
     default:
-      return labels.policyAsk;
+      return labels.policyDefault;
   }
 }
 
@@ -948,18 +919,16 @@ function policyShort(
   labels: ComposerAccessMenuProps["labels"],
 ): string {
   switch (id) {
-    case "accept_edits":
+    case "acceptEdits":
       return labels.policyShortAccept;
-    case "allow_for_session":
-      return labels.policyShortSession;
     case "auto":
       return labels.policyShortAuto;
-    case "dont_ask":
-      return labels.policyShortDontAsk;
-    case "always_approve":
-      return labels.policyShortYolo;
+    case "plan":
+      return labels.policyShortPlan;
+    case "bypassPermissions":
+      return labels.policyShortBypass;
     default:
-      return labels.policyShortAsk;
+      return labels.policyShortDefault;
   }
 }
 
@@ -968,62 +937,49 @@ function policyDesc(
   labels: ComposerAccessMenuProps["labels"],
 ): string {
   switch (id) {
-    case "accept_edits":
+    case "acceptEdits":
       return labels.policyAcceptEditsDesc;
-    case "allow_for_session":
-      return labels.policySessionDesc;
     case "auto":
       return labels.policyAutoDesc;
-    case "dont_ask":
-      return labels.policyDontAskDesc;
-    case "always_approve":
-      return labels.policyYoloDesc;
+    case "plan":
+      return labels.policyPlanDesc;
+    case "bypassPermissions":
+      return labels.policyBypassDesc;
     default:
-      return labels.policyAskDesc;
+      return labels.policyDefaultDesc;
   }
 }
 
 function policyIcon(id: string) {
   switch (id) {
-    case "accept_edits":
+    case "acceptEdits":
       return <IconShieldCheck size={18} />;
-    case "allow_for_session":
-      return <IconShield size={18} />;
     case "auto":
       return <IconBolt size={18} />;
-    case "dont_ask":
-      return <IconHandStop size={18} />;
-    case "always_approve":
+    case "plan":
+      return <IconList size={18} />;
+    case "bypassPermissions":
       return <IconAlertTriangle size={18} />;
     default:
-      return <IconHandStop size={18} />;
+      return <IconShield size={18} />;
   }
 }
 
-function modeIcon(id: string) {
-  if (id === "plan") return <IconList size={18} />;
-  if (id === "ask") return <IconHandStop size={18} />;
-  return <IconRobot size={18} />;
-}
-
 export function ComposerAccessMenu({
-  mode,
   policy,
   labels,
-  onMode,
   onPolicy,
 }: ComposerAccessMenuProps) {
-  /* Wider dual-column sheet: mode | permission side by side. */
   const menu = useComposerPortalMenu({
-    estHeight: 280,
-    width: 300,
-    minWidth: 260,
+    estHeight: 320,
+    width: 280,
+    minWidth: 240,
     fitContent: false,
   });
-  const isDanger = policy === "always_approve";
+  const isDanger = policy === "bypassPermissions";
   const full = policyLabel(policy, labels);
   const short = policyShort(policy, labels);
-  const title = `${labels.mode}: ${modeLabel(mode, labels)} · ${labels.permission}: ${full}`;
+  const title = `${labels.permission}: ${full}`;
 
   return (
     <MenuShell
@@ -1041,77 +997,46 @@ export function ComposerAccessMenu({
         <div className="cmm__header-title">{labels.accessHint}</div>
       </div>
 
-      <div className="cmm__access-cols">
-        <div className="cmm__access-col" role="group" aria-label={labels.mode}>
-          <div className="cmm__section">{labels.mode}</div>
-          {SESSION_MODES.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className={
-                "cmm__opt cmm__opt--access" + (m.id === mode ? " is-active" : "")
-              }
-              title={modeDesc(m.id, labels)}
-              onClick={() => onMode(m.id)}
-            >
-              <span className="cmm__opt-icon" aria-hidden>
-                {modeIcon(m.id)}
+      <div
+        className="cmm__access-col"
+        role="group"
+        aria-label={labels.permission}
+      >
+        <div className="cmm__section">{labels.permission}</div>
+        {PERMISSION_MODES.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            className={
+              "cmm__opt cmm__opt--access" +
+              (p.id === policy ? " is-active" : "") +
+              (p.dangerous ? " is-danger" : "")
+            }
+            title={policyDesc(p.id, labels)}
+            onClick={() => {
+              onPolicy(p.id);
+              menu.setOpen(false);
+            }}
+          >
+            <span className="cmm__opt-icon" aria-hidden>
+              {policyIcon(p.id)}
+            </span>
+            <span className="cmm__opt-main">
+              <span className="cmm__opt-title">
+                {policyLabel(p.id, labels)}
               </span>
-              <span className="cmm__opt-main">
-                <span className="cmm__opt-title">{modeLabel(m.id, labels)}</span>
-                <span className="cmm__opt-desc">{modeDesc(m.id, labels)}</span>
+              <span className="cmm__opt-desc">
+                {policyDesc(p.id, labels)}
               </span>
-              {m.id === mode && (
-                <span className="cmm__opt-check" aria-hidden>
-                  <IconCheck size={16} />
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-
-        <div
-          className="cmm__access-col"
-          role="group"
-          aria-label={labels.permission}
-        >
-          <div className="cmm__section">{labels.permission}</div>
-          {PERMISSION_POLICIES.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className={
-                "cmm__opt cmm__opt--access" +
-                (p.id === policy ? " is-active" : "") +
-                (p.dangerous ? " is-danger" : "")
-              }
-              title={policyDesc(p.id, labels)}
-              onClick={() => {
-                onPolicy(p.id);
-                menu.setOpen(false);
-              }}
-            >
-              <span className="cmm__opt-icon" aria-hidden>
-                {policyIcon(p.id)}
+            </span>
+            {p.id === policy && (
+              <span className="cmm__opt-check" aria-hidden>
+                <IconCheck size={16} />
               </span>
-              <span className="cmm__opt-main">
-                <span className="cmm__opt-title">
-                  {policyLabel(p.id, labels)}
-                </span>
-                <span className="cmm__opt-desc">
-                  {policyDesc(p.id, labels)}
-                </span>
-              </span>
-              {p.id === policy && (
-                <span className="cmm__opt-check" aria-hidden>
-                  <IconCheck size={16} />
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
+            )}
+          </button>
+        ))}
       </div>
     </MenuShell>
   );
 }
-

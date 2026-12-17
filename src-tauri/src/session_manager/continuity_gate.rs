@@ -43,7 +43,6 @@ pub(super) struct ContinuityContext {
     pub(super) project_path: Option<String>,
     pub(super) model_id: Option<String>,
     pub(super) provider_id: Option<String>,
-    pub(super) product_mode: Option<String>,
     pub(super) acp: Option<Arc<AcpClient>>,
     pub(super) remote: bool,
     pub(super) custom_route: bool,
@@ -61,7 +60,6 @@ pub(super) fn capture_context(
         project_path: session.project_path.clone(),
         model_id: session.model_id.clone(),
         provider_id: session.meta.provider_id.clone(),
-        product_mode: session.product_mode.clone(),
         acp: session.acp.clone(),
         remote: session
             .acp
@@ -764,16 +762,6 @@ async fn recover_with_new_session(
             return Err(continuity_recovery_error());
         }
     }
-    if let Some(mode) = context
-        .product_mode
-        .clone()
-        .filter(|s| !s.trim().is_empty())
-    {
-        if let Err(error) = acp.set_mode_for(&agent_session_id, &mode).await {
-            tracing::warn!("continuity recovery set_mode soft-fail: {error}");
-        }
-    }
-
     persist_agent_session_id(context.app_session_id.clone(), agent_session_id.clone()).await?;
     manager.with_session_mut(&context.app_session_id, |session| {
         session.meta.agent_session_id = Some(agent_session_id.clone());

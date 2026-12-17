@@ -13,6 +13,12 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+### Changed
+- Permissions now use one five-option control matching Grok Build CLI modes.
+
+**中文 · 变更**
+- 权限设置合并为一个五选一控件，与 Grok Build CLI 模式一致：默认、自动、计划、接受编辑、绕过权限。
+
 ## [0.3.6] - 2026-12-17
 
 > **Highlight:** New chats can run in their own git worktree, and thinking blocks can be hidden.

@@ -1049,7 +1049,6 @@ mod tests {
             system: false,
             model_id: None,
             effort: None,
-            mode: None,
             permission_policy: None,
             sandbox_profile: None,
             color: None,

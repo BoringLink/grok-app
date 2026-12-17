@@ -185,7 +185,7 @@ export type SessionHostEventsCtx = {
   localeRef: RefObject<"en" | "de" | "es" | "fil" | "fr" | "id" | "it" | "ja" | "ko" | "pt-BR" | "ru" | "ta" | "tr" | "uk" | "zh" | "zh-TW">;
   trRef: RefObject<TFn>;
   tr: TFn;
-  modeRef: RefObject<string>;
+  policyRef: RefObject<string>;
   streamStallSeconds: number;
   /**
    * Schedule a skills catalog reload (`skills_list`) when a chat turn

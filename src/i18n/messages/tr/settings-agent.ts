@@ -292,7 +292,6 @@ export const trSettingsAgent = {
   "settings.configTomlEdit.permissionMode.default": "default (sor)",
   "settings.configTomlEdit.permissionMode.acceptEdits": "acceptEdits",
   "settings.configTomlEdit.permissionMode.auto": "auto",
-  "settings.configTomlEdit.permissionMode.dontAsk": "dontAsk",
   "settings.configTomlEdit.permissionMode.always-approve": "always-approve (YOLO)",
   "settings.configTomlEdit.preview": "İzin listesindeki bölümler (gizlenmiş)",
   "settings.configTomlEdit.refresh": "Yenile",

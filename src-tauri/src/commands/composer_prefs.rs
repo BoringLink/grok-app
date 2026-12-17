@@ -49,13 +49,11 @@ fn composer_prefs_is_draft_write(
     effort: Option<&str>,
     provider_id: Option<&str>,
     model_id: Option<&str>,
-    mode: Option<&str>,
     permission_policy: Option<&str>,
 ) -> bool {
     explicit_session_id.is_none()
         && (effort.is_some()
             || (provider_id.is_some() && model_id.is_some())
-            || mode.is_some()
             || permission_policy.is_some())
 }
 
@@ -87,7 +85,6 @@ fn composer_prefs_session_target(
     effort: Option<&str>,
     provider_id: Option<&str>,
     model_id: Option<&str>,
-    mode: Option<&str>,
     permission_policy: Option<&str>,
 ) -> Option<String> {
     if composer_prefs_is_draft_write(
@@ -95,7 +92,6 @@ fn composer_prefs_session_target(
         effort,
         provider_id,
         model_id,
-        mode,
         permission_policy,
     ) {
         return explicit_session;
@@ -142,7 +138,6 @@ pub async fn composer_prefs_set(
     session_id: Option<String>,
     model_id: Option<String>,
     effort: Option<String>,
-    mode: Option<String>,
     permission_policy: Option<String>,
     provider_id: Option<String>,
 ) -> Result<ComposerPrefsResolution, String> {
@@ -154,7 +149,6 @@ pub async fn composer_prefs_set(
         effort.as_deref(),
         provider_id.as_deref(),
         model_id.as_deref(),
-        mode.as_deref(),
         permission_policy.as_deref(),
     );
     let target_session = composer_prefs_session_target(
@@ -163,7 +157,6 @@ pub async fn composer_prefs_set(
         effort.as_deref(),
         provider_id.as_deref(),
         model_id.as_deref(),
-        mode.as_deref(),
         permission_policy.as_deref(),
     );
     let target_session_project = target_session.as_deref().and_then(|sid| {
@@ -273,7 +266,6 @@ pub async fn composer_prefs_set(
         session_id.as_deref(),
         model_id.clone(),
         effort.clone(),
-        mode.clone(),
         permission_policy.clone(),
         pick.provider_to_persist.clone(),
     )?;
@@ -365,7 +357,6 @@ pub async fn composer_prefs_set(
                     effort
                         .as_ref()
                         .map(|_| previous_prefs.effort.clone()),
-                    mode.as_ref().map(|_| previous_prefs.mode.clone()),
                     permission_policy
                         .as_ref()
                         .map(|_| previous_prefs.permission_policy.clone()),
@@ -402,29 +393,12 @@ pub async fn composer_prefs_set(
                                 );
                             }
                         }
-                        if apply_to_live_session && mode.is_some() {
-                            if let Err(restore_error) = mgr
-                                .apply_product_mode(&app, previous_prefs.mode.clone())
-                                .await
-                            {
-                                tracing::error!(
-                                    "composer_prefs_set mode restore failed after effort apply error: {restore_error}"
-                                );
-                            }
-                        }
                     }
                     Err(rollback_error) => tracing::error!(
                         "composer_prefs_set rollback failed after apply error: {rollback_error}"
                     ),
                 }
                 return Err(format!("failed to apply composer reasoning effort: {e}"));
-            }
-        }
-    }
-    if apply_to_live_session {
-        if let Some(m) = mode {
-            if let Err(e) = mgr.apply_product_mode(&app, m).await {
-                tracing::warn!("composer_prefs_set apply_mode soft-fail: {e}");
             }
         }
     }
@@ -465,7 +439,6 @@ mod composer_prefs_session_target_tests {
             None,
             Some(&session.id),
             Some("session-model".into()),
-            None,
             None,
             None,
             None,
@@ -608,7 +581,6 @@ mod composer_prefs_session_target_tests {
                 None,
                 None,
                 None,
-                None,
             ),
             None
         );
@@ -619,7 +591,6 @@ mod composer_prefs_session_target_tests {
                 None,
                 Some("relay"),
                 Some("vendor-model"),
-                None,
                 None,
             ),
             None
@@ -632,7 +603,6 @@ mod composer_prefs_session_target_tests {
                 None,
                 None,
                 Some("plan"),
-                None,
             ),
             None
         );
@@ -640,7 +610,6 @@ mod composer_prefs_session_target_tests {
             composer_prefs_session_target(
                 None,
                 live.clone(),
-                None,
                 None,
                 None,
                 None,
@@ -656,7 +625,6 @@ mod composer_prefs_session_target_tests {
                 None,
                 None,
                 None,
-                None,
             ),
             live
         );
@@ -667,7 +635,6 @@ mod composer_prefs_session_target_tests {
                 None,
                 Some("relay"),
                 Some("vendor-model"),
-                None,
                 None,
             ),
             Some("explicit-session".into())

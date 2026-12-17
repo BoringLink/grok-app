@@ -124,7 +124,6 @@ pub async fn dispatch(
                 "permissionPolicy": s.permission_policy,
                 "modelId": s.model_id,
                 "effort": s.effort,
-                "mode": s.mode,
                 "composerPrefsScope": s.composer_prefs_scope,
                 "maxConcurrentAgents": s.max_concurrent_agents,
                 "streamStallSeconds": s.stream_stall_seconds,
@@ -196,9 +195,9 @@ pub async fn dispatch(
             let mgr = mgr.ok_or_else(RpcError::no_ctx)?.clone();
             let project_path = param_string(&params, &["projectPath", "project_path"]);
             let session_id = param_string(&params, &["sessionId", "session_id"]);
-            let mode = param_string(&params, &["mode"]);
+            let mock_mode = param_string(&params, &["mockMode", "mock_mode"]);
             let snap = mgr
-                .connect(app, project_path, session_id, mode, None)
+                .connect(app, project_path, session_id, mock_mode, None)
                 .await
                 .map_err(RpcError::host)?;
             Ok(serde_json::to_value(snap).map_err(|e| RpcError::host(e.to_string()))?)

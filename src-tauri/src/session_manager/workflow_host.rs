@@ -29,7 +29,7 @@ pub(super) enum FollowupPrepared {
     Finished {
         pending_emits: Vec<StreamEmitPayload>,
         pending_persists: Vec<PendingSessionPersist>,
-        empty: Option<(String, String, String)>,
+        empty: Option<(String, String)>,
         /// `try_finish` closed the turn. False while tools or a gate still hold it.
         completed: bool,
     },

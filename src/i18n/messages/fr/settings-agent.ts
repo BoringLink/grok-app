@@ -292,7 +292,6 @@ export const frSettingsAgent = {
   "settings.configTomlEdit.permissionMode.default": "default (demander)",
   "settings.configTomlEdit.permissionMode.acceptEdits": "acceptEdits",
   "settings.configTomlEdit.permissionMode.auto": "auto",
-  "settings.configTomlEdit.permissionMode.dontAsk": "dontAsk",
   "settings.configTomlEdit.permissionMode.always-approve": "always-approve (YOLO)",
   "settings.configTomlEdit.preview": "Sections autorisées (masquées)",
   "settings.configTomlEdit.refresh": "Actualiser",

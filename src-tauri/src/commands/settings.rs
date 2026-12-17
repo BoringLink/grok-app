@@ -375,7 +375,6 @@ pub async fn session_set_model(
         None,
         None,
         None,
-        None,
     )?;
     if let Err(e) = mgr.set_model(model_id, session_id.as_deref()).await {
         tracing::warn!("session_set_model soft-fail: {e}");

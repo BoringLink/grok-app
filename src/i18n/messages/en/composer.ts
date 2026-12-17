@@ -210,7 +210,7 @@ export const enComposer = {
   "composer.permission": "Permission",
   "composer.access": "Access",
   "composer.accessHint": "How should the agent run and get approval?",
-  "composer.permissionTitle": "Aligned with Grok Build: default Ask; accept edits; session allow; dontAsk; YOLO bypass.",
+  "composer.permissionTitle": "One permission setting aligned with Grok Build: Default, Auto, Plan, Accept Edits, Bypass Permissions.",
   "composer.dropAttachTitle": "Attach to message",
   "composer.dropAttachHint": "Drop files or folders — they will be sent with your next message",
   "composer.dropProjectTitle": "Add as project",

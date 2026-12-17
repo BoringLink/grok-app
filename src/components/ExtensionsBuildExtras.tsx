@@ -2074,7 +2074,7 @@ export function ExtensionsBuildExtras({
                   aria-label={tr("ext.agents.frontmatterField", { field: "permissionMode" })}
                   disabled={!!agentsBusy}
                   onChange={(value) => updateAgentFrontmatter("permissionMode", value)}
-                  options={["default", "acceptEdits", "dontAsk", "plan"].map((value) => ({ value, label: value }))}
+                  options={["default", "auto", "plan", "acceptEdits", "bypassPermissions"].map((value) => ({ value, label: value }))}
                 />
               </label>
               <AgentFrontmatterTextarea

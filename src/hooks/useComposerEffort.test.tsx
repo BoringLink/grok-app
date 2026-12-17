@@ -54,7 +54,6 @@ describe("useComposerEffort session guards", () => {
       .mockImplementation(async () => ({
         modelId: "m-raw",
         effort: "low",
-        mode: "agent",
         permissionPolicy: "ask",
         scope: "session",
         source: "session",
@@ -108,7 +107,6 @@ describe("useComposerEffort session guards", () => {
       save.resolve({
         modelId: "m-raw",
         effort: "low",
-        mode: "agent",
         permissionPolicy: "ask",
         scope: "session",
         source: "session",
@@ -141,7 +139,6 @@ describe("useComposerEffort session guards", () => {
       save.resolve({
         modelId: "model-a",
         effort: "high",
-        mode: "agent",
         permissionPolicy: "ask",
         scope: "session",
         source: "session",
@@ -176,7 +173,6 @@ describe("useComposerEffort session guards", () => {
       save.resolve({
         modelId: "m-raw",
         effort: "high",
-        mode: "agent",
         permissionPolicy: "ask",
         scope: "session",
         source: "session",
@@ -278,7 +274,6 @@ describe("useComposerEffort session guards", () => {
       save.resolve({
         modelId: "m-raw",
         effort: "high",
-        mode: "agent",
         permissionPolicy: "ask",
         scope: "global",
         source: "global",
@@ -325,7 +320,6 @@ describe("useComposerEffort session guards", () => {
       save.resolve({
         modelId: "m-raw",
         effort: "high",
-        mode: "agent",
         permissionPolicy: "ask",
         scope: "global",
         source: "global",

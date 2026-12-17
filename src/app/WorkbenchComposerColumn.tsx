@@ -10,7 +10,7 @@ import type { ComposerAtFileEntry } from "@/components/ComposerAtPanel";
 import type { ComposerPlusEntry } from "@/components/ComposerPlusPanel";
 import type { SuperGrokBrandKind } from "@/components/SuperGrokMark";
 import type { PermissionPayload, AskUserPayload, SessionSnapshot } from "@/lib/session";
-import type { PermissionPolicyId, ModelOption, EffortOption } from "@/lib/grokCatalog";
+import type { PermissionModeId, ModelOption, EffortOption } from "@/lib/grokCatalog";
 import type { SlashItem, SlashKindFilter, SlashKindCounts } from "@/lib/slashCatalog";
 import type { FloatingPos } from "@/lib/floatingMenu";
 import type { LiveTokenQuery } from "@/hooks/useComposerController";
@@ -75,7 +75,7 @@ export type WorkbenchComposerColumnProps = {
   applyAtFile: (entry: ComposerAtFileEntry) => void;
   applyAttachedChat: (id: string, title: string, updatedAt?: string | undefined) => void;
   applyCreateVideo: () => void;
-  applyPermissionPolicy: (next: PermissionPolicyId) => void;
+  applyPermissionPolicy: (next: PermissionModeId) => void;
   applyPromptHistoryEntry: (entry: PromptHistoryEntry, opts?: PromptHistoryEntryOpts) => void;
   applySlashItem: (item: SlashItem) => void;
   atActiveIndex: number;
@@ -152,7 +152,6 @@ export type WorkbenchComposerColumnProps = {
   liveSlash: LiveTokenQuery;
   liveVoiceOpen: boolean;
   locale: "en" | "de" | "es" | "fil" | "fr" | "id" | "it" | "ja" | "ko" | "pt-BR" | "ru" | "ta" | "tr" | "uk" | "zh" | "zh-TW";
-  mode: string;
   modelId: string;
   onComposerContextMenu: (e: ReactMouseEvent) => void;
   onComposerDraftChange: (next: string) => void;
@@ -219,7 +218,6 @@ export type WorkbenchComposerColumnProps = {
   setCompactNote: Dispatch<SetStateAction<string>>;
   setGoalMode: Dispatch<SetStateAction<boolean>>;
   setJsonSchemaDraft: Dispatch<SetStateAction<string>>;
-  persistComposerMode: (mode: string) => void;
   setPhoneToolsOpen: Dispatch<SetStateAction<boolean>>;
   setPromptHistoryActive: Dispatch<SetStateAction<number>>;
   setPromptHistoryClearOpen: Dispatch<SetStateAction<boolean>>;

@@ -14,7 +14,7 @@ import type { CompactionModeId, CompactionDetailId } from "@/lib/compactionMode"
 import type { SettingsSectionId } from "@/components/SettingsPage";
 import type { AccountStatus, SavedAccount } from "@/lib/api/account";
 import type { AppDialog } from "@/lib/app/appDialogTypes";
-import type { ModelOption, PermissionPolicyId, ComposerPrefsScope } from "@/lib/grokCatalog";
+import type { ModelOption, PermissionModeId, ComposerPrefsScope } from "@/lib/grokCatalog";
 import type { ProcessLimitEvent } from "@/lib/processBudget";
 import type { ProviderBalanceCache } from "@/lib/providerBalanceFormat";
 import type { ResourceOpenTarget } from "@/components/resource-viewer/types";
@@ -53,7 +53,7 @@ export type WorkbenchSettingsStageProps = {
   allowUnverifiedCliInstall: boolean;
   allowedTools: string[];
   applyGlobalSandboxProfile: (nextRaw: string) => void;
-  applyPermissionPolicy: (next: PermissionPolicyId) => void;
+  applyPermissionPolicy: (next: PermissionModeId) => void;
   applySkinChoice: (next: ThemeSkinId, options?: { applyPreferredTheme?: boolean | undefined; } | undefined) => void;
   applyThemeChoice: (next: ThemePreference) => void;
   applyThemeScheduleChoice: (next: ThemeScheduleConfig) => void;

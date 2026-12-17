@@ -12,8 +12,8 @@ import {
 } from "./askUserDemoPath";
 
 describe("planDemoPermissionPolicy", () => {
-  it("recommends product Ask mode", () => {
-    expect(planDemoPermissionPolicy()).toBe("ask");
+  it("recommends Default permission", () => {
+    expect(planDemoPermissionPolicy()).toBe("default");
   });
 });
 
@@ -29,21 +29,22 @@ describe("buildDemoAskPrompt", () => {
 });
 
 describe("isDemoYoloActive", () => {
-  it("detects always_approve and yolo aliases", () => {
-    expect(isDemoYoloActive({ policy: "always_approve" })).toBe(true);
+  it("detects bypassPermissions and legacy aliases", () => {
+    expect(isDemoYoloActive({ policy: "bypassPermissions" })).toBe(true);
+    expect(isDemoYoloActive({ policy: "bypassPermissions" })).toBe(true);
     expect(isDemoYoloActive({ policy: "yolo" })).toBe(true);
     expect(isDemoYoloActive({ policy: "YOLO" })).toBe(true);
-    expect(isDemoYoloActive({ policy: "ask" })).toBe(false);
-    expect(isDemoYoloActive({ policy: "accept_edits" })).toBe(false);
+    expect(isDemoYoloActive({ policy: "default" })).toBe(false);
+    expect(isDemoYoloActive({ policy: "acceptEdits" })).toBe(false);
   });
 
   it("honors explicit yolo flag", () => {
-    expect(isDemoYoloActive({ policy: "ask", yolo: true })).toBe(true);
-    // Explicit false still loses to always_approve policy.
-    expect(isDemoYoloActive({ policy: "always_approve", yolo: false })).toBe(
+    expect(isDemoYoloActive({ policy: "default", yolo: true })).toBe(true);
+    // Explicit false still loses to bypassPermissions policy.
+    expect(isDemoYoloActive({ policy: "bypassPermissions", yolo: false })).toBe(
       true,
     );
-    expect(isDemoYoloActive({ policy: "ask", yolo: false })).toBe(false);
+    expect(isDemoYoloActive({ policy: "default", yolo: false })).toBe(false);
   });
 });
 
@@ -51,19 +52,19 @@ describe("resolveDemoPathBlockers", () => {
   it("returns empty when path is ready", () => {
     expect(
       resolveDemoPathBlockers({
-        policy: "ask",
+        policy: "default",
         noAskUser: false,
         yolo: false,
       }),
     ).toEqual([]);
-    expect(isDemoPathSettingsReady({ policy: "ask", noAskUser: false })).toBe(
+    expect(isDemoPathSettingsReady({ policy: "default", noAskUser: false })).toBe(
       true,
     );
   });
 
   it("flags non-Ask policy", () => {
     const blockers = resolveDemoPathBlockers({
-      policy: "accept_edits",
+      policy: "acceptEdits",
       noAskUser: false,
     });
     expect(blockers.map((b) => b.id)).toContain("policy_not_ask");
@@ -74,7 +75,7 @@ describe("resolveDemoPathBlockers", () => {
 
   it("flags YOLO / always_approve", () => {
     const blockers = resolveDemoPathBlockers({
-      policy: "always_approve",
+      policy: "bypassPermissions",
       noAskUser: false,
     });
     expect(blockers.map((b) => b.id)).toEqual(
@@ -84,7 +85,7 @@ describe("resolveDemoPathBlockers", () => {
 
   it("flags explicit yolo with Ask policy", () => {
     const blockers = resolveDemoPathBlockers({
-      policy: "ask",
+      policy: "default",
       yolo: true,
       noAskUser: false,
     });
@@ -93,20 +94,20 @@ describe("resolveDemoPathBlockers", () => {
 
   it("flags noAskUser", () => {
     const blockers = resolveDemoPathBlockers({
-      policy: "ask",
+      policy: "default",
       noAskUser: true,
     });
     expect(blockers.map((b) => b.id)).toEqual(["no_ask_user"]);
-    expect(isDemoPathSettingsReady({ policy: "ask", noAskUser: true })).toBe(
+    expect(isDemoPathSettingsReady({ policy: "default", noAskUser: true })).toBe(
       false,
     );
   });
 
   it("treats missing noAskUser as enabled (not a blocker)", () => {
     expect(
-      resolveDemoPathBlockers({ policy: "ask", noAskUser: null }),
+      resolveDemoPathBlockers({ policy: "default", noAskUser: null }),
     ).toEqual([]);
-    expect(resolveDemoPathBlockers({ policy: "ask" })).toEqual([]);
+    expect(resolveDemoPathBlockers({ policy: "default" })).toEqual([]);
   });
 });
 
@@ -126,7 +127,7 @@ describe("DEMO_ASK_CHECKLIST / evaluateDemoAskChecklist", () => {
 
   it("marks all pass when ready", () => {
     const evals = evaluateDemoAskChecklist({
-      policy: "ask",
+      policy: "default",
       noAskUser: false,
       yolo: false,
     });
@@ -135,7 +136,7 @@ describe("DEMO_ASK_CHECKLIST / evaluateDemoAskChecklist", () => {
 
   it("fails settings gates under YOLO + noAskUser", () => {
     const evals = evaluateDemoAskChecklist({
-      policy: "always_approve",
+      policy: "bypassPermissions",
       noAskUser: true,
     });
     const byId = Object.fromEntries(evals.map((e) => [e.id, e.pass]));
@@ -147,7 +148,7 @@ describe("DEMO_ASK_CHECKLIST / evaluateDemoAskChecklist", () => {
 
   it("sample_prompt ready only when settings gates pass", () => {
     const partial = evaluateDemoAskChecklist({
-      policy: "ask",
+      policy: "default",
       noAskUser: true,
     });
     expect(partial.find((e) => e.id === "policy_ask")?.pass).toBe(true);

@@ -155,23 +155,23 @@ Spawn / 应用：`--reasoning-effort <raw id>`，该 id 必须已出现在模型
 
 更改后 soft-respawn（`settings_spawn`）。源码：`src/lib/allowedTools.ts`、`src/lib/disallowedTools.ts`、Host `AppSettings.allowed_tools` / `disallowed_tools`、`acp_client::allowed_tools_spawn_flags` / `disallowed_tools_spawn_flags`。
 
-## 权限（含 YOLO）与 CLI `--permission-mode`
+## 权限与 CLI `--permission-mode`
 
 CLI enum（`grok --help`）：`default | acceptEdits | auto | dontAsk | bypassPermissions | plan`。
 
-纯映射：`src/lib/permissionModeMap.ts`（前端）与 `src-tauri/src/acp_client.rs`（`cli_permission_mode` / `resolve_cli_permission_mode`）。
+App 只暴露一套权限设置（不再有独立的会话 mode），值与 CLI 名称一致：
 
-| App ID | CLI `--permission-mode` | Agent 配置 `[ui] permission_mode` | Claude `defaultMode` | 额外 Spawn |
-|--------|-------------------------|-----------------------------------|----------------------|------------|
-| `ask` | `default` | `default` | `default` | `--permission-mode default` |
-| `accept_edits` | `acceptEdits` | `acceptEdits` | `acceptEdits` | `--permission-mode acceptEdits` |
-| `allow_for_session` | `default`（Host 会话缓存；「会话内允许」按**工具族**记住，不是单条命令） | `default` | `default` | `--permission-mode default` |
-| `auto` | `auto` | `auto` | `auto` | `--permission-mode auto` |
-| `dont_ask` | `dontAsk` | `dontAsk` | `dontAsk` | `--permission-mode dontAsk` |
-| `always_approve` | `bypassPermissions` | `always-approve` + `yolo=true` | `bypassPermissions` | `--permission-mode bypassPermissions` + `--always-approve` |
-| （产品 mode=`plan`） | `plan`（YOLO 优先） | 不变 | 不变 | `--permission-mode plan` |
+纯映射：`src/lib/permissionModeMap.ts`（前端）与 `src-tauri/src/acp_client/spawn_flags.rs`（`cli_permission_mode` / `permission_mode_spawn_flags`）。
 
-**优先级**：YOLO / `always_approve` → `bypassPermissions`；否则产品会话 mode=`plan` → `plan`；否则策略表。
+| App 标签 | App / CLI `--permission-mode` | Agent 配置 `[ui] permission_mode` | Claude `defaultMode` | 额外 Spawn |
+|----------|-------------------------------|-----------------------------------|----------------------|------------|
+| Default | `default` | `default` | `default` | `--permission-mode default` |
+| Auto | `auto` | `auto` | `auto` | `--permission-mode auto` |
+| Plan | `plan` | `plan` | `plan` | `--permission-mode plan` |
+| Accept Edits | `acceptEdits` | `acceptEdits` | `acceptEdits` | `--permission-mode acceptEdits` |
+| Bypass Permissions | `bypassPermissions` | `always-approve` + `yolo=true` | `bypassPermissions` | `--permission-mode bypassPermissions` + `--always-approve` |
+
+旧值迁移：`ask` / `allow_for_session` / `dont_ask` → `default`；`accept_edits` → `acceptEdits`；`always_approve` / `yolo` → `bypassPermissions`。`Bypass Permissions` 由 CLI 的 `--always-approve` 负责，Host 权限 guard 在该模式下不自动放行。
 
 ### Workflow 实时日志 + Goal 会话指示（1.0 GUI）
 
@@ -202,9 +202,9 @@ grok --no-auto-update --permission-mode <mode> agent [--model <id>] [--reasoning
 
 **Independent 模式**：写入 `~/.grok-app/agent-home/config.toml` 与 `agent-home/.claude/settings.json`，agent 进程侧真正按策略执行；与 CLI `~/.grok` 隔离。
 
-中途改权限：同步配置 + soft-respawn（含 YOLO 降级）。**回合进行中**不会立刻杀进程（CLI 仍带 spawn 时的 `--always-approve`）；Host 记下待 respawn，本轮结束后或下次 connect 时再重生。Host 在收到 `session/request_permission` 时仍按 live policy 自动放行/拒绝。
+中途改权限：同步配置 + soft-respawn（含 Bypass 降级）。**回合进行中**不会立刻杀进程（CLI 仍带 spawn 时的 `--always-approve`）；Host 记下待 respawn，本轮结束后或下次 connect 时再重生。Host 在收到 `session/request_permission` 时按 live policy 处理（Session allow 缓存 / Accept Edits / 项目内下载）；Bypass Permissions 下 Host 不自动放行。
 
-**会话内允许（permission bar）**：按钮始终展示。write / image 的 CLI 档是 `allow-always`（不是反序的 `always-allow`）；空列表时 Host 按工具族回退。若列表里**没有** session 档，wire 用已发布的 `allow-once`（Host 仍缓存 scope）。发送列表里没有的 id 会被 CLI 当成 `unknown permission option` 并取消回合。策略为 `allow_for_session` 或 `auto` 时，点「会话内允许」会缓存 `tool:*`（同工具其它命令不再弹）；`ask` 仍按单条 scope。Shell 的 Execute 标题里的 Windows `\` 路径**不是** outside-project 判定（#1241）。
+**会话内允许（permission bar）**：按钮始终展示。write / image 的 CLI 档是 `allow-always`（不是反序的 `always-allow`）；空列表时 Host 按工具族回退。若列表里**没有** session 档，wire 用已发布的 `allow-once`（Host 仍缓存 scope）。发送列表里没有的 id 会被 CLI 当成 `unknown permission option` 并取消回合。权限为 `auto` 时，点「会话内允许」会缓存 `tool:*`（同工具其它命令不再弹）；其他权限按单条 scope。Shell 的 Execute 标题里的 Windows `\` 路径**不是** outside-project 判定（#1241）。
 
 注意：读工具与部分只读 shell 在 agent 内建白名单下仍可能不弹窗（Grok Build 设计）。
 

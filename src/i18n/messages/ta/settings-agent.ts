@@ -292,7 +292,6 @@ export const taSettingsAgent = {
   "settings.configTomlEdit.permissionMode.default": "இயல்புநிலை (கேள்)",
   "settings.configTomlEdit.permissionMode.acceptEdits": "ஏற்றுக்கொள்ளப்பட்ட திருத்தங்கள்",
   "settings.configTomlEdit.permissionMode.auto": "ஆட்டோ",
-  "settings.configTomlEdit.permissionMode.dontAsk": "கேட்க வேண்டாம்",
   "settings.configTomlEdit.permissionMode.always-approve": "எப்போதும்-அனுமதி (YOLO)",
   "settings.configTomlEdit.preview": "அனுமதிக்கப்பட்ட பிரிவுகள் (திருத்தப்பட்டது)",
   "settings.configTomlEdit.refresh": "புதுப்பி",

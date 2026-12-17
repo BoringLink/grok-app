@@ -11,7 +11,6 @@ function settings(over: Partial<AppSettings> = {}): AppSettings {
     permissionPolicy: "ask",
     modelId: null,
     effort: null,
-    mode: "agent",
     onboardingDone: true,
     setupSkipped: false,
     ...over,

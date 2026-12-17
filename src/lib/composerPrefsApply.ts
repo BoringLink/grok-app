@@ -18,16 +18,6 @@ import {
 } from "@/lib/grokCatalog";
 import { pickSessionEffort, resolveSessionEffortOptions } from "@/lib/sessionEffort";
 
-/** 未创建会话时保留草稿模式；会话完成物化后使用该会话已保存的模式。 */
-export function resolveComposerModeForView(opts: {
-  prefsMode?: string | null;
-  draftMode?: string | null;
-  sessionId?: string | null;
-}): string {
-  if (opts.sessionId == null && opts.draftMode) return opts.draftMode;
-  return opts.prefsMode || "agent";
-}
-
 export type ComposerPrefsSelectionInput = {
   modelId?: string | null;
   effort?: string | null;

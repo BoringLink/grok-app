@@ -9,7 +9,8 @@
  */
 
 import type { MessageKey } from "@/i18n";
-import type { PermissionPolicyId } from "../grokCatalog";
+import type { PermissionModeId } from "../grokCatalog";
+import { normalizePermissionMode } from "../permissionModeMap";
 import type { AskUserQuestionItem } from "../session";
 
 /** Stable checklist step ids (order is product demo path). */
@@ -56,13 +57,13 @@ export const DEMO_ASK_CHECKLIST: readonly DemoAskChecklistStep[] = [
 
 /** Settings snapshot used by checklist / blockers. */
 export type DemoPathState = {
-  /** App permission policy id (ask / always_approve / …). */
+  /** App permission mode id (default / bypassPermissions / …). */
   policy?: string | null;
   /** Global `--no-ask-user` setting (true = questionnaires disabled). */
   noAskUser?: boolean | null;
   /**
-   * Explicit YOLO / always-approve override.
-   * When omitted, derived from `policy === "always_approve"`.
+   * Explicit YOLO / bypass-permissions override.
+   * When omitted, derived from `policy === "bypassPermissions"`.
    */
   yolo?: boolean | null;
 };
@@ -82,9 +83,9 @@ export type DemoChecklistEval = DemoAskChecklistStep & {
   pass: boolean;
 };
 
-/** Recommended policy for the demo path (product Ask mode). */
-export function planDemoPermissionPolicy(): PermissionPolicyId {
-  return "ask";
+/** Recommended permission for the demo path. */
+export function planDemoPermissionPolicy(): PermissionModeId {
+  return "default";
 }
 
 /**
@@ -100,22 +101,12 @@ export function buildDemoAskPrompt(): string {
 }
 
 /**
- * Whether YOLO / always-approve is effectively on for the demo path.
- * Explicit `yolo: true` wins; otherwise policy `always_approve` (or alias `yolo`).
+ * Whether YOLO / bypass-permissions is effectively on for the demo path.
+ * Explicit `yolo: true` wins; otherwise permission `bypassPermissions` (or legacy aliases).
  */
 export function isDemoYoloActive(input: DemoPathState): boolean {
   if (input.yolo === true) return true;
-  if (input.yolo === false) {
-    // Explicit off still loses to stored always_approve policy.
-    const p = (input.policy ?? "").trim();
-    return p === "always_approve" || /^yolo$/i.test(p);
-  }
-  const p = (input.policy ?? "").trim();
-  return p === "always_approve" || /^yolo$/i.test(p);
-}
-
-function normalizePolicy(raw: string | null | undefined): string {
-  return (raw ?? "").trim();
+  return normalizePermissionMode(input.policy) === "bypassPermissions";
 }
 
 /**
@@ -126,10 +117,10 @@ export function resolveDemoPathBlockers(
   input: DemoPathState,
 ): DemoPathBlocker[] {
   const blockers: DemoPathBlocker[] = [];
-  const policy = normalizePolicy(input.policy);
+  const policy = normalizePermissionMode(input.policy);
   const yolo = isDemoYoloActive(input);
 
-  if (policy !== "ask") {
+  if (policy !== "default") {
     blockers.push({
       id: "policy_not_ask",
       messageKey: "settings.askDemo.blocker.policy",
@@ -163,7 +154,7 @@ export function isDemoPathSettingsReady(input: DemoPathState): boolean {
 export function evaluateDemoAskChecklist(
   input: DemoPathState,
 ): DemoChecklistEval[] {
-  const policy = normalizePolicy(input.policy);
+  const policy = normalizePermissionMode(input.policy);
   const yolo = isDemoYoloActive(input);
   const askUserOn = input.noAskUser !== true;
   const settingsReady = isDemoPathSettingsReady(input);
@@ -171,7 +162,7 @@ export function evaluateDemoAskChecklist(
   return DEMO_ASK_CHECKLIST.map((step): DemoChecklistEval => {
     switch (step.id) {
       case "policy_ask":
-        return { ...step, pass: policy === "ask" };
+        return { ...step, pass: policy === "default" };
       case "not_yolo":
         return { ...step, pass: !yolo };
       case "ask_user_enabled":

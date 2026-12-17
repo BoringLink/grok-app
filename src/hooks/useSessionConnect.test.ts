@@ -76,7 +76,6 @@ describe("useSessionConnect", () => {
           modelId: "raw-model",
           providerId: "custom-provider",
           effort: "medium",
-          mode: "agent",
           permissionPolicy: "ask",
           scope: "session",
           source: "session",
@@ -159,83 +158,6 @@ describe("useSessionConnect", () => {
     expect(connect).toHaveBeenCalledOnce();
     expect(retryResult).toBe("session-new");
     expect(host.draftComposerRouteRef.current).toBeNull();
-  });
-
-  it("persists transient draft Plan mode on the new session before connect", async () => {
-    const operations: string[] = [];
-    vi.spyOn(api, "hasHost").mockReturnValue(true);
-    vi.spyOn(api, "isTauri").mockReturnValue(true);
-    vi.spyOn(api, "sessionCreate").mockResolvedValue({
-      id: "plan-session",
-      title: "Plan",
-    });
-    const prefsSave = vi
-      .spyOn(api, "composerPrefsSet")
-      .mockImplementation(async (prefs) => {
-        operations.push("prefs");
-        expect(prefs.mode).toBe("plan");
-        return {
-          modelId: "grok-4.7",
-          providerId: "official",
-          effort: "xhigh",
-          mode: "plan",
-          permissionPolicy: "ask",
-          scope: "session",
-          source: "session",
-        };
-      });
-    const connect = vi
-      .spyOn(api, "sessionConnect")
-      .mockImplementation(async () => {
-        operations.push("connect");
-        return {
-          ...IDLE_SNAPSHOT,
-          sessionId: "plan-session",
-          state: "ready",
-        };
-      });
-
-    const host = createSessionConnectHost();
-    host.mode = "plan";
-    host.currentViewFocus = () => ({
-      sessionId: host.viewingSessionIdRef.current,
-      epoch: 0,
-    });
-    host.setSession = (update) => {
-      operations.push("session");
-      host.session =
-        typeof update === "function" ? update(host.session) : update;
-    };
-    host.setLiveHost = (update) => {
-      host.liveHostRef.current =
-        typeof update === "function" ? update(host.liveHostRef.current) : update;
-    };
-    const { result } = renderHook(() =>
-      useSessionConnect({
-        hostRef: { current: host },
-        liveMapEnabled: false,
-        viewedSessionId: null,
-      }),
-    );
-
-    let connectedSession: string | null = null;
-    await act(async () => {
-      connectedSession = await result.current.ensureConnected();
-    });
-
-    expect(prefsSave).toHaveBeenCalledWith({
-      sessionId: "plan-session",
-      projectId: null,
-      mode: "plan",
-    });
-    expect(operations.indexOf("prefs")).toBeLessThan(
-      operations.indexOf("session"),
-    );
-    expect(operations.indexOf("prefs")).toBeLessThan(
-      operations.indexOf("connect"),
-    );
-    expect(connect).toHaveBeenCalledOnce();
-    expect(connectedSession).toBe("plan-session");
   });
 
   it("provisions a session worktree on the first message and connects inside it", async () => {

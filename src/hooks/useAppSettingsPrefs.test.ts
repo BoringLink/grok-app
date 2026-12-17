@@ -18,7 +18,6 @@ describe("useAppSettingsPrefs", () => {
         permissionPolicy: "ask",
         modelId: null,
         effort: null,
-        mode: "agent",
         onboardingDone: true,
         setupSkipped: false,
         maxConcurrentAgents: 12,
