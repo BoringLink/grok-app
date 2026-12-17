@@ -584,7 +584,7 @@ impl SessionManager {
                     h.request_stop();
                 }
                 // Persist any in-flight assistant text before we drop the process.
-                Self::maybe_flush_stream_journal(s, true, false);
+                Self::maybe_flush_stream_journal(s, true);
                 s.stream_buf.clear();
                 s.stream_thought.clear();
                 s.stream_last_was_assistant = false;
@@ -638,7 +638,7 @@ impl SessionManager {
             if let Some(h) = s.mock_stream.take() {
                 h.request_stop();
             }
-            Self::maybe_flush_stream_journal(&mut s, true, false);
+            Self::maybe_flush_stream_journal(&mut s, true);
             s.pending_permission_rpc_id = None;
             s.pending_permission_options = None;
             s.pending_permission_tool_name = None;
@@ -2258,6 +2258,7 @@ mod recycle_tests {
             sent_prompt_this_visit: false,
             pending_stream_emit: None,
             stream_emit_flush_gen: 0,
+            stream_emit_timer_armed: false,
             last_tool_heartbeat_emit: None,
         });
 
@@ -2556,6 +2557,7 @@ mod recycle_tests {
             sent_prompt_this_visit: false,
             pending_stream_emit: None,
             stream_emit_flush_gen: 0,
+            stream_emit_timer_armed: false,
             last_tool_heartbeat_emit: None,
         }
     }

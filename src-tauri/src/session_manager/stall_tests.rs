@@ -102,6 +102,7 @@ fn streaming_session(now: Instant, mut patch: impl FnMut(&mut LiveSession)) -> L
         sent_prompt_this_visit: false,
         pending_stream_emit: None,
         stream_emit_flush_gen: 0,
+        stream_emit_timer_armed: false,
         last_tool_heartbeat_emit: None,
     };
     patch(&mut s);

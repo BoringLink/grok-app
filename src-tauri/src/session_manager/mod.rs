@@ -14,7 +14,7 @@
 //! - soft_respawn skips mid-turn live sessions.
 //!
 //! Streaming performance (I04 / I06):
-//! - Mid-stream journal upserts are throttled (≥500ms or paragraph / force).
+//! - Mid-stream journal upserts are throttled (≥500ms adaptive; force only at turn end).
 //! - Pure stream silence: silent heal first (orphan tools / ready-eligible when
 //!   the agent RPC already finished), then soft `session://stream_stall`
 //!   (Keep waiting / End turn). **Never auto-cancel a user-initiated turn** —
@@ -38,9 +38,9 @@ mod workflow_host;
 // Multi-session event routing (P0 shared-process load-replay safety).
 pub(crate) use stream::utf16_len;
 pub(crate) use stream::StreamEmitPayload;
-pub(crate) use stream::{
-    has_turn_end_marker_after_last_user, resolve_turn_event_route, SessionRouteHint, TurnEventRoute,
-};
+pub(crate) use stream::{has_turn_end_marker_after_last_user, TurnEventRoute};
+#[cfg(test)]
+pub(crate) use stream::{resolve_turn_event_route_with, BackgroundRoute};
 #[allow(unused_imports)]
 pub(crate) use stream::{
     PendingSessionPersist, PendingStreamJournalFlush, PendingTurnBoundaryPersist,
@@ -55,7 +55,10 @@ mod stall_tests;
 
 use std::{
     collections::HashMap,
-    sync::{atomic::AtomicU64, Arc},
+    sync::{
+        atomic::{AtomicU64, AtomicUsize},
+        Arc,
+    },
 };
 
 use parking_lot::Mutex;
@@ -72,7 +75,10 @@ pub(crate) use types::{
 
 pub struct SessionManager {
     /// Child ACP session → owning App session and lifecycle subagent ID.
-    pub(super) child_sessions: Mutex<HashMap<(String, String), ChildSessionRoute>>,
+    /// process_id → child_session_id → route（嵌套映射避免热路径查找时分配 key）。
+    pub(super) child_sessions: Mutex<HashMap<String, HashMap<String, ChildSessionRoute>>>,
+    /// 子会话路由总数；为 0 时普通 token 事件可完全跳过 child_sessions 锁。
+    pub(super) child_route_count: AtomicUsize,
     /// Currently focused live session (UI-bound for send).
     pub(super) inner: Mutex<Option<LiveSession>>,
     /// Busy sessions still receiving ACP events (streaming / permission).
@@ -130,6 +136,7 @@ impl SessionManager {
     pub fn new() -> Self {
         Self {
             child_sessions: Mutex::new(HashMap::new()),
+            child_route_count: AtomicUsize::new(0),
             inner: Mutex::new(None),
             background: Mutex::new(HashMap::new()),
             parked: Mutex::new(HashMap::new()),
@@ -149,9 +156,7 @@ impl SessionManager {
     /// Drop bookkeeping for a chat that no longer exists in the store.
     pub fn forget_deleted_session(&self, session_id: &str) {
         self.pending_soft_respawn.lock().remove(session_id);
-        self.child_sessions
-            .lock()
-            .retain(|_, route| route.app_session_id != session_id);
+        self.remove_session_child_routes(session_id);
         let kids: Vec<PendingAcpChild> = {
             let mut list = self.pending_children.lock();
             let mut taken = Vec::new();

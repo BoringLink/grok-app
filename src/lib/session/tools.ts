@@ -1,9 +1,6 @@
 import { currentTurnHasEndMarker } from "../endOfTurn";
 import { bashArgFromToolTitle, inferKindFromToolCallId } from "../toolDisplay";
-import {
-  maybeCompactToolOutputForMemory,
-  shouldCompactToolOutputForMemory,
-} from "../toolOutputMemory";
+import { maybeCompactToolOutputForMemory } from "../toolOutputMemory";
 import type {
   ChatMessage,
   ContextCompactMeta,
@@ -21,6 +18,7 @@ import {
   ensureSegments,
   hostToolFamilyKey,
   isGenericToolLabel,
+  syncContentIntoSegments,
 } from "./segments";
 
 export function applyContextCompact(
@@ -184,25 +182,32 @@ export function upsertToolInSegments(
   segs: MessageSegment[],
   tool: MessageToolSegment,
 ): MessageSegment[] {
-  const next = segs.map((s) =>
-    s.kind === "tool" ? { ...s } : { ...s },
-  ) as MessageSegment[];
-  let si = next.findIndex(
-    (s) => s.kind === "tool" && s.toolCallId === tool.toolCallId,
-  );
+  let si = -1;
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i]!;
+    if (s.kind === "tool" && s.toolCallId === tool.toolCallId) {
+      si = i;
+      break;
+    }
+  }
   // Same Host family (live uuid vs journal uuid) → update in place, never append.
   if (si < 0) {
     const fam = hostToolFamilyKey(tool.toolCallId, tool.toolKind, tool.title);
     if (fam) {
-      si = next.findIndex(
-        (s) =>
+      for (let i = 0; i < segs.length; i++) {
+        const s = segs[i]!;
+        if (
           s.kind === "tool" &&
-          hostToolFamilyKey(s.toolCallId, s.toolKind, s.title) === fam,
-      );
+          hostToolFamilyKey(s.toolCallId, s.toolKind, s.title) === fam
+        ) {
+          si = i;
+          break;
+        }
+      }
     }
   }
   if (si >= 0) {
-    const prev = next[si] as MessageToolSegment;
+    const prev = segs[si] as MessageToolSegment;
     // Never wipe a good title with empty/generic.
     const title =
       (tool.title && !isGenericToolLabel(tool.title) ? tool.title : "") ||
@@ -211,7 +216,7 @@ export function upsertToolInSegments(
       (tool.detail || "").length >= (prev.detail || "").length
         ? tool.detail || prev.detail
         : prev.detail || tool.detail;
-    next[si] = {
+    const nextTool: MessageToolSegment = {
       ...prev,
       ...tool,
       // Keep the first stable host id so React keys stay put.
@@ -227,36 +232,50 @@ export function upsertToolInSegments(
       meta: tool.meta || prev.meta,
       toolKind: tool.toolKind || prev.toolKind,
     };
+    if (
+      nextTool.toolCallId === prev.toolCallId &&
+      nextTool.title === prev.title &&
+      nextTool.toolKind === prev.toolKind &&
+      nextTool.status === prev.status &&
+      nextTool.detail === prev.detail &&
+      nextTool.path === prev.path &&
+      nextTool.input === prev.input &&
+      nextTool.output === prev.output &&
+      nextTool.meta === prev.meta &&
+      nextTool.streaming === prev.streaming &&
+      nextTool.isError === prev.isError &&
+      nextTool.createdAt === prev.createdAt
+    ) {
+      return segs;
+    }
+    const next = segs.slice();
+    next[si] = nextTool;
     return next;
   }
-  next.push({ ...tool });
-  return next;
+  return [...segs, { ...tool }];
 }
 
-/** True when any assistant in the list already inlines this toolCallId. */
-export function isToolInlinedInAssistants(
-  messages: ChatMessage[],
-  toolCallId: string,
-  opts?: { toolKind?: string | null; title?: string | null },
-): boolean {
-  const id = toolCallId.trim();
-  if (!id) return false;
-  const fam = hostToolFamilyKey(id, opts?.toolKind, opts?.title);
+export type InlinedToolIndex = {
+  ids: Set<string>;
+  families: Set<string>;
+};
+
+/** Single-pass index of tools already woven into assistant timelines. */
+export function buildInlinedToolIndex(
+  messages: readonly ChatMessage[],
+): InlinedToolIndex {
+  const ids = new Set<string>();
+  const families = new Set<string>();
   for (const m of messages) {
     if (m.role !== "assistant" || !m.segments?.length) continue;
     for (const s of m.segments) {
       if (s.kind !== "tool") continue;
-      if (s.toolCallId === id) return true;
-      // Host vision/X: live uuid and journal uuid are the same chip.
-      if (
-        fam &&
-        hostToolFamilyKey(s.toolCallId, s.toolKind, s.title) === fam
-      ) {
-        return true;
-      }
+      ids.add(s.toolCallId);
+      const fam = hostToolFamilyKey(s.toolCallId, s.toolKind, s.title);
+      if (fam) families.add(fam);
     }
   }
-  return false;
+  return { ids, families };
 }
 
 /**
@@ -271,38 +290,30 @@ export function filterTranscriptMessages(
   messages: ChatMessage[],
 ): ChatMessage[] {
   if (!messages.length) return messages;
-  let anyInlined = false;
-  let anyHostInlined = false;
-  for (const m of messages) {
-    if (m.role !== "assistant" || !m.segments?.length) continue;
-    for (const s of m.segments) {
-      if (s.kind !== "tool") continue;
-      anyInlined = true;
-      if (hostToolFamilyKey(s.toolCallId, s.toolKind, s.title)) {
-        anyHostInlined = true;
+  const index = buildInlinedToolIndex(messages);
+  let out: ChatMessage[] | null = null;
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i]!;
+    let keep = true;
+    if (isToolStepMessage(m)) {
+      const tcid = toolCallIdOf(m);
+      const title = toolStepDisplayTitle(m) || m.content;
+      const fam = hostToolFamilyKey(tcid, m.toolKind, title);
+      // Host vision/X: the same family is already woven into an assistant.
+      if (
+        (tcid && index.ids.has(tcid)) ||
+        (fam != null && index.families.has(fam))
+      ) {
+        keep = false;
       }
     }
-  }
-  return messages.filter((m) => {
-    if (!isToolStepMessage(m)) return true;
-    const tcid = toolCallIdOf(m);
-    const title = toolStepDisplayTitle(m) || m.content;
-    const fam = hostToolFamilyKey(tcid, m.toolKind, title);
-    // Host vision/X: never paint a standalone row when already on an assistant.
-    if (fam && anyHostInlined) return false;
-    if (fam && isToolInlinedInAssistants(messages, tcid, {
-      toolKind: m.toolKind,
-      title,
-    })) {
-      return false;
+    if (keep) {
+      if (out) out.push(m);
+    } else if (!out) {
+      out = messages.slice(0, i);
     }
-    if (!anyInlined) return true;
-    if (!tcid) return true;
-    return !isToolInlinedInAssistants(messages, tcid, {
-      toolKind: m.toolKind,
-      title,
-    });
-  });
+  }
+  return out ?? messages;
 }
 
 /** Resolve stable toolCallId from a tool_step row. */
@@ -313,7 +324,23 @@ export function toolCallIdOf(m: ChatMessage): string {
   return m.id;
 }
 
+const toolRowSegmentCache = new WeakMap<
+  ChatMessage,
+  MessageToolSegment | null
+>();
+
 function toolSegmentFromMessageRow(row: ChatMessage): MessageToolSegment | null {
+  if (toolRowSegmentCache.has(row)) {
+    return toolRowSegmentCache.get(row) ?? null;
+  }
+  const built = buildToolSegmentFromMessageRow(row);
+  toolRowSegmentCache.set(row, built);
+  return built;
+}
+
+function buildToolSegmentFromMessageRow(
+  row: ChatMessage,
+): MessageToolSegment | null {
   if (!isToolStepMessage(row)) return null;
   const tcid = toolCallIdOf(row);
   if (!tcid) return null;
@@ -376,24 +403,6 @@ export function mergeToolsIntoAssistantSegments(
   tools: MessageToolSegment[],
 ): MessageSegment[] {
   if (!tools.length) return compactMessageSegments(segs);
-  const existingIds = new Set(
-    segs
-      .filter((s): s is MessageToolSegment => s.kind === "tool")
-      .map((s) => s.toolCallId),
-  );
-  const existingFamilies = new Set(
-    segs
-      .filter((s): s is MessageToolSegment => s.kind === "tool")
-      .map((s) => hostToolFamilyKey(s.toolCallId, s.toolKind, s.title))
-      .filter((k): k is string => !!k),
-  );
-  const missing = tools.filter((t) => {
-    if (existingIds.has(t.toolCallId)) return false;
-    const fam = hostToolFamilyKey(t.toolCallId, t.toolKind, t.title);
-    if (fam && existingFamilies.has(fam)) return false;
-    return true;
-  });
-
   const alreadyHasTools = segs.some((s) => s.kind === "tool");
   if (alreadyHasTools) {
     // Always upsert the full turn tool list: completed journal rows must
@@ -404,6 +413,7 @@ export function mergeToolsIntoAssistantSegments(
   }
 
   // Legacy journal reconstruction: tools between reasoning and answer.
+  // No tool segment exists yet, so every turn tool is missing by definition.
   const thoughts = segs.filter(
     (s): s is { kind: "thought"; text: string } => s.kind === "thought",
   );
@@ -414,7 +424,7 @@ export function mergeToolsIntoAssistantSegments(
   return compactMessageSegments([
     ...thoughts,
     ...rest,
-    ...missing,
+    ...tools,
     ...contents,
   ]);
 }
@@ -461,10 +471,21 @@ export function weaveToolsIntoAssistantSegments(
   // History turn folding: merge per-fragment assistant rows of one turn into
   // a single message (final fragment as body, earlier ones folded). Runs
   // before tool weaving so multi-assistant turns become single-assistant.
-  messages = mergeAssistantFragments(messages);
+  const base = mergeAssistantFragments(messages);
   // Keep history row identity so memoized transcript rows survive stream ticks.
   // Only assistants we actually rewrite are replaced below.
-  const out = messages.slice();
+  let out = base;
+  let copied = base !== messages;
+  const ensureCopy = () => {
+    if (!copied) {
+      out = out.slice();
+      copied = true;
+    }
+  };
+  const replaceAt = (index: number, value: ChatMessage) => {
+    ensureCopy();
+    out[index] = value;
+  };
 
   // Walk by user turns so tools before/after assistant all attach to that turn.
   let i = 0;
@@ -509,12 +530,14 @@ export function weaveToolsIntoAssistantSegments(
     if (asstPositions.length === 1 && turnTools.length) {
       const aIdx = asstPositions[0]!;
       const asst = out[aIdx]!;
-      const segs = mergeToolsIntoAssistantSegments(
-        ensureSegments(asst),
-        turnTools,
-      );
-      const derived = deriveFieldsFromSegments(segs);
-      out[aIdx] = { ...asst, ...derived, segments: segs };
+      const baseSegs = asst.segments?.length
+        ? syncContentIntoSegments(asst.segments, asst.content, asst.thought)
+        : ensureSegments(asst);
+      const segs = mergeToolsIntoAssistantSegments(baseSegs, turnTools);
+      if (!(asst.segments?.length && baseSegs === asst.segments && segs === baseSegs)) {
+        const derived = deriveFieldsFromSegments(segs);
+        replaceAt(aIdx, { ...asst, ...derived, segments: segs });
+      }
     } else if (asstPositions.length > 1 && turnTools.length) {
       // Multi-assistant turn: assign tools after each assistant until next asst.
       for (let ai = 0; ai < asstPositions.length; ai++) {
@@ -546,12 +569,14 @@ export function weaveToolsIntoAssistantSegments(
         }
         if (!sliceTools.length) continue;
         const asst = out[aIdx]!;
-        const segs = mergeToolsIntoAssistantSegments(
-          ensureSegments(asst),
-          sliceTools,
-        );
-        const derived = deriveFieldsFromSegments(segs);
-        out[aIdx] = { ...asst, ...derived, segments: segs };
+        const baseSegs = asst.segments?.length
+          ? syncContentIntoSegments(asst.segments, asst.content, asst.thought)
+          : ensureSegments(asst);
+        const segs = mergeToolsIntoAssistantSegments(baseSegs, sliceTools);
+        if (!(asst.segments?.length && baseSegs === asst.segments && segs === baseSegs)) {
+          const derived = deriveFieldsFromSegments(segs);
+          replaceAt(aIdx, { ...asst, ...derived, segments: segs });
+        }
       }
     }
 
@@ -569,27 +594,28 @@ export function weaveToolsIntoAssistantSegments(
     // Same array reference ⇒ already history-shaped and had segments.
     if (compacted === segs && nextSegs === segs && m.segments?.length) continue;
     const derived = deriveFieldsFromSegments(compacted);
-    out[k] = { ...m, ...derived, segments: compacted };
+    replaceAt(k, { ...m, ...derived, segments: compacted });
   }
   // Standalone tool_step rows keep a second full copy after weave — drop it.
-  return releaseInlinedToolStepOutputs(out);
+  const released = releaseInlinedToolStepOutputs(out);
+  if (!copied && released === out) return messages;
+  return released;
 }
 
 /** Compact completed tool segment stdout in place (identity-stable when clean). */
 export function compactCompletedToolSegmentOutputs(
   segs: MessageSegment[],
 ): MessageSegment[] {
-  let changed = false;
-  const next = segs.map((s) => {
-    if (s.kind !== "tool" || s.streaming) return s;
-    if (!shouldCompactToolOutputForMemory(s.output)) return s;
-    changed = true;
-    return {
-      ...s,
-      output: maybeCompactToolOutputForMemory(s.output, false),
-    };
-  });
-  return changed ? next : segs;
+  let next: MessageSegment[] | null = null;
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i]!;
+    if (s.kind !== "tool" || s.streaming) continue;
+    const output = maybeCompactToolOutputForMemory(s.output, false);
+    if (!output || output === s.output) continue;
+    if (!next) next = segs.slice();
+    next[i] = { ...s, output };
+  }
+  return next ?? segs;
 }
 
 /**
@@ -608,15 +634,16 @@ export function releaseInlinedToolStepOutputs(
     }
   }
   if (!inlined.size) return messages;
-  let changed = false;
-  const next = messages.map((m) => {
-    if (!isToolStepMessage(m) || !m.toolOutput) return m;
+  let next: ChatMessage[] | null = null;
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i]!;
+    if (!isToolStepMessage(m) || !m.toolOutput) continue;
     const id = toolCallIdOf(m);
-    if (!id || !inlined.has(id)) return m;
-    changed = true;
-    return { ...m, toolOutput: undefined };
-  });
-  return changed ? next : messages;
+    if (!id || !inlined.has(id)) continue;
+    if (!next) next = messages.slice();
+    next[i] = { ...m, toolOutput: undefined };
+  }
+  return next ?? messages;
 }
 
 /**
@@ -681,7 +708,11 @@ export function pickAssistantFragmentCarrierIdx(
  */
 export function mergeAssistantFragments(messages: ChatMessage[]): ChatMessage[] {
   if (messages.length < 2) return messages;
-  const out: ChatMessage[] = [];
+  const sink: { out: ChatMessage[] | null } = { out: null };
+  const ensureOut = (index: number) => {
+    if (!sink.out) sink.out = messages.slice(0, index);
+    return sink.out;
+  };
   let i = 0;
   while (i < messages.length) {
     const m = messages[i]!;
@@ -698,7 +729,7 @@ export function mergeAssistantFragments(messages: ChatMessage[]): ChatMessage[] 
         j += 1;
       }
       if (finishedIdx.length === 0) {
-        out.push(m);
+        sink.out?.push(m);
         i += 1;
         continue;
       }
@@ -731,7 +762,8 @@ export function mergeAssistantFragments(messages: ChatMessage[]): ChatMessage[] 
         segs = appendContentToSegments(segs, extraBlock);
       }
       const thoughts = [m.thought?.trim(), ...extraThoughts].filter(Boolean);
-      out.push({
+      const dest = ensureOut(i);
+      dest.push({
         ...m,
         content,
         thought: thoughts.length ? thoughts.join("\n\n⟪phase⟫\n\n") : m.thought,
@@ -741,13 +773,13 @@ export function mergeAssistantFragments(messages: ChatMessage[]): ChatMessage[] 
       for (let k = i + 1; k < j; k++) {
         const row = messages[k]!;
         if (row.role === "assistant" && !row.isError && !row.streaming) continue;
-        out.push(row);
+        dest.push(row);
       }
       i = j;
       continue;
     }
     if (m.role !== "assistant" || m.isError || m.streaming) {
-      out.push(m);
+      sink.out?.push(m);
       i += 1;
       continue;
     }
@@ -763,7 +795,7 @@ export function mergeAssistantFragments(messages: ChatMessage[]): ChatMessage[] 
       j += 1;
     }
     if (asstIdx.length <= 1) {
-      out.push(m);
+      sink.out?.push(m);
       i += 1;
       continue;
     }
@@ -805,18 +837,19 @@ export function mergeAssistantFragments(messages: ChatMessage[]): ChatMessage[] 
       thought: thoughts.length ? thoughts.join("\n\n⟪phase⟫\n\n") : carrier.thought,
       segments: segs.length ? segs : carrier.segments,
     };
-    out.push(merged);
+    const dest = ensureOut(i);
+    dest.push(merged);
     // Re-emit the turn's remaining rows (tools, context rows…), skipping the
     // assistant rows already folded into the carrier — tools stay in place so
     // the weave pass attaches them in stream order.
     for (let k = i + 1; k < j; k++) {
       const row = messages[k]!;
       if (row.role === "assistant" && !row.isError && !row.streaming) continue;
-      out.push(row);
+      dest.push(row);
     }
     i = j;
   }
-  return out;
+  return sink.out ?? messages;
 }
 
 /**
@@ -839,6 +872,21 @@ export function syncTurnToolsIntoAssistant(
       break;
     }
   }
+
+  // Most stream chunks arrive while no standalone tool_step row exists in the
+  // current turn: bail before allocating the `have` set / scanning segments.
+  let hasToolRows = false;
+  for (let i = lastUser + 1; i < messages.length; i++) {
+    if (i === aIdx) continue;
+    const m = messages[i]!;
+    if (m.role === "user") break;
+    if (m.role === "assistant" && i > aIdx) break;
+    if (isToolStepMessage(m)) {
+      hasToolRows = true;
+      break;
+    }
+  }
+  if (!hasToolRows) return messages;
 
   let segs = ensureSegments(asst);
   const have = new Set(

@@ -291,6 +291,16 @@ function chunkHasMath(chunk: string, atLineStart: boolean): boolean {
   return LATEX_HINT.test(body) && /^[ \t]*\[[^\n]+\][ \t]*$/m.test(body);
 }
 
+/**
+ * Cheap gate before the full code-span / rewrite-pass walk. Every rewrite
+ * pattern requires `$` or `\`, or a line-start `[ ... ]` math block.
+ */
+function mayContainMathSyntax(src: string): boolean {
+  if (!src) return false;
+  if (src.includes("$") || src.includes("\\")) return true;
+  return /(?:^|[\r\n])[ \t]*\[/.test(src);
+}
+
 /** Text outside fenced and inline code, in order. */
 function outsideCode(src: string): Array<{ text: string; atLineStart: boolean }> {
   const spans = codeSpans(src);
@@ -329,7 +339,9 @@ export type MarkdownMathNormalization = {
  * `normalizeMarkdownMath` and stream-reveal offset mapping both use this.
  */
 export function normalizeMarkdownMathPasses(src: string): MarkdownMathNormalization {
-  if (!src) return { text: src, passes: blankPasses() };
+  if (!src || !mayContainMathSyntax(src)) {
+    return { text: src, passes: blankPasses() };
+  }
   const chunks: RewrittenChunk[] = [];
   let out = "";
   let cursor = 0;
@@ -373,12 +385,12 @@ export function normalizeMarkdownMathPasses(src: string): MarkdownMathNormalizat
 }
 
 export function normalizeMarkdownMath(src: string): string {
-  if (!src) return src;
+  if (!src || !mayContainMathSyntax(src)) return src;
   return normalizeMarkdownMathPasses(src).text;
 }
 
 /** Skip remark-math + KaTeX when the source has no math delimiters. */
 export function sourceHasMath(src: string): boolean {
-  if (!src) return false;
+  if (!src || !mayContainMathSyntax(src)) return false;
   return outsideCode(src).some((part) => chunkHasMath(part.text, part.atLineStart));
 }

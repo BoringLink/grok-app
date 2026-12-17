@@ -290,6 +290,7 @@ mod tests {
             .unwrap();
 
             record_tool_end(Some("s1"), None, "bash", OUTCOME_OK, Some("fresh"));
+            super::flush_pending();
 
             let raw = fs::read_to_string(&path).unwrap();
             assert_eq!(raw.lines().count(), 2);

@@ -14,7 +14,9 @@
 //! - `queued_bytes` 仅用于观测：单会话最新快照即使超过预算也照常保留（超预算的
 //!   单个 chunk 不能丢），与 `desiredSize` 变负的语义一致。
 
+use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
@@ -41,7 +43,9 @@ pub(crate) fn lane_budget_bytes() -> usize {
 pub(crate) struct JournalSnapshot {
     pub session_id: String,
     pub message: ChatMessageStored,
-    pub meta: store::SessionMeta,
+    /// `Some` 时同时刷新 sessions_index 行；高频流式 flush 只在元数据到期时附带，
+    /// 避免每 500ms 重写整份会话索引（跨会话共用同一把索引锁）。
+    pub meta: Option<store::SessionMeta>,
 }
 
 impl JournalSnapshot {
@@ -89,13 +93,68 @@ pub(crate) struct JournalLane {
     session_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
-static GLOBAL_LANE: OnceLock<Arc<JournalLane>> = OnceLock::new();
+/// 多个独立写者（按会话分片）。不同会话的 journal 是不同文件，串行写会让
+/// 一条长回答的整文件重写挡住其它会话的 turn-end durable flush。
+pub(crate) struct JournalPool {
+    shards: Vec<Arc<JournalLane>>,
+}
 
-/// 进程级单写者。store 本身由 `PROCESS_STORE_LOCK` 串行化，一个写者即可。
-pub(crate) fn global() -> Arc<JournalLane> {
-    GLOBAL_LANE
-        .get_or_init(|| JournalLane::start(lane_budget_bytes()))
-        .clone()
+impl JournalPool {
+    fn start() -> Arc<Self> {
+        let cores = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4);
+        let shards_n = cores.clamp(1, 4);
+        let per_shard_budget = (lane_budget_bytes() / shards_n).max(1024 * 1024);
+        let shards = (0..shards_n)
+            .map(|_| JournalLane::start(per_shard_budget))
+            .collect();
+        Arc::new(Self { shards })
+    }
+
+    fn shard_for(&self, session_id: &str) -> &Arc<JournalLane> {
+        if self.shards.len() == 1 {
+            return &self.shards[0];
+        }
+        let mut hasher = DefaultHasher::new();
+        session_id.hash(&mut hasher);
+        &self.shards[(hasher.finish() as usize) % self.shards.len()]
+    }
+
+    pub(crate) fn enqueue(&self, snapshot: JournalSnapshot, durable: bool) {
+        let lane = self.shard_for(&snapshot.session_id);
+        lane.enqueue(snapshot, durable);
+    }
+
+    pub(crate) fn discard_session(&self, session_id: &str) {
+        self.shard_for(session_id).discard_session(session_id);
+    }
+}
+
+static GLOBAL_LANE: OnceLock<Arc<JournalPool>> = OnceLock::new();
+
+/// 进程级写者池（按 session 分片，同一会话保持严格串行）。
+pub(crate) fn global() -> Arc<JournalPool> {
+    GLOBAL_LANE.get_or_init(JournalPool::start).clone()
+}
+
+/// 在异步运行时里执行原本同步的阻塞落盘，避免占住 tokio worker。
+/// 非 multi-thread runtime / 同步测试环境直接执行。
+pub(crate) fn run_blocking<F, R>(f: F) -> R
+where
+    F: FnOnce() -> R,
+{
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle)
+            if matches!(
+                handle.runtime_flavor(),
+                tokio::runtime::RuntimeFlavor::MultiThread
+            ) =>
+        {
+            tokio::task::block_in_place(f)
+        }
+        _ => f(),
+    }
 }
 
 impl JournalLane {
@@ -468,7 +527,10 @@ fn run_writer(weak: Weak<JournalLane>) {
 
 fn write_snapshot(snapshot: &JournalSnapshot) -> Result<(), String> {
     store::append_message(&snapshot.session_id, snapshot.message.clone())?;
-    store::update_session_meta_if_newer(&snapshot.meta).map(|_| ())
+    if let Some(meta) = snapshot.meta.as_ref() {
+        store::update_session_meta_if_newer(meta)?;
+    }
+    Ok(())
 }
 
 fn report_write_result(result: &Result<(), String>) {
@@ -538,7 +600,7 @@ mod tests {
                 attachments: None,
                 marker: None,
             },
-            meta: session_meta(session),
+            meta: Some(session_meta(session)),
         }
     }
 

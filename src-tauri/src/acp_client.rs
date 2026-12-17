@@ -19,7 +19,14 @@ use tracing::{debug, error, info, warn};
 use crate::error::{AgentError, AgentErrorCode};
 
 /// 每个 ACP client 的事件上限；队列满时生产方等待 Host 释放容量。
-const ACP_EVENT_QUEUE_CAPACITY: usize = 64;
+///
+/// 放宽到 1024 让读取循环在 Host 短暂落盘/渲染时仍能继续消费 CLI stdout，
+/// 避免反压 CLI 使其自身写管道阻塞（多会话并行时尤其明显）。
+const ACP_EVENT_QUEUE_CAPACITY: usize = 1024;
+
+/// ACP 可读缓冲。`read_line` 的字符串会按需增长，不需要为多 MB 的
+/// `available_commands` 行常驻 8 MB（每个进程一份，多会话下纯浪费）。
+const ACP_READ_BUFFER_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone)]
 pub enum AcpEvent {
@@ -658,8 +665,9 @@ impl AcpClient {
         cwd: PathBuf,
         opts: SpawnOptions,
     ) -> Result<(Arc<Self>, mpsc::Receiver<(Option<String>, AcpEvent)>), AgentError> {
-        let settings = crate::store::load_settings();
-        Self::spawn_with_home(cli_path, cwd, &settings.session_data_mode, opts).await
+        let settings = crate::store::load_settings_async().await;
+        let session_data_mode = settings.session_data_mode.clone();
+        Self::spawn_with_home_with_settings(cli_path, cwd, &session_data_mode, opts, settings).await
     }
 
     /// Spawn `grok agent stdio` with GROK_HOME from session_data_mode.
@@ -669,12 +677,22 @@ impl AcpClient {
         session_data_mode: &str,
         opts: SpawnOptions,
     ) -> Result<(Arc<Self>, mpsc::Receiver<(Option<String>, AcpEvent)>), AgentError> {
+        let settings = crate::store::load_settings_async().await;
+        Self::spawn_with_home_with_settings(cli_path, cwd, session_data_mode, opts, settings).await
+    }
+
+    async fn spawn_with_home_with_settings(
+        cli_path: PathBuf,
+        cwd: PathBuf,
+        session_data_mode: &str,
+        opts: SpawnOptions,
+        settings: crate::store::AppSettings,
+    ) -> Result<(Arc<Self>, mpsc::Receiver<(Option<String>, AcpEvent)>), AgentError> {
         // API mode: if an ACP server address is configured, connect over TCP
         // instead of spawning a local CLI. The server drives an agent running
         // elsewhere (WSL/SSH/container) but speaks the identical ACP protocol.
         // Priority: TCP > SSH wrap > WSL spawn > native spawn.
-        let settings_early = crate::store::load_settings();
-        if let Some(addr) = settings_early
+        if let Some(addr) = settings
             .acp_server_addr
             .as_deref()
             .map(str::trim)
@@ -693,7 +711,7 @@ impl AcpClient {
         let wsl_launch = if ssh_alias.is_some() {
             None
         } else {
-            crate::wsl_backend::resolve_wsl_launch(&settings_early)
+            crate::wsl_backend::resolve_wsl_launch(&settings)
         };
         let cli_path = if let Some(ref w) = wsl_launch {
             crate::wsl_backend::wsl_display_path(w)
@@ -720,12 +738,21 @@ impl AcpClient {
         // 0.2.x-specific; an older CLI rejects it and dies, which the user only
         // ever sees as AGENT_CRASHED with no hint that the CLI is the problem.
         // Unknown/unparseable versions pass through — fail open, not closed.
+        // `grok --version` 是同步子进程（首次可能等数百 ms 甚至超时）：放到
+        // blocking 池，避免占住 tokio worker 卡住其它会话的异步任务。
         let version_raw = if ssh_alias.is_some() {
             None
-        } else if let Some(ref w) = wsl_launch {
-            crate::wsl_backend::read_wsl_version(w)
+        } else if let Some(w) = wsl_launch.clone() {
+            tokio::task::spawn_blocking(move || crate::wsl_backend::read_wsl_version(&w))
+                .await
+                .ok()
+                .flatten()
         } else {
-            crate::cli_probe::read_version_of(&cli_path)
+            let probe_path = cli_path.clone();
+            tokio::task::spawn_blocking(move || crate::cli_probe::read_version_of(&probe_path))
+                .await
+                .ok()
+                .flatten()
         };
         if let Some(raw) = version_raw.as_deref() {
             if crate::cli_probe::cli_version_supported(raw) == Some(false) {
@@ -855,7 +882,6 @@ impl AcpClient {
         // Skip background update checks so ACP handshakes are not delayed on launch.
         // `--sandbox` / `--permission-mode` are top-level only (not under `grok agent`);
         // also set GROK_SANDBOX so nested tools inherit the same profile.
-        let settings = crate::store::load_settings();
         // Project override (via SpawnOptions) wins over global Settings.
         let sandbox_raw = opts
             .sandbox_profile
@@ -929,57 +955,64 @@ impl AcpClient {
         let cli_ver = version_raw.clone();
 
         if agent_home_prep {
-            let _ = crate::agent_subagents::sync_subagents_to_agent_profile(
-                prep_mode,
-                subagents_enabled,
-            );
-            let _ = crate::agent_memory::sync_memory_to_agent_profile(prep_mode, memory_enabled);
-            let _ = crate::agent_todo_gate::sync_todo_gate_to_agent_profile(
-                prep_mode,
-                todo_gate_enabled,
-                todo_gate_max_fires,
-            );
-            let _ = crate::agent_subagent_wt_snap::sync_subagent_wt_snap_to_agent_profile(
-                prep_mode,
-                subagent_wt_snap,
-            );
-            let _ = crate::agent_auto_wake::sync_auto_wake_to_agent_profile(
-                prep_mode,
-                auto_wake_enabled,
-            );
-            let _ = crate::agent_two_pass_compaction::sync_two_pass_compaction_to_agent_profile(
-                prep_mode,
-                two_pass_compaction,
-            );
-            // Custom + inject: PreToolUse hook blocks native Imagine (ACP ignores
-            // --disallowed-tools which is headless-only). Official route / inject
-            // off removes the managed hook file.
-            let _ = crate::official_aux::sync_native_media_block_hook(
-                prep_mode,
-                crate::official_aux::should_inject_mcp_for_main_for_route(custom_route),
-                &route_provider_id,
-            );
-            let _ =
-                crate::extensions::sync_user_mcp_for_official_aux_inject(prep_mode, custom_route);
-            // Heal duplicate keys left by older upsert bugs (e.g. yolo vs yolo_mode).
-            // Valid configs are never rewritten. Soft-fail so spawn still attempts.
-            match crate::agent_home_config::ensure_agent_home_config_sane(prep_mode) {
-                Ok(report) if report.changed => {
-                    tracing::info!(
-                        target: "acp_client",
-                        removed = report.removed_duplicates,
-                        "agent-home config.toml healed before spawn"
-                    );
+            // Config sync is synchronous read/write of config.toml & hooks:
+            // keep it off tokio workers while other chats stream.
+            crate::journal_lane::run_blocking(|| {
+                let _ = crate::agent_subagents::sync_subagents_to_agent_profile(
+                    prep_mode,
+                    subagents_enabled,
+                );
+                let _ =
+                    crate::agent_memory::sync_memory_to_agent_profile(prep_mode, memory_enabled);
+                let _ = crate::agent_todo_gate::sync_todo_gate_to_agent_profile(
+                    prep_mode,
+                    todo_gate_enabled,
+                    todo_gate_max_fires,
+                );
+                let _ = crate::agent_subagent_wt_snap::sync_subagent_wt_snap_to_agent_profile(
+                    prep_mode,
+                    subagent_wt_snap,
+                );
+                let _ = crate::agent_auto_wake::sync_auto_wake_to_agent_profile(
+                    prep_mode,
+                    auto_wake_enabled,
+                );
+                let _ = crate::agent_two_pass_compaction::sync_two_pass_compaction_to_agent_profile(
+                    prep_mode,
+                    two_pass_compaction,
+                );
+                // Custom + inject: PreToolUse hook blocks native Imagine (ACP ignores
+                // --disallowed-tools which is headless-only). Official route / inject
+                // off removes the managed hook file.
+                let _ = crate::official_aux::sync_native_media_block_hook(
+                    prep_mode,
+                    crate::official_aux::should_inject_mcp_for_main_for_route(custom_route),
+                    &route_provider_id,
+                );
+                let _ = crate::extensions::sync_user_mcp_for_official_aux_inject(
+                    prep_mode,
+                    custom_route,
+                );
+                // Heal duplicate keys left by older upsert bugs (e.g. yolo vs yolo_mode).
+                // Valid configs are never rewritten. Soft-fail so spawn still attempts.
+                match crate::agent_home_config::ensure_agent_home_config_sane(prep_mode) {
+                    Ok(report) if report.changed => {
+                        tracing::info!(
+                            target: "acp_client",
+                            removed = report.removed_duplicates,
+                            "agent-home config.toml healed before spawn"
+                        );
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        tracing::warn!(
+                            target: "acp_client",
+                            error = %e,
+                            "agent-home config.toml heal failed; spawn may AGENT_CRASHED"
+                        );
+                    }
                 }
-                Ok(_) => {}
-                Err(e) => {
-                    tracing::warn!(
-                        target: "acp_client",
-                        error = %e,
-                        "agent-home config.toml heal failed; spawn may AGENT_CRASHED"
-                    );
-                }
-            }
+            });
         }
 
         // Native: `grok …`; WSL: `wsl.exe [-d] --cd <linux_cwd> --exec <linux_cli> …`
@@ -1184,32 +1217,33 @@ impl AcpClient {
         // custom chat. Seal a private directory so one spawn cannot replace
         // the other's auth.json while nested tools are still reading it.
         let proc_home = if agent_home_prep {
-            // Last writer before the sealed copy. Shared ~/.grok is not this path.
-            let _ = crate::providers::ensure_custom_ids_in_allowed_models();
-            match crate::agent_proc_home::create(&grok_home, custom_route) {
-                Ok(dir) => {
-                    if let Some(sb) = sandbox.as_ref() {
-                        if let Err(e) = crate::agent_proc_home::install_sealed_share_grant(
-                            &dir,
-                            &grok_home,
-                            &sb.profile,
-                        ) {
-                            crate::agent_proc_home::discard(&dir);
-                            drop(route_auth_guard);
-                            return Err(AgentError::new(
-                                AgentErrorCode::ConnectFailed,
-                                format!("failed to grant sealed session directories: {e}"),
-                            ));
-                        }
+            // 复制/密封私有 agent home 是纯同步文件 IO，放到 blocking 语义执行。
+            let prepared = crate::journal_lane::run_blocking(|| {
+                // Last writer before the sealed copy. Shared ~/.grok is not this path.
+                let _ = crate::providers::ensure_custom_ids_in_allowed_models();
+                let dir = match crate::agent_proc_home::create(&grok_home, custom_route) {
+                    Ok(dir) => dir,
+                    Err(e) => {
+                        return Err(format!("failed to prepare a private agent home: {e}"));
                     }
-                    Some(dir)
+                };
+                if let Some(sb) = sandbox.as_ref() {
+                    if let Err(e) = crate::agent_proc_home::install_sealed_share_grant(
+                        &dir,
+                        &grok_home,
+                        &sb.profile,
+                    ) {
+                        crate::agent_proc_home::discard(&dir);
+                        return Err(format!("failed to grant sealed session directories: {e}"));
+                    }
                 }
-                Err(e) => {
+                Ok(dir)
+            });
+            match prepared {
+                Ok(dir) => Some(dir),
+                Err(message) => {
                     drop(route_auth_guard);
-                    return Err(AgentError::new(
-                        AgentErrorCode::ConnectFailed,
-                        format!("failed to prepare a private agent home: {e}"),
-                    ));
+                    return Err(AgentError::new(AgentErrorCode::ConnectFailed, message));
                 }
             }
         } else {
@@ -1504,32 +1538,63 @@ impl AcpClient {
     fn start_read_loop(self: &Arc<Self>, reader: Box<dyn AsyncRead + Unpin + Send>) {
         let c = Arc::clone(self);
         tokio::spawn(async move {
-            // Large session/update lines (available_commands) can be multi-MB.
-            let mut reader = BufReader::with_capacity(8 * 1024 * 1024, reader);
-            let mut line = String::new();
-            loop {
+            let mut reader = BufReader::with_capacity(ACP_READ_BUFFER_BYTES, reader);
+            // 跨 buffer 边界的不完整行。
+            let mut partial: Vec<u8> = Vec::new();
+            'read_loop: loop {
                 if !c.reader_alive.load(Ordering::SeqCst) {
                     return;
                 }
-                line.clear();
-                let read = tokio::select! {
-                    _ = c.reader_stop.notified() => return,
-                    result = reader.read_line(&mut line) => result,
-                };
-                match read {
-                    Ok(0) => break,
-                    Ok(_) => {
-                        let trimmed = line.trim();
-                        if trimmed.is_empty() {
-                            continue;
+                let mut out: Vec<(Option<String>, AcpEvent)> = Vec::new();
+                let (consumed, eof) = {
+                    let buf = tokio::select! {
+                        _ = c.reader_stop.notified() => return,
+                        result = reader.fill_buf() => match result {
+                            Ok(b) => b,
+                            Err(e) => {
+                                error!("acp read error: {e}");
+                                break 'read_loop;
+                            }
+                        },
+                    };
+                    if buf.is_empty() {
+                        (0usize, true)
+                    } else {
+                        // 一次唤醒处理缓冲区里的全部完整行，避免每个 token
+                        // 一次 read/await；随后统一合并连续 stream 事件。
+                        let mut start = 0usize;
+                        for idx in 0..buf.len() {
+                            if buf[idx] != b'\n' {
+                                continue;
+                            }
+                            let segment = &buf[start..=idx];
+                            if partial.is_empty() {
+                                c.handle_raw_line(segment, &mut out).await;
+                            } else {
+                                partial.extend_from_slice(segment);
+                                c.handle_raw_line(&partial, &mut out).await;
+                                partial.clear();
+                            }
+                            start = idx + 1;
                         }
-                        Arc::clone(&c).handle_line(trimmed).await;
+                        if start < buf.len() {
+                            partial.extend_from_slice(&buf[start..]);
+                        }
+                        (buf.len(), false)
                     }
-                    Err(e) => {
-                        error!("acp read error: {e}");
-                        break;
-                    }
+                };
+                if consumed > 0 {
+                    reader.consume(consumed);
                 }
+                if eof {
+                    if !partial.is_empty() {
+                        c.handle_raw_line(&partial, &mut out).await;
+                        partial.clear();
+                    }
+                    c.dispatch_events(out).await;
+                    break;
+                }
+                c.dispatch_events(out).await;
             }
             // Do not turn an intentional kill into a second, late
             // `ProcessExited` event. The owner already transitioned the
@@ -1761,13 +1826,10 @@ impl AcpClient {
     /// (often summed across modelCalls). Frontend must NOT use it as
     /// context-window occupancy — that lives on stream params._meta.totalTokens
     /// (source: context_size).
-    async fn emit_usage_from_result(&self, msg: &Value) {
-        let Some(usage) = msg
+    fn usage_event_from_result(msg: &Value) -> Option<AcpEvent> {
+        let usage = msg
             .pointer("/result/usage")
-            .or_else(|| msg.pointer("/result/_meta/usage"))
-        else {
-            return;
-        };
+            .or_else(|| msg.pointer("/result/_meta/usage"))?;
         let u64_field = |camel: &str, snake: &str| {
             usage
                 .get(camel)
@@ -1775,45 +1837,187 @@ impl AcpClient {
                 .and_then(|v| v.as_u64())
                 .filter(|n| *n > 0)
         };
-        let _ = self
-            .event_tx
-            .send((
-                None,
-                AcpEvent::UsageReported {
-                    total_tokens: u64_field("totalTokens", "total_tokens"),
-                    input_tokens: u64_field("inputTokens", "input_tokens"),
-                    output_tokens: u64_field("outputTokens", "output_tokens"),
-                    system_tokens: None,
-                    tools_tokens: None,
-                    history_tokens: None,
-                    cached_read_tokens: u64_field("cachedReadTokens", "cache_read_input_tokens"),
-                    cache_creation_tokens: u64_field(
-                        "cacheCreationTokens",
-                        "cache_creation_input_tokens",
-                    ),
-                    reasoning_tokens: u64_field("reasoningTokens", "reasoning_tokens"),
-                    cost_usd_ticks: u64_field("costUsdTicks", "cost_usd_ticks"),
-                    model_calls: u64_field("modelCalls", "model_calls"),
-                    api_duration_ms: u64_field("apiDurationMs", "api_duration_ms"),
-                    cost_is_partial: usage
-                        .get("costIsPartial")
-                        .or_else(|| usage.get("cost_is_partial"))
-                        .and_then(|v| v.as_bool()),
-                    usage_is_incomplete: usage
-                        .get("usageIsIncomplete")
-                        .or_else(|| usage.get("usage_is_incomplete"))
-                        .and_then(|v| v.as_bool()),
-                    context_window: None,
-                    percentage: None,
-                    // Distinct from sessionUpdate `turn_completed` so
-                    // the UI does not double-count the same turn.
-                    source: "prompt_result".to_string(),
-                },
-            ))
-            .await;
+        Some(AcpEvent::UsageReported {
+            total_tokens: u64_field("totalTokens", "total_tokens"),
+            input_tokens: u64_field("inputTokens", "input_tokens"),
+            output_tokens: u64_field("outputTokens", "output_tokens"),
+            system_tokens: None,
+            tools_tokens: None,
+            history_tokens: None,
+            cached_read_tokens: u64_field("cachedReadTokens", "cache_read_input_tokens"),
+            cache_creation_tokens: u64_field("cacheCreationTokens", "cache_creation_input_tokens"),
+            reasoning_tokens: u64_field("reasoningTokens", "reasoning_tokens"),
+            cost_usd_ticks: u64_field("costUsdTicks", "cost_usd_ticks"),
+            model_calls: u64_field("modelCalls", "model_calls"),
+            api_duration_ms: u64_field("apiDurationMs", "api_duration_ms"),
+            cost_is_partial: usage
+                .get("costIsPartial")
+                .or_else(|| usage.get("cost_is_partial"))
+                .and_then(|v| v.as_bool()),
+            usage_is_incomplete: usage
+                .get("usageIsIncomplete")
+                .or_else(|| usage.get("usage_is_incomplete"))
+                .and_then(|v| v.as_bool()),
+            context_window: None,
+            percentage: None,
+            // Distinct from sessionUpdate `turn_completed` so
+            // the UI does not double-count the same turn.
+            source: "prompt_result".to_string(),
+        })
     }
 
+    /// 把连续同目标、同类型、同 messageId 的 stream chunk 合并成一条事件。
+    /// 读取循环一次缓冲里往往有多条 token 行；合并后下游事件泵只做一次锁更新。
+    fn coalesce_events(events: Vec<(Option<String>, AcpEvent)>) -> Vec<(Option<String>, AcpEvent)> {
+        if events.len() <= 1 {
+            return events;
+        }
+        let mut out: Vec<(Option<String>, AcpEvent)> = Vec::with_capacity(events.len());
+        for (sid, ev) in events {
+            if let AcpEvent::Stream {
+                kind,
+                text,
+                message_id,
+                done: false,
+            } = ev
+            {
+                let mut merged = false;
+                if let Some((
+                    last_sid,
+                    AcpEvent::Stream {
+                        kind: last_kind,
+                        text: last_text,
+                        message_id: last_message_id,
+                        done: false,
+                    },
+                )) = out.last_mut()
+                {
+                    if last_sid.as_deref() == sid.as_deref()
+                        && *last_kind == kind
+                        && *last_message_id == message_id
+                    {
+                        last_text.push_str(&text);
+                        merged = true;
+                    }
+                }
+                if !merged {
+                    out.push((
+                        sid,
+                        AcpEvent::Stream {
+                            kind,
+                            text,
+                            message_id,
+                            done: false,
+                        },
+                    ));
+                }
+            } else {
+                out.push((sid, ev));
+            }
+        }
+        out
+    }
+
+    /// 发往 Host 事件队列；接收端关闭时模拟原来的自动取消/结算行为。
+    async fn dispatch_events(&self, events: Vec<(Option<String>, AcpEvent)>) {
+        for (sid, ev) in Self::coalesce_events(events) {
+            match self.event_tx.send((sid, ev)).await {
+                Ok(()) => {}
+                Err(err) => {
+                    let (_, ev) = err.0;
+                    match ev {
+                        AcpEvent::PermissionRequest { rpc_id, .. } => {
+                            if let Err(error) = self
+                                .respond_permission(rpc_id, PermissionOutcome::Cancelled)
+                                .await
+                            {
+                                warn!(rpc_id, error = %error, "failed to cancel permission request without an event receiver");
+                            }
+                        }
+                        AcpEvent::Plan {
+                            rpc_id: Some(rpc_id),
+                            ..
+                        } => {
+                            if let Err(error) =
+                                self.respond_exit_plan_mode(rpc_id, "cancelled", None).await
+                            {
+                                warn!(rpc_id, error = %error, "failed to cancel plan request without an event receiver");
+                            }
+                        }
+                        AcpEvent::AskUserQuestion { rpc_id, .. } => {
+                            if let Err(error) = self
+                                .respond_ask_user_question(rpc_id, AskUserOutcome::Cancelled)
+                                .await
+                            {
+                                warn!(rpc_id, error = %error, "failed to cancel ask-user request without an event receiver");
+                            }
+                        }
+                        AcpEvent::PromptRpcSettled { id, result, .. } => {
+                            if let Some(waiter) = self.claim_prompt_waiter(id) {
+                                if !waiter.is_closed() {
+                                    waiter.deliver(result);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    fn queue_prompt_settlement(
+        &self,
+        out: &mut Vec<(Option<String>, AcpEvent)>,
+        id: u64,
+        session_id: Option<String>,
+        stop_reason: Option<String>,
+        result: Result<Value, String>,
+    ) {
+        let mut pending = self.pending.lock();
+        if let Some(entry) = pending.get_mut(&id) {
+            if entry.method == "session/prompt" {
+                entry.settlement_queued_at.get_or_insert_with(Instant::now);
+                out.push((
+                    session_id,
+                    AcpEvent::PromptRpcSettled {
+                        id,
+                        stop_reason,
+                        result,
+                    },
+                ));
+            }
+        }
+    }
+
+    #[cfg(test)]
     async fn handle_line(self: Arc<Self>, line: &str) {
+        let mut out = Vec::new();
+        self.handle_line_into(line, &mut out).await;
+        self.dispatch_events(out).await;
+    }
+
+    async fn handle_raw_line(
+        self: &Arc<Self>,
+        raw: &[u8],
+        out: &mut Vec<(Option<String>, AcpEvent)>,
+    ) {
+        match std::str::from_utf8(raw) {
+            Ok(line) => {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() {
+                    self.handle_line_into(trimmed, out).await;
+                }
+            }
+            Err(_) => warn!("acp non-utf8 line ignored"),
+        }
+    }
+
+    async fn handle_line_into(
+        self: &Arc<Self>,
+        line: &str,
+        out: &mut Vec<(Option<String>, AcpEvent)>,
+    ) {
         let msg: Value = match serde_json::from_str(line) {
             Ok(v) => v,
             Err(e) => {
@@ -1837,15 +2041,12 @@ impl AcpClient {
                     if let Some(err) = msg.get("error") {
                         let full = format_jsonrpc_error(err);
                         warn!("acp late error response id={id} (pending already resolved): {full}");
-                        let _ = self
-                            .event_tx
-                            .send((
-                                None,
-                                AcpEvent::Error {
-                                    error: classify_rpc_error(&full),
-                                },
-                            ))
-                            .await;
+                        out.push((
+                            None,
+                            AcpEvent::Error {
+                                error: classify_rpc_error(&full),
+                            },
+                        ));
                     } else {
                         debug!(
                             "acp late ok response id={id} (pending already resolved); keys={:?}",
@@ -1863,7 +2064,9 @@ impl AcpClient {
                     }
                     None => Ok(msg.get("result").cloned().unwrap_or(Value::Null)),
                 };
-                self.emit_usage_from_result(&msg).await;
+                if let Some(usage) = Self::usage_event_from_result(&msg) {
+                    out.push((None, usage));
+                }
 
                 // Authoritative turn end for session/prompt (#522):
                 // Some CLI builds omit `result.stopReason` even after a successful
@@ -1878,8 +2081,7 @@ impl AcpClient {
                             .unwrap_or("end_turn")
                             .to_string()
                     });
-                    self.enqueue_prompt_settlement(id, pending_session, stop_reason, outcome)
-                        .await;
+                    self.queue_prompt_settlement(out, id, pending_session, stop_reason, outcome);
                     return;
                 }
 
@@ -1897,16 +2099,13 @@ impl AcpClient {
                         .or_else(|| msg.pointer("/result/stop_reason"))
                         .and_then(|v| v.as_str())
                         .unwrap_or("end_turn");
-                    let _ = self
-                        .event_tx
-                        .send((
-                            pending_session,
-                            AcpEvent::PromptComplete {
-                                stop_reason: sr.to_string(),
-                                authoritative: true,
-                            },
-                        ))
-                        .await;
+                    out.push((
+                        pending_session,
+                        AcpEvent::PromptComplete {
+                            stop_reason: sr.to_string(),
+                            authoritative: true,
+                        },
+                    ));
                 }
                 return;
             }
@@ -1919,19 +2118,7 @@ impl AcpClient {
             if method == "session/request_permission" {
                 let rpc_id = req_id.unwrap_or(0);
                 let params = msg.get("params").cloned().unwrap_or(Value::Null);
-                if self
-                    .event_tx
-                    .send((None, decode_permission_request(rpc_id, &params)))
-                    .await
-                    .is_err()
-                {
-                    if let Err(error) = self
-                        .respond_permission(rpc_id, PermissionOutcome::Cancelled)
-                        .await
-                    {
-                        warn!(rpc_id, error = %error, "failed to cancel permission request without an event receiver");
-                    }
-                }
+                out.push((None, decode_permission_request(rpc_id, &params)));
                 return;
             }
 
@@ -1957,26 +2144,15 @@ impl AcpClient {
                             "acp exit_plan_mode id={rpc_id} plan_chars={}",
                             plan_content.as_ref().map(|s| s.len()).unwrap_or(0)
                         );
-                        if self
-                            .event_tx
-                            .send((
-                                None,
-                                AcpEvent::Plan {
-                                    entries: params.get("entries").cloned().unwrap_or(json!([])),
-                                    body: plan_content,
-                                    rpc_id: Some(rpc_id),
-                                    tool_call_id,
-                                },
-                            ))
-                            .await
-                            .is_err()
-                        {
-                            if let Err(error) =
-                                self.respond_exit_plan_mode(rpc_id, "cancelled", None).await
-                            {
-                                warn!(rpc_id, error = %error, "failed to cancel plan request without an event receiver");
-                            }
-                        }
+                        out.push((
+                            None,
+                            AcpEvent::Plan {
+                                entries: params.get("entries").cloned().unwrap_or(json!([])),
+                                body: plan_content,
+                                rpc_id: Some(rpc_id),
+                                tool_call_id,
+                            },
+                        ));
                     } else {
                         // ask_user_question: surface UI; reply via respond_ask_user_question.
                         let parsed = parse_ask_user_question_params(&params);
@@ -1997,27 +2173,15 @@ impl AcpClient {
                                 warn!("failed to auto-cancel empty ask_user_question: {e}");
                             }
                         } else {
-                            if self
-                                .event_tx
-                                .send((
-                                    None,
-                                    AcpEvent::AskUserQuestion {
-                                        rpc_id,
-                                        tool_call_id: parsed.tool_call_id,
-                                        questions: parsed.questions,
-                                        raw: params,
-                                    },
-                                ))
-                                .await
-                                .is_err()
-                            {
-                                if let Err(error) = self
-                                    .respond_ask_user_question(rpc_id, AskUserOutcome::Cancelled)
-                                    .await
-                                {
-                                    warn!(rpc_id, error = %error, "failed to cancel ask-user request without an event receiver");
-                                }
-                            }
+                            out.push((
+                                None,
+                                AcpEvent::AskUserQuestion {
+                                    rpc_id,
+                                    tool_call_id: parsed.tool_call_id,
+                                    questions: parsed.questions,
+                                    raw: params,
+                                },
+                            ));
                         }
                     }
                     return;
@@ -2031,8 +2195,7 @@ impl AcpClient {
                     || method == "_x.ai/session/update"
                     || method == "_x.ai/session_notification"
                 {
-                    self.handle_session_update(msg.get("params").unwrap_or(&Value::Null))
-                        .await;
+                    self.handle_session_update(msg.get("params").unwrap_or(&Value::Null), out);
                 } else if method == "_x.ai/session/prompt_complete" {
                     // UI signal only — do NOT immediately Ok-complete session/prompt.
                     // Official path may still send a JSON-RPC *error* for the same id
@@ -2051,16 +2214,13 @@ impl AcpClient {
                         .or_else(|| msg.pointer("/params/session_id"))
                         .and_then(|v| v.as_str())
                         .map(|s| s.to_string());
-                    let _ = self
-                        .event_tx
-                        .send((
-                            sid.clone(),
-                            AcpEvent::PromptComplete {
-                                stop_reason: stop.clone(),
-                                authoritative: false,
-                            },
-                        ))
-                        .await;
+                    out.push((
+                        sid.clone(),
+                        AcpEvent::PromptComplete {
+                            stop_reason: stop.clone(),
+                            authoritative: false,
+                        },
+                    ));
                     // Grace period: free waiters only if the RPC result never arrives.
                     self.schedule_prompt_complete_fallback(sid, stop);
                 } else {
@@ -2088,6 +2248,9 @@ impl AcpClient {
 
     fn session_load_blocks(&self, event_session: Option<&str>) -> bool {
         let pending = self.pending.lock();
+        if !pending.values().any(|p| p.method == "session/load") {
+            return false;
+        }
         let loading: Vec<Option<&str>> = pending
             .values()
             .filter(|p| p.method == "session/load")
@@ -2098,9 +2261,12 @@ impl AcpClient {
 
     fn touch_last_update(&self, session_id: Option<&str>, at: Instant) {
         if let Some(sid) = session_id.filter(|s| !s.is_empty()) {
-            self.last_update_by_session
-                .lock()
-                .insert(sid.to_string(), at);
+            let mut map = self.last_update_by_session.lock();
+            if let Some(slot) = map.get_mut(sid) {
+                *slot = at;
+            } else {
+                map.insert(sid.to_string(), at);
+            }
         } else {
             *self.last_update_unstamped.lock() = Some(at);
         }
@@ -2197,32 +2363,27 @@ impl AcpClient {
     /// Hidden Thinking blocks: emit at most one payload-free progress tick per
     /// throttle window so a long reasoning phase does not trip stall detection
     /// while thought content itself never enters the event pump.
-    async fn note_hidden_thought_progress(&self, sid: Option<&str>) {
+    fn note_hidden_thought_progress(&self, sid: Option<&str>) -> bool {
         const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(2000);
         let now = Instant::now();
         let key = sid.unwrap_or("").to_string();
+        let mut last = self.last_hidden_thought_progress.lock();
+        if last
+            .get(&key)
+            .is_some_and(|t| now.saturating_duration_since(*t) < HEARTBEAT_INTERVAL)
         {
-            let mut last = self.last_hidden_thought_progress.lock();
-            if last
-                .get(&key)
-                .is_some_and(|t| now.saturating_duration_since(*t) < HEARTBEAT_INTERVAL)
-            {
-                return;
-            }
-            last.insert(key, now);
+            return false;
         }
-        let _ = self
-            .event_tx
-            .send((sid.map(str::to_string), AcpEvent::StreamActivity))
-            .await;
+        last.insert(key, now);
+        true
     }
 
-    async fn handle_session_update(&self, params: &Value) {
+    fn handle_session_update(&self, params: &Value, out: &mut Vec<(Option<String>, AcpEvent)>) {
         // Proof of life for the turn: re-arms the `prompt_complete` fallback so
         // an early completion notification cannot cut the answer short.
         // Stamp per-session so another chat on this process cannot extend
         // (or expire) this turn's grace window.
-        let sid = params
+        let mut sid = params
             .get("sessionId")
             .or_else(|| params.get("session_id"))
             .and_then(|v| v.as_str())
@@ -2233,8 +2394,8 @@ impl AcpClient {
         // payload-free progress tick so stall detection still sees the turn.
         let hidden_thought =
             crate::thinking_display::thoughts_hidden() && is_thought_session_update(params);
-        if hidden_thought {
-            self.note_hidden_thought_progress(sid.as_deref()).await;
+        if hidden_thought && self.note_hidden_thought_progress(sid.as_deref()) {
+            out.push((sid.clone(), AcpEvent::StreamActivity));
         }
         // Multi-session routing: every update notification carries its
         // `sessionId` at params top level (Grok gateway envelope). Stamp the
@@ -2264,7 +2425,8 @@ impl AcpClient {
                 .unwrap_or("");
             debug!("acp session/update ignored kind={kind}");
         }
-        for ev in events {
+        let mut iter = events.into_iter().peekable();
+        while let Some(ev) = iter.next() {
             if let AcpEvent::RetryState {
                 attempt,
                 max_retries,
@@ -2288,7 +2450,12 @@ impl AcpClient {
                     "acp context compact trigger={trigger} before={tokens_before:?} after={tokens_after:?}"
                 );
             }
-            let _ = self.event_tx.send((sid.clone(), ev)).await;
+            let event_sid = if iter.peek().is_some() {
+                sid.clone()
+            } else {
+                sid.take()
+            };
+            out.push((event_sid, ev));
         }
     }
 
@@ -9113,5 +9280,161 @@ mod prompt_settle_tests {
         if let Ok((_, ev)) = events.try_recv() {
             panic!("prompt_for queued a terminal outside the claim protocol: {ev:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn batched_reader_coalesces_adjacent_stream_chunks_and_keeps_order() {
+        let (event_tx, mut events) = mpsc::channel(16);
+        let client = AcpClient::test_client(event_tx);
+        let (mut writer, reader) = tokio::io::duplex(64 * 1024);
+        client.start_read_loop(Box::new(reader));
+
+        let mut payload = String::new();
+        for text in ["a", "b", "c"] {
+            payload.push_str(&stream_update_line(text));
+            payload.push('\n');
+        }
+        payload.push_str(
+            &json!({
+                "jsonrpc": "2.0",
+                "method": "_x.ai/session/prompt_complete",
+                "params": { "sessionId": AGENT_SID, "stopReason": "end_turn" }
+            })
+            .to_string(),
+        );
+        payload.push('\n');
+        for text in ["d", "e"] {
+            payload.push_str(&stream_update_line(text));
+            payload.push('\n');
+        }
+        writer
+            .write_all(payload.as_bytes())
+            .await
+            .expect("write batch");
+
+        let (_, first) = tokio::time::timeout(Duration::from_secs(2), events.recv())
+            .await
+            .expect("stream batch event")
+            .expect("channel open");
+        let AcpEvent::Stream { text, .. } = first else {
+            panic!("expected merged stream, got {first:?}");
+        };
+        assert_eq!(text, "abc");
+
+        let (_, middle) = tokio::time::timeout(Duration::from_secs(2), events.recv())
+            .await
+            .expect("middle event")
+            .expect("channel open");
+        assert!(matches!(middle, AcpEvent::PromptComplete { .. }));
+
+        let (_, tail) = tokio::time::timeout(Duration::from_secs(2), events.recv())
+            .await
+            .expect("tail stream event")
+            .expect("channel open");
+        let AcpEvent::Stream { text, .. } = tail else {
+            panic!("expected tail stream, got {tail:?}");
+        };
+        assert_eq!(text, "de");
+        drop(writer);
+    }
+
+    #[tokio::test]
+    async fn reader_reassembles_lines_split_across_reads() {
+        let (event_tx, mut events) = mpsc::channel(16);
+        let client = AcpClient::test_client(event_tx);
+        let (mut writer, reader) = tokio::io::duplex(1024);
+        client.start_read_loop(Box::new(reader));
+
+        let line = stream_update_line("hello");
+        let split = line.len() / 2;
+        writer
+            .write_all(&line.as_bytes()[..split])
+            .await
+            .expect("write first fragment");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        writer
+            .write_all(format!("{}\n", &line[split..]).as_bytes())
+            .await
+            .expect("write second fragment");
+
+        let (_, event) = tokio::time::timeout(Duration::from_secs(2), events.recv())
+            .await
+            .expect("reassembled event")
+            .expect("channel open");
+        let AcpEvent::Stream { text, .. } = event else {
+            panic!("expected stream event, got {event:?}");
+        };
+        assert_eq!(text, "hello");
+        drop(writer);
+    }
+
+    #[test]
+    fn coalesce_events_merges_only_same_unfinished_stream_targets() {
+        let stream =
+            |sid: Option<&str>, kind: StreamKind, mid: Option<&str>, text: &str, done: bool| {
+                (
+                    sid.map(str::to_string),
+                    AcpEvent::Stream {
+                        kind,
+                        text: text.into(),
+                        message_id: mid.map(str::to_string),
+                        done,
+                    },
+                )
+            };
+        let events = vec![
+            stream(Some("s1"), StreamKind::Assistant, Some("m1"), "a", false),
+            stream(Some("s1"), StreamKind::Assistant, Some("m1"), "b", false),
+            // Different message id starts a new event.
+            stream(Some("s1"), StreamKind::Assistant, Some("m2"), "c", false),
+            // Done event must not absorb the following text.
+            stream(Some("s1"), StreamKind::Assistant, Some("m2"), "", true),
+            stream(Some("s1"), StreamKind::Assistant, Some("m2"), "d", false),
+            // Different kind / target stay separate.
+            stream(Some("s1"), StreamKind::Thought, Some("m2"), "t", false),
+            stream(Some("s2"), StreamKind::Thought, Some("m2"), "u", false),
+            (
+                None,
+                AcpEvent::PromptComplete {
+                    stop_reason: "end_turn".into(),
+                    authoritative: true,
+                },
+            ),
+            stream(Some("s2"), StreamKind::Assistant, Some("m2"), "e", false),
+            stream(Some("s2"), StreamKind::Assistant, Some("m2"), "f", false),
+        ];
+
+        let merged = AcpClient::coalesce_events(events);
+        assert_eq!(merged.len(), 8);
+        assert_eq!(merged[0].0.as_deref(), Some("s1"));
+        assert!(matches!(
+            &merged[0].1,
+            AcpEvent::Stream { text, done: false, .. } if text == "ab"
+        ));
+        assert!(matches!(
+            &merged[1].1,
+            AcpEvent::Stream { text, message_id: Some(id), .. } if id == "m2" && text == "c"
+        ));
+        assert!(matches!(
+            &merged[2].1,
+            AcpEvent::Stream { text, done: true, .. } if text.is_empty()
+        ));
+        assert!(matches!(
+            &merged[3].1,
+            AcpEvent::Stream { text, done: false, .. } if text == "d"
+        ));
+        assert!(matches!(
+            &merged[4].1,
+            AcpEvent::Stream { kind: StreamKind::Thought, text, .. } if text == "t"
+        ));
+        assert!(matches!(
+            &merged[5].1,
+            AcpEvent::Stream { kind: StreamKind::Thought, text, .. } if text == "u"
+        ));
+        assert!(matches!(&merged[6].1, AcpEvent::PromptComplete { .. }));
+        assert!(matches!(
+            &merged[7].1,
+            AcpEvent::Stream { text, .. } if text == "ef"
+        ));
     }
 }

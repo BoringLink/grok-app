@@ -1,6 +1,7 @@
 //! Session connect / mock connect / event-routing helpers.
 
 use std::collections::{HashMap, HashSet};
+#[cfg(test)]
 use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -49,6 +50,55 @@ fn resolve_session_cwd(
 }
 
 /// 按 FIFO 分发 ACP 事件；ProcessExited 处理完成后释放 receiver。
+///
+/// 生产路径直接使用本函数：循环内只借用 `mgr` / `app` / `process_id`，
+/// 不再为每个 token 克隆一次 `Arc` / `AppHandle` / 进程 id。
+async fn pump_session_events(
+    mut events: tokio::sync::mpsc::Receiver<(Option<String>, AcpEvent)>,
+    mgr: std::sync::Arc<SessionManager>,
+    app: AppHandle,
+    process_id: String,
+    settle_client: std::sync::Weak<AcpClient>,
+) {
+    while let Some((sid, ev)) = events.recv().await {
+        let process_exited = matches!(&ev, AcpEvent::ProcessExited { .. });
+        match ev {
+            // `session/prompt` results are queued, never resolved in the
+            // reader: the turn may only finish after every chunk received
+            // ahead of this result has been applied (FIFO pump).
+            AcpEvent::PromptRpcSettled {
+                id,
+                stop_reason,
+                result,
+            } => {
+                if let Some(client) = settle_client.upgrade() {
+                    consume_prompt_settlement_on_host(
+                        &mgr,
+                        &client,
+                        &app,
+                        &process_id,
+                        sid.as_deref(),
+                        PromptSettlement {
+                            id,
+                            stop_reason,
+                            result,
+                        },
+                    )
+                    .await;
+                }
+            }
+            other => {
+                mgr.handle_acp_event(&app, &process_id, sid.as_deref(), other)
+                    .await;
+            }
+        }
+        if process_exited {
+            break;
+        }
+    }
+}
+
+#[cfg(test)]
 async fn pump_acp_events<F, Fut>(
     mut events: tokio::sync::mpsc::Receiver<(Option<String>, AcpEvent)>,
     mut handle: F,
@@ -987,6 +1037,7 @@ impl SessionManager {
                 sent_prompt_this_visit: false,
                 pending_stream_emit: None,
                 stream_emit_flush_gen: 0,
+                stream_emit_timer_armed: false,
                 last_tool_heartbeat_emit: None,
             });
         }
@@ -1624,51 +1675,15 @@ impl SessionManager {
         // carry the CLI's owning sessionId when known so a reused process
         // never cross-routes another session's stream into the live chat.
         {
-            let mgr = Arc::clone(self);
-            let app_ev = app.clone();
-            let pid = Arc::<str>::from(process_id.as_str());
             // 事件泵不能强持有自己的 event sender，否则 receiver 永远无法关闭。
             let settle_client = Arc::downgrade(&client);
-            tokio::spawn(async move {
-                pump_acp_events(events, move |sid, ev| {
-                    let mgr = Arc::clone(&mgr);
-                    let app_ev = app_ev.clone();
-                    let pid = Arc::clone(&pid);
-                    let settle_client = settle_client.clone();
-                    async move {
-                        // `session/prompt` results are queued, never resolved in the
-                        // reader: the turn may only finish after every chunk received
-                        // ahead of this result has been applied (FIFO pump).
-                        if let AcpEvent::PromptRpcSettled {
-                            id,
-                            stop_reason,
-                            result,
-                        } = ev
-                        {
-                            let Some(settle_client) = settle_client.upgrade() else {
-                                return;
-                            };
-                            consume_prompt_settlement_on_host(
-                                &mgr,
-                                &settle_client,
-                                &app_ev,
-                                pid.as_ref(),
-                                sid.as_deref(),
-                                PromptSettlement {
-                                    id,
-                                    stop_reason,
-                                    result,
-                                },
-                            )
-                            .await;
-                            return;
-                        }
-                        mgr.handle_acp_event(&app_ev, pid.as_ref(), sid.as_deref(), ev)
-                            .await;
-                    }
-                })
-                .await;
-            });
+            tokio::spawn(pump_session_events(
+                events,
+                Arc::clone(self),
+                app.clone(),
+                process_id.clone(),
+                settle_client,
+            ));
         }
 
         // Bind ACP before initialize so Stop / wall-clock abort can kill a
@@ -2037,6 +2052,7 @@ impl SessionManager {
             sent_prompt_this_visit: false,
             pending_stream_emit: None,
             stream_emit_flush_gen: 0,
+            stream_emit_timer_armed: false,
             last_tool_heartbeat_emit: None,
         };
         let sid = live.app_session_id.clone();
@@ -2243,46 +2259,14 @@ impl SessionManager {
         // must consume stdout). prewarm 被接管后 pump 仍继续转发，但只持有 client 弱引用，
         // 避免事件泵延长 channel sender 生命周期；复用该进程的 chat 仍按 event sessionId 路由。
         {
-            let mgr = Arc::clone(self);
-            let pid = Arc::<str>::from(process_id.as_str());
             let settle_client = Arc::downgrade(&client);
-            tokio::spawn(async move {
-                pump_acp_events(events, move |sid, ev| {
-                    let mgr = Arc::clone(&mgr);
-                    let app = app.clone();
-                    let pid = Arc::clone(&pid);
-                    let settle_client = settle_client.clone();
-                    async move {
-                        if let AcpEvent::PromptRpcSettled {
-                            id,
-                            stop_reason,
-                            result,
-                        } = ev
-                        {
-                            let Some(settle_client) = settle_client.upgrade() else {
-                                return;
-                            };
-                            consume_prompt_settlement_on_host(
-                                &mgr,
-                                &settle_client,
-                                &app,
-                                pid.as_ref(),
-                                sid.as_deref(),
-                                PromptSettlement {
-                                    id,
-                                    stop_reason,
-                                    result,
-                                },
-                            )
-                            .await;
-                            return;
-                        }
-                        mgr.handle_acp_event(&app, pid.as_ref(), sid.as_deref(), ev)
-                            .await;
-                    }
-                })
-                .await;
-            });
+            tokio::spawn(pump_session_events(
+                events,
+                Arc::clone(self),
+                app.clone(),
+                process_id.clone(),
+                settle_client,
+            ));
         }
         if let Err(e) = client.initialize_and_auth().await {
             tracing::warn!(code = e.code.as_str(), error = %e.message, "prewarm init failed");
@@ -2993,6 +2977,7 @@ mod connect_preserve_tests {
             sent_prompt_this_visit: false,
             pending_stream_emit: None,
             stream_emit_flush_gen: 0,
+            stream_emit_timer_armed: false,
             last_tool_heartbeat_emit: None,
         };
 
@@ -3096,6 +3081,7 @@ mod connect_preserve_tests {
             sent_prompt_this_visit: false,
             pending_stream_emit: None,
             stream_emit_flush_gen: 0,
+            stream_emit_timer_armed: false,
             last_tool_heartbeat_emit: None,
         }
     }
