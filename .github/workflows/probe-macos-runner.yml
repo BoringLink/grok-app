@@ -2,11 +2,15 @@ name: probe-macos-runner
 on:
   workflow_dispatch:
 jobs:
-  arm14:
-    runs-on: macos-14
+  arm15:
+    runs-on: macos-15
     steps:
       - run: uname -m
-  intel15:
-    runs-on: macos-15-intel
+  arm26:
+    runs-on: macos-26
+    steps:
+      - run: uname -m
+  armlatest:
+    runs-on: macos-latest
     steps:
       - run: uname -m
