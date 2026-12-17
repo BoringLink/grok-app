@@ -179,6 +179,41 @@ function rememberToolSlot(
 export function compactMessageSegments(
   segments: MessageSegment[],
 ): MessageSegment[] {
+  if (!segments.length) return segments;
+  // Fast path: already-compact timelines keep their array identity so the
+  // streaming/weave hot path does not allocate or bust row memoization.
+  let seenIds: Set<string> | null = null;
+  let seenFamilies: Set<string> | null = null;
+  let prevTextKind: string | null = null;
+  let needsCompaction = false;
+  for (const raw of segments) {
+    if (raw.kind === "tool") {
+      if (!seenIds) seenIds = new Set();
+      if (seenIds.has(raw.toolCallId)) {
+        needsCompaction = true;
+        break;
+      }
+      seenIds.add(raw.toolCallId);
+      const family = hostToolFamilyKey(raw.toolCallId, raw.toolKind, raw.title);
+      if (family) {
+        if (!seenFamilies) seenFamilies = new Set();
+        if (seenFamilies.has(family)) {
+          needsCompaction = true;
+          break;
+        }
+        seenFamilies.add(family);
+      }
+      prevTextKind = null;
+      continue;
+    }
+    if (!raw.text.trim() || prevTextKind === raw.kind) {
+      needsCompaction = true;
+      break;
+    }
+    prevTextKind = raw.kind;
+  }
+  if (!needsCompaction) return segments;
+
   const out: MessageSegment[] = [];
   const byId = new Map<string, number>();
   const byFamily = new Map<string, number>();

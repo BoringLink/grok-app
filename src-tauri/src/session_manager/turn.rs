@@ -8,7 +8,6 @@ use uuid::Uuid;
 
 use crate::acp_client::{AcpClient, AskUserOutcome, PermissionOutcome};
 use crate::error::{AgentError, AgentErrorCode};
-use crate::journal_throttle::is_paragraph_break;
 use crate::mock_acp::{self, StreamChunk};
 use crate::session_fsm::SessionState;
 use crate::store::{self, ChatMessageStored, MessageAttachmentStored};
@@ -204,9 +203,9 @@ impl SessionManager {
                 agent_prompt = format!("{hint}\n{agent_prompt}");
             }
 
-            // Persist the user-facing turn before dispatching the prompt. A
-            // failed journal write must not leave the runtime in Streaming
-            // with a prompt that cannot be reconstructed after reload.
+            // Disk persistence is done below, outside this session-map lock:
+            // `store::append_message` polls a cross-process file lock (up to
+            // ~3s in shared GROK_HOME mode) and must not freeze event pumping.
             let user_row = ChatMessageStored {
                 id: pending_prompt_id.clone(),
                 role: "user".into(),
@@ -220,33 +219,8 @@ impl SessionManager {
                 // before sending, and taking the arm is what marks the row.
                 marker: crate::injected_prompts::take_armed_marker(&s.app_session_id),
             };
-            if let Err(e) = store::append_message(&s.app_session_id, user_row.clone()) {
-                let _ = s.fsm.end_stream();
-                s.prompt_in_flight = false;
-                crate::turn_lease::clear_lease(&s.app_session_id);
-                s.sent_prompt_this_visit = false;
-                s.active_turn_id = None;
-                s.streaming_message_id = None;
-                s.stream_buf.clear();
-                s.stream_thought.clear();
-                s.stream_last_was_assistant = false;
-                s.stream_attachments.clear();
-                s.journal_throttle.reset();
-                s.open_tool_ids.clear();
-                s.open_tool_seen_at.clear();
-                s.terminal_tool_ids.clear();
-                s.deferred_prompt_complete = None;
-                s.saw_model_output = false;
-                return Err(format!("JOURNAL_WRITE_FAILED: {e}"));
-            }
             // Sidebar recency: last activity, not last click. Pin stays organizational.
             s.meta.updated_at = user_row.created_at;
-            if let Err(e) = store::update_session_meta(&s.meta) {
-                tracing::warn!(
-                    session = %s.app_session_id,
-                    "turn-start session metadata update failed after user journal: {e}"
-                );
-            }
             Ok((
                 s.backend.clone(),
                 s.app_session_id.clone(),
@@ -256,6 +230,7 @@ impl SessionManager {
                 mid,
                 turn_id,
                 user_row,
+                s.meta.clone(),
                 s.meta
                     .provider_id
                     .clone()
@@ -272,6 +247,7 @@ impl SessionManager {
             message_id,
             turn_id,
             user_row,
+            meta_for_disk,
             provider_id,
         ) = match open {
             Some(Ok(v)) => v,
@@ -286,6 +262,48 @@ impl SessionManager {
                 ));
             }
         };
+        // Persist the user-facing turn before dispatching the prompt, off the
+        // session lock and off the async worker. A failed journal write must
+        // not leave the runtime in Streaming with an unreconstructable prompt.
+        let persist_result = {
+            let sid = app_sid.clone();
+            let row = user_row.clone();
+            let meta = meta_for_disk.clone();
+            tokio::task::spawn_blocking(move || -> Result<(), String> {
+                store::append_message(&sid, row)?;
+                if let Err(e) = store::update_session_meta(&meta) {
+                    tracing::warn!(
+                        session = %sid,
+                        "turn-start session metadata update failed after user journal: {e}"
+                    );
+                }
+                Ok(())
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("journal persist task failed: {e}")))
+        };
+        if let Err(e) = persist_result {
+            self.with_session_mut(&app_sid, |s| {
+                let _ = s.fsm.end_stream();
+                s.prompt_in_flight = false;
+                crate::turn_lease::clear_lease(&s.app_session_id);
+                s.sent_prompt_this_visit = false;
+                s.active_turn_id = None;
+                s.streaming_message_id = None;
+                s.stream_buf.clear();
+                s.stream_thought.clear();
+                s.stream_last_was_assistant = false;
+                s.stream_attachments.clear();
+                s.journal_throttle.reset();
+                s.open_tool_ids.clear();
+                s.open_tool_seen_at.clear();
+                s.terminal_tool_ids.clear();
+                s.deferred_prompt_complete = None;
+                s.saw_model_output = false;
+            });
+            self.emit_for_session(&app, &app_sid);
+            return Err(format!("JOURNAL_WRITE_FAILED: {e}"));
+        }
         // The session slot is now in `Streaming` and owns its ACP client. Do
         // not hold the global connect/park lock while host vision or another
         // side-channel performs network/CLI work (official vision can take
@@ -295,7 +313,7 @@ impl SessionManager {
         // Host side-channels before main model (vision first, then X). Emit tool
         // chips immediately so the UI shows waiting state instead of freezing.
         // Copy is non-technical (no `grok -p` / command lines in chip detail).
-        let locale = store::load_settings().locale;
+        let locale = crate::store::load_settings_async().await.locale;
         let zh = locale.starts_with("zh");
 
         // Push streaming state before long host side-channels so the pill stays
@@ -482,16 +500,17 @@ impl SessionManager {
                     } else {
                         vec![utf16_len(&chunk.text)]
                     };
-                    let _ = app_done.emit(
-                        "session://stream",
-                        serde_json::json!({
-                            "sessionId": chunk.session_id,
-                            "messageId": chunk.message_id,
-                            "text": chunk.text,
-                            "done": chunk.done,
-                            "kind": "assistant",
-                            "chunkLens": chunk_lens,
-                        }),
+                    SessionManager::emit_stream_payload(
+                        &app_done,
+                        StreamEmitPayload {
+                            session_id: chunk.session_id.clone(),
+                            message_id: chunk.message_id.clone(),
+                            text: chunk.text.clone(),
+                            done: chunk.done,
+                            kind: "assistant".into(),
+                            thought_phase: "none".into(),
+                            chunk_lens,
+                        },
                     );
                     let pending_journal = mgr.with_session_mut(&turn_sid, |s| {
                         SessionManager::touch_stream_progress_locked(s);
@@ -499,9 +518,7 @@ impl SessionManager {
                         // I04: throttle mid-stream; force on terminal done.
                         // Prepare under the lock, commit after it drops —
                         // same lock-vs-disk split as the real ACP stream path.
-                        let para = is_paragraph_break(&chunk.text);
-                        let pending =
-                            SessionManager::prepare_stream_journal_flush(s, chunk.done, para);
+                        let pending = SessionManager::prepare_stream_journal_flush(s, chunk.done);
                         if chunk.done {
                             s.stream_buf.clear();
                             s.journal_throttle.reset();
@@ -674,7 +691,7 @@ impl SessionManager {
                                 {
                                     pending_emits.push(p);
                                 }
-                                SessionManager::maybe_flush_stream_journal(s, true, false);
+                                SessionManager::maybe_flush_stream_journal(s, true);
                                 s.stream_buf.clear();
                                 s.stream_thought.clear();
                                 s.stream_last_was_assistant = false;

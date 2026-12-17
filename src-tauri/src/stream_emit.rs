@@ -15,15 +15,6 @@ pub const DEFAULT_STREAM_EMIT_MAX_CHARS: usize = 600;
 pub const BACKGROUND_STREAM_EMIT_MS: u64 = 400;
 /// Larger byte budget for that same background coalesce.
 pub const BACKGROUND_STREAM_EMIT_MAX_CHARS: usize = 2_400;
-#[allow(dead_code)]
-pub const MIN_STREAM_EMIT_MS: u64 = 8;
-#[allow(dead_code)]
-pub const MAX_STREAM_EMIT_MS: u64 = 250;
-
-#[allow(dead_code)]
-pub fn normalize_stream_emit_ms(raw: u64) -> u64 {
-    raw.clamp(MIN_STREAM_EMIT_MS, MAX_STREAM_EMIT_MS)
-}
 
 /// Whether a buffered stream emit should flush now.
 pub fn should_flush_stream_emit(
@@ -60,9 +51,9 @@ pub fn stream_emit_can_merge(
     if pending_message_id != next_message_id {
         return false;
     }
-    let phase = next_thought_phase.to_ascii_lowercase();
     // New thought block must start a fresh emit so the UI can open a phase.
-    !(phase == "new" || phase == "open")
+    !(next_thought_phase.eq_ignore_ascii_case("new")
+        || next_thought_phase.eq_ignore_ascii_case("open"))
 }
 
 #[cfg(test)]

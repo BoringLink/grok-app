@@ -415,11 +415,13 @@ still ends the turn.
 
 | Mechanism | Behavior |
 |-----------|----------|
-| Stream emit coalesce | Per-turn buffer for `session://stream`. Flush on ~40ms idle, ≥600 chars, thought phase open/new, or `done`. Live + background paths. |
+| Stream emit coalesce | Per-turn buffer for `session://stream`. Flush on ~40ms idle, ≥600 chars, thought phase open/new, or `done` (background: 400ms / 2400 chars). One timer task per open window (not per token). Live + background paths. |
 | Tool heartbeat | While `open_tool_ids` non-empty and turn busy: every **25s** re-arm `last_stream_progress` and emit `session://tool_heartbeat` `{ sessionId, toolCallIds, openCount, intervalSecs }`. Stops after **3h** age on oldest open tool (safety). |
 | Stall interaction | Soft/hard stream stall only sees pure silence; heartbeats count as progress so long shell/find/subagent tools are not false-ended. |
 
-Frontend also coalesces stream tokens (~48ms) before React `setState`.
+Frontend also coalesces stream tokens (60–104ms by core count) before React
+`setState`; transcript content notifications and streaming Markdown parses are
+throttled separately (`streamRenderPolicy`).
 
 ### 4f. Main chat virtualization (scroll-safe)
 

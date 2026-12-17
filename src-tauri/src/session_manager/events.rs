@@ -9,7 +9,6 @@ use crate::acp_client::{
     provider_retry_abort_error, provider_retry_abort_rpc_message, should_abort_provider_retry_ex,
     AcpEvent, PermissionOutcome, StreamKind, HOST_PROVIDER_MAX_RETRIES,
 };
-use crate::journal_throttle::is_paragraph_break;
 use crate::permission::{
     coerce_wire_option_id_for_tool, extract_shell_command, may_auto_allow, may_auto_deny,
     permission_path_target, permission_preview_text, resolve_reject_option_id, scope_key,
@@ -204,6 +203,14 @@ fn bounded_subagent_text(text: &str) -> (String, bool) {
     (text[start..].to_string(), start > 0)
 }
 
+/// Lock-free work returned by a stream chunk application, committed after
+/// the session guard is dropped.
+pub(super) struct StreamApplyOutcome {
+    need_schedule: Option<(String, u64, u64)>,
+    pending_journal: Option<PendingStreamJournalFlush>,
+    pending_emits: Vec<StreamEmitPayload>,
+}
+
 impl SessionManager {
     pub(super) fn record_child_route(
         &self,
@@ -219,24 +226,57 @@ impl SessionManager {
         else {
             return;
         };
-        let key = (process_id.to_string(), child_session_id.to_string());
         let mut routes = self.child_sessions.lock();
-        if routes.len() < 1024 || routes.contains_key(&key) {
-            routes.insert(
-                key,
+        let total: usize = routes.values().map(HashMap::len).sum();
+        let children = routes.entry(process_id.to_string()).or_default();
+        if total < 1024 || children.contains_key(child_session_id) {
+            let existing = children.insert(
+                child_session_id.to_string(),
                 ChildSessionRoute {
                     app_session_id: app_session_id.to_string(),
                     subagent_id: sub.subagent_id.clone(),
                 },
             );
+            if existing.is_none() {
+                self.child_route_count
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
         }
     }
 
     fn child_route(&self, process_id: &str, agent_session_id: &str) -> Option<ChildSessionRoute> {
-        self.child_sessions
-            .lock()
-            .get(&(process_id.to_string(), agent_session_id.to_string()))
+        let routes = self.child_sessions.lock();
+        routes
+            .get(process_id)
+            .and_then(|children| children.get(agent_session_id))
             .cloned()
+    }
+
+    fn remove_process_child_routes(&self, process_id: &str) {
+        let removed = self
+            .child_sessions
+            .lock()
+            .remove(process_id)
+            .map_or(0, |children| children.len());
+        if removed > 0 {
+            self.child_route_count
+                .fetch_sub(removed, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    pub(super) fn remove_session_child_routes(&self, app_session_id: &str) {
+        let mut routes = self.child_sessions.lock();
+        let mut removed = 0usize;
+        for children in routes.values_mut() {
+            let before = children.len();
+            children.retain(|_, route| route.app_session_id != app_session_id);
+            removed += before - children.len();
+        }
+        routes.retain(|_, children| !children.is_empty());
+        if removed > 0 {
+            self.child_route_count
+                .fetch_sub(removed, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 
     fn route_child_text(
@@ -246,6 +286,13 @@ impl SessionManager {
         session_id: Option<&str>,
         ev: &AcpEvent,
     ) -> bool {
+        if self
+            .child_route_count
+            .load(std::sync::atomic::Ordering::Relaxed)
+            == 0
+        {
+            return matches!(ev, AcpEvent::SubagentUserMessage);
+        }
         if let Some(payload) = session_id.and_then(|agent_session_id| {
             self.child_activity_payload(process_id, agent_session_id, ev)
         }) {
@@ -261,6 +308,7 @@ impl SessionManager {
         agent_session_id: &str,
         ev: &AcpEvent,
     ) -> Option<serde_json::Value> {
+        let route = self.child_route(process_id, agent_session_id)?;
         let payload = match ev {
             AcpEvent::Stream {
                 done: true, text, ..
@@ -305,7 +353,6 @@ impl SessionManager {
             }
             _ => return None,
         };
-        let route = self.child_route(process_id, agent_session_id)?;
         let (kind, text, message_id, details) = payload?;
         let (text, truncated) = bounded_subagent_text(text);
         let mut event = serde_json::json!({
@@ -374,6 +421,141 @@ impl SessionManager {
         true
     }
 
+    /// Apply one stream chunk to the focused live session under its lock.
+    /// Returns `None` when the chunk is dropped (load replay / missing slot).
+    fn apply_live_stream_chunk(
+        s: &mut LiveSession,
+        kind: StreamKind,
+        message_id: Option<String>,
+        text: String,
+        done: bool,
+    ) -> Option<StreamApplyOutcome> {
+        Self::apply_stream_chunk(s, kind, message_id, text, done, false)
+    }
+
+    /// Same state transition for a background session (only emit/journal rules
+    /// and diagnostics differ from the focused slot).
+    pub(super) fn apply_background_stream_chunk(
+        s: &mut LiveSession,
+        kind: StreamKind,
+        message_id: Option<String>,
+        text: String,
+        done: bool,
+    ) -> Option<StreamApplyOutcome> {
+        Self::apply_stream_chunk(s, kind, message_id, text, done, true)
+    }
+
+    fn apply_stream_chunk(
+        s: &mut LiveSession,
+        kind: StreamKind,
+        message_id: Option<String>,
+        text: String,
+        done: bool,
+        background_slot: bool,
+    ) -> Option<StreamApplyOutcome> {
+        // Replay guard: on session resume (`session/load`) the CLI replays the
+        // past transcript as agent_message_chunk notifications.
+        if Self::is_session_load_replay(s) {
+            if background_slot {
+                tracing::warn!(
+                    "background stream chunk dropped after turn close sid={} fsm={:?} len={}",
+                    s.app_session_id,
+                    s.fsm.state(),
+                    text.len()
+                );
+            } else {
+                tracing::debug!(
+                    "acp stream dropped: no prompt in flight (fsm={:?}) — replay",
+                    s.fsm.state()
+                );
+            }
+            return None;
+        }
+        // Agent resumed talking after an early prompt_complete — re-open the
+        // turn so the tail is captured and shown.
+        if s.fsm.state() == SessionState::Ready && s.fsm.begin_stream().is_ok() && !background_slot
+        {
+            tracing::info!(
+                "acp turn re-opened: chunk after early prompt_complete sid={}",
+                s.app_session_id
+            );
+        }
+        Self::touch_stream_progress_locked(s);
+        Self::ensure_stream_message_id(s, kind, message_id);
+        let thought_phase = match kind {
+            StreamKind::Thought => {
+                let phase = if s.stream_last_was_assistant {
+                    if !s.stream_thought.is_empty() {
+                        s.stream_thought.push_str("\n\n⟪phase⟫\n\n");
+                    }
+                    s.stream_last_was_assistant = false;
+                    "new"
+                } else if s.stream_thought.is_empty() {
+                    "open"
+                } else {
+                    "continue"
+                };
+                s.stream_thought.push_str(&text);
+                phase
+            }
+            StreamKind::Assistant => {
+                s.stream_buf.push_str(&text);
+                if !text.trim().is_empty() {
+                    s.stream_last_was_assistant = true;
+                    s.saw_model_output = true;
+                }
+                "none"
+            }
+        };
+        let emit_done = done
+            && (background_slot
+                || crate::turn_complete::should_emit_stream_done(
+                    s.prompt_in_flight,
+                    s.fsm.state() == SessionState::AwaitingPermission,
+                    s.pending_plan_rpc_id.is_some(),
+                    s.pending_ask_user_rpc_id.is_some(),
+                    s.open_tool_ids.len(),
+                ));
+        let pending_journal = Self::prepare_stream_journal_flush(s, emit_done);
+        let (need, pending_emits) = Self::queue_stream_emit(
+            s,
+            kind,
+            None,
+            text,
+            thought_phase,
+            emit_done,
+            background_slot,
+        );
+        Some(StreamApplyOutcome {
+            need_schedule: Self::take_stream_emit_schedule(s, need),
+            pending_journal,
+            pending_emits,
+        })
+    }
+
+    /// Emit IPC and commit disk writes after the session lock has been released.
+    pub(super) fn finish_stream_apply(
+        self: &Arc<Self>,
+        app: &AppHandle,
+        outcome: Option<StreamApplyOutcome>,
+    ) {
+        let Some(StreamApplyOutcome {
+            need_schedule,
+            pending_journal,
+            pending_emits,
+        }) = outcome
+        else {
+            return;
+        };
+        Self::emit_stream_payloads(app, pending_emits);
+        if let Some(pending) = pending_journal {
+            Self::commit_stream_journal_flush(pending);
+        }
+        if let Some((sid, gen, delay_ms)) = need_schedule {
+            self.schedule_stream_emit_flush(app.clone(), sid, gen, delay_ms);
+        }
+    }
+
     pub(super) async fn handle_acp_event(
         self: &Arc<Self>,
         app: &AppHandle,
@@ -381,13 +563,46 @@ impl SessionManager {
         session_id: Option<&str>,
         ev: AcpEvent,
     ) {
+        // Fast path: focused live stream chunk (hot path). Exact agent sid is
+        // required here; unstamped events keep the background-preference route
+        // logic below. With no child routes registered this turns 3–4 `inner`
+        // locks per token into one.
+        if let Some(sid) = session_id {
+            if self
+                .child_route_count
+                .load(std::sync::atomic::Ordering::Relaxed)
+                == 0
+                && matches!(&ev, AcpEvent::Stream { .. })
+            {
+                let mut guard = self.inner.lock();
+                let live_matches = guard.as_ref().is_some_and(|s| {
+                    s.process_id == process_id && s.meta.agent_session_id.as_deref() == Some(sid)
+                });
+                if live_matches {
+                    if let AcpEvent::Stream {
+                        kind,
+                        text,
+                        message_id,
+                        done,
+                    } = ev
+                    {
+                        let outcome = {
+                            let s = guard.as_mut().expect("live slot checked above");
+                            Self::apply_live_stream_chunk(s, kind, message_id, text, done)
+                        };
+                        drop(guard);
+                        self.finish_stream_apply(app, outcome);
+                        return;
+                    }
+                }
+                // Non-live / unbound-route stream falls through to full routing.
+            }
+        }
         // Process death is process-scoped: always scrub co-tenants first, then
         // deliver to live if this process is the focused shell.
         if let AcpEvent::ProcessExited { code } = &ev {
             let exit_code = *code;
-            self.child_sessions
-                .lock()
-                .retain(|(pid, _), _| pid != process_id);
+            self.remove_process_child_routes(process_id);
             {
                 let doomed: Vec<String> = {
                     let mut parked = self.parked.lock();
@@ -438,45 +653,11 @@ impl SessionManager {
             // Multi-session safety (P0): route by agent sessionId when present;
             // never rescue a parked co-tenant into a fake mid-turn (that wrote
             // foreign session/load replay into the wrong App journal).
-            let live_hint = self.inner.lock().as_ref().map(|s| SessionRouteHint {
-                app_session_id: s.app_session_id.clone(),
-                process_id: s.process_id.clone(),
-                agent_session_id: s.meta.agent_session_id.clone(),
-                prompt_in_flight: s.prompt_in_flight,
-            });
-            let bg_hints: Vec<SessionRouteHint> = self
-                .background
-                .lock()
-                .values()
-                .map(|s| SessionRouteHint {
-                    app_session_id: s.app_session_id.clone(),
-                    process_id: s.process_id.clone(),
-                    agent_session_id: s.meta.agent_session_id.clone(),
-                    prompt_in_flight: s.prompt_in_flight,
-                })
-                .collect();
-            let parked_hints: Vec<SessionRouteHint> = self
-                .parked
-                .lock()
-                .values()
-                .map(|p| SessionRouteHint {
-                    app_session_id: p.app_session_id.clone(),
-                    process_id: p.process_id.clone(),
-                    agent_session_id: p.meta.agent_session_id.clone(),
-                    prompt_in_flight: false,
-                })
-                .collect();
             // A parked chat still owns the ACP process. Only a workflow start
             // (or an end for a turn already armed) may move that chat to
             // background. A synthetic cue must not. The live-slot check below
             // uses the same rule when focus changed before this event landed.
-            match resolve_turn_event_route(
-                process_id,
-                session_id,
-                live_hint.as_ref(),
-                &bg_hints,
-                &parked_hints,
-            ) {
+            match self.resolve_turn_event_route_now(process_id, session_id) {
                 TurnEventRoute::Background(bg_sid) => {
                     self.handle_acp_event_on_background(app, &bg_sid, process_id, session_id, ev)
                         .await;
@@ -535,122 +716,15 @@ impl SessionManager {
                 message_id,
                 done,
             } => {
-                // Host stream backpressure: coalesce high-frequency tokens.
-                let (need_schedule, pending_journal, pending_emits) = {
+                let outcome = {
                     let mut guard = self.inner.lock();
                     if let Some(s) = guard.as_mut() {
-                        // Replay guard: on session resume (`session/load`) the CLI
-                        // replays the past transcript as agent_message_chunk
-                        // notifications. Without a guard the UI re-types the whole
-                        // history on every session switch.
-                        //
-                        // Gate on `prompt_in_flight`, NOT on the FSM: the agent can
-                        // fire `prompt_complete` early (which Readies the FSM) and
-                        // keep streaming for many more seconds. Gating on the FSM
-                        // silently truncated those answers mid-sentence.
-                        if Self::is_session_load_replay(s) {
-                            tracing::debug!(
-                                "acp stream dropped: no prompt in flight (fsm={:?}) — replay",
-                                s.fsm.state()
-                            );
-                            return;
-                        }
-                        // Agent resumed talking after an early prompt_complete —
-                        // re-open the turn so the tail is captured and shown.
-                        if s.fsm.state() == SessionState::Ready && s.fsm.begin_stream().is_ok() {
-                            tracing::info!(
-                                "acp turn re-opened: chunk after early prompt_complete sid={}",
-                                s.app_session_id
-                            );
-                        }
-                        // Stream chunk = progress (I06); not pure silence.
-                        Self::touch_stream_progress_locked(s);
-                        // Prefer agent-supplied messageId unless an interjection
-                        // deliberately split this turn into a new host-owned row.
-                        Self::ensure_stream_message_id(s, kind, message_id);
-                        // Split thinking whenever it resumes after *non-empty* body
-                        // text so the UI can interleave thought ↔ content. Empty
-                        // assistant ticks must not open a new phase — they caused
-                        // journal multi-phase markers that reloaded as trailing
-                        // "思考 2 / 思考 3" under the answer.
-                        let thought_phase = match kind {
-                            StreamKind::Thought => {
-                                let phase = if s.stream_last_was_assistant {
-                                    if !s.stream_thought.is_empty() {
-                                        s.stream_thought.push_str("\n\n⟪phase⟫\n\n");
-                                    }
-                                    s.stream_last_was_assistant = false;
-                                    "new"
-                                } else if s.stream_thought.is_empty() {
-                                    "open"
-                                } else {
-                                    "continue"
-                                };
-                                s.stream_thought.push_str(&text);
-                                phase
-                            }
-                            StreamKind::Assistant => {
-                                s.stream_buf.push_str(&text);
-                                // Only real body text flips the phase boundary.
-                                if !text.trim().is_empty() {
-                                    s.stream_last_was_assistant = true;
-                                    s.saw_model_output = true;
-                                }
-                                "none"
-                            }
-                        };
-                        // I04: throttled mid-stream journal (force on terminal done chunk).
-                        let para = is_paragraph_break(&text);
-                        // prompt_for emits an empty done tick when the RPC
-                        // returns — often while tools are still open. Do not
-                        // paint 工作了 / copy-retry until the turn can finish.
-                        let emit_done = done
-                            && crate::turn_complete::should_emit_stream_done(
-                                s.prompt_in_flight,
-                                s.fsm.state() == SessionState::AwaitingPermission,
-                                s.pending_plan_rpc_id.is_some(),
-                                s.pending_ask_user_rpc_id.is_some(),
-                                s.open_tool_ids.len(),
-                            );
-                        // Prepare only — the disk write happens after `inner`
-                        // is released. Journal appends poll a cross-process
-                        // file lock (shared GROK_HOME); holding `inner` across
-                        // that stall blocked every session command for seconds.
-                        let pending_journal =
-                            Self::prepare_stream_journal_flush(s, emit_done, para);
-                        let mid = s.streaming_message_id.clone().unwrap_or_default();
-                        let (need, pending_emits) = Self::queue_stream_emit(
-                            s,
-                            kind,
-                            mid,
-                            text,
-                            thought_phase,
-                            emit_done,
-                            false,
-                        );
-                        let need_schedule = if need {
-                            let delay_ms = s
-                                .pending_stream_emit
-                                .as_ref()
-                                .map(|p| p.interval.as_millis() as u64)
-                                .unwrap_or(crate::stream_emit::DEFAULT_STREAM_EMIT_MS);
-                            s.stream_emit_flush_gen = s.stream_emit_flush_gen.wrapping_add(1);
-                            Some((s.app_session_id.clone(), s.stream_emit_flush_gen, delay_ms))
-                        } else {
-                            None
-                        };
-                        (need_schedule, pending_journal, pending_emits)
+                        Self::apply_live_stream_chunk(s, kind, message_id, text, done)
                     } else {
                         return;
                     }
                 };
-                Self::emit_stream_payloads(app, pending_emits);
-                if let Some(pending) = pending_journal {
-                    Self::commit_stream_journal_flush(pending);
-                }
-                if let Some((sid, gen, delay_ms)) = need_schedule {
-                    self.schedule_stream_emit_flush(app.clone(), sid, gen, delay_ms);
-                }
+                self.finish_stream_apply(app, outcome);
             }
             AcpEvent::PromptComplete {
                 stop_reason,
@@ -1398,9 +1472,7 @@ impl SessionManager {
                                 pending_persists
                                     .push(PendingSessionPersist::TurnBoundary(Box::new(boundary)));
                             }
-                        } else if let Some(flush) =
-                            Self::prepare_stream_journal_flush(s, true, false)
-                        {
+                        } else if let Some(flush) = Self::prepare_stream_journal_flush(s, true) {
                             pending_persists
                                 .push(PendingSessionPersist::StreamJournal(Box::new(flush)));
                         }

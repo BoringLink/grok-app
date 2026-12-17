@@ -13,7 +13,7 @@
 import { toolOutputBody } from "@/lib/toolDisplay";
 
 /** Line budget — same as expand body so compact ≡ what the user already sees. */
-export const TOOL_OUTPUT_MEMORY_MAX_LINES = 400;
+const TOOL_OUTPUT_MEMORY_MAX_LINES = 400;
 
 /**
  * Hard char ceiling after line elide (very long lines can still bloat 400 rows).
@@ -27,6 +27,12 @@ export function compactToolOutputForMemory(
   maxLines: number = TOOL_OUTPUT_MEMORY_MAX_LINES,
   maxChars: number = TOOL_OUTPUT_MEMORY_MAX_CHARS,
 ): string {
+  if (
+    output.length <= maxChars &&
+    isCanonicalShortToolOutput(output, maxLines)
+  ) {
+    return output;
+  }
   const byLines = toolOutputBody(output, maxLines);
   if (byLines.length <= maxChars) return byLines;
   const marker = "\n…\n";
@@ -37,12 +43,23 @@ export function compactToolOutputForMemory(
   return byLines.slice(0, head).trimEnd() + marker + byLines.slice(-tail).trimStart();
 }
 
-/** True when compacting would shrink the string (skip no-ops). */
-export function shouldCompactToolOutputForMemory(
-  output: string | null | undefined,
-): boolean {
-  if (!output) return false;
-  return compactToolOutputForMemory(output) !== output;
+/** Already canonical + within budgets: compaction would return the same string. */
+function isCanonicalShortToolOutput(output: string, maxLines: number): boolean {
+  if (
+    output.includes("\u001b") ||
+    output.includes("\r") ||
+    /\s$/.test(output)
+  ) {
+    return false;
+  }
+  let lines = 1;
+  for (let i = 0; i < output.length; i++) {
+    if (output.charCodeAt(i) === 10) {
+      lines += 1;
+      if (lines > maxLines) return false;
+    }
+  }
+  return true;
 }
 
 /**

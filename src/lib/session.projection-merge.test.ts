@@ -749,7 +749,45 @@ describe("session projection", () => {
     const laterUser = { id: "u2", role: "user" as const, content: "next" };
     const woven = weaveToolsIntoAssistantSegments([user, asst, laterUser]);
     expect(woven[0]).toBe(user);
+    expect(woven[1]).toBe(asst);
     expect(woven[2]).toBe(laterUser);
+  });
+
+  it("weaveToolsIntoAssistantSegments syncs content even when tools are unchanged", () => {
+    const toolRow = {
+      id: "tool-t1",
+      role: "tool" as const,
+      content: "tool_step|completed|read_file|Read",
+      marker: "tool_step",
+      toolCallId: "t1",
+      toolKind: "read_file",
+      status: "completed",
+    };
+    const asst = {
+      id: "a1",
+      role: "assistant" as const,
+      content: "answer",
+      streaming: false,
+      segments: [
+        {
+          kind: "tool" as const,
+          toolCallId: "t1",
+          title: "Read",
+          toolKind: "read_file",
+          status: "completed",
+        },
+      ],
+    };
+    const woven = weaveToolsIntoAssistantSegments([
+      { id: "u1", role: "user", content: "q" },
+      toolRow,
+      asst,
+    ]);
+    const out = woven.find((m) => m.id === "a1")!;
+    expect(out.content).toBe("answer");
+    const segs = messageSegments(out);
+    expect(segs.map((s) => s.kind)).toEqual(["tool", "content"]);
+    expect(segs[1]).toMatchObject({ kind: "content", text: "answer" });
   });
 
   it("weaveToolsIntoAssistantSegments keeps finished live interleave without remount", () => {

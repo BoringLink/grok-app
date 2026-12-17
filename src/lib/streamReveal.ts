@@ -63,6 +63,9 @@ export function mapOffsetsThroughNormalization(
   offsets: readonly number[],
 ): number[] {
   if (!raw || offsets.length === 0) return offsets.slice();
+  if (!raw.includes("$") && !raw.includes("\\") && !raw.includes("[")) {
+    return offsets.slice();
+  }
   let mapped = offsets.slice();
   const { passes } = normalizeMarkdownMathPasses(raw);
   for (const matches of passes) {

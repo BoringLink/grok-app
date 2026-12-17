@@ -9,6 +9,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
+use std::sync::mpsc::{self, TryRecvError};
 use std::sync::{LazyLock, Mutex};
 
 use parking_lot::Mutex as ParkingMutex;
@@ -88,7 +89,15 @@ pub fn audit_dir() -> PathBuf {
     dir
 }
 
-/// Path `{app_data}/audit/tool_ledger.jsonl`.
+/// Path `{app_data}/audit/tool_ledger.jsonl` without touching the filesystem.
+/// Hot event paths use this; the background writer creates the directory.
+fn ledger_file_path() -> PathBuf {
+    crate::paths::app_data_root()
+        .join("audit")
+        .join("tool_ledger.jsonl")
+}
+
+/// Path `{app_data}/audit/tool_ledger.jsonl` (ensures the audit directory).
 pub fn ledger_path() -> PathBuf {
     audit_dir().join("tool_ledger.jsonl")
 }
@@ -365,37 +374,135 @@ fn take_permission(session_id: &str, rpc_id: u64) -> Option<PendingPermission> {
     map.remove(&(session_id.to_string(), rpc_id))
 }
 
-/// Soft-fail append of one entry. Never panics; I/O errors are logged.
-pub fn append_entry(entry: &AuditLedgerEntry) {
-    let _guard = WRITE_LOCK.lock();
-    if let Err(e) = append_entry_locked(entry) {
-        tracing::warn!(target: "grok_app::audit_ledger", "append failed: {e}");
+enum AuditWriteCmd {
+    Entry {
+        path: PathBuf,
+        entry: AuditLedgerEntry,
+    },
+    Flush(mpsc::Sender<()>),
+}
+
+fn audit_writer() -> &'static mpsc::Sender<AuditWriteCmd> {
+    static TX: LazyLock<mpsc::Sender<AuditWriteCmd>> = LazyLock::new(|| {
+        let (tx, rx) = mpsc::channel::<AuditWriteCmd>();
+        if let Err(e) = std::thread::Builder::new()
+            .name("audit-ledger".into())
+            .spawn(move || run_audit_writer(rx))
+        {
+            tracing::warn!(target: "grok_app::audit_ledger", "writer thread spawn failed: {e}");
+        }
+        tx
+    });
+    &TX
+}
+
+fn run_audit_writer(rx: mpsc::Receiver<AuditWriteCmd>) {
+    loop {
+        let Ok(first) = rx.recv() else { return };
+        // 入队时就固定目标路径：后台线程稍后执行时不受环境/测试切换影响。
+        let mut entries: Vec<(PathBuf, AuditLedgerEntry)> = Vec::new();
+        let mut flushes: Vec<mpsc::Sender<()>> = Vec::new();
+        let mut disconnected = false;
+        match first {
+            AuditWriteCmd::Entry { path, entry } => entries.push((path, entry)),
+            AuditWriteCmd::Flush(ack) => flushes.push(ack),
+        }
+        // 把已经排队的条目合成一次写入 + 一次 flush + 一次 rotate/prune 检查。
+        while entries.len() < 128 {
+            match rx.try_recv() {
+                Ok(AuditWriteCmd::Entry { path, entry }) => entries.push((path, entry)),
+                Ok(AuditWriteCmd::Flush(ack)) => flushes.push(ack),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    disconnected = true;
+                    break;
+                }
+            }
+        }
+        if !entries.is_empty() {
+            let _guard = WRITE_LOCK.lock();
+            let mut groups: Vec<(PathBuf, Vec<AuditLedgerEntry>)> = Vec::new();
+            for (path, entry) in entries {
+                match groups.iter_mut().find(|(p, _)| *p == path) {
+                    Some((_, group)) => group.push(entry),
+                    None => groups.push((path, vec![entry])),
+                }
+            }
+            for (path, group) in groups {
+                if let Err(e) = append_entries_locked(&path, &group) {
+                    tracing::warn!(target: "grok_app::audit_ledger", "append failed: {e}");
+                }
+            }
+        }
+        for ack in flushes {
+            let _ = ack.send(());
+        }
+        if disconnected {
+            return;
+        }
     }
 }
 
-fn append_entry_locked(entry: &AuditLedgerEntry) -> Result<(), String> {
-    let path = ledger_path();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("mkdir: {e}"))?;
+/// 等待后台审计写线程处理完已入队的条目。读/清理前调用，保证语义一致。
+pub(crate) fn flush_pending() {
+    let (ack_tx, ack_rx) = mpsc::channel();
+    if audit_writer().send(AuditWriteCmd::Flush(ack_tx)).is_err() {
+        return;
     }
-    let line = serde_json::to_string(entry).map_err(|e| format!("serialize: {e}"))?;
-    // Reject accidental secrets that slipped past sanitize (defense in depth).
-    let line = crate::store::redact_text(&line);
+    let _ = ack_rx.recv();
+}
+
+/// Soft-fail append of one entry. Never panics; I/O errors are logged.
+/// 写入在专用线程上完成，ACP 事件泵不会因为审计磁盘/脱敏而停顿。
+pub fn append_entry(entry: &AuditLedgerEntry) {
+    let path = ledger_file_path();
+    if audit_writer()
+        .send(AuditWriteCmd::Entry {
+            path: path.clone(),
+            entry: entry.clone(),
+        })
+        .is_err()
+    {
+        let _guard = WRITE_LOCK.lock();
+        if let Err(e) = append_entries_locked(&path, std::slice::from_ref(entry)) {
+            tracing::warn!(target: "grok_app::audit_ledger", "append failed: {e}");
+        }
+    }
+}
+
+fn append_entries_locked(
+    path: &std::path::Path,
+    entries: &[AuditLedgerEntry],
+) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        if !parent.exists() {
+            fs::create_dir_all(parent).map_err(|e| format!("mkdir: {e}"))?;
+        }
+    }
+    let keys = crate::store::redaction_keys();
+    let mut lines = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let line = serde_json::to_string(entry).map_err(|e| format!("serialize: {e}"))?;
+        // Reject accidental secrets that slipped past sanitize (defense in depth).
+        lines.push(crate::store::redact_text_with_keys(&line, &keys));
+    }
 
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
-        .open(&path)
+        .open(path)
         .map_err(|e| format!("open: {e}"))?;
-    file.write_all(line.as_bytes())
-        .map_err(|e| format!("write: {e}"))?;
-    file.write_all(b"\n")
-        .map_err(|e| format!("write nl: {e}"))?;
+    for line in &lines {
+        file.write_all(line.as_bytes())
+            .map_err(|e| format!("write: {e}"))?;
+        file.write_all(b"\n")
+            .map_err(|e| format!("write nl: {e}"))?;
+    }
     file.flush().map_err(|e| format!("flush: {e}"))?;
 
-    maybe_rotate_locked(&path)?;
+    maybe_rotate_locked(path)?;
     // Time-based retention after size rotate so the rewrite stays small.
-    maybe_prune_locked(&path, current_retention_days())?;
+    maybe_prune_locked(path, current_retention_days())?;
     Ok(())
 }
 
@@ -450,6 +557,7 @@ fn maybe_rotate_locked(path: &std::path::Path) -> Result<(), String> {
 /// Rewrite ledger keeping only rows inside the retention window.
 /// Soft-fail → Ok(0). Returns number of rows dropped (best-effort).
 pub fn prune_ledger(retention_days: Option<u32>) -> Result<u32, String> {
+    flush_pending();
     let days = normalize_retention_days(retention_days.unwrap_or_else(current_retention_days));
     let _guard = WRITE_LOCK.lock();
     let path = ledger_path();
@@ -727,6 +835,7 @@ pub fn parse_entry_value(v: &serde_json::Value) -> Option<AuditLedgerEntry> {
 
 /// Read recent entries (newest first). Soft-fail → empty vec.
 pub fn list_recent(limit: Option<u32>) -> Vec<AuditLedgerEntry> {
+    flush_pending();
     let lim = normalize_list_limit(limit);
     let _guard = WRITE_LOCK.lock();
     match list_recent_locked(lim) {
@@ -762,6 +871,7 @@ fn list_recent_locked(limit: usize) -> Result<Vec<AuditLedgerEntry>, String> {
 
 /// Clear the ledger file. Soft-fail → Err string for UI toast.
 pub fn clear_ledger() -> Result<(), String> {
+    flush_pending();
     let _guard = WRITE_LOCK.lock();
     let path = ledger_path();
     if path.is_file() {
@@ -782,6 +892,7 @@ pub fn export_redacted_jsonl() -> String {
 /// Export redacted JSONL with optional event / session / date-range filter.
 /// Soft-fail → empty string. Never emits unsanitized lines.
 pub fn export_redacted_jsonl_filtered(filter: &AuditLedgerFilter) -> String {
+    flush_pending();
     let _guard = WRITE_LOCK.lock();
     let path = ledger_path();
     if !path.is_file() {

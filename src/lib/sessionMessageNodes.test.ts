@@ -165,6 +165,12 @@ describe("truncateNodePreview", () => {
   it("collapses whitespace and ellipsizes", () => {
     expect(truncateNodePreview("  a   b  ")).toBe("a b");
     expect(truncateNodePreview("x".repeat(100)).endsWith("…")).toBe(true);
+    expect(truncateNodePreview("   \n\t ")).toBe("…");
+    expect(truncateNodePreview("a".repeat(72))).toBe("a".repeat(72));
+    expect(truncateNodePreview("a".repeat(73))).toBe(`${"a".repeat(71)}…`);
+    expect(truncateNodePreview(`${"a".repeat(30)}   ${"b".repeat(60)}`)).toBe(
+      `${"a".repeat(30)} ${"b".repeat(40)}…`,
+    );
   });
 });
 

@@ -7,9 +7,6 @@
  * cheapen the hot path without changing final (non-streaming) fidelity.
  */
 
-/** Default stream→React flush interval (ms). Higher = fewer App setStates. */
-export const STREAM_COALESCE_FLUSH_MS = 110;
-
 /**
  * Virtualize the transcript once this many rows exist (tool steps count).
  * Lower than historical 48 so "a few agent turns" already window the DOM.
@@ -60,19 +57,6 @@ export function isLowPowerClient(
 }
 
 /**
- * Always keep live markdown while streaming. Plain-pre fallback was retired
- * because it showed bare markdown syntax until the turn settled.
- * Kept for call-site compatibility; always returns false.
- */
-export function shouldUsePlainStreamBody(
-  _contentLength: number,
-  _streaming: boolean,
-  _threshold: number = STREAM_PLAIN_TEXT_CHAR_THRESHOLD,
-): boolean {
-  return false;
-}
-
-/**
  * Adaptive ReactMarkdown re-parse interval while streaming.
  * Longer bodies re-parse less often so the hot path stays cheap without
  * switching to plain text.
@@ -87,20 +71,6 @@ export function resolveStreamMarkdownParseMs(
   return STREAM_MARKDOWN_PARSE_MS;
 }
 
-/**
- * Adaptive coalesce interval: slightly longer on low core counts (typical
- * Intel dual-socket laptop cores / thermal throttle), shorter on big machines.
- */
-export function resolveStreamFlushMs(
-  hardwareConcurrency: number = typeof navigator !== "undefined"
-    ? navigator.hardwareConcurrency || 8
-    : 8,
-): number {
-  if (hardwareConcurrency <= 8) return 128;
-  if (hardwareConcurrency <= 12) return STREAM_COALESCE_FLUSH_MS;
-  return 72;
-}
-
 /** Scale chat virtual overscan down while streaming on low-power clients. */
 export function resolveStreamOverscanScale(
   streaming: boolean,
@@ -108,19 +78,6 @@ export function resolveStreamOverscanScale(
 ): number {
   if (!streaming) return 1;
   return isLowPowerClient(hardwareConcurrency) ? 0.55 : 0.75;
-}
-
-/**
- * Streaming markdown parse is throttled. On settle, paint the live source in
- * the same render — a useEffect flush leaves one frame of stale tree at the
- * tail (the end-of-answer flash).
- */
-export function resolveMarkdownPaintSource(
-  streaming: boolean,
-  liveSource: string,
-  throttledSource: string,
-): string {
-  return streaming ? throttledSource : liveSource;
 }
 
 /**

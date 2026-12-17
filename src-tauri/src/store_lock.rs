@@ -4,9 +4,11 @@
 //! We take an exclusive lock around read-modify-write of index files so the
 //! index is not half-written, and use temp+rename for atomic replace.
 
+use std::collections::hash_map::DefaultHasher;
 use std::fs::{self, File, OpenOptions};
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -17,10 +19,24 @@ const LOCK_WAIT: Duration = Duration::from_secs(3);
 const LOCK_POLL: Duration = Duration::from_millis(40);
 
 /// `fs2` locks coordinate separate processes, but some platforms treat a
-/// second descriptor in the same process as re-entrant.  Keep an in-process
-/// guard as well so two threads can never interleave a read-modify-write
-/// transaction (the common path for stream/journal updates).
-static PROCESS_STORE_LOCK: Mutex<()> = Mutex::new(());
+/// second descriptor in the same process as re-entrant. Keep an in-process
+/// guard as well so two threads never interleave a read-modify-write
+/// transaction on the same file. Striped by path so independent session
+/// journals / settings writes can proceed in parallel.
+const PROCESS_STORE_LOCK_STRIPES: usize = 64;
+
+fn process_lock_for(target: &Path) -> &'static Mutex<()> {
+    static LOCKS: OnceLock<Box<[Mutex<()>]>> = OnceLock::new();
+    let locks = LOCKS.get_or_init(|| {
+        (0..PROCESS_STORE_LOCK_STRIPES)
+            .map(|_| Mutex::new(()))
+            .collect::<Vec<_>>()
+            .into_boxed_slice()
+    });
+    let mut hasher = DefaultHasher::new();
+    target.as_os_str().hash(&mut hasher);
+    &locks[(hasher.finish() as usize) % PROCESS_STORE_LOCK_STRIPES]
+}
 
 /// Sidecar lock path for `foo.json` → `foo.json.lock`.
 pub fn lock_path_for(target: &Path) -> PathBuf {
@@ -47,12 +63,14 @@ impl Drop for ExclusiveLock {
 
 /// Acquire exclusive lock for `target` (creates `target.lock`).
 pub fn lock_exclusive(target: &Path) -> Result<ExclusiveLock, String> {
-    let process_guard = PROCESS_STORE_LOCK
+    let process_guard = process_lock_for(target)
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let path = lock_path_for(target);
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("lock dir: {e}"))?;
+        if !parent.exists() {
+            fs::create_dir_all(parent).map_err(|e| format!("lock dir: {e}"))?;
+        }
     }
     let file = OpenOptions::new()
         .create(true)
@@ -97,7 +115,9 @@ pub fn with_exclusive_lock<T>(
 /// Write bytes to `path` via temp file + rename (caller must hold the lock).
 pub fn write_bytes_replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        if !parent.exists() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
     }
     let tmp = {
         let mut p = path.as_os_str().to_os_string();
@@ -193,5 +213,41 @@ mod tests {
     fn is_lock_busy_detects_prefix() {
         assert!(is_lock_busy("LOCK_BUSY: could not lock"));
         assert!(!is_lock_busy("write temp: disk full"));
+    }
+
+    #[test]
+    fn striped_process_locks_do_not_serialize_independent_paths() {
+        let p1 = tmp_file("stripe-a");
+        let mut p2 = tmp_file("stripe-b");
+        let mut n = 0;
+        while std::ptr::eq(process_lock_for(&p1), process_lock_for(&p2)) {
+            n += 1;
+            p2 = tmp_file(&format!("stripe-b-{n}"));
+        }
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let p1_thread = p1.clone();
+        let holder = thread::spawn(move || {
+            let _lock = lock_exclusive(&p1_thread).expect("first path lock");
+            held_tx.send(()).expect("signal held");
+            let _ = release_rx.recv();
+        });
+        held_rx.recv().expect("holder acquired");
+
+        let started = Instant::now();
+        let lock2 = lock_exclusive(&p2).expect("independent path locks immediately");
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "unrelated path waited on another stripe: {:?}",
+            started.elapsed()
+        );
+        drop(lock2);
+        release_tx.send(()).expect("release holder");
+        holder.join().expect("holder join");
+
+        let _ = fs::remove_file(&p1);
+        let _ = fs::remove_file(lock_path_for(&p1));
+        let _ = fs::remove_file(&p2);
+        let _ = fs::remove_file(lock_path_for(&p2));
     }
 }

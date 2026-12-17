@@ -22,12 +22,12 @@ import { createT } from "@/i18n";
 import {
   formatTurnErrorBody,
   turnErrorContinuesOnRetry,
-  isToolInlinedInAssistants,
   lastRegenerableAssistantId,
   messageSegments,
   isInjectedPromptMarker,
   isTurnPromptMessage,
   weaveToolsIntoAssistantSegments,
+  buildInlinedToolIndex,
   type ChatMessage,
   type MessageToolSegment,
   type SessionState,
@@ -56,7 +56,8 @@ import {
   pathBasename,
 } from "@/lib/attachments";
 import {
-  buildSessionFilePathMap,
+  buildUniquePathMap,
+  collectSessionAbsoluteFilePaths,
   mergePathMaps,
 } from "@/lib/sessionPathMap";
 import { AttachmentCard } from "@/components/AttachmentCard";
@@ -213,21 +214,30 @@ function useStableSessionPathMap(
   messages: ChatMessage[],
   projectPath?: string | null,
 ): Record<string, string> {
-  const prevRef = useRef<Record<string, string>>({});
-  const next = useMemo(
-    () => buildSessionFilePathMap(messages, projectPath),
-    [messages, projectPath],
-  );
-  const prev = prevRef.current;
-  const prevKeys = Object.keys(prev);
+  const cacheRef = useRef<{
+    paths: string[];
+    projectPath: string | null;
+    map: Record<string, string>;
+  }>({ paths: [], projectPath: null, map: {} });
+  const paths = collectSessionAbsoluteFilePaths(messages);
+  const prev = cacheRef.current;
+  const projectKey = projectPath ?? null;
+  const samePaths =
+    prev.paths.length === paths.length &&
+    paths.every((p, i) => prev.paths[i] === p);
+  if (samePaths && prev.projectPath === projectKey) return prev.map;
+  const next = buildUniquePathMap(paths, projectPath, { onAmbiguous: "last" });
+  const prevKeys = Object.keys(prev.map);
   const nextKeys = Object.keys(next);
   if (
+    prev.projectPath === projectKey &&
     prevKeys.length === nextKeys.length &&
-    nextKeys.every((k) => prev[k] === next[k])
+    nextKeys.every((k) => prev.map[k] === next[k])
   ) {
-    return prev;
+    cacheRef.current = { paths, projectPath: projectKey, map: prev.map };
+    return prev.map;
   }
-  prevRef.current = next;
+  cacheRef.current = { paths, projectPath: projectKey, map: next };
   return next;
 }
 
@@ -294,9 +304,13 @@ const AssistantMessageBody = memo(function AssistantMessageBody({
   chunkEnds?: number[];
 }) {
   // Never show silent grok-automation fences in the transcript.
-  const displayContent = content?.trim()
-    ? extractAutomationPayload(content).cleanText
-    : content;
+  const displayContent = useMemo(
+    () =>
+      content?.trim()
+        ? extractAutomationPayload(content).cleanText
+        : content,
+    [content],
+  );
   const imagePathMap = useMemo(
     () => buildInlineMediaPathMap(attachments),
     [attachments],
@@ -580,6 +594,25 @@ export interface ConversationThreadProps {
   };
 }
 
+/** Reuse the previous array identity when shallow contents are unchanged. */
+function useStableShallowArray<T>(next: readonly T[]): readonly T[] {
+  const ref = useRef(next);
+  const prev = ref.current;
+  if (prev === next) return next;
+  if (prev.length === next.length) {
+    let same = true;
+    for (let i = 0; i < prev.length; i++) {
+      if (prev[i] !== next[i]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return prev;
+  }
+  ref.current = next;
+  return next;
+}
+
 
 type TranscriptMessageRowProps = {
   m: ChatMessage;
@@ -615,6 +648,8 @@ type TranscriptMessageRowProps = {
   activeAssistantId: string | null;
   liveTool: ReturnType<typeof pickRunningTurnTool>;
   wovenMessages: ChatMessage[];
+  /** Tool ids already woven into assistant segments. */
+  inlinedToolIds: ReadonlySet<string>;
   /** Consecutive unwoven standalone tool_step rows → merged group info. */
   standaloneToolGroups: ReadonlyMap<
     string,
@@ -701,9 +736,19 @@ function transcriptRowPropsEqual(
     const liveHere = a.m.id === a.activeAssistantId || b.m.id === b.activeAssistantId;
     if (liveHere) return false;
   }
-  // Do not compare wovenMessages by array identity — weave used to clone every
-  // row on each stream notify and bust all memos. History `m` refs + toolInlined
-  // via `a.m` are enough; the streaming assistant already has a new `m`.
+  // The index is rebuilt on each weave; only a change in this row's inlined
+  // membership matters for memoization.
+  if (a.inlinedToolIds !== b.inlinedToolIds) {
+    const tcid =
+      (a.m.toolCallId || "").trim() ||
+      (a.m.id.startsWith("tool-") ? a.m.id.slice(5) : "");
+    if (
+      tcid &&
+      a.inlinedToolIds.has(tcid) !== b.inlinedToolIds.has(tcid)
+    ) {
+      return false;
+    }
+  }
   if (a.standaloneToolGroups !== b.standaloneToolGroups) return false;
   if (a.findQuery !== b.findQuery) return false;
   if (a.findHitMessageIds !== b.findHitMessageIds) return false;
@@ -750,6 +795,7 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
   activeAssistantId,
   liveTool,
   wovenMessages,
+  inlinedToolIds,
   standaloneToolGroups,
   findQuery,
   findHitMessageIds,
@@ -864,8 +910,7 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
     const tcid =
       (m.toolCallId || "").trim() ||
       (m.id.startsWith("tool-") ? m.id.slice(5) : "");
-    // Use woven list — parent `messages` may lag display-layer weave.
-    if (tcid && isToolInlinedInAssistants(wovenMessages, tcid)) {
+    if (tcid && inlinedToolIds.has(tcid)) {
       return virtualized ? (
         <div
           key={m.id}
@@ -2056,6 +2101,10 @@ export function ConversationThread({
     () => weaveToolsIntoAssistantSegments(messages),
     [messages],
   );
+  const inlinedToolIndex = useMemo(
+    () => buildInlinedToolIndex(wovenMessages),
+    [wovenMessages],
+  );
   const transcriptMessages = useMemo(
     () => filterMessagesForTranscript(wovenMessages, transcriptFilter),
     [wovenMessages, transcriptFilter],
@@ -2063,8 +2112,18 @@ export function ConversationThread({
   // Live tail: keep the streaming last row in normal flow after the
   // virtual window so token growth never rebuilds spacers / pin-snap;
   // settled history stays windowed (see chatLiveTail.ts).
-  const { history: windowMessages, live: liveTail, liveIndex: liveTailIndex } =
-    useMemo(() => splitChatLiveTail(transcriptMessages), [transcriptMessages]);
+  const {
+    history: rawWindowMessages,
+    live: liveTail,
+    liveIndex: liveTailIndex,
+  } = useMemo(
+    () => splitChatLiveTail(transcriptMessages),
+    [transcriptMessages],
+  );
+  // While the last streaming row is split out as the live tail, history
+  // elements keep their identities across stream ticks — keep the array
+  // identity too so the virtualizer does not rebuild its window per token.
+  const windowMessages = useStableShallowArray(rawWindowMessages);
   const latestContinuableEndId = useMemo(
     () => latestContinuableEndMessageId(transcriptMessages),
     [transcriptMessages],
@@ -2395,7 +2454,7 @@ export function ConversationThread({
   const liveToolHasRow = useMemo(() => {
     const toolCallId = liveTool?.toolCallId;
     if (!liveTool) return false;
-    if (toolCallId && isToolInlinedInAssistants(messages, toolCallId)) {
+    if (toolCallId && inlinedToolIndex.ids.has(toolCallId)) {
       return true;
     }
     return messages.some(
@@ -2403,7 +2462,7 @@ export function ConversationThread({
         isToolStepMessage(x) &&
         (x.toolCallId === toolCallId || x.id === `tool-${toolCallId}`),
     );
-  }, [messages, liveTool]);
+  }, [messages, liveTool, inlinedToolIndex]);
 
   /**
    * Map short path tokens → absolute using tool_step abs paths in this session.
@@ -2467,7 +2526,7 @@ export function ConversationThread({
         const tcid =
           (row.toolCallId || "").trim() ||
           (row.id.startsWith("tool-") ? row.id.slice(5) : "");
-        const woven = !!tcid && isToolInlinedInAssistants(wovenMessages, tcid);
+        const woven = !!tcid && inlinedToolIndex.ids.has(tcid);
         sig.push([row, woven]);
         if (!woven) {
           const seg = toolSegmentFromMessage(row);
@@ -2502,7 +2561,7 @@ export function ConversationThread({
     }
     standaloneToolGroupsSigRef.current = { sig, map };
     return map;
-  }, [transcriptMessages, wovenMessages]);
+  }, [transcriptMessages, inlinedToolIndex]);
 
   // Force-mount only what must stay in DOM. The virtualizer applies force
   // freely while pinned (blank-pin defense) but only expands nearby while
@@ -2585,13 +2644,20 @@ export function ConversationThread({
 
       const body = m.content || "";
       const atts = m.attachments ?? [];
-      const toolSegs = (m.segments ?? []).filter(
-        (s): s is MessageToolSegment => s.kind === "tool",
-      );
-      const failedToolCount =
-        !m.streaming && toolStepsAutoCollapse
-          ? countFailedToolSegments(toolSegs)
-          : 0;
+      let toolSegCount = 0;
+      let failedToolCount = 0;
+      if (m.segments?.length) {
+        let failedTools: MessageToolSegment[] | null = null;
+        const collectFailed = !m.streaming && toolStepsAutoCollapse;
+        for (const s of m.segments) {
+          if (s.kind !== "tool") continue;
+          toolSegCount += 1;
+          if (collectFailed) (failedTools ??= []).push(s);
+        }
+        if (failedTools) {
+          failedToolCount = countFailedToolSegments(failedTools);
+        }
+      }
       const cached = estimateCacheRef.current.get(m.id);
       if (
         cached &&
@@ -2637,7 +2703,7 @@ export function ConversationThread({
           const tcid =
             (m.toolCallId || "").trim() ||
             (m.id.startsWith("tool-") ? m.id.slice(5) : "");
-          return !!tcid && isToolInlinedInAssistants(wovenMessages, tcid);
+          return !!tcid && inlinedToolIndex.ids.has(tcid);
         })();
       const collapsedTool =
         toolInlined ||
@@ -2649,7 +2715,7 @@ export function ConversationThread({
         m.role === "user" && shouldFoldUserMessage(body)
           ? USER_MSG_PREVIEW_CHARS
           : body.length;
-      const toolCount = toolSegs.length || (m.toolCallId ? 1 : 0);
+      const toolCount = toolSegCount || (m.toolCallId ? 1 : 0);
       const est = estimateChatRowHeight({
         contentLength: effectiveContentLength,
         rawContent: body,
@@ -2680,7 +2746,7 @@ export function ConversationThread({
     [
       windowMessages,
       standaloneToolGroups,
-      wovenMessages,
+      inlinedToolIndex,
       toolStepsAutoCollapse,
     ],
   );
@@ -2959,6 +3025,7 @@ export function ConversationThread({
               activeAssistantId={activeAssistantId}
               liveTool={liveTool}
               wovenMessages={wovenMessages}
+              inlinedToolIds={inlinedToolIndex.ids}
               thinkingStartedAt={
                 m.streaming && m.id === activeAssistantId
                   ? clampThinkingStartToMessage({
@@ -3057,6 +3124,7 @@ export function ConversationThread({
                 activeAssistantId={activeAssistantId}
                 liveTool={liveTool}
                 wovenMessages={wovenMessages}
+              inlinedToolIds={inlinedToolIndex.ids}
                 thinkingStartedAt={
                   liveTail.streaming && liveTail.id === activeAssistantId
                     ? clampThinkingStartToMessage({

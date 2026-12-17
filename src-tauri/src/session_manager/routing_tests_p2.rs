@@ -129,6 +129,7 @@ fn interjection_starts_host_owned_stream_segment() {
         sent_prompt_this_visit: false,
         pending_stream_emit: None,
         stream_emit_flush_gen: 0,
+        stream_emit_timer_armed: false,
         last_tool_heartbeat_emit: None,
     };
 
@@ -258,6 +259,7 @@ fn pick_interjection_target_rejects_non_streaming_session() {
         sent_prompt_this_visit: false,
         pending_stream_emit: None,
         stream_emit_flush_gen: 0,
+        stream_emit_timer_armed: false,
         last_tool_heartbeat_emit: None,
     });
     // Same validation `interject_message` runs first, without AppHandle.
@@ -354,6 +356,7 @@ pub(super) fn bare_live_session(id: &str, process_id: &str) -> LiveSession {
         sent_prompt_this_visit: false,
         pending_stream_emit: None,
         stream_emit_flush_gen: 0,
+        stream_emit_timer_armed: false,
         last_tool_heartbeat_emit: None,
     }
 }
@@ -497,12 +500,13 @@ fn diagnostic_runtime_reports_lock_busy_instead_of_hanging() {
 fn stream_journal_prepare_snapshots_and_throttles_without_disk_io() {
     let mut s = bare_live_session("journal-1", "p-journal");
     assert!(
-        SessionManager::prepare_stream_journal_flush(&mut s, false, false).is_none(),
+        SessionManager::prepare_stream_journal_flush(&mut s, false).is_none(),
         "empty buffers must not produce a flush payload"
     );
 
     s.stream_buf.push_str("hello");
-    let pending = SessionManager::prepare_stream_journal_flush(&mut s, false, false)
+    let initial_meta_updated = s.meta.updated_at;
+    let pending = SessionManager::prepare_stream_journal_flush(&mut s, false)
         .expect("first chunk flushes immediately");
     assert_eq!(pending.session_id, "journal-1");
     assert_eq!(pending.message.content, "hello");
@@ -513,19 +517,20 @@ fn stream_journal_prepare_snapshots_and_throttles_without_disk_io() {
     // follow-up chunk must not produce a second payload.
     s.stream_buf.push_str(" world");
     assert!(
-        SessionManager::prepare_stream_journal_flush(&mut s, false, false).is_none(),
+        SessionManager::prepare_stream_journal_flush(&mut s, false).is_none(),
         "mid-stream flushes are throttled"
     );
 
     // Force (turn end) bypasses the throttle and carries the full cumulative
     // buffer under the same stable row id with a newer `created_at` revision —
     // this is what makes a lost or late mid-stream commit self-healing.
-    let final_pending = SessionManager::prepare_stream_journal_flush(&mut s, true, false)
+    let final_pending = SessionManager::prepare_stream_journal_flush(&mut s, true)
         .expect("force flush bypasses throttle");
     assert_eq!(final_pending.message.id, mid);
     assert_eq!(final_pending.message.content, "hello world");
     assert!(final_pending.message.created_at >= pending.message.created_at);
-    assert!(final_pending.meta.updated_at >= pending.meta.updated_at);
+    let final_meta = final_pending.meta.expect("force flush updates meta");
+    assert!(final_meta.updated_at >= initial_meta_updated);
 }
 
 /// Regression: `rewind_to_prompt_index` read busy state from the live slot

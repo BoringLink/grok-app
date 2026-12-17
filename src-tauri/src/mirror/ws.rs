@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
+use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::AppHandle;
 use tokio::sync::broadcast;
@@ -58,14 +59,30 @@ impl WsHub {
 
     /// Fan-out a named event (payload already JSON-serializable).
     pub fn broadcast(&self, name: &str, payload: &Value) {
-        let frame = json!({
-            "type": "event",
-            "name": name,
-            "payload": payload,
-        });
-        let s = frame.to_string();
-        // Ignore "no receivers" — hub may be idle.
-        let _ = self.tx.send(s);
+        // Idle mirror (no desktop user watching a phone client) is the common
+        // case: skip framing/serialization entirely.
+        if self.tx.receiver_count() == 0 {
+            return;
+        }
+        #[derive(Serialize)]
+        struct EventFrame<'a> {
+            #[serde(rename = "type")]
+            kind: &'static str,
+            name: &'a str,
+            payload: &'a Value,
+        }
+        let frame = EventFrame {
+            kind: "event",
+            name,
+            payload,
+        };
+        match serde_json::to_string(&frame) {
+            Ok(s) => {
+                // Ignore "no receivers" — hub may go idle between check and send.
+                let _ = self.tx.send(s);
+            }
+            Err(e) => tracing::warn!(error = %e, event = name, "mirror ws frame encode failed"),
+        }
     }
 
     fn client_joined(&self) -> usize {
@@ -244,4 +261,33 @@ async fn handle_text_frame(
         }),
     };
     Some(res.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn broadcast_skips_idle_hub_and_frames_events_for_receivers() {
+        let hub = WsHub::new();
+        // Idle hub: no receivers, broadcast returns without queueing anything.
+        hub.broadcast("session://stream", &json!({ "text": "idle" }));
+        assert_eq!(
+            hub.subscribe().try_recv().unwrap_err(),
+            broadcast::error::TryRecvError::Empty
+        );
+
+        let mut rx = hub.subscribe();
+        hub.broadcast("session://stream", &json!({ "text": "live" }));
+        let frame = rx.try_recv().expect("framed event");
+        let value: Value = serde_json::from_str(&frame).expect("valid json frame");
+        assert_eq!(value["type"], "event");
+        assert_eq!(value["name"], "session://stream");
+        assert_eq!(value["payload"]["text"], "live");
+
+        drop(rx);
+        assert_eq!(hub.tx.receiver_count(), 0);
+        hub.broadcast("session://stream", &json!({ "text": "idle-again" }));
+    }
 }

@@ -23,11 +23,6 @@ pub fn normalize_journal_flush_ms(raw: u64) -> u64 {
     raw.clamp(MIN_JOURNAL_FLUSH_MS, MAX_JOURNAL_FLUSH_MS)
 }
 
-/// True when a stream chunk is a natural paragraph boundary (double newline).
-pub fn is_paragraph_break(chunk: &str) -> bool {
-    chunk.contains("\n\n")
-}
-
 /// Mid-stream rewrite cadence from the buffered assistant+thought size.
 ///
 /// Small turns stay on [`DEFAULT_JOURNAL_FLUSH_MS`]. Once the buffer is
@@ -47,16 +42,12 @@ pub fn journal_flush_interval_ms(content_bytes: usize) -> u64 {
 
 /// Pure decision: whether a journal flush is allowed at `now`.
 ///
-/// `paragraph_break` is accepted so existing callers keep compiling. It does
-/// not bypass `min_interval` — see the module note. Only `force` does.
 pub fn should_flush_journal(
     last_flush: Option<Instant>,
     min_interval: Duration,
     now: Instant,
     force: bool,
-    paragraph_break: bool,
 ) -> bool {
-    let _ = paragraph_break;
     if force {
         return true;
     }
@@ -100,21 +91,6 @@ impl JournalWriteThrottle {
         self.last_flush
     }
 
-    /// Whether a flush should run now at this throttle's fixed interval.
-    ///
-    /// Live streaming calls [`should_flush_journal`] with an adaptive interval
-    /// instead, so non-test builds have no caller.
-    #[allow(dead_code)]
-    pub fn should_flush(&self, now: Instant, force: bool, paragraph_break: bool) -> bool {
-        should_flush_journal(
-            self.last_flush,
-            self.min_interval,
-            now,
-            force,
-            paragraph_break,
-        )
-    }
-
     pub fn mark_flushed(&mut self, now: Instant) {
         self.last_flush = Some(now);
     }
@@ -137,21 +113,12 @@ mod tests {
     }
 
     #[test]
-    fn paragraph_break_detects_double_newline() {
-        assert!(is_paragraph_break("hello\n\nworld"));
-        assert!(is_paragraph_break("\n\n"));
-        assert!(!is_paragraph_break("hello\nworld"));
-        assert!(!is_paragraph_break("token"));
-    }
-
-    #[test]
     fn first_flush_allowed_without_prior() {
         let t0 = Instant::now();
         assert!(should_flush_journal(
             None,
             Duration::from_millis(500),
             t0,
-            false,
             false
         ));
     }
@@ -164,7 +131,6 @@ mod tests {
             Some(t0),
             Duration::from_millis(500),
             t1,
-            false,
             false
         ));
     }
@@ -177,36 +143,32 @@ mod tests {
             Some(t0),
             Duration::from_millis(500),
             t1,
-            false,
             false
         ));
     }
 
     #[test]
-    fn force_bypasses_interval_paragraph_does_not() {
+    fn force_bypasses_interval() {
         let t0 = Instant::now();
         let t1 = t0 + Duration::from_millis(10);
         assert!(should_flush_journal(
             Some(t0),
             Duration::from_millis(500),
             t1,
-            true,
-            false
+            true
         ));
         assert!(!should_flush_journal(
             Some(t0),
             Duration::from_millis(500),
             t1,
-            false,
-            true
+            false
         ));
         let t2 = t0 + Duration::from_millis(500);
         assert!(should_flush_journal(
             Some(t0),
             Duration::from_millis(500),
             t2,
-            false,
-            true
+            false
         ));
     }
 
@@ -224,11 +186,26 @@ mod tests {
         let mut th = JournalWriteThrottle::with_default_interval();
         assert_eq!(th.min_interval(), Duration::from_millis(500));
         let t0 = Instant::now();
-        assert!(th.should_flush(t0, false, false));
+        assert!(should_flush_journal(
+            th.last_flush(),
+            th.min_interval(),
+            t0,
+            false
+        ));
         th.mark_flushed(t0);
-        assert!(!th.should_flush(t0 + Duration::from_millis(100), false, false));
+        assert!(!should_flush_journal(
+            th.last_flush(),
+            th.min_interval(),
+            t0 + Duration::from_millis(100),
+            false
+        ));
         th.reset();
-        assert!(th.should_flush(t0 + Duration::from_millis(100), false, false));
+        assert!(should_flush_journal(
+            th.last_flush(),
+            th.min_interval(),
+            t0 + Duration::from_millis(100),
+            false
+        ));
     }
 
     #[test]

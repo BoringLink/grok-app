@@ -3,13 +3,11 @@ import {
   TOOL_OUTPUT_MEMORY_MAX_CHARS,
   compactToolOutputForMemory,
   maybeCompactToolOutputForMemory,
-  shouldCompactToolOutputForMemory,
 } from "./toolOutputMemory";
 
 describe("compactToolOutputForMemory", () => {
   it("leaves short output alone", () => {
     expect(compactToolOutputForMemory("ok\n")).toBe("ok");
-    expect(shouldCompactToolOutputForMemory("ok")).toBe(false);
   });
 
   it("elides the middle of many lines like expand UI", () => {
@@ -19,7 +17,6 @@ describe("compactToolOutputForMemory", () => {
     expect(out).toContain("L899");
     expect(out).toMatch(/more lines/);
     expect(out.split("\n").length).toBeLessThan(900);
-    expect(shouldCompactToolOutputForMemory(lines.join("\n"))).toBe(true);
   });
 
   it("caps very long lines by characters", () => {

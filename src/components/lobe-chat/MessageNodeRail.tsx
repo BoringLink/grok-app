@@ -105,6 +105,10 @@ export function MessageNodeRail({
   const rafRef = useRef<number | null>(null);
   const onScrollActiveChangeRef = useRef(onScrollActiveChange);
   onScrollActiveChangeRef.current = onScrollActiveChange;
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
 
   // Free-scroll / local state first; fall back to programmatic seed.
   const displayActiveId = scrollActiveId ?? activeId;
@@ -119,7 +123,23 @@ export function MessageNodeRail({
     (activeIndex >= 0 && activeIndex < nodes.length - 1) ||
     (activeIndex < 0 && nodes.length > 0);
 
-  const nodeIdSet = useMemo(() => new Set(nodes.map((n) => n.id)), [nodes]);
+  const nodeIdCacheRef = useRef<{
+    nodes: readonly SessionMessageNode[];
+    set: Set<string>;
+  }>({ nodes: [], set: new Set() });
+  const nodeIdSet = (() => {
+    const prev = nodeIdCacheRef.current;
+    if (
+      prev.nodes.length === nodes.length &&
+      nodes.every((n, i) => prev.nodes[i]?.id === n.id)
+    ) {
+      prev.nodes = nodes;
+      return prev.set;
+    }
+    const set = new Set(nodes.map((n) => n.id));
+    nodeIdCacheRef.current = { nodes, set };
+    return set;
+  })();
   const sessionSig = nodes[0]?.id ?? "";
 
   // Keep the active tick roughly in view inside a long rail.
@@ -154,6 +174,8 @@ export function MessageNodeRail({
         return;
       }
       const t0 = performance.now();
+      const currentNodes = nodesRef.current;
+      const currentMessages = messagesRef.current;
 
       const viewportRect = viewport.getBoundingClientRect();
       const focusY = viewportRect.top + viewport.clientHeight * 0.28;
@@ -178,11 +200,15 @@ export function MessageNodeRail({
         bestId = pickActiveNodeIdFromRects(rects, focusY);
       }
 
-      if (!bestId && messages && messages.length > 0) {
+      if (!bestId && currentMessages && currentMessages.length > 0) {
         const y = viewport.scrollTop + viewport.clientHeight * 0.28;
-        const msgIdx = estimateMessageIndexAtY(messages, y);
+        const msgIdx = estimateMessageIndexAtY(currentMessages, y);
         // Id walk on the paint list — not journal messageIndex (filtered lists).
-        bestId = nearestNodeIdFromPaintList(messages, nodes, msgIdx);
+        bestId = nearestNodeIdFromPaintList(
+          currentMessages,
+          currentNodes,
+          msgIdx,
+        );
       }
 
       const syncDuration = performance.now() - t0;
@@ -213,7 +239,7 @@ export function MessageNodeRail({
         rafRef.current = null;
       }
     };
-  }, [scrollParentRef, nodes, nodeIdSet, messages, navLockUntilRef]);
+  }, [scrollParentRef, nodeIdSet, navLockUntilRef]);
 
   // When parent sets a programmatic activeId, mirror it into scroll state so
   // highlight does not snap back on the next free-scroll frame incorrectly.

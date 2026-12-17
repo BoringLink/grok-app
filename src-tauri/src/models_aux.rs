@@ -490,7 +490,16 @@ pub async fn prepare_agent_prompt_for_main_detailed(
     progress: Option<crate::official_aux::OfficialProgressCb>,
     provider_id: &str,
 ) -> HostVisionPrep {
-    let config = read_config_text();
+    // 官方路由（绝大多数会话）无需读配置/ provider 列表即可快速返回。
+    if crate::providers::is_session_provider_official(provider_id) {
+        return HostVisionPrep {
+            prompt: prompt.to_string(),
+            ran: false,
+            ok: false,
+            detail: String::new(),
+            description: String::new(),
+        };
+    }
     let list = match list_custom_providers() {
         Ok(l) => l,
         Err(_) => {
@@ -503,9 +512,7 @@ pub async fn prepare_agent_prompt_for_main_detailed(
             };
         }
     };
-    if crate::providers::is_session_provider_official(provider_id)
-        || !route_is_text_only(&list, provider_id)
-    {
+    if !route_is_text_only(&list, provider_id) {
         return HostVisionPrep {
             prompt: prompt.to_string(),
             ran: false,
@@ -527,6 +534,7 @@ pub async fn prepare_agent_prompt_for_main_detailed(
         };
     }
 
+    let config = read_config_text();
     let batch: Vec<String> = images.iter().take(MAX_VISION_IMAGES).cloned().collect();
     let mut blocks: Vec<String> = Vec::new();
 

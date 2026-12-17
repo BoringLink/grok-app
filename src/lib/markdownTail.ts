@@ -22,34 +22,38 @@ export function splitStableMarkdownTail(
   if (!source || source.length < minPrefix + 500) {
     return { prefix: "", tail: source };
   }
-  // Walk lines tracking fence state so we never cut inside ``` blocks.
-  const lines = source.split("\n");
-  const fenceState: boolean[] = [];
-  let inFence = false;
-  for (const line of lines) {
-    if (isFenceLine(line)) inFence = !inFence;
-    fenceState.push(inFence);
-  }
-  // Offsets of each line start.
-  let offset = 0;
-  const lineStart: number[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    lineStart.push(offset);
-    offset += lines[i]!.length + 1;
-  }
   const wantTailStart = Math.max(minPrefix, source.length - maxTail);
-  // Prefer the last blank line outside fences at/after wantTailStart.
-  let best = -1;
-  for (let i = 0; i < lines.length; i++) {
-    if (lineStart[i]! < wantTailStart) continue;
-    if (fenceState[i]) continue;
-    if (lines[i]!.trim() !== "") continue;
-    // Next line must also be outside fences (cut between blocks).
-    if (i + 1 < lines.length && fenceState[i + 1]) continue;
-    best = i;
+  // Single pass over line offsets: track fence state and only retain the last
+  // safe blank-line cut (no line arrays / per-line fence array allocations).
+  let inFence = false;
+  let bestCut = -1;
+  let prevBlankSafe = false;
+  let prevBlankStart = -1;
+  let lineStart = 0;
+  while (lineStart <= source.length) {
+    const nl = source.indexOf("\n", lineStart);
+    const lineEnd = nl === -1 ? source.length : nl;
+    const line = source.slice(lineStart, lineEnd);
+    if (isFenceLine(line)) inFence = !inFence;
+    // The previous line's blank-line candidate is valid only when this next
+    // line is also outside a fence (matches prior fenceState[i+1] check).
+    if (prevBlankSafe && !inFence && prevBlankStart >= wantTailStart) {
+      bestCut = lineStart;
+    }
+    prevBlankSafe = false;
+    if (!inFence && line.trim() === "") {
+      if (nl === -1) {
+        if (lineStart >= wantTailStart) bestCut = source.length;
+      } else {
+        prevBlankSafe = true;
+        prevBlankStart = lineStart;
+      }
+    }
+    if (nl === -1) break;
+    lineStart = nl + 1;
   }
-  if (best < 0) return { prefix: "", tail: source };
-  const cut = lineStart[best + 1] ?? source.length;
+  if (bestCut < 0) return { prefix: "", tail: source };
+  const cut = bestCut;
   if (cut < minPrefix || source.length - cut > maxTail + 500) {
     return { prefix: "", tail: source };
   }

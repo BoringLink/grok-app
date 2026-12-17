@@ -158,9 +158,44 @@ fn strip_default_reasoning_effort(sealed_config: &Path) {
     }
 }
 
+/// APFS clonefile: CoW clone without extra data copy; still a separate inode
+/// with `st_nlink == 1` (unlike hard_link), so the sandbox rules hold.
+#[cfg(target_os = "macos")]
+fn try_clonefile(src: &Path, dest: &Path) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let (Ok(src_c), Ok(dest_c)) = (
+        CString::new(src.as_os_str().as_bytes()),
+        CString::new(dest.as_os_str().as_bytes()),
+    ) else {
+        return false;
+    };
+    // SAFETY: valid NUL-terminated paths; clonefile has no aliasing/ownership
+    // pitfalls for callers and fails cleanly when the filesystem lacks APFS
+    // clones (caller falls back to a byte copy).
+    unsafe { libc::clonefile(src_c.as_ptr(), dest_c.as_ptr(), 0) == 0 }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn try_clonefile(_src: &Path, _dest: &Path) -> bool {
+    false
+}
+
+/// Clone a regular file when the filesystem supports it. Symlinks must be
+/// followed and materialized as real copies; clonefile preserves them as links.
+fn try_clone_regular_file(src: &Path, dest: &Path) -> bool {
+    let is_symlink = fs::symlink_metadata(src)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false);
+    !is_symlink && try_clonefile(src, dest)
+}
+
 /// Copy a file's bytes into a new inode. `hard_link` would leave `st_nlink` > 1,
 /// which the sandbox rejects for hook JSON and protected config files.
 fn copy_private_file(src: &Path, dest: &Path) -> Result<(), String> {
+    if try_clone_regular_file(src, dest) {
+        return Ok(());
+    }
     let bytes = fs::read(src).map_err(|e| format!("read {}: {e}", src.display()))?;
     fs::write(dest, &bytes).map_err(|e| format!("write {}: {e}", dest.display()))?;
     Ok(())
@@ -203,7 +238,10 @@ fn share_entry(src: &Path, dest: &Path) -> Result<(), String> {
 fn share_file(src: &Path, dest: &Path) -> std::io::Result<()> {
     // Never hard-link. The sandbox treats `st_nlink` > 1 on a protected file
     // (`config.toml`, `trusted_folders.toml`, and any later toml) as a
-    // writable alias and refuses to start.
+    // writable alias and refuses to start. clonefile yields nlink == 1.
+    if try_clone_regular_file(src, dest) {
+        return Ok(());
+    }
     fs::copy(src, dest).map(|_| ())
 }
 
