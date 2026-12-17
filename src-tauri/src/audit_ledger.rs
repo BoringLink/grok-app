@@ -404,13 +404,13 @@ fn run_audit_writer(rx: mpsc::Receiver<AuditWriteCmd>) {
         let mut flushes: Vec<mpsc::Sender<()>> = Vec::new();
         let mut disconnected = false;
         match first {
-            AuditWriteCmd::Entry { path, entry } => entries.push((path, entry)),
+            AuditWriteCmd::Entry { path, entry } => entries.push((path, *entry)),
             AuditWriteCmd::Flush(ack) => flushes.push(ack),
         }
         // 把已经排队的条目合成一次写入 + 一次 flush + 一次 rotate/prune 检查。
         while entries.len() < 128 {
             match rx.try_recv() {
-                Ok(AuditWriteCmd::Entry { path, entry }) => entries.push((path, entry)),
+                Ok(AuditWriteCmd::Entry { path, entry }) => entries.push((path, *entry)),
                 Ok(AuditWriteCmd::Flush(ack)) => flushes.push(ack),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
