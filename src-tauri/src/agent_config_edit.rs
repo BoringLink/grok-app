@@ -30,13 +30,8 @@ use crate::store;
 pub const MAX_CONFIG_EDIT_BYTES: u64 = 256 * 1024;
 
 /// UI permission_mode values accepted into `[ui]`.
-pub const UI_PERMISSION_MODES: &[&str] = &[
-    "default",
-    "auto",
-    "plan",
-    "acceptEdits",
-    "always-approve",
-];
+pub const UI_PERMISSION_MODES: &[&str] =
+    &["default", "auto", "plan", "acceptEdits", "always-approve"];
 
 /// Snapshot of allowlisted keys + path metadata for Settings UI.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

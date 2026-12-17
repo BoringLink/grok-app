@@ -3771,8 +3771,11 @@ pub fn save_composer_prefs(
     permission_policy: Option<String>,
     provider_id: Option<String>,
 ) -> Result<ComposerPrefs, String> {
-    let permission_policy = permission_policy
-        .map(|v| crate::permission::PermissionPolicy::parse(&v).as_str().to_string());
+    let permission_policy = permission_policy.map(|v| {
+        crate::permission::PermissionPolicy::parse(&v)
+            .as_str()
+            .to_string()
+    });
     if let Some(provider) = provider_id.clone() {
         save_provider_on_session(session_id, provider)?;
     }
@@ -4017,8 +4020,14 @@ mod tests {
     #[test]
     fn permission_parse_normalizes_legacy_values() {
         // Legacy / empty permission values are normalized to the five CLI modes.
-        assert_eq!(crate::permission::PermissionPolicy::parse("").as_str(), "default");
-        assert_eq!(crate::permission::PermissionPolicy::parse("ask").as_str(), "default");
+        assert_eq!(
+            crate::permission::PermissionPolicy::parse("").as_str(),
+            "default"
+        );
+        assert_eq!(
+            crate::permission::PermissionPolicy::parse("ask").as_str(),
+            "default"
+        );
         assert_eq!(
             crate::permission::PermissionPolicy::parse("plan").as_str(),
             "plan"
@@ -5332,15 +5341,8 @@ mod tests {
             None,
         )
         .expect("a model");
-        save_composer_prefs(
-            None,
-            Some(&b.id),
-            Some("grok-4.7".into()),
-            None,
-            None,
-            None,
-        )
-        .expect("b model");
+        save_composer_prefs(None, Some(&b.id), Some("grok-4.7".into()), None, None, None)
+            .expect("b model");
 
         assert_eq!(
             resolve_composer_prefs(None, Some(&a.id)).model_id,
@@ -5720,24 +5722,10 @@ mod tests {
 
         let a = create_session(None, Some("a".into()), false).expect("create a");
         let b = create_session(None, Some("b".into()), false).expect("create b");
-        save_composer_prefs(
-            None,
-            Some(&a.id),
-            None,
-            Some("low".into()),
-            None,
-            None,
-        )
-        .expect("a low");
-        save_composer_prefs(
-            None,
-            Some(&b.id),
-            None,
-            Some("max".into()),
-            None,
-            None,
-        )
-        .expect("b max");
+        save_composer_prefs(None, Some(&a.id), None, Some("low".into()), None, None)
+            .expect("a low");
+        save_composer_prefs(None, Some(&b.id), None, Some("max".into()), None, None)
+            .expect("b max");
 
         assert_eq!(resolve_composer_prefs(None, Some(&a.id)).effort, "low");
         assert_eq!(resolve_composer_prefs(None, Some(&b.id)).effort, "max");
@@ -5765,8 +5753,7 @@ mod tests {
         )
         .expect("existing max");
 
-        save_composer_prefs(None, None, None, Some("low".into()), None, None)
-            .expect("draft low");
+        save_composer_prefs(None, None, None, Some("low".into()), None, None).expect("draft low");
 
         assert_eq!(
             resolve_composer_prefs(None, Some(&existing.id)).effort,

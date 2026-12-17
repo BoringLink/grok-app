@@ -7157,7 +7157,6 @@ mod background_wait_policy_tests {
         assert_eq!(cli_supports_background_wait("0.2.116"), Some(false));
         assert_eq!(cli_supports_background_wait(""), None);
     }
-
 }
 
 #[cfg(test)]
@@ -7434,7 +7433,10 @@ mod permission_mode_spawn_tests {
         assert_eq!(cli_permission_mode("acceptEdits"), "acceptEdits");
         assert_eq!(cli_permission_mode("auto"), "auto");
         assert_eq!(cli_permission_mode("plan"), "plan");
-        assert_eq!(cli_permission_mode("bypassPermissions"), "bypassPermissions");
+        assert_eq!(
+            cli_permission_mode("bypassPermissions"),
+            "bypassPermissions"
+        );
         // Legacy App ids heal to the five CLI-aligned values.
         assert_eq!(cli_permission_mode("ask"), "default");
         assert_eq!(cli_permission_mode("always_approve"), "bypassPermissions");

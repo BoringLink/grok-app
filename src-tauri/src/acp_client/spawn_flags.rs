@@ -99,7 +99,10 @@ pub fn cli_permission_mode(policy: &str) -> &'static str {
 
 /// Top-level spawn args: `["--permission-mode", "<mode>"]`.
 pub fn permission_mode_spawn_flags(policy: &str) -> [String; 2] {
-    ["--permission-mode".into(), cli_permission_mode(policy).into()]
+    [
+        "--permission-mode".into(),
+        cli_permission_mode(policy).into(),
+    ]
 }
 
 /// Whether agent should also get `--always-approve` (bypassPermissions).

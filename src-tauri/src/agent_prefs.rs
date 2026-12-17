@@ -105,7 +105,10 @@ mod tests {
         assert_eq!(ui_permission_mode("auto"), "auto");
         assert_eq!(ui_permission_mode("plan"), "plan");
         assert_eq!(ui_permission_mode("bypassPermissions"), "always-approve");
-        assert_eq!(claude_default_mode("bypassPermissions"), "bypassPermissions");
+        assert_eq!(
+            claude_default_mode("bypassPermissions"),
+            "bypassPermissions"
+        );
         assert_eq!(claude_default_mode("auto"), "auto");
     }
 
