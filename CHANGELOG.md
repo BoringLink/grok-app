@@ -13,6 +13,12 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-17
+
+> **Highlight:** New chats can run in their own git worktree, and thinking blocks can be hidden.
+>
+> **中文 · 亮点：** 新会话可以在独立 git worktree 里运行，思考过程也可以隐藏。
+
 ### Added
 - A new chat can run in its own git worktree: turn on Worktree before sending.
 - Thinking blocks can now be hidden from Settings. With Hide selected, thinking stays out of the chat and is not received by the app.
