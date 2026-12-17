@@ -117,10 +117,22 @@ pub fn plan_worktree_collects(
     out
 }
 
+/// 分支当前 HEAD 的 tree 是否与 main（HEAD）完全一致。
+///
+/// squash merge 后分支提交不是 main 的祖先，`git branch -d` 会拒绝；但内容已经
+/// 全部落在 main 上（两边 tree 相同）时，分支没有可丢失的改动，可以安全删除。
+fn branch_tree_matches_head(main: &str, branch: &str) -> bool {
+    crate::process_util::command("git")
+        .args(["-C", main, "diff", "--quiet", "HEAD", branch, "--"])
+        .output()
+        .is_ok_and(|out| out.status.success())
+}
+
 /// 回收后清掉 App 为这个 worktree 建的分支。
 ///
-/// 只用 `git branch -d`（绝不带 `-D`）：git 判定分支没有完全合并时保留分支，
-/// 归档会话不会带走用户还没合并的提交。返回分支是否被删掉。
+/// 先用 `git branch -d`：git 判定分支没有完全合并时保留分支，归档会话不会带走
+/// 用户还没合并的提交。只有 `branch -d` 拒绝、且分支 tree 与 main 完全一致
+/// （squash merge 落地、没有剩余差异）时才用 `-D` 删除。返回分支是否被删掉。
 fn forget_app_branch_after_collect(main: &str, row: Option<&AppWorktreeRow>) -> bool {
     let Some(branch) = row
         .and_then(|row| row.branch.as_deref())
@@ -133,8 +145,18 @@ fn forget_app_branch_after_collect(main: &str, row: Option<&AppWorktreeRow>) -> 
     if branch.starts_with('-') || branch.contains(['\0', '\n', '\r']) || branch.contains("..") {
         return false;
     }
-    crate::process_util::command("git")
+    let merged_delete_ok = crate::process_util::command("git")
         .args(["-C", main, "branch", "-d", branch])
+        .output()
+        .is_ok_and(|out| out.status.success());
+    if merged_delete_ok {
+        return true;
+    }
+    if !branch_tree_matches_head(main, branch) {
+        return false;
+    }
+    crate::process_util::command("git")
+        .args(["-C", main, "branch", "-D", branch])
         .output()
         .is_ok_and(|out| out.status.success())
 }
@@ -171,6 +193,57 @@ fn find_listed_entry<'a>(
     listed
         .iter()
         .find(|w| worktree_paths_equal(&w.path, &canonical))
+}
+
+/// CLI 的拒绝原因是否仅仅是 ignored 生成物。
+///
+/// CLI 把 git 忽略的文件（如 `src-tauri/gen`、构建产物）也算作 "unsaved work"，
+/// 拒绝非强制删除；这些内容可由构建重新生成，不算用户未保存的改动。真正
+/// dirty / locked / in-use 的拒绝必须继续尊重，保持 worktree 不动。
+fn cli_refusal_is_ignored_content_only(detail: &str) -> bool {
+    let lower = detail.to_ascii_lowercase();
+    // dirty / locked 由 git clean 检查兜底；这里只要排除 CLI 的 in-use 保护。
+    lower.contains("ignored-content") && !lower.contains("in use:")
+}
+
+/// worktree 在 git 眼里是否干净（无 tracked 改动、无 untracked 文件，且未 lock）。
+///
+/// `git status --porcelain` 不列 ignored 文件，所以「只有 ignored 生成物」的
+/// worktree 在这里是干净的，可以安全走非强制 `git worktree remove`。
+fn worktree_tree_is_git_clean(path: &str, entry: &GitWorktreeEntry) -> bool {
+    if entry.locked {
+        return false;
+    }
+    crate::process_util::command("git")
+        .args(["-C", path, "status", "--porcelain", "--untracked-files=all"])
+        .output()
+        .is_ok_and(|out| {
+            out.status.success() && out.stdout.iter().all(u8::is_ascii_whitespace)
+        })
+}
+
+/// Safe `git worktree remove` (no `--force`) from the main worktree.
+fn git_worktree_remove_safe(main: &str, remove_path: &str) -> Result<(), String> {
+    let out = crate::process_util::command("git")
+        .args(["-C", main, "worktree", "remove", remove_path])
+        .output();
+    match out {
+        Ok(out) if out.status.success() => Ok(()),
+        Ok(out) => {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let err = if err.is_empty() {
+                String::from_utf8_lossy(&out.stdout).trim().to_string()
+            } else {
+                err
+            };
+            if err.is_empty() {
+                Err("git worktree remove failed".to_string())
+            } else {
+                Err(err.chars().take(400).collect())
+            }
+        }
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 /// Remove one linked worktree with a safe `git worktree remove` (no `--force`).
@@ -228,17 +301,38 @@ fn collect_worktree_blocking(path: &str) -> CollectResult {
     // CLI registry: remove it with `grok worktree rm <id>` (never forced) so
     // `grok worktree list` does not keep a stale row.
     if let Some(id) = crate::cli_worktrees::cli_registry_id_for_path_blocking(&remove_path) {
-        return match crate::cli_worktrees::cli_worktree_rm_blocking(&id, false) {
+        match crate::cli_worktrees::cli_worktree_rm_blocking(&id, false) {
             Ok(()) if !std::path::Path::new(&remove_path).exists() => {
                 forget_owned();
                 forget_app_branch_after_collect(&main, owned_row.as_ref());
-                CollectResult::Removed
+                return CollectResult::Removed;
             }
-            Ok(()) => CollectResult::Failed(
-                "grok worktree rm reported success but the directory remains".to_string(),
-            ),
-            Err(detail) => CollectResult::Failed(detail),
-        };
+            Ok(()) => {
+                return CollectResult::Failed(
+                    "grok worktree rm reported success but the directory remains".to_string(),
+                );
+            }
+            Err(detail) if cli_refusal_is_ignored_content_only(&detail) => {
+                // CLI 把 ignored 生成物当作未保存改动拒绝；git 自己只关心 tracked /
+                // untracked 改动。worktree 在 git 眼里干净时，用非强制 git remove
+                // 回收，再让 CLI 删掉已失效的登记行。dirty / locked / in-use 不走这里。
+                if !worktree_tree_is_git_clean(&remove_path, entry) {
+                    return CollectResult::Failed(detail);
+                }
+                if let Err(git_detail) = git_worktree_remove_safe(&main, &remove_path) {
+                    return CollectResult::Failed(git_detail);
+                }
+                if let Err(err) = crate::cli_worktrees::cli_worktree_rm_blocking(&id, false) {
+                    tracing::warn!(
+                        "worktree removed via git but its CLI registry row remained: {err}"
+                    );
+                }
+                forget_owned();
+                forget_app_branch_after_collect(&main, owned_row.as_ref());
+                return CollectResult::Removed;
+            }
+            Err(detail) => return CollectResult::Failed(detail),
+        }
     }
 
     // agent-home 模式（以及 App 自己登记的 shared 记录）由 App 登记库证明所有权。
@@ -248,31 +342,13 @@ fn collect_worktree_blocking(path: &str) -> CollectResult {
         return CollectResult::Unmanaged;
     }
 
-    // Safe argv — never a shell, never `--force`.
-    let out = crate::process_util::command("git")
-        .args(["-C", &main, "worktree", "remove", &remove_path])
-        .output();
-    match out {
-        Ok(out) if out.status.success() => {
+    match git_worktree_remove_safe(&main, &remove_path) {
+        Ok(()) => {
             forget_owned();
             forget_app_branch_after_collect(&main, owned_row.as_ref());
             CollectResult::Removed
         }
-        Ok(out) => {
-            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            let err = if err.is_empty() {
-                String::from_utf8_lossy(&out.stdout).trim().to_string()
-            } else {
-                err
-            };
-            let err = if err.is_empty() {
-                "git worktree remove failed".to_string()
-            } else {
-                err.chars().take(400).collect()
-            };
-            CollectResult::Failed(err)
-        }
-        Err(e) => CollectResult::Failed(e.to_string()),
+        Err(err) => CollectResult::Failed(err),
     }
 }
 
@@ -403,6 +479,19 @@ mod worktree_collect_tests {
             "pathOk": true,
         }))
         .expect("project row")
+    }
+
+    #[test]
+    fn ignored_content_refusal_accepts_only_ignored_reason() {
+        assert!(cli_refusal_is_ignored_content_only(
+            "kept: /tmp/wt-dirty (unsaved work: ignored-content: gen); pass -f to remove it anyway"
+        ));
+        assert!(!cli_refusal_is_ignored_content_only(
+            "kept: /tmp/wt (in use: a process or a session open in the grok TUI works inside it)"
+        ));
+        assert!(!cli_refusal_is_ignored_content_only(
+            "kept: /tmp/wt (unsaved work: dirty); pass -f to remove it anyway"
+        ));
     }
 
     #[test]
@@ -628,6 +717,175 @@ mod worktree_collect_tests {
         assert!(!linked.exists());
         // 与 main 同提交点的分支已完全合并：回收后不再留在分支列表里。
         assert!(!branch_exists(&repo, "feat"));
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn squash_merged_branch_with_matching_tree_is_deleted() {
+        let _home = crate::test_support::TestAppHome::new("worktree-collect-branch-squash");
+        let repo = scratch_repo("branch-squash");
+        let linked = repo.join("wt-squash");
+        assert!(git(
+            &repo,
+            &["worktree", "add", "-q", "-b", "squash", linked.to_str().unwrap()]
+        )
+        .status
+        .success());
+        std::fs::write(linked.join("NEW.md"), "work\n").expect("branch change");
+        assert!(git(&linked, &["add", "NEW.md"]).status.success());
+        assert!(git(
+            &linked,
+            &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "branch work"]
+        )
+        .status
+        .success());
+        // main 上落地同样的内容（squash merge）：分支 tree 与 main 一致，但提交不是祖先。
+        std::fs::write(repo.join("NEW.md"), "work\n").expect("main change");
+        assert!(git(&repo, &["add", "NEW.md"]).status.success());
+        assert!(git(
+            &repo,
+            &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "squash merge"]
+        )
+        .status
+        .success());
+        assert!(!git(&repo, &["merge-base", "--is-ancestor", "squash", "HEAD"])
+            .status
+            .success());
+        record_app_worktree(new_app_worktree_row(
+            linked.to_str().unwrap(),
+            repo.to_str().unwrap(),
+            "squash",
+            Some("squash".to_string()),
+            "independent",
+        ))
+        .expect("record");
+
+        assert_eq!(
+            collect_worktree_blocking(linked.to_str().unwrap()),
+            CollectResult::Removed
+        );
+        assert!(!linked.exists());
+        // 内容已全部在 main 上：分支没有可丢失的改动，squash 落地后一起清掉。
+        assert!(!branch_exists(&repo, "squash"));
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[cfg(unix)]
+    fn install_fake_grok_cli(dir: &std::path::Path, wt: &std::path::Path, log: &std::path::Path) -> String {
+        use std::os::unix::fs::PermissionsExt;
+
+        fn sh_quote(value: &str) -> String {
+            format!("'{}'", value.replace('\'', "'\\''"))
+        }
+        let script = format!(
+            "#!/bin/sh\nLOG={}\nWT={}\ncase \"$1\" in\n  --version) echo \"grok 1.0.112\"; exit 0;;\n  worktree)\n    if [ \"$2\" = \"list\" ]; then\n      printf '[{{\"id\":\"feat-cli-id\",\"path\":\"%s\",\"status\":\"alive\"}}]\\n' \"$WT\"\n      exit 0\n    fi\n    if [ \"$2\" = \"rm\" ]; then\n      printf '%s\\n' \"$*\" >> \"$LOG\"\n      if [ \"$3\" != \"feat-cli-id\" ]; then exit 1; fi\n      if [ -d \"$WT\" ]; then\n        echo \"  kept: $WT  (unsaved work: ignored-content: gen); pass -f to remove it anyway\"\n        echo \"Error: 1 of 1 worktree removals failed\" >&2\n        exit 1\n      fi\n      echo \"  removed: $WT\"\n      exit 0\n    fi\n    ;;\nesac\nexit 1\n",
+            sh_quote(log.to_str().expect("log path")),
+            sh_quote(wt.to_str().expect("wt path")),
+        );
+        let path = dir.join("grok");
+        std::fs::write(&path, script).expect("write fake grok");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod fake grok");
+        path.to_string_lossy().to_string()
+    }
+
+    #[cfg(unix)]
+    fn repo_with_ignored_gen(tag: &str) -> std::path::PathBuf {
+        let repo = scratch_repo(tag);
+        std::fs::write(repo.join(".gitignore"), "gen/\n").expect("gitignore");
+        assert!(git(&repo, &["add", ".gitignore"]).status.success());
+        assert!(git(
+            &repo,
+            &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "ignore gen"]
+        )
+        .status
+        .success());
+        repo
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cli_ignored_content_falls_back_to_safe_git_remove_and_clears_registry() {
+        let _home = crate::test_support::TestAppHome::new("worktree-collect-ignored");
+        let repo = repo_with_ignored_gen("ignored");
+        let linked = repo.join("wt-feat");
+        assert!(git(
+            &repo,
+            &["worktree", "add", "-q", "-b", "feat", linked.to_str().unwrap()]
+        )
+        .status
+        .success());
+        let gen = linked.join("gen");
+        std::fs::create_dir_all(&gen).expect("gen dir");
+        std::fs::write(gen.join("schema.json"), "{}\n").expect("generated file");
+        record_app_worktree(new_app_worktree_row(
+            linked.to_str().unwrap(),
+            repo.to_str().unwrap(),
+            "feat",
+            Some("feat".to_string()),
+            "shared",
+        ))
+        .expect("record");
+        let log = repo.join("cli.log");
+        let cli = install_fake_grok_cli(&repo, &linked, &log);
+        let mut settings = crate::store::load_settings();
+        settings.manual_cli_path = Some(cli);
+        crate::store::save_settings(&settings).expect("save settings");
+
+        assert_eq!(
+            collect_worktree_blocking(linked.to_str().unwrap()),
+            CollectResult::Removed
+        );
+        assert!(!linked.exists());
+        assert!(app_worktree_row_for_path(linked.to_str().unwrap()).is_none());
+        assert!(!branch_exists(&repo, "feat"));
+        let calls = std::fs::read_to_string(&log).unwrap_or_default();
+        assert_eq!(
+            calls.lines().filter(|l| *l == "worktree rm feat-cli-id").count(),
+            2,
+            "first rm refused, second rm clears the stale CLI registry row"
+        );
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cli_ignored_content_fallback_keeps_untracked_files() {
+        let _home = crate::test_support::TestAppHome::new("worktree-collect-ignored-dirty");
+        let repo = repo_with_ignored_gen("ignored-dirty");
+        let linked = repo.join("wt-feat");
+        assert!(git(
+            &repo,
+            &["worktree", "add", "-q", "-b", "feat", linked.to_str().unwrap()]
+        )
+        .status
+        .success());
+        let gen = linked.join("gen");
+        std::fs::create_dir_all(&gen).expect("gen dir");
+        std::fs::write(gen.join("schema.json"), "{}\n").expect("generated file");
+        std::fs::write(linked.join("WIP.md"), "not ready\n").expect("untracked file");
+        record_app_worktree(new_app_worktree_row(
+            linked.to_str().unwrap(),
+            repo.to_str().unwrap(),
+            "feat",
+            Some("feat".to_string()),
+            "shared",
+        ))
+        .expect("record");
+        let log = repo.join("cli.log");
+        let cli = install_fake_grok_cli(&repo, &linked, &log);
+        let mut settings = crate::store::load_settings();
+        settings.manual_cli_path = Some(cli);
+        crate::store::save_settings(&settings).expect("save settings");
+
+        match collect_worktree_blocking(linked.to_str().unwrap()) {
+            CollectResult::Failed(detail) => assert!(detail.contains("ignored-content")),
+            other => panic!("expected refusal, got {other:?}"),
+        }
+        assert!(linked.exists());
+        assert!(linked.join("WIP.md").exists());
+        assert!(branch_exists(&repo, "feat"));
+        assert!(app_worktree_row_for_path(linked.to_str().unwrap()).is_some());
         let _ = std::fs::remove_dir_all(&repo);
     }
 
