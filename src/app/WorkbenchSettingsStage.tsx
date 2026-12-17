@@ -36,7 +36,7 @@ import {
   parseLocalePreference,
   resolveLocalePreference,
 } from "@/i18n";
-import { isValidPolicy, isValidPrefsScope } from "@/lib/grokCatalog";
+import { isValidPermissionMode, isValidPrefsScope } from "@/lib/grokCatalog";
 import { queueComposerPreferenceApply } from "@/lib/composerPrefsBarrier";
 import { appDisplayVersion } from "@/lib/appDisplayVersion";
 import { mapProbeToCliInfo } from "@/lib/cliVersionStatus";
@@ -249,7 +249,7 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
           }}
           policy={policy}
           onPolicy={(v) => {
-          if (!isValidPolicy(v)) return;
+          if (!isValidPermissionMode(v)) return;
           applyPermissionPolicy(v);
           }}
           prefsScope={prefsScope}

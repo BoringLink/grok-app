@@ -6,9 +6,9 @@
 /** Allowed `[ui].permission_mode` values (Grok Build config.toml). */
 export const UI_PERMISSION_MODES = [
   "default",
-  "acceptEdits",
   "auto",
-  "dontAsk",
+  "plan",
+  "acceptEdits",
   "always-approve",
 ] as const;
 
@@ -57,9 +57,11 @@ export function normalizePermissionMode(
       return "acceptEdits";
     case "auto":
       return "auto";
+    case "plan":
+      return "plan";
     case "dontask":
     case "dont-ask":
-      return "dontAsk";
+      return "default";
     case "always-approve":
     case "alwaysapprove":
     case "bypasspermissions":

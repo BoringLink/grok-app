@@ -292,7 +292,6 @@ export const esSettingsAgent = {
   "settings.configTomlEdit.permissionMode.default": "default (preguntar)",
   "settings.configTomlEdit.permissionMode.acceptEdits": "acceptEdits",
   "settings.configTomlEdit.permissionMode.auto": "auto",
-  "settings.configTomlEdit.permissionMode.dontAsk": "dontAsk",
   "settings.configTomlEdit.permissionMode.always-approve": "always-approve (YOLO)",
   "settings.configTomlEdit.preview": "Secciones de lista permitida (ocultas)",
   "settings.configTomlEdit.refresh": "Actualizar",

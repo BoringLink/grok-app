@@ -292,7 +292,6 @@ export const filSettingsAgent = {
   "settings.configTomlEdit.permissionMode.default": "default (magtanong)",
   "settings.configTomlEdit.permissionMode.acceptEdits": "acceptEdits",
   "settings.configTomlEdit.permissionMode.auto": "auto",
-  "settings.configTomlEdit.permissionMode.dontAsk": "dontAsk",
   "settings.configTomlEdit.permissionMode.always-approve": "always-approve (YOLO)",
   "settings.configTomlEdit.preview": "Mga allowlisted na seksyon (naka-redact)",
   "settings.configTomlEdit.refresh": "I-refresh",

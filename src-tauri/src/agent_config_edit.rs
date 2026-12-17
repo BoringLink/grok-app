@@ -32,9 +32,9 @@ pub const MAX_CONFIG_EDIT_BYTES: u64 = 256 * 1024;
 /// UI permission_mode values accepted into `[ui]`.
 pub const UI_PERMISSION_MODES: &[&str] = &[
     "default",
-    "acceptEdits",
     "auto",
-    "dontAsk",
+    "plan",
+    "acceptEdits",
     "always-approve",
 ];
 
@@ -138,7 +138,8 @@ pub fn normalize_permission_mode(raw: &str) -> Result<&'static str, String> {
         "default" | "ask" => "default",
         "acceptedits" | "accept-edits" => "acceptEdits",
         "auto" => "auto",
-        "dontask" | "dont-ask" => "dontAsk",
+        "plan" => "plan",
+        "dontask" | "dont-ask" => "default",
         "always-approve" | "alwaysapprove" | "bypasspermissions" | "yolo" => "always-approve",
         _ => {
             return Err(format!(
@@ -153,11 +154,11 @@ pub fn normalize_permission_mode(raw: &str) -> Result<&'static str, String> {
 /// Map config.toml `[ui].permission_mode` → App `permission_policy` store id.
 pub fn permission_mode_to_policy(mode: &str) -> &'static str {
     match normalize_permission_mode(mode).unwrap_or("default") {
-        "acceptEdits" => "accept_edits",
+        "acceptEdits" => "acceptEdits",
         "auto" => "auto",
-        "dontAsk" => "dont_ask",
-        "always-approve" => "always_approve",
-        _ => "ask",
+        "plan" => "plan",
+        "always-approve" => "bypassPermissions",
+        _ => "default",
     }
 }
 
@@ -613,8 +614,8 @@ pub fn save_agent_config_edit(
             s.permission_policy = policy.to_string();
             settings_dirty = true;
         }
-    } else if patch.yolo == Some(true) && s.permission_policy != "always_approve" {
-        s.permission_policy = "always_approve".into();
+    } else if patch.yolo == Some(true) && s.permission_policy != "bypassPermissions" {
+        s.permission_policy = "bypassPermissions".into();
         settings_dirty = true;
     }
     if let Some(en) = patch.subagents_enabled {
@@ -681,7 +682,7 @@ mod tests {
             normalize_permission_mode("accept_edits").unwrap(),
             "acceptEdits"
         );
-        assert_eq!(normalize_permission_mode("dontAsk").unwrap(), "dontAsk");
+        assert_eq!(normalize_permission_mode("plan").unwrap(), "plan");
         assert_eq!(
             normalize_permission_mode("always-approve").unwrap(),
             "always-approve"
@@ -758,7 +759,7 @@ base_url = "https://example.com/v1"
         let next = apply_patch_to_toml(
             existing,
             &AgentConfigEditPatch {
-                permission_mode: Some("dontAsk".into()),
+                permission_mode: Some("auto".into()),
                 yolo: Some(false),
                 subagents_enabled: Some(false),
                 memory_enabled: Some(true),
@@ -774,7 +775,7 @@ base_url = "https://example.com/v1"
         assert!(next.contains("[models]"), "{next}");
         assert!(next.contains("default = \"grok\""), "{next}");
         assert!(next.contains("theme = \"dark\""), "{next}");
-        assert!(next.contains("permission_mode = \"dontAsk\""), "{next}");
+        assert!(next.contains("permission_mode = \"auto\""), "{next}");
         assert!(next.contains("yolo = false"), "{next}");
         assert!(next.contains("[subagents]"), "{next}");
         assert!(next.contains("[memory]"), "{next}");

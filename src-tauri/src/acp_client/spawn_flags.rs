@@ -40,17 +40,6 @@ pub fn parse_fork_session_id(
     Some(raw.to_string())
 }
 
-/// `session/set_mode` walks product-mode aliases. A transport failure is not
-/// "unknown modeId" — abort the rest so agent mode cannot spend 5×45s and
-/// leave fork + parent chats stuck on 连接中.
-pub fn set_mode_abort_remaining_candidates(err: &str) -> bool {
-    let e = err.to_ascii_lowercase();
-    e.contains("rpc timeout")
-        || e.contains("rpc channel closed")
-        || e.contains("stdout closed")
-        || e.contains("write session/set_mode failed")
-}
-
 /// Pure helper: top-level CLI args for session extra rules (before `agent`).
 ///
 /// `["--rules", text]` — empty when none. Trims, drops empty, clamps length.
@@ -100,54 +89,22 @@ pub fn plugin_dir_spawn_flags(dirs: &[String]) -> Vec<String> {
     out
 }
 
-/// Map App policy → CLI `--permission-mode` value (policy only; no plan/YOLO override).
+/// Map App permission value → CLI `--permission-mode` value.
 ///
-/// Official CLI enum: `default | acceptEdits | auto | dontAsk | bypassPermissions | plan`.
+/// App values are the CLI names: `default | auto | plan | acceptEdits | bypassPermissions`.
 pub fn cli_permission_mode(policy: &str) -> &'static str {
     use crate::permission::PermissionPolicy;
-    match PermissionPolicy::parse(policy) {
-        PermissionPolicy::AcceptEdits => "acceptEdits",
-        PermissionPolicy::DontAsk => "dontAsk",
-        PermissionPolicy::Auto => "auto",
-        PermissionPolicy::AlwaysApprove => "bypassPermissions",
-        // Host session allow-list is applied in-process; CLI still asks.
-        PermissionPolicy::AllowForSession
-        | PermissionPolicy::AllowOnce
-        | PermissionPolicy::Deny
-        | PermissionPolicy::Ask => "default",
-    }
-}
-
-/// Resolve effective CLI `--permission-mode` from App policy + product session mode.
-///
-/// Precedence (Grok Build): YOLO / `always_approve` → `bypassPermissions`;
-/// product `plan` mode → `plan`; else policy table.
-pub fn resolve_cli_permission_mode(policy: &str, product_mode: Option<&str>) -> &'static str {
-    use crate::permission::PermissionPolicy;
-    if matches!(
-        PermissionPolicy::parse(policy),
-        PermissionPolicy::AlwaysApprove
-    ) {
-        return "bypassPermissions";
-    }
-    if product_mode
-        .map(|m| m.trim().eq_ignore_ascii_case("plan"))
-        .unwrap_or(false)
-    {
-        return "plan";
-    }
-    cli_permission_mode(policy)
+    PermissionPolicy::parse(policy).as_str()
 }
 
 /// Top-level spawn args: `["--permission-mode", "<mode>"]`.
-pub fn permission_mode_spawn_flags(policy: &str, product_mode: Option<&str>) -> [String; 2] {
-    let mode = resolve_cli_permission_mode(policy, product_mode);
-    ["--permission-mode".into(), mode.into()]
+pub fn permission_mode_spawn_flags(policy: &str) -> [String; 2] {
+    ["--permission-mode".into(), cli_permission_mode(policy).into()]
 }
 
-/// Whether agent should also get `--always-approve` (YOLO / bypassPermissions).
-pub fn should_pass_always_approve(policy: &str, product_mode: Option<&str>) -> bool {
-    resolve_cli_permission_mode(policy, product_mode) == "bypassPermissions"
+/// Whether agent should also get `--always-approve` (bypassPermissions).
+pub fn should_pass_always_approve(policy: &str) -> bool {
+    cli_permission_mode(policy) == "bypassPermissions"
 }
 
 /// Whether `id` is safe to pass as CLI `--reasoning-effort <id>`.

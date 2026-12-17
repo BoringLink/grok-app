@@ -24,7 +24,7 @@ describe("normalizePermissionMode", () => {
   it("maps aliases", () => {
     expect(normalizePermissionMode("default")).toBe("default");
     expect(normalizePermissionMode("accept_edits")).toBe("acceptEdits");
-    expect(normalizePermissionMode("dontAsk")).toBe("dontAsk");
+    expect(normalizePermissionMode("dontAsk")).toBe("default");
     expect(normalizePermissionMode("always-approve")).toBe("always-approve");
     expect(normalizePermissionMode("yolo")).toBe("always-approve");
     expect(normalizePermissionMode("nope")).toBeNull();
@@ -55,9 +55,9 @@ describe("buildConfigEditPatch", () => {
   it("includes permission mode when set", () => {
     const draft: ConfigEditValues = {
       ...base,
-      permissionMode: "dontAsk",
+      permissionMode: "plan",
     };
-    expect(buildConfigEditPatch(draft, base).permissionMode).toBe("dontAsk");
+    expect(buildConfigEditPatch(draft, base).permissionMode).toBe("plan");
   });
 
   it("tracks feature toggles", () => {

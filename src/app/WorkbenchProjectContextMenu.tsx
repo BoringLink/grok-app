@@ -9,7 +9,8 @@ import { canMoveProjectInPinGroup } from "@/lib/app/projectOrder";
 import { isGeneralProject, projectDisplayName, type Project, type SessionRow } from "@/lib/app/sidebarModels";
 import { revealInOsLabel, type AppPlatform } from "@/lib/appPlatform";
 import { canOfferContinueCwd } from "@/lib/continueCwd";
-import { PERMISSION_POLICIES, type PermissionPolicyId } from "@/lib/grokCatalog";
+import { PERMISSION_MODES, type PermissionModeId } from "@/lib/grokCatalog";
+import { normalizePermissionMode } from "@/lib/permissionModeMap";
 import { PROJECT_COLOR_TOKENS, normalizeProjectColor, resolveProjectColorCss, type ProjectColorToken } from "@/lib/projectColor";
 import { spaceDisplayName, spaceOfProject, type CreateSpaceError, type DeleteSpaceError, type SpaceNameError } from "@/lib/projectSpaces";
 import { SANDBOX_PROFILES, isDangerousSandboxProfile, normalizeSandboxProfile, type SandboxProfileId } from "@/lib/sandboxProfile";
@@ -25,7 +26,7 @@ type ProjectSpacesApi = ReturnType<typeof useProjectSpaces>;
 export type WorkbenchProjectContextMenuProps = {
   ctxMenu: ContextMenuState;
   applyProjectColor: (proj: Project, next: string | null) => void;
-  applyProjectPermissionPolicy: (proj: Project, next: PermissionPolicyId | null) => void;
+  applyProjectPermissionPolicy: (proj: Project, next: PermissionModeId | null) => void;
   applyProjectSandboxProfile: (proj: Project, next: SandboxProfileId | null) => void;
   archiveProjectSessions: (proj: Project) => Promise<void>;
   confirmArchiveOlderThan: (days: number) => void;
@@ -342,17 +343,17 @@ export function buildProjectContextMenuItems(
         } else if (ctxMenu?.kind === "project-policy") {
           const proj = projects.find((x) => x.id === ctxMenu.id);
           if (proj && proj.trusted) {
-            const current = proj.permissionPolicy?.trim() || null;
-            const policyLabel = (id: PermissionPolicyId) =>
+            const rawCurrent = proj.permissionPolicy?.trim();
+            const current = rawCurrent ? normalizePermissionMode(rawCurrent) : null;
+            const policyLabel = (id: PermissionModeId) =>
               tr(
                 (
                   {
-                    ask: "policy.ask",
-                    accept_edits: "policy.accept_edits",
-                    allow_for_session: "policy.allow_for_session",
+                    default: "policy.default",
                     auto: "policy.auto",
-                    dont_ask: "policy.dont_ask",
-                    always_approve: "policy.always_approve",
+                    plan: "policy.plan",
+                    acceptEdits: "policy.acceptEdits",
+                    bypassPermissions: "policy.bypassPermissions",
                   } as const
                 )[id],
               );
@@ -363,7 +364,7 @@ export function buildProjectContextMenuItems(
                 icon: !current ? <IconCheck size={16} /> : undefined,
                 onClick: () => applyProjectPermissionPolicy(proj, null),
               },
-              ...PERMISSION_POLICIES.map(
+              ...PERMISSION_MODES.map(
                 (p) =>
                   ({
                     id: `policy-${p.id}`,

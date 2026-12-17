@@ -292,7 +292,6 @@ export const deSettingsAgent = {
   "settings.configTomlEdit.permissionMode.default": "default (fragen)",
   "settings.configTomlEdit.permissionMode.acceptEdits": "acceptEdits",
   "settings.configTomlEdit.permissionMode.auto": "auto",
-  "settings.configTomlEdit.permissionMode.dontAsk": "dontAsk",
   "settings.configTomlEdit.permissionMode.always-approve": "always-approve (YOLO)",
   "settings.configTomlEdit.preview": "Allowlist-Abschnitte (redigiert)",
   "settings.configTomlEdit.refresh": "Aktualisieren",

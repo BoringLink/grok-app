@@ -292,7 +292,6 @@ export const ptBRSettingsAgent = {
   "settings.configTomlEdit.permissionMode.default": "default (perguntar)",
   "settings.configTomlEdit.permissionMode.acceptEdits": "acceptEdits",
   "settings.configTomlEdit.permissionMode.auto": "auto",
-  "settings.configTomlEdit.permissionMode.dontAsk": "dontAsk",
   "settings.configTomlEdit.permissionMode.always-approve": "always-approve (YOLO)",
   "settings.configTomlEdit.preview": "Seções na allowlist (redigidas)",
   "settings.configTomlEdit.refresh": "Atualizar",

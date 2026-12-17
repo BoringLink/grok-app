@@ -28,9 +28,9 @@ export const GENERAL_APP_ENTRIES: readonly SettingsEntry[] = [
     labelKey: "settings.sessionDataMode",
     descKeys: [
       "settings.sessionDataModeDesc",
+      "settings.sessionModeHelp",
       "settings.modeShared",
       "settings.modeIndependent",
-      "settings.sessionModeHelp",
       "settings.sessionDataMode.status",
       "settings.sessionDataMode.banner.sharedWithCli",
       "settings.sessionDataMode.banner.noRewriteSecrets",

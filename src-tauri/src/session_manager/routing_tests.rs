@@ -87,7 +87,7 @@ fn rescue_is_noop_when_no_parked_agent_owns_the_process() {
     assert!(mgr.rescue_parked_to_background("no-such-process").is_none());
 }
 
-fn sample_live_for_empty_run(body: &str, thought: &str, tools: u32, mode: &str) -> LiveSession {
+fn sample_live_for_empty_run(body: &str, thought: &str, tools: u32) -> LiveSession {
     let mut fsm = SessionFsm::new();
     let _ = fsm.start_connect();
     let _ = fsm.handshake_ok();
@@ -108,7 +108,6 @@ fn sample_live_for_empty_run(body: &str, thought: &str, tools: u32, mode: &str) 
             archived: false,
             pinned: false,
             effort: None,
-            mode: Some(mode.into()),
             permission_policy: None,
             json_schema: None,
             scheduled: false,
@@ -141,7 +140,6 @@ fn sample_live_for_empty_run(body: &str, thought: &str, tools: u32, mode: &str) 
         stream_attachments: Vec::new(),
         model_id: None,
         effort: None,
-        product_mode: Some(mode.into()),
         project_path: None,
         allow_cache: SessionAllowCache::default(),
         policy: PermissionPolicy::default(),
@@ -183,7 +181,7 @@ fn pending_permission_recovers_card_until_invalidated() {
     // to pull the pending card back — otherwise the chat looks stuck
     // "thinking" forever (diag f1daa64c).
     let mgr = SessionManager::new();
-    let mut s = sample_live_for_empty_run("", "", 0, "agent");
+    let mut s = sample_live_for_empty_run("", "", 0);
     s.pending_permission_rpc_id = Some(7);
     s.pending_permission_ui = Some(UiPermissionRequest {
         rpc_id: 7,
@@ -221,7 +219,7 @@ fn pending_ask_user_recovers_questionnaire_until_invalidated() {
     // watchdog skips sessions holding an ask gate, so a missed
     // `session://ask_user` emit left the chat "thinking" with nothing to click.
     let mgr = SessionManager::new();
-    let mut s = sample_live_for_empty_run("", "", 0, "agent");
+    let mut s = sample_live_for_empty_run("", "", 0);
     s.pending_ask_user_rpc_id = Some(11);
     s.pending_ask_user_ui = Some(UiAskUserRequest {
         rpc_id: 11,
@@ -257,25 +255,22 @@ fn pending_ask_user_recovers_questionnaire_until_invalidated() {
 #[test]
 fn empty_run_does_not_signal_when_assistant_body_exists_without_tools() {
     // #128: pure-text agent replies must not toast.
-    let s = sample_live_for_empty_run("Here is a normal answer.", "", 0, "agent");
+    let s = sample_live_for_empty_run("Here is a normal answer.", "", 0);
     assert!(SessionManager::empty_run_signal_from_live(&s, "end_turn").is_none());
 }
 
 #[test]
 fn empty_run_signals_when_no_body_and_no_tools() {
     let _home = crate::test_support::TestAppHome::new("routing-empty-run");
-    let s = sample_live_for_empty_run("", "thinking only", 0, "agent");
+    let s = sample_live_for_empty_run("", "thinking only", 0);
     let sig = SessionManager::empty_run_signal_from_live(&s, "end_turn")
         .expect("thought-only zero-tool turn should soft-signal");
     assert_eq!(sig.0, "session-1");
-    assert_eq!(sig.2, "agent");
 }
 
 #[test]
-fn empty_run_skips_ask_mode_and_tool_turns() {
-    let ask = sample_live_for_empty_run("", "", 0, "ask");
-    assert!(SessionManager::empty_run_signal_from_live(&ask, "end_turn").is_none());
-    let tools = sample_live_for_empty_run("", "", 2, "agent");
+fn empty_run_skips_tool_turns() {
+    let tools = sample_live_for_empty_run("", "", 2);
     assert!(SessionManager::empty_run_signal_from_live(&tools, "end_turn").is_none());
 }
 
@@ -629,14 +624,14 @@ fn rescue_parked_never_forces_prompt_in_flight() {
 #[test]
 fn route_now_reads_live_and_background_maps_without_snapshots() {
     let mgr = SessionManager::new();
-    let mut live = sample_live_for_empty_run("", "", 0, "agent");
+    let mut live = sample_live_for_empty_run("", "", 0);
     live.app_session_id = "chat-live".into();
     live.process_id = "proc-p".into();
     live.meta.agent_session_id = Some("agent-live".into());
     live.prompt_in_flight = false;
     *mgr.inner.lock() = Some(live);
 
-    let mut bg = sample_live_for_empty_run("", "", 0, "agent");
+    let mut bg = sample_live_for_empty_run("", "", 0);
     bg.app_session_id = "chat-bg".into();
     bg.process_id = "proc-p".into();
     bg.meta.agent_session_id = Some("agent-bg".into());
@@ -664,7 +659,7 @@ fn route_now_reads_live_and_background_maps_without_snapshots() {
 
 #[test]
 fn empty_run_skips_when_saw_model_output_even_if_buf_cleared() {
-    let mut s = sample_live_for_empty_run("", "", 0, "agent");
+    let mut s = sample_live_for_empty_run("", "", 0);
     s.saw_model_output = true;
     assert!(SessionManager::empty_run_signal_from_live(&s, "end_turn").is_none());
 }

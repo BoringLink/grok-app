@@ -564,7 +564,6 @@ mod tests {
             archived: false,
             pinned: false,
             effort: None,
-            mode: None,
             permission_policy: None,
             json_schema: None,
             scheduled: false,

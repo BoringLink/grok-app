@@ -36,10 +36,10 @@ pub async fn session_connect(
     mgr: State<'_, Arc<SessionManager>>,
     project_path: Option<String>,
     session_id: Option<String>,
-    mode: Option<String>,
+    mock_mode: Option<String>,
     ssh_alias: Option<String>,
 ) -> Result<SessionSnapshot, String> {
-    mgr.connect(app, project_path, session_id, mode, ssh_alias)
+    mgr.connect(app, project_path, session_id, mock_mode, ssh_alias)
         .await
 }
 

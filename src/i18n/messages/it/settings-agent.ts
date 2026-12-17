@@ -292,7 +292,6 @@ export const itSettingsAgent = {
   "settings.configTomlEdit.permissionMode.default": "default (chiedi)",
   "settings.configTomlEdit.permissionMode.acceptEdits": "acceptEdits",
   "settings.configTomlEdit.permissionMode.auto": "auto",
-  "settings.configTomlEdit.permissionMode.dontAsk": "dontAsk",
   "settings.configTomlEdit.permissionMode.always-approve": "always-approve (YOLO)",
   "settings.configTomlEdit.preview": "Sezioni in allowlist (oscurate)",
   "settings.configTomlEdit.refresh": "Aggiorna",

@@ -292,7 +292,6 @@ export const ukSettingsAgent = {
   "settings.configTomlEdit.permissionMode.default": "типово (ask)",
   "settings.configTomlEdit.permissionMode.acceptEdits": "acceptEdits",
   "settings.configTomlEdit.permissionMode.auto": "auto",
-  "settings.configTomlEdit.permissionMode.dontAsk": "dontAsk",
   "settings.configTomlEdit.permissionMode.always-approve": "always-approve (YOLO)",
   "settings.configTomlEdit.preview": "Розділи з білого списку (редаговано)",
   "settings.configTomlEdit.refresh": "Оновити",

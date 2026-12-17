@@ -38,18 +38,13 @@ const labels = {
   context: "Context",
   noProject: "No project",
   addProject: "Add project",
-  mode: "Mode",
   permission: "Permission",
-  modeAgent: "Agent",
-  modePlan: "Plan",
-  modeAsk: "Ask",
   modelGroupOfficial: "Official",
-  policyAsk: "Ask",
+  policyDefault: "Default",
   policyAcceptEdits: "Accept edits",
-  policySession: "Allow for session",
   policyAuto: "Auto",
-  policyDontAsk: "Don't ask",
-  policyYolo: "Always approve",
+  policyPlan: "Plan",
+  policyBypass: "Bypass Permissions",
   effortHigh: "High",
   effortMedium: "Medium",
   effortLow: "Low",
@@ -82,14 +77,12 @@ function renderSheet(opts: {
       effort={opts.effort}
       efforts={opts.efforts}
       effortOptionsPending={opts.effortOptionsPending}
-      mode="agent"
-      policy="ask"
+      policy="default"
       contextDisplay={contextDisplay}
       onAttach={vi.fn()}
       onSelectProject={vi.fn()}
       onAddProject={vi.fn()}
       onEffort={opts.onEffort ?? vi.fn()}
-      onMode={vi.fn()}
       onPolicy={vi.fn()}
       onCompact={vi.fn()}
     />,

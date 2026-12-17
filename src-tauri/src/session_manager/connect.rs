@@ -850,11 +850,9 @@ impl SessionManager {
                     let mut live = live;
                     live.model_id = Some(prefs.model_id.clone());
                     live.effort = effective_effort.clone();
-                    live.product_mode = Some(prefs.mode.clone());
                     live.policy = policy;
                     live.project_path = project_path.clone();
                     live.meta.model_id = Some(prefs.model_id.clone());
-                    live.meta.mode = Some(prefs.mode.clone());
                     live.meta.effort = Some(prefs.effort.clone());
                     live.meta.permission_policy = Some(prefs.permission_policy.clone());
                     // Best-effort align agent process to channel prefs. Target the
@@ -874,14 +872,6 @@ impl SessionManager {
                                     allowlist_refusal = true;
                                 } else {
                                     tracing::warn!("acp set_model on unpark soft-fail: {e}");
-                                }
-                            }
-                            if !allowlist_refusal {
-                                if let Err(e) =
-                                    Self::with_soft_rpc_budget(acp.set_mode_for(&sid, &prefs.mode))
-                                        .await
-                                {
-                                    tracing::warn!("acp set_mode on unpark soft-fail: {e}");
                                 }
                             }
                             push_connected_effort(&acp, &sid, effective_effort.as_deref()).await;
@@ -1007,7 +997,6 @@ impl SessionManager {
                 stream_attachments: Vec::new(),
                 model_id: Some(prefs.model_id.clone()),
                 effort: effective_effort.clone(),
-                product_mode: Some(prefs.mode.clone()),
                 project_path: project_path.clone(),
                 allow_cache: SessionAllowCache::default(),
                 policy,
@@ -1319,7 +1308,6 @@ impl SessionManager {
                         s.prompt_in_flight = false;
                         s.model_id = Some(prefs.model_id.clone());
                         s.effort = effective_effort.clone();
-                        s.product_mode = Some(prefs.mode.clone());
                         s.policy = policy;
                         s.project_path = project_path.clone();
                         Self::touch_activity_locked(s);
@@ -1356,7 +1344,6 @@ impl SessionManager {
                                 s.meta.agent_session_id = Some(agent_sid.clone());
                                 s.model_id = Some(prefs.model_id.clone());
                                 s.effort = effective_effort.clone();
-                                s.product_mode = Some(prefs.mode.clone());
                                 s.policy = policy;
                                 s.project_path = project_path.clone();
                                 s.continuity = continuity;
@@ -1400,13 +1387,6 @@ impl SessionManager {
                                     err,
                                 )
                                 .await);
-                        }
-                        if let Err(e) = Self::with_soft_rpc_budget(
-                            acp_align.set_mode_for(&agent_sid, &prefs.mode),
-                        )
-                        .await
-                        {
-                            tracing::warn!("acp set_mode after warm reuse soft-fail: {e}");
                         }
                         emit_host_exit_heal(&app, &meta.id);
                         // Refresh the prewarm slot with a FRESH process: the
@@ -1563,7 +1543,6 @@ impl SessionManager {
             route_provider_id: Some(cold_start_route_provider_id(ssh_alias.as_deref(), &route)),
             effort: effective_effort.clone(),
             permission_policy: Some(prefs.permission_policy.clone()),
-            product_mode: Some(prefs.mode.clone()),
             sandbox_profile: Some(sandbox_for_spawn),
             json_schema: meta
                 .json_schema
@@ -1715,7 +1694,6 @@ impl SessionManager {
             Ok((mut agent_sid, resumed)) => {
                 let plan = child_trim_plan(rewind_index, resumed);
                 let mut rewind_ok: Option<bool> = None;
-                let mut skip_set_mode = fork_agent && matches!(plan, ChildTrimPlan::Skip);
 
                 match plan {
                     ChildTrimPlan::RewindChild { prompt_index } => {
@@ -1732,7 +1710,6 @@ impl SessionManager {
                         {
                             Ok(_) => {
                                 rewind_ok = Some(true);
-                                skip_set_mode = true;
                                 tracing::info!(
                                     target: "session",
                                     session = %meta.id,
@@ -1779,7 +1756,6 @@ impl SessionManager {
                                 {
                                     Ok((new_sid, _)) => {
                                         agent_sid = new_sid;
-                                        skip_set_mode = false;
                                     }
                                     Err(new_err) => {
                                         tracing::warn!(
@@ -1809,9 +1785,7 @@ impl SessionManager {
                             }
                         }
                     }
-                    ChildTrimPlan::Bootstrap => {
-                        skip_set_mode = false;
-                    }
+                    ChildTrimPlan::Bootstrap => {}
                     ChildTrimPlan::Skip => {}
                 }
 
@@ -1856,12 +1830,10 @@ impl SessionManager {
                         s.meta.fork_agent_session = false;
                         s.meta.fork_rewind_prompt_index = None;
                         s.meta.model_id = Some(prefs.model_id.clone());
-                        s.meta.mode = Some(prefs.mode.clone());
                         s.meta.effort = Some(prefs.effort.clone());
                         s.meta.permission_policy = Some(prefs.permission_policy.clone());
                         s.model_id = Some(prefs.model_id.clone());
                         s.effort = effective_effort.clone();
-                        s.product_mode = Some(prefs.mode.clone());
                         s.backend = "grok_agent_stdio".into();
                         s.continuity = continuity;
                         Self::touch_activity_locked(s);
@@ -1871,22 +1843,8 @@ impl SessionManager {
                 self.persist_connect_meta(&mut meta);
                 let snap = self.snapshot();
                 Self::emit_state(&app, &snap);
-                // Child is live/Ready — drop it from the abort-reap list before
-                // set_mode so a wall-clock sweep cannot kill a working agent.
+                // Child is live/Ready — drop it from the abort-reap list.
                 self.unregister_pending_child(&process_id);
-                // Nudge mode *after* Ready so a slow/failed set_mode cannot pin
-                // the pill on 连接中. Successful fork already inherited parent mode.
-                if skip_set_mode {
-                    tracing::info!(
-                        target: "session",
-                        session = %meta.id,
-                        "connect skip set_mode after fork (parent mode already applied)"
-                    );
-                } else if let Err(e) =
-                    Self::with_soft_rpc_budget(client.set_mode(&prefs.mode)).await
-                {
-                    tracing::warn!("acp set_mode after session open soft-fail: {e}");
-                }
                 // Mirror the unpark path — apply the resolved model via
                 // session/set_model after session/new. Generic relays send the
                 // per-model section when one exists (same id as spawn). Official
@@ -2021,7 +1979,6 @@ impl SessionManager {
             stream_attachments: Vec::new(),
             model_id: p.model_id,
             effort: p.effort,
-            product_mode: p.product_mode,
             project_path: p.project_path,
             allow_cache: SessionAllowCache::default(),
             policy: p.policy,
@@ -2232,7 +2189,6 @@ impl SessionManager {
             model_id: Some(agent_model),
             effort: prewarm_effort.clone(),
             permission_policy: Some(prefs.permission_policy.clone()),
-            product_mode: Some(prefs.mode.clone()),
             sandbox_profile: Some(effective_sandbox.clone()),
             route_provider_id: Some(prewarm_route.clone()),
             extra_rules: crate::official_aux::merge_extra_rules(
@@ -2779,7 +2735,6 @@ mod connect_preserve_tests {
             None,
             None,
             None,
-            None,
         )
         .expect("save model");
         let disk = disk_session_model_id(&session.id);
@@ -2914,7 +2869,6 @@ mod connect_preserve_tests {
                 archived: false,
                 pinned: false,
                 effort: None,
-                mode: None,
                 permission_policy: None,
                 json_schema: None,
                 scheduled: false,
@@ -2947,7 +2901,6 @@ mod connect_preserve_tests {
             stream_attachments: Vec::new(),
             model_id: None,
             effort: None,
-            product_mode: None,
             project_path: Some("/tmp".into()),
             allow_cache: SessionAllowCache::default(),
             policy: PermissionPolicy::default(),
@@ -3018,7 +2971,6 @@ mod connect_preserve_tests {
                 archived: false,
                 pinned: false,
                 effort: None,
-                mode: None,
                 permission_policy: None,
                 json_schema: None,
                 scheduled: false,
@@ -3051,7 +3003,6 @@ mod connect_preserve_tests {
             stream_attachments: Vec::new(),
             model_id: None,
             effort: None,
-            product_mode: None,
             project_path: Some("/tmp".into()),
             allow_cache: SessionAllowCache::default(),
             policy: PermissionPolicy::default(),
@@ -3115,8 +3066,8 @@ mod connect_preserve_tests {
 mod reuse_gate_tests {
     use super::*;
 
-    fn ask() -> PermissionPolicy {
-        PermissionPolicy::parse("ask")
+    fn default_policy() -> PermissionPolicy {
+        PermissionPolicy::parse("default")
     }
 
     #[test]
@@ -3124,11 +3075,11 @@ mod reuse_gate_tests {
         // All matching → reusable.
         assert!(SessionManager::reuse_gate(
             true,
-            ask(),
+            default_policy(),
             Some("high"),
             Some("off"),
             true, // custom route
-            ask(),
+            default_policy(),
             Some("high"),
             "off",
             true,
@@ -3136,7 +3087,7 @@ mod reuse_gate_tests {
         // Policy mismatch blocks.
         assert!(!SessionManager::reuse_gate(
             true,
-            ask(),
+            default_policy(),
             Some("high"),
             Some("off"),
             true,
@@ -3148,11 +3099,11 @@ mod reuse_gate_tests {
         // Effort mismatch blocks.
         assert!(!SessionManager::reuse_gate(
             true,
-            ask(),
+            default_policy(),
             Some("high"),
             Some("off"),
             true,
-            ask(),
+            default_policy(),
             Some("low"),
             "off",
             true,
@@ -3160,11 +3111,11 @@ mod reuse_gate_tests {
         // Sandbox mismatch blocks.
         assert!(!SessionManager::reuse_gate(
             true,
-            ask(),
+            default_policy(),
             Some("high"),
             Some("off"),
             true,
-            ask(),
+            default_policy(),
             Some("high"),
             "workspace",
             true,
@@ -3172,11 +3123,11 @@ mod reuse_gate_tests {
         // Route class mismatch blocks (official target vs custom parked).
         assert!(!SessionManager::reuse_gate(
             true,
-            ask(),
+            default_policy(),
             Some("high"),
             Some("off"),
             true,
-            ask(),
+            default_policy(),
             Some("high"),
             "off",
             false,
@@ -3184,11 +3135,11 @@ mod reuse_gate_tests {
         // Dead process blocks.
         assert!(!SessionManager::reuse_gate(
             false,
-            ask(),
+            default_policy(),
             Some("high"),
             Some("off"),
             true,
-            ask(),
+            default_policy(),
             Some("high"),
             "off",
             true,
@@ -3196,22 +3147,22 @@ mod reuse_gate_tests {
         // No effective effort (unsupported model) only reuses a no-flag process.
         assert!(SessionManager::reuse_gate(
             true,
-            ask(),
+            default_policy(),
             None,
             Some("off"),
             true,
-            ask(),
+            default_policy(),
             None,
             "off",
             true,
         ));
         assert!(!SessionManager::reuse_gate(
             true,
-            ask(),
+            default_policy(),
             Some("high"),
             Some("off"),
             true,
-            ask(),
+            default_policy(),
             None,
             "off",
             true,

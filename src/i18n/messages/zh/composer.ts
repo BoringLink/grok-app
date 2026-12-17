@@ -210,7 +210,7 @@ export const zhComposer = {
   "composer.permission": "授权",
   "composer.access": "访问",
   "composer.accessHint": "应如何运行并批准 Agent 操作？",
-  "composer.permissionTitle": "对齐 Grok Build：default Ask / acceptEdits / 会话允许 / dontAsk / YOLO bypass。",
+  "composer.permissionTitle": "对齐 Grok Build 的单一权限设置：默认、自动、计划、接受编辑、绕过权限。",
   "composer.dropAttachTitle": "附加到消息",
   "composer.dropAttachHint": "拖入文件或文件夹，将随下一条消息发给 Agent",
   "composer.dropProjectTitle": "添加为项目",

@@ -29,7 +29,6 @@ export interface AppSettings {
   permissionPolicy: string;
   modelId: string | null;
   effort: string | null;
-  mode: string;
   onboardingDone: boolean;
   setupSkipped: boolean;
   /** First-run wizard finished (CLI gate + optional auth). */
@@ -298,7 +297,6 @@ export interface AvailableModelsResult {
 export interface ComposerPrefs {
   modelId: string;
   effort: string;
-  mode: string;
   permissionPolicy: string;
   scope: string;
   source: string;
@@ -336,7 +334,6 @@ export async function composerPrefsSet(body: {
   sessionId?: string | null;
   modelId?: string | null;
   effort?: string | null;
-  mode?: string | null;
   permissionPolicy?: string | null;
   /** `official` or a custom section id. Omitted leaves the stored provider. */
   providerId?: string | null;
@@ -346,7 +343,6 @@ export async function composerPrefsSet(body: {
     sessionId: body.sessionId ?? null,
     modelId: body.modelId ?? null,
     effort: body.effort ?? null,
-    mode: body.mode ?? null,
     permissionPolicy: body.permissionPolicy ?? null,
     providerId: body.providerId ?? null,
   });
@@ -417,4 +413,3 @@ export async function importGrokCli() {
 export async function importGrokGo() {
   return invoke("import_grok_go_config");
 }
-

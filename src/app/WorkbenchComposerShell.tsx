@@ -20,7 +20,7 @@ import { IconChevronDown, IconChevronUp, IconClock, IconClose, IconCode, IconIma
 import { Tip } from "@/components/ui/tooltip";
 import { isImagePath, mergeAttachments, type Attachment } from "@/lib/attachments";
 import { chatHasUpdate, loadRecentAttachIds, lookupChatStatus, lookupChatTitle } from "@/lib/chatAttach";
-import { type PermissionPolicyId } from "@/lib/grokCatalog";
+import { type PermissionModeId } from "@/lib/grokCatalog";
 import { removeRecentPrompt } from "@/lib/recentPromptHistory";
 import { queuePreviewText, shouldEnqueueSend } from "@/lib/sendQueue";
 import { sessionGoalClear } from "@/lib/goalClear";
@@ -97,7 +97,6 @@ export function WorkbenchComposerShell(p: WorkbenchComposerShellProps) {
     liveSlash,
     liveVoiceOpen,
     locale,
-    mode,
     onComposerContextMenu,
     onComposerDraftChange,
     onComposerKeyDown,
@@ -143,7 +142,6 @@ export function WorkbenchComposerShell(p: WorkbenchComposerShellProps) {
     setCompactNote,
     setGoalMode,
     setJsonSchemaDraft,
-    persistComposerMode,
     setPhoneToolsOpen,
     setPromptHistoryActive,
     setPromptHistoryClearOpen,
@@ -675,50 +673,32 @@ export function WorkbenchComposerShell(p: WorkbenchComposerShellProps) {
                 {!phoneLayout ? (
                   <>
                     <ComposerAccessMenu
-                      mode={mode}
                       policy={policy}
                       labels={{
                         access: tr("composer.access"),
                         accessHint: tr("composer.accessHint"),
-                        mode: tr("composer.mode"),
-                        modeAgent: tr("mode.agent"),
-                        modePlan: tr("mode.plan"),
-                        modeAsk: tr("mode.ask"),
-                        modeAgentDesc: tr("mode.agentDesc"),
-                        modePlanDesc: tr("mode.planDesc"),
-                        modeAskDesc: tr("mode.askDesc"),
                         permission: tr("composer.permission"),
-                        policyAsk: tr("policy.ask"),
-                        policyAcceptEdits: tr("policy.accept_edits"),
-                        policySession: tr("policy.allow_for_session"),
+                        policyDefault: tr("policy.default"),
+                        policyAcceptEdits: tr("policy.acceptEdits"),
                         policyAuto: tr("policy.auto"),
-                        policyDontAsk: tr("policy.dont_ask"),
-                        policyYolo: tr("policy.always_approve"),
-                        policyAskDesc: tr("policy.askDesc"),
-                        policyAcceptEditsDesc: tr("policy.accept_editsDesc"),
-                        policySessionDesc: tr(
-                          "policy.allow_for_sessionDesc",
-                        ),
+                        policyPlan: tr("policy.plan"),
+                        policyBypass: tr("policy.bypassPermissions"),
+                        policyDefaultDesc: tr("policy.defaultDesc"),
+                        policyAcceptEditsDesc: tr("policy.acceptEditsDesc"),
                         policyAutoDesc: tr("policy.autoDesc"),
-                        policyDontAskDesc: tr("policy.dont_askDesc"),
-                        policyYoloDesc: tr("policy.always_approveDesc"),
-                        policyShortAsk: tr("policy.short.ask"),
-                        policyShortAccept: tr("policy.short.accept_edits"),
-                        policyShortSession: tr(
-                          "policy.short.allow_for_session",
-                        ),
+                        policyPlanDesc: tr("policy.planDesc"),
+                        policyBypassDesc: tr("policy.bypassPermissionsDesc"),
+                        policyShortDefault: tr("policy.short.default"),
+                        policyShortAccept: tr("policy.short.acceptEdits"),
                         policyShortAuto: tr("policy.short.auto"),
-                        policyShortDontAsk: tr("policy.short.dont_ask"),
-                        policyShortYolo: tr("policy.short.always_approve"),
+                        policyShortPlan: tr("policy.short.plan"),
+                        policyShortBypass: tr("policy.short.bypassPermissions"),
                       }}
-                      onMode={(v) => {
+                      onPolicy={(v: PermissionModeId) => {
                         if (v === "plan") {
                           setGoalMode(false);
                           sessionGoalClear.arm(session.sessionId, session.state);
                         }
-                        persistComposerMode(v);
-                      }}
-                      onPolicy={(v: PermissionPolicyId) => {
                         applyPermissionPolicy(v);
                       }}
                     />

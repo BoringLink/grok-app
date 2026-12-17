@@ -303,7 +303,6 @@ export function useAutomationRunNow(
           snap = await api.sessionConnect({
             projectPath: proj?.path || generalWorkspacePath || undefined,
             sessionId: sessionId ?? undefined,
-            mode: "agent",
             sshAlias: proj?.sshAlias ?? null,
           });
         } finally {

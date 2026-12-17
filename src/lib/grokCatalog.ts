@@ -34,30 +34,16 @@ export interface ModelOption {
   contextWindows?: number[] | null;
 }
 
-export interface SessionModeOption {
-  id: "agent" | "plan" | "ask";
-}
-
 /**
- * Permission policies (composer + settings), aligned with Grok Build modes:
- * | Build / CLI `--permission-mode` | App id            |
- * | default                         | ask               |
- * | acceptEdits                     | accept_edits      |
- * | (session grant UX → default)    | allow_for_session |
- * | auto                            | auto              |
- * | dontAsk                         | dont_ask          |
- * | bypassPermissions               | always_approve    |
- * | plan                            | (product mode `plan`, not a policy) |
- *
- * Pure map helpers: `src/lib/permissionModeMap.ts`.
+ * Single permission setting, one-to-one with Grok Build CLI `--permission-mode`.
+ * Persisted values use the CLI names directly.
  */
-export type PermissionPolicyId =
-  | "ask"
-  | "accept_edits"
-  | "allow_for_session"
+export type PermissionModeId =
+  | "default"
   | "auto"
-  | "dont_ask"
-  | "always_approve";
+  | "plan"
+  | "acceptEdits"
+  | "bypassPermissions";
 
 /** Where composer model / permission choices are remembered. */
 export type ComposerPrefsScope = "global" | "project" | "session";
@@ -169,29 +155,19 @@ export const DEFAULT_CUSTOM_CONTEXT_WINDOW = 1_000_000;
  */
 export const DEFAULT_EFFORT = "high";
 
-/** Product session modes (desktop shell). */
-export const SESSION_MODES: SessionModeOption[] = [
-  { id: "agent" },
-  { id: "plan" },
-  { id: "ask" },
-];
-
 /**
- * Permission policies (composer + settings).
- * `always_approve` = YOLO / unrestricted (CLI `--always-approve` + `bypassPermissions`).
- * `auto` = CLI auto mode (fewer prompts with safety checks).
- * Product **plan** is a session mode, not a row here — see `permissionModeMap`.
+ * Selectable permissions (composer + settings), in display order.
+ * `bypassPermissions` also passes CLI `--always-approve`.
  */
-export const PERMISSION_POLICIES: {
-  id: PermissionPolicyId;
+export const PERMISSION_MODES: {
+  id: PermissionModeId;
   dangerous?: boolean;
 }[] = [
-  { id: "ask" },
-  { id: "accept_edits" },
-  { id: "allow_for_session" },
+  { id: "default" },
   { id: "auto" },
-  { id: "dont_ask" },
-  { id: "always_approve", dangerous: true },
+  { id: "plan" },
+  { id: "acceptEdits" },
+  { id: "bypassPermissions", dangerous: true },
 ];
 
 export function isValidModelId(
@@ -395,8 +371,8 @@ export function effortOptionsFromProvider(
   return out.length ? out : null;
 }
 
-export function isValidPolicy(id: string): id is PermissionPolicyId {
-  return PERMISSION_POLICIES.some((p) => p.id === id);
+export function isValidPermissionMode(id: string): id is PermissionModeId {
+  return PERMISSION_MODES.some((p) => p.id === id);
 }
 
 export function isValidPrefsScope(id: string): id is ComposerPrefsScope {

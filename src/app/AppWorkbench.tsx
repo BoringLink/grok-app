@@ -251,16 +251,17 @@ import {
   GROK_BUILD_MODELS,
   findModel,
   isValidEffort,
+  isValidPermissionMode,
   isValidModelId,
-  isValidPolicy,
   isValidPrefsScope,
   pickDefaultEffort,
   pickDefaultModelId,
   resolveContextWindow,
   type EffortOption,
   type ModelOption,
-  type PermissionPolicyId,
+  type PermissionModeId,
 } from "@/lib/grokCatalog";
+import { normalizePermissionMode } from "@/lib/permissionModeMap";
 import {
   classifyModelEffortError,
   modelEffortErrorMessageKey,
@@ -703,10 +704,7 @@ import { useSessionCatalog } from "@/hooks/useSessionCatalog";
 import { useSessionComposerEffort } from "@/hooks/useSessionComposerEffort";
 import { useComposerPrefsResolver } from "@/hooks/useComposerPrefsResolver";
 import { useComposerPrefWrites } from "@/hooks/useComposerPrefWrites";
-import {
-  resolveComposerModeForView,
-  resolveComposerPrefsDraftEffort,
-} from "@/lib/composerPrefsApply";
+import { resolveComposerPrefsDraftEffort } from "@/lib/composerPrefsApply";
 import {
   createSessionNavHost,
   useSessionNavigation,
@@ -1748,10 +1746,9 @@ export function AppWorkbench() {
   });
   const [modelId, setModelId] = useState(DEFAULT_MODEL_ID);
   const [effort, setEffort] = useState(DEFAULT_EFFORT);
-  const [mode, setMode] = useState("agent");
-  const modeRef = useRef(mode);
-  modeRef.current = mode;
-  const [policy, setPolicy] = useState("ask");
+  const [policy, setPolicy] = useState("default");
+  const policyRef = useRef(policy);
+  policyRef.current = policy;
   /** Live selectable models from Host (official CLI catalog only; not providers). */
   const [availableModels, setAvailableModels] =
     useState<ModelOption[]>(GROK_BUILD_MODELS);
@@ -2083,16 +2080,9 @@ export function AppWorkbench() {
     (key: MessageKey) => trRef.current(key),
     [],
   );
-  const {
-    draftModeRef,
-    resetDraftMode,
-    persistMode: persistComposerMode,
-    persistPolicy: persistComposerPolicy,
-  } = useComposerPrefWrites({
+  const { persistPolicy: persistComposerPolicy } = useComposerPrefWrites({
     projectId: activeProject?.id,
     sessionId: session.sessionId,
-    mode,
-    setMode,
     setPolicy,
     queueRef: effortApplyRef,
     showToast: composerPrefToast,
@@ -2425,15 +2415,8 @@ export function AppWorkbench() {
         sessionProviderChip.clearDraftRouteIfCurrent(draftRouteCandidate);
       }
       setEffort(draftEffort.effort);
-      setMode(
-        resolveComposerModeForView({
-          prefsMode: prefs.mode,
-          draftMode: draftModeRef.current,
-          sessionId: chipFor?.sessionId,
-        }),
-      );
       setPolicy(
-        isValidPolicy(prefs.permissionPolicy) ? prefs.permissionPolicy : "ask",
+        normalizePermissionMode(prefs.permissionPolicy),
       );
       if (isValidPrefsScope(prefs.scope)) setPrefsScope(prefs.scope);
       if (chipFor) {
@@ -2444,7 +2427,7 @@ export function AppWorkbench() {
         });
       }
     },
-    [sessionProviderChip, draftModeRef],
+    [sessionProviderChip],
   );
 
   const refreshLists = useCallback(async () => {
@@ -2674,11 +2657,7 @@ export function AppWorkbench() {
       if (prefs && bootstrapStillCurrent) {
         applyComposerPrefs(prefs, catalog);
       } else if (bootstrapStillCurrent) {
-        setPolicy(
-          isValidPolicy(settings.permissionPolicy || "")
-            ? settings.permissionPolicy
-            : "ask",
-        );
+        setPolicy(normalizePermissionMode(settings.permissionPolicy || ""));
         {
           const mid =
             settings.modelId && isValidModelId(settings.modelId, catalog)
@@ -2691,7 +2670,6 @@ export function AppWorkbench() {
               : pickDefaultEffort(model),
           );
         }
-        setMode(settings.mode || "agent");
         if (settings.modelId && isValidModelId(settings.modelId, catalog)) {
           setModelId(settings.modelId);
         } else {
@@ -3169,7 +3147,7 @@ export function AppWorkbench() {
     localeRef,
     trRef,
     tr,
-    modeRef,
+    policyRef,
     streamStallSeconds,
   });
 
@@ -3204,7 +3182,6 @@ export function AppWorkbench() {
     const connectHost = sessionConnectHostRef.current;
     connectHost.tr = tr;
     connectHost.session = session;
-    connectHost.mode = mode;
     connectHost.connecting = connecting;
     connectHost.activeProject = activeProject;
     connectHost.generalWorkspacePath = generalWorkspacePath;
@@ -3446,7 +3423,6 @@ export function AppWorkbench() {
         turnStartedAtBySessionRef.current.delete(resolveTurnClockKey(null));
       }
     };
-    host.draft.resetComposerMode = resetDraftMode;
     host.draft.resetPlanAndGates = () => {
       setPlan(emptySessionPlan(tr("plan.ready")));
       setPerm(null);
@@ -4199,11 +4175,11 @@ export function AppWorkbench() {
   /**
    * Apply a project-level permission tier (L10).
    * `null` clears the override so the app default is used again.
-   * YOLO still requires the same two-step confirm as the composer chip.
+   * Bypass Permissions still requires the same two-step confirm as the chip.
    */
   const applyProjectPermissionPolicy = (
     proj: Project,
-    next: PermissionPolicyId | null,
+    next: PermissionModeId | null,
   ) => {
     setCtxMenu(null);
 
@@ -4253,19 +4229,19 @@ export function AppWorkbench() {
       }
     };
 
-    if (next === "always_approve") {
+    if (next === "bypassPermissions") {
       setAppDialog({
         kind: "confirm",
-        title: tr("policy.always_approve"),
+        title: tr("policy.bypassPermissions"),
         message: tr("policy.yoloConfirm"),
         confirmLabel: tr("common.confirm"),
         danger: true,
         onConfirm: () => {
           setAppDialog({
             kind: "confirm",
-            title: tr("policy.always_approve"),
+            title: tr("policy.bypassPermissions"),
             message: tr("policy.yoloConfirm2"),
-            confirmLabel: tr("policy.short.always_approve"),
+            confirmLabel: tr("policy.short.bypassPermissions"),
             danger: true,
             onConfirm: () => {
               void commit();
@@ -6962,16 +6938,16 @@ export function AppWorkbench() {
         rpcId: null,
         userClosed: false,
       });
-      // Product loop: Approve & build → agent mode so the idle plan chip
-      // does not stick after the review gate closes.
+      // Product loop: Approve & build leaves Plan permission so the idle
+      // plan chip does not stick after the review gate closes.
       if (
         shouldExitComposerPlanModeAfterDecision({
           decision: "approved",
-          composerMode: modeRef.current,
+          composerMode: policyRef.current,
         })
       ) {
         setGoalMode(false);
-        persistComposerMode("agent");
+        persistComposerPolicy("default");
       }
     } catch (e) {
       showToast(String(e), 4500);
@@ -6979,6 +6955,7 @@ export function AppWorkbench() {
   }, [
     activeProject?.id,
     archivePlanDecision,
+    persistComposerPolicy,
     plan.rpcId,
     session.sessionId,
     showToast,
@@ -7154,10 +7131,10 @@ export function AppWorkbench() {
    * with no entries / body / rpc (previously there was no exit control at all).
    */
   const exitPlanMode = useCallback(() => {
-    if (modeRef.current !== "plan") return;
+    if (policyRef.current !== "plan") return;
     setGoalMode(false);
-    persistComposerMode("agent");
-  }, [persistComposerMode]);
+    persistComposerPolicy("default");
+  }, [persistComposerPolicy]);
 
   const sendQueue = useSendQueue({
     sessionId: session.sessionId,
@@ -8388,35 +8365,35 @@ export function AppWorkbench() {
   );
 
   /**
-   * Apply permission policy (incl. YOLO). Never use window.confirm in Tauri —
-   * it is unreliable in the WebView and blocks YOLO enable/disable.
+   * Apply permission mode. Never use window.confirm in Tauri —
+   * it is unreliable in the WebView and blocks enabling/disabling Bypass Permissions.
    */
   const applyPermissionPolicy = useCallback(
-    (next: PermissionPolicyId) => {
-      if (!isValidPolicy(next)) return;
+    (next: PermissionModeId) => {
+      if (!isValidPermissionMode(next)) return;
 
       const commit = () => {
         persistComposerPolicy(next);
       };
 
-      if (next !== "always_approve") {
+      if (next !== "bypassPermissions") {
         commit();
         return;
       }
 
-      // Two-step in-app confirm (dangerous YOLO).
+      // Two-step in-app confirm (Bypass Permissions is dangerous).
       setAppDialog({
         kind: "confirm",
-        title: tr("policy.always_approve"),
+        title: tr("policy.bypassPermissions"),
         message: tr("policy.yoloConfirm"),
         confirmLabel: tr("common.confirm"),
         danger: true,
         onConfirm: () => {
           setAppDialog({
             kind: "confirm",
-            title: tr("policy.always_approve"),
+            title: tr("policy.bypassPermissions"),
             message: tr("policy.yoloConfirm2"),
-            confirmLabel: tr("policy.short.always_approve"),
+            confirmLabel: tr("policy.short.bypassPermissions"),
             danger: true,
             onConfirm: commit,
           });
@@ -8619,12 +8596,12 @@ export function AppWorkbench() {
       if (item.kind === "mode") {
         if (item.mode === "goal") {
           setGoalMode(true);
-          if (mode === "plan") persistComposerMode("agent");
+          if (policy === "plan") persistComposerPolicy("default");
           return;
         }
         if (item.mode === "plan") {
           setGoalMode(false);
-          persistComposerMode("plan");
+          persistComposerPolicy("plan");
           return;
         }
       }
@@ -8684,8 +8661,8 @@ export function AppWorkbench() {
             navigateSettings("extensions");
             return;
           case "yolo": {
-            const next: PermissionPolicyId =
-              policy === "always_approve" ? "ask" : "always_approve";
+            const next: PermissionModeId =
+              policy === "bypassPermissions" ? "default" : "bypassPermissions";
             applyPermissionPolicy(next);
             return;
           }
@@ -8705,7 +8682,6 @@ export function AppWorkbench() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       slashQuery,
-      mode,
       policy,
       activeProject?.id,
       session.sessionId,
@@ -9855,7 +9831,6 @@ export function AppWorkbench() {
           const snap = await api.sessionConnect({
             projectPath: proj.path || undefined,
             sessionId: createdId,
-            mode: "agent",
             sshAlias: proj.sshAlias ?? null,
           });
           if (
@@ -12304,7 +12279,7 @@ export function AppWorkbench() {
             mainPane={mainPane}
             markSessionWorktree={markSessionWorktree}
             messageTimeFormat={messageTimeFormat}
-            mode={mode}
+            mode={policy === "plan" ? "plan" : "agent"}
             onForkFromAssistantMessage={onForkFromAssistantMessage}
             onRewindToUserMessage={onRewindToUserMessage}
             onThreadAddAttachmentToComposer={onThreadAddAttachmentToComposer}
@@ -12454,7 +12429,6 @@ export function AppWorkbench() {
             liveSlash={liveSlash}
             liveVoiceOpen={liveVoiceOpen}
             locale={locale}
-            mode={mode}
             modelId={modelId}
             onComposerContextMenu={onComposerContextMenu}
             onComposerDraftChange={onComposerDraftChange}
@@ -12520,7 +12494,6 @@ export function AppWorkbench() {
             setCompactNote={compact.setNote}
             setGoalMode={setGoalMode}
             setJsonSchemaDraft={setJsonSchemaDraft}
-            persistComposerMode={persistComposerMode}
             setPhoneToolsOpen={setPhoneToolsOpen}
             setPromptHistoryActive={setPromptHistoryActive}
             setPromptHistoryClearOpen={setPromptHistoryClearOpen}
@@ -12609,7 +12582,7 @@ export function AppWorkbench() {
           sessionId={session.sessionId}
           plan={plan}
           planFocusKey={planFocusKey}
-          composerMode={mode}
+          composerMode={policy === "plan" ? "plan" : "agent"}
           planEnabled={planEnabled}
           planUserClosed={plan.userClosed}
           planHistoryNonEmpty={planHistoryNonEmpty}
@@ -12656,18 +12629,13 @@ export function AppWorkbench() {
               context: tr("phone.toolsContext"),
               noProject: tr("project.general"),
               addProject: tr("composer.addProject"),
-              mode: tr("composer.mode"),
               permission: tr("composer.permission"),
-              modeAgent: tr("mode.agent"),
-              modePlan: tr("mode.plan"),
-              modeAsk: tr("mode.ask"),
               modelGroupOfficial: tr("composer.modelGroupOfficial"),
-              policyAsk: tr("policy.ask"),
-              policyAcceptEdits: tr("policy.accept_edits"),
-              policySession: tr("policy.allow_for_session"),
+              policyDefault: tr("policy.default"),
+              policyAcceptEdits: tr("policy.acceptEdits"),
               policyAuto: tr("policy.auto"),
-              policyDontAsk: tr("policy.dont_ask"),
-              policyYolo: tr("policy.always_approve"),
+              policyPlan: tr("policy.plan"),
+              policyBypass: tr("policy.bypassPermissions"),
               effortHigh: tr("effort.high"),
               effortMedium: tr("effort.medium"),
               effortLow: tr("effort.low"),
@@ -12700,7 +12668,6 @@ export function AppWorkbench() {
             efforts={effortOptions}
             effortOptionsPending={effortOptionsPending}
             effortOptionsFailed={effortOptionsFailed}
-            mode={mode}
             policy={policy}
             contextDisplay={contextUsageDisplay}
             onAttach={() => {
@@ -12722,11 +12689,8 @@ export function AppWorkbench() {
               void handleModelPick(pick);
             }}
             onEffort={handleEffortPick}
-            onMode={(v) => {
+            onPolicy={(v: PermissionModeId) => {
               if (v === "plan") setGoalMode(false);
-              persistComposerMode(v);
-            }}
-            onPolicy={(v: PermissionPolicyId) => {
               applyPermissionPolicy(v);
             }}
             onCompact={() => {
@@ -12913,7 +12877,6 @@ export function AppWorkbench() {
         mcpLoading={mcpLoading}
         mcpServers={mcpServers}
         messages={messages}
-        mode={mode}
         modelId={modelId}
         navigateSettings={navigateSettings}
         openBatchAgents={openBatchAgents}

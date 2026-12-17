@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { GROK_BUILD_MODELS } from "@/lib/grokCatalog";
 import { resolveCustomRouteDisplay } from "@/lib/effectiveModel";
 import {
-  resolveComposerModeForView,
   resolveComposerPrefsDraftEffort,
   resolveComposerPrefsSelection,
 } from "./composerPrefsApply";
@@ -758,32 +757,6 @@ describe("resolveComposerPrefsSelection unsupported reasoning", () => {
       effort: "",
       effortSupported: false,
     });
-  });
-});
-
-describe("resolveComposerModeForView", () => {
-  it("preserves a transient draft Plan selection across prefs refreshes", () => {
-    expect(
-      resolveComposerModeForView({
-        prefsMode: "agent",
-        draftMode: "plan",
-        sessionId: null,
-      }),
-    ).toBe("plan");
-  });
-
-  it("uses the stored mode after a session is materialized", () => {
-    expect(
-      resolveComposerModeForView({
-        prefsMode: "agent",
-        draftMode: "plan",
-        sessionId: "session-a",
-      }),
-    ).toBe("agent");
-  });
-
-  it("defaults missing modes to agent", () => {
-    expect(resolveComposerModeForView({})).toBe("agent");
   });
 });
 

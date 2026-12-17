@@ -243,8 +243,6 @@ pub(crate) struct LiveSession {
     pub(super) model_id: Option<String>,
     /// Effort applied to the live agent process (from last spawn).
     pub(super) effort: Option<String>,
-    /// Product mode: agent | plan | ask (ACP session/set_mode).
-    pub(super) product_mode: Option<String>,
     pub(super) project_path: Option<String>,
     pub(super) allow_cache: SessionAllowCache,
     pub(super) policy: PermissionPolicy,
@@ -381,7 +379,6 @@ pub(crate) struct ParkedAgent {
     pub(super) last_activity: Instant,
     pub(super) model_id: Option<String>,
     pub(super) effort: Option<String>,
-    pub(super) product_mode: Option<String>,
     pub(super) project_path: Option<String>,
     pub(super) policy: PermissionPolicy,
     /// Process-level `--sandbox` profile at spawn (reuse gate).

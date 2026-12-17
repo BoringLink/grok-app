@@ -292,7 +292,6 @@ export const jaSettingsAgent = {
   "settings.configTomlEdit.permissionMode.default": "default（確認する）",
   "settings.configTomlEdit.permissionMode.acceptEdits": "acceptEdits",
   "settings.configTomlEdit.permissionMode.auto": "auto",
-  "settings.configTomlEdit.permissionMode.dontAsk": "dontAsk",
   "settings.configTomlEdit.permissionMode.always-approve": "always-approve（YOLO）",
   "settings.configTomlEdit.preview": "許可リストのセクション（伏せ済み）",
   "settings.configTomlEdit.refresh": "更新",
