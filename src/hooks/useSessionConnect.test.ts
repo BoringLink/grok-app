@@ -215,6 +215,50 @@ describe("useSessionConnect", () => {
     expect(connected).toBe("session-a");
   });
 
+  it("refreshes sessions after provisioning even when no title was applied", async () => {
+    vi.spyOn(api, "hasHost").mockReturnValue(true);
+    vi.spyOn(api, "isTauri").mockReturnValue(true);
+    vi.spyOn(api, "worktreeProvisionForSession").mockResolvedValue({
+      path: "/Users/me/app-add-login",
+      branch: "add-login",
+      name: "add-login",
+      mode: "independent",
+      reused: false,
+      title: null,
+    });
+    vi.spyOn(api, "sessionConnect").mockResolvedValue({
+      ...IDLE_SNAPSHOT,
+      sessionId: "session-a",
+      state: "ready",
+    });
+
+    const host = createSessionConnectHost();
+    host.currentViewFocus = () => ({
+      sessionId: host.viewingSessionIdRef.current,
+      epoch: 0,
+    });
+    host.refreshSessions = vi.fn();
+    host.setLocalError = vi.fn();
+    const { result } = renderHook(() =>
+      useSessionConnect({
+        hostRef: { current: host },
+        liveMapEnabled: false,
+        viewedSessionId: null,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.ensureConnected({
+        force: true,
+        sessionId: "session-a",
+        firstMessage: "add login",
+        createWorktree: true,
+      });
+    });
+
+    expect(host.refreshSessions).toHaveBeenCalled();
+  });
+
   it("keeps the materialized session and reports it when worktree provisioning fails", async () => {
     vi.spyOn(api, "hasHost").mockReturnValue(true);
     vi.spyOn(api, "isTauri").mockReturnValue(true);

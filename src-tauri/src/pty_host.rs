@@ -17,13 +17,13 @@
 //! already stuck in `write_all`, new writes fail fast with a recoverable error
 //! instead of queueing forever. The map lock is never held during pipe I/O.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
@@ -75,18 +75,64 @@ struct PtyExitPayload {
     code: Option<u32>,
 }
 
+/// Shared child-exit state so `kill` can wait until the process is reaped.
+struct PtyExitState {
+    done: bool,
+    code: Option<u32>,
+}
+
+type PtyExitSlot = Arc<(Mutex<PtyExitState>, Condvar)>;
+
 struct PtySession {
     /// Per-session write gate — never acquired while holding the global map lock.
     writer: parking_lot::Mutex<Box<dyn Write + Send>>,
     /// Mutex so `SessionHandle` is `Sync` (`MasterPty` is only `Send`).
     master: parking_lot::Mutex<Box<dyn MasterPty + Send>>,
     killer: parking_lot::Mutex<Box<dyn ChildKiller + Send + Sync>>,
+    /// Owner scope key (e.g. `session:<id>` / `draft:<path>`) for session cleanup.
+    owner: Option<String>,
+    /// Spawned shell cwd, used to stop terminals inside a worktree being collected.
+    cwd: String,
     /// Unix process-group kill only; Windows uses `ChildKiller`.
     #[cfg(unix)]
     pid: Option<u32>,
+    /// Set once the child waiter thread reaps the shell.
+    exit: Option<PtyExitSlot>,
 }
 
 type SessionHandle = Arc<PtySession>;
+
+fn wait_exit_slot(slot: &PtyExitSlot, timeout: Duration) -> Option<PtyExitState> {
+    let (lock, cv) = &**slot;
+    let deadline = Instant::now() + timeout;
+    let mut guard = lock.lock().ok()?;
+    loop {
+        if guard.done {
+            return Some(PtyExitState {
+                done: true,
+                code: guard.code,
+            });
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return None;
+        }
+        let (next, _) = cv.wait_timeout(guard, deadline - now).ok()?;
+        guard = next;
+    }
+}
+
+/// True when `cwd` is `root` or a descendant folder.
+fn path_is_within(cwd: &str, root: &str) -> bool {
+    let cwd = Path::new(cwd.trim());
+    let root = Path::new(root.trim());
+    if cwd.as_os_str().is_empty() || root.as_os_str().is_empty() {
+        return false;
+    }
+    let resolved_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let resolved_cwd = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    resolved_cwd == resolved_root || resolved_cwd.starts_with(&resolved_root)
+}
 
 fn sessions() -> &'static Mutex<HashMap<String, SessionHandle>> {
     static S: OnceLock<Mutex<HashMap<String, SessionHandle>>> = OnceLock::new();
@@ -182,6 +228,7 @@ fn apply_cli_color_env(cmd: &mut CommandBuilder) {
 pub fn spawn(
     app: AppHandle,
     _session_id: Option<String>,
+    owner_key: Option<String>,
     project_path: Option<String>,
     ssh_alias: Option<String>,
     cols: u16,
@@ -288,15 +335,32 @@ pub fn spawn(
     let killer = child.clone_killer();
     #[cfg(unix)]
     let pid = child.process_id();
-    let (exit_tx, exit_rx) = std::sync::mpsc::channel::<Option<u32>>();
+    let exit_state: PtyExitSlot = Arc::new((
+        Mutex::new(PtyExitState {
+            done: false,
+            code: None,
+        }),
+        Condvar::new(),
+    ));
+    let waiter_state = Arc::clone(&exit_state);
     thread::Builder::new()
         .name(format!("pty-child-{sid}"))
         .spawn(move || {
             let code = child.wait().ok().map(|st| st.exit_code());
-            let _ = exit_tx.send(code);
+            let (lock, cv) = &*waiter_state;
+            if let Ok(mut state) = lock.lock() {
+                state.code = code;
+                state.done = true;
+            }
+            cv.notify_all();
         })
         .map_err(|e| format!("spawn child waiter: {e}"))?;
 
+    let owner = owner_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     {
         let mut g = sessions()
             .lock()
@@ -307,8 +371,11 @@ pub fn spawn(
                 writer: parking_lot::Mutex::new(writer),
                 master: parking_lot::Mutex::new(pair.master),
                 killer: parking_lot::Mutex::new(killer),
+                owner,
+                cwd: cwd.clone(),
                 #[cfg(unix)]
                 pid,
+                exit: Some(Arc::clone(&exit_state)),
             }),
         );
     }
@@ -406,10 +473,8 @@ pub fn spawn(
             if let Ok(mut g) = sessions().lock() {
                 g.remove(&sid_r);
             }
-            let code = exit_rx
-                .recv_timeout(std::time::Duration::from_millis(800))
-                .ok()
-                .flatten();
+            let code = wait_exit_slot(&exit_state, Duration::from_millis(800))
+                .and_then(|state| state.code);
             let _ = app_r.emit(
                 EVENT_EXIT,
                 &PtyExitPayload {
@@ -461,6 +526,9 @@ pub fn resize(session_id: &str, cols: u16, rows: u16) -> Result<(), String> {
     Ok(())
 }
 
+/// Max time a killed shell may take to be reaped before cleanup continues.
+const KILL_EXIT_WAIT: Duration = Duration::from_millis(1500);
+
 pub fn kill(session_id: &str) -> Result<(), String> {
     let handle = {
         let mut g = sessions()
@@ -488,8 +556,78 @@ pub fn kill(session_id: &str) -> Result<(), String> {
             }
         }
     }
+    // Session deletion collects the chat's worktree right after this; waiting
+    // for the shell to be reaped means the worktree's in-use scan cannot see a
+    // dying terminal process still holding its cwd.
+    if let Some(exit) = handle.exit.as_ref() {
+        let _ = wait_exit_slot(exit, KILL_EXIT_WAIT);
+    }
     drop(handle);
     Ok(())
+}
+
+/// Kill every PTY whose owner scope key is in `owner_keys`.
+pub fn kill_by_owners(owner_keys: &[String]) -> usize {
+    let doomed: HashSet<&str> = owner_keys
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if doomed.is_empty() {
+        return 0;
+    }
+    let mut killed = 0;
+    // Two passes: a spawn racing the first snapshot still gets stopped.
+    for _ in 0..2 {
+        let ids: Vec<String> = {
+            let Ok(g) = sessions().lock() else {
+                return killed;
+            };
+            g.iter()
+                .filter(|(_, h)| {
+                    h.owner
+                        .as_deref()
+                        .is_some_and(|owner| doomed.contains(owner))
+                })
+                .map(|(id, _)| id.clone())
+                .collect()
+        };
+        if ids.is_empty() {
+            break;
+        }
+        for id in ids {
+            if kill(&id).is_ok() {
+                killed += 1;
+            }
+        }
+    }
+    killed
+}
+
+/// Kill every PTY spawned inside any of `roots` (file worktree collection).
+pub fn kill_under_paths(roots: &[String]) -> usize {
+    let roots: Vec<&str> = roots
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if roots.is_empty() {
+        return 0;
+    }
+    let ids: Vec<String> = {
+        let Ok(g) = sessions().lock() else { return 0 };
+        g.iter()
+            .filter(|(_, h)| roots.iter().any(|root| path_is_within(&h.cwd, root)))
+            .map(|(id, _)| id.clone())
+            .collect()
+    };
+    let mut killed = 0;
+    for id in ids {
+        if kill(&id).is_ok() {
+            killed += 1;
+        }
+    }
+    killed
 }
 
 #[cfg(test)]
@@ -527,6 +665,15 @@ mod tests {
     }
 
     fn insert_test_session(id: &str, writer: Box<dyn Write + Send>) {
+        insert_test_session_with(id, writer, None, "");
+    }
+
+    fn insert_test_session_with(
+        id: &str,
+        writer: Box<dyn Write + Send>,
+        owner: Option<&str>,
+        cwd: &str,
+    ) {
         let pty_system = native_pty_system();
         let pair = pty_system
             .openpty(PtySize {
@@ -545,8 +692,11 @@ mod tests {
                 writer: parking_lot::Mutex::new(writer),
                 master: parking_lot::Mutex::new(pair.master),
                 killer: parking_lot::Mutex::new(Box::new(NopKiller)),
+                owner: owner.map(str::to_string),
+                cwd: cwd.to_string(),
                 #[cfg(unix)]
                 pid: None,
+                exit: None,
             }),
         );
     }
@@ -578,6 +728,65 @@ mod tests {
     fn kill_unknown_session_is_ok() {
         assert!(kill("pty_missing").is_ok());
         assert!(kill("pty_missing").is_ok());
+    }
+
+    #[test]
+    fn kill_by_owners_kills_only_matching_scopes() {
+        let owner_a = "session:test-owner-a";
+        let owner_b = "session:test-owner-b";
+        insert_test_session_with("pty_owner_a", Box::new(SinkWriter), Some(owner_a), "/tmp");
+        insert_test_session_with("pty_owner_b", Box::new(SinkWriter), Some(owner_b), "/tmp");
+        assert_eq!(kill_by_owners(&[owner_a.to_string()]), 1);
+        assert!(lookup_session("pty_owner_a").is_err());
+        assert!(lookup_session("pty_owner_b").is_ok());
+        remove_test_session("pty_owner_b");
+    }
+
+    #[test]
+    fn kill_under_paths_matches_descendant_cwds() {
+        let root = std::env::temp_dir().join(format!("grok-pty-root-{}", Uuid::new_v4()));
+        let nested = root.join("sub");
+        std::fs::create_dir_all(&nested).expect("create nested temp dir");
+        let root_str = root.to_string_lossy().to_string();
+        let nested_str = nested.to_string_lossy().to_string();
+        insert_test_session_with(
+            "pty_under_root",
+            Box::new(SinkWriter),
+            Some("draft:moved"),
+            &nested_str,
+        );
+        insert_test_session_with(
+            "pty_outside_root",
+            Box::new(SinkWriter),
+            None,
+            std::env::temp_dir().to_string_lossy().as_ref(),
+        );
+        assert_eq!(kill_under_paths(&[root_str]), 1);
+        assert!(lookup_session("pty_under_root").is_err());
+        assert!(lookup_session("pty_outside_root").is_ok());
+        remove_test_session("pty_outside_root");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn path_within_requires_boundary() {
+        let root = std::env::temp_dir().join(format!("grok-path-root-{}", Uuid::new_v4()));
+        let same_prefix = root.with_file_name(format!(
+            "{}-sibling",
+            root.file_name().unwrap().to_string_lossy()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&same_prefix).unwrap();
+        assert!(path_is_within(
+            &root.to_string_lossy(),
+            &root.to_string_lossy()
+        ));
+        assert!(!path_is_within(
+            &same_prefix.to_string_lossy(),
+            &root.to_string_lossy()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&same_prefix);
     }
 
     #[test]

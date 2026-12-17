@@ -48,6 +48,22 @@ describe("ComposerWorktreeMenu branch chip", () => {
     expect(html).toContain("master");
   });
 
+  it("shows the session worktree branch when activePath is a linked worktree", () => {
+    const worktrees = parseWorktreePorcelain(`worktree /Users/me/app
+HEAD aaaaaaaaaaaaaaaa
+branch refs/heads/main
+
+worktree /Users/me/app-fix-ci
+HEAD bbbbbbbbbbbbbbbb
+branch refs/heads/fix-ci-error
+`);
+    const html = renderChip(worktrees, {
+      activePath: "/Users/me/app-fix-ci",
+    });
+    expect(html).toContain("fix-ci-error");
+    expect(html).not.toContain("main");
+  });
+
   it("updates the trigger after an in-place checkout without opening the menu", () => {
     const cached = parseWorktreePorcelain(PORCELAIN);
     expect(renderChip(cached)).toContain("master");

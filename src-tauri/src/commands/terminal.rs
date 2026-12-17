@@ -35,6 +35,7 @@ pub async fn path_exists_many(paths: Vec<String>) -> Result<PathExistsManyResult
 pub async fn terminal_pty_spawn(
     app: AppHandle,
     session_id: Option<String>,
+    owner_key: Option<String>,
     project_path: Option<String>,
     ssh_alias: Option<String>,
     cols: Option<u16>,
@@ -43,7 +44,15 @@ pub async fn terminal_pty_spawn(
     let cols = cols.unwrap_or(80);
     let rows = rows.unwrap_or(24);
     tauri::async_runtime::spawn_blocking(move || {
-        pty_host::spawn(app, session_id, project_path, ssh_alias, cols, rows)
+        pty_host::spawn(
+            app,
+            session_id,
+            owner_key,
+            project_path,
+            ssh_alias,
+            cols,
+            rows,
+        )
     })
     .await
     .map_err(|e| format!("terminal_pty_spawn join: {e}"))?

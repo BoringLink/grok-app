@@ -32,6 +32,7 @@ Worktrees are managed in the background. The user works in one **workspace** (th
 - Picking a worktree row in the branch menu (or a CLI worktree row, or a branch checked out elsewhere) binds the **open session** through `session_set_worktree`, or the **unsent draft** through the draft binding; picking the workspace root again clears the binding.
 - Fork-with-restore and resume-with-restore create their worktree with `worktree_create_named` and bind it to the session; the session keeps its original project.
 - The workspace's worktrees stay visible in the branch chip (git worktrees + CLI worktrees), and Settings → Runtime → CLI → App worktree registry.
+- **Chat working directory in the UI:** composer branch chip, side terminal, files/review root and git dirty status follow the open chat's effective cwd — **session worktree → draft worktree → bound project → default workspace** (`resolveEffectiveChatPath`). The chip's current row, branch list and in-place branch switch, plus Ship push / PR, run in that cwd, so a worktree-bound chat updates as soon as the worktree binding is written and new terminals start inside the worktree. The sidebar workspace project does not change.
 
 ### Worktree provisioning on the first message (opt-in)
 
@@ -85,7 +86,7 @@ App 创建的每一个 worktree 都会登记一行（`path` / `mainPath` / `name
 Archiving or deleting a worktree-bound chat collects its worktree when no other **live** (non-archived) chat still claims that path:
 
 1. Host plans candidates from the session index (`plan_worktree_collects`, pure + unit-tested): only rows with `worktree_path` / `is_worktree_session` contribute a path, and a path still claimed by another non-archived session is skipped.
-2. Live agents of the affected sessions are dropped first, so nothing keeps writing into the checkout.
+2. Live agents of the affected sessions are dropped first, so nothing keeps writing into the checkout. Session-owned side terminals are killed and awaited before removal too: a shell still inside the worktree would otherwise make `grok worktree rm` report `in use` (frontend tab cleanup happens only after the host command returns, so the host must stop the processes first).
 3. **所有权优先**：只有 App 登记库或 Grok Build CLI 登记库里有记录的 worktree 才会被回收。用户手工建的 worktree 即使被某个会话绑定也保持不动（`reason: unmanaged`）。
 4. Host removes the tree **safely**, never forced, never the main checkout: a worktree tracked by Grok Build CLI goes through `grok worktree rm <id>` (so the CLI index does not keep a stale row), an App-registered one through `git worktree remove <path>` from the main worktree (argv, no shell). When the CLI refuses only because of ignored generated content (`ignored-content`, e.g. `src-tauri/gen` / build output) and the tree is clean in git's eyes (no tracked / untracked changes, not locked), collection falls back to non-forced `git worktree remove` and then drops the stale CLI registry row with a second `grok worktree rm <id>` (now that the directory is gone). A dirty / locked / in-use tree stays on disk with its meta and its registry row intact.
 5. On success the worktree meta is cleared from every session that pointed at the path, and the App registry row is dropped. The branch the App created for that worktree is deleted with `git branch -d`; if git refuses because the branch is not an ancestor (squash merge), it is deleted with `git branch -D` only when the branch tree is identical to the main HEAD (no remaining content difference). A branch with unmerged unique content stays. Outcomes are emitted as `worktree://collected` and surfaced as a toast (collected path, or the git message when the tree was kept).
@@ -170,7 +171,7 @@ grok worktree db rebuild   # filesystem scan → rebuild index
 - Host: App 登记库 — `src-tauri/src/commands/worktree_app_db.rs` (`app_worktrees_list`, `app_worktrees_rebuild`, `record_app_worktree`, `app_worktree_row_for_path`)
 - Store: optional `SessionMeta.worktree_path` / `worktree_branch` / `is_worktree_session` (serde defaults; skip empty)
 - Pure path / name helpers: `sanitize_worktree_name`, `build_worktree_sibling_path` (+ unit tests)
-- Frontend pure helpers: `src/lib/gitWorktree.ts` — list/parse + path builders + `resolveSessionWorktreeBadge` / tooltip / layout detect (+ unit tests)
+- Frontend pure helpers: `src/lib/gitWorktree.ts` — list/parse + path builders + `resolveEffectiveChatPath` + `resolveSessionWorktreeBadge` / tooltip / layout detect (+ unit tests)
 - Frontend pure helpers: `src/lib/gitBranches.ts` — `for-each-ref` parse, sanitize, remote merge, switch-error classify (+ unit tests)
 - Frontend pure helpers: `src/lib/cliWorktrees.ts` — CLI JSON/text parse, project filter, open-as-cwd gate (+ unit tests)
 - Frontend pure helpers: `src/lib/wtShipFlow.ts` — push/PR argv builders, remote/fork head resolve, outcome combine (no fake success) (+ unit tests)

@@ -30,6 +30,8 @@ vi.mock("@/lib/api", async () => {
     gitWorktreesList: vi.fn(),
     gitBranchesList: vi.fn(),
     gitSwitchBranch: vi.fn(),
+    gitPushBranch: vi.fn(),
+    ghPrCreate: vi.fn(),
     sessionSetWorktree: vi.fn(),
     projectAdd: vi.fn(),
     projectsList: vi.fn(),
@@ -55,7 +57,10 @@ const PROJECT: Project = {
   pathOk: true,
 };
 
-function setup(hostPatch?: Partial<ReturnType<typeof createGitWorktreeChromeHost>>) {
+function setup(
+  hostPatch?: Partial<ReturnType<typeof createGitWorktreeChromeHost>>,
+  projectPath: string | null = PROJECT.path,
+) {
   const host = createGitWorktreeChromeHost();
   host.tr = createT("en");
   host.activeProject = PROJECT;
@@ -65,7 +70,7 @@ function setup(hostPatch?: Partial<ReturnType<typeof createGitWorktreeChromeHost
   const hook = renderHook(() =>
     useGitWorktreeChrome({
       hostRef,
-      projectPath: host.activeProject?.path ?? null,
+      projectPath,
     }),
   );
   return { ...hook, host };
@@ -78,6 +83,8 @@ describe("useGitWorktreeChrome", () => {
     vi.mocked(api.gitWorktreesList).mockReset();
     vi.mocked(api.gitBranchesList).mockReset();
     vi.mocked(api.gitSwitchBranch).mockReset();
+    vi.mocked(api.gitPushBranch).mockReset();
+    vi.mocked(api.ghPrCreate).mockReset();
     vi.mocked(api.sessionSetWorktree).mockReset();
     vi.mocked(api.projectAdd).mockReset();
     vi.mocked(api.projectsList).mockReset();
@@ -170,6 +177,93 @@ describe("useGitWorktreeChrome", () => {
     expect(host.showToast).toHaveBeenCalledWith(
       expect.stringContaining("feat/x"),
       expect.any(Number),
+    );
+  });
+
+  it("runs branch switch inside the session worktree cwd", async () => {
+    vi.mocked(api.isTauri).mockReturnValue(true);
+    vi.mocked(api.gitWorktreesList).mockResolvedValue({
+      available: true,
+      worktrees: [],
+    });
+    vi.mocked(api.gitBranchesList).mockResolvedValue({
+      available: true,
+      branches: [],
+    });
+    vi.mocked(api.gitSwitchBranch).mockResolvedValue({
+      available: true,
+      ok: true,
+      branch: "feat/wt",
+      kind: "ok",
+    });
+    const { result } = setup(undefined, "/Users/me/app-fix");
+    await act(async () => {
+      await result.current.switchToBranch({
+        name: "feat/wt",
+        current: false,
+        remote: false,
+      });
+    });
+    expect(api.gitSwitchBranch).toHaveBeenCalledWith(
+      "/Users/me/app-fix",
+      "feat/wt",
+      null,
+    );
+  });
+
+  it("ships from the session worktree cwd and branch", async () => {
+    vi.mocked(api.isTauri).mockReturnValue(true);
+    vi.mocked(api.gitWorktreesList).mockResolvedValue({
+      available: true,
+      worktrees: [
+        {
+          path: PROJECT.path,
+          branch: "main",
+          detached: false,
+          isMain: true,
+          locked: false,
+          prunable: false,
+        },
+        {
+          path: "/Users/me/app-fix",
+          branch: "fix-ci-error",
+          detached: false,
+          isMain: false,
+          locked: false,
+          prunable: false,
+        },
+      ],
+    });
+    vi.mocked(api.gitBranchesList).mockResolvedValue({
+      available: true,
+      branches: [],
+    });
+    vi.mocked(api.gitPushBranch).mockResolvedValue({
+      available: true,
+      ok: true,
+      reason: null,
+      branch: "fix-ci-error",
+    });
+    vi.mocked(api.ghPrCreate).mockResolvedValue({
+      available: true,
+      ok: false,
+      reason: "gh missing",
+      url: null,
+    });
+    const { result } = setup(undefined, "/Users/me/app-fix");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => {
+      result.current.openShipFlow();
+    });
+    expect(result.current.worktreeChrome.ship.branch).toBe("fix-ci-error");
+    await act(async () => {
+      await result.current.worktreeChrome.ship.submit();
+    });
+    expect(api.gitPushBranch).toHaveBeenCalledWith("/Users/me/app-fix");
+    expect(api.ghPrCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ projectPath: "/Users/me/app-fix" }),
     );
   });
 

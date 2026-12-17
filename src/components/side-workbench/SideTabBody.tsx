@@ -59,6 +59,7 @@ export function SideTabBody({
         <TerminalTab
           locale={locale}
           tabId={tab.id}
+          ownerKey={tab.ownerKey ?? null}
           projectPath={projectPath}
           sshAlias={sshAlias}
           active={active}

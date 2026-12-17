@@ -293,15 +293,16 @@ export function useGitWorktreeChrome(opts: {
     setWorktreeGcOpen(true);
   }, []);
 
+  const cwdPath = opts.projectPath?.trim() || null;
+
   const openShipFlow = useCallback(() => {
     const h = hostRef.current;
-    if (!api.isTauri() || !h.activeProject?.path) {
+    if (!api.isTauri() || !cwdPath || !h.activeProject) {
       h.showToast(h.tr("composer.worktreeShipNeedProject"), 3500);
       return;
     }
     const current =
-      gitWorktrees.find((w) => pathsEqual(w.path, h.activeProject!.path)) ??
-      null;
+      gitWorktrees.find((w) => pathsEqual(w.path, cwdPath)) ?? null;
     const branch =
       current?.branch?.trim() ||
       (h.session.sessionId
@@ -330,7 +331,7 @@ export function useGitWorktreeChrome(opts: {
     setShipSuccess(null);
     setShipBusy(false);
     setShipOpen(true);
-  }, [gitWorktrees, gitWorktreesAvailable, hostRef]);
+  }, [cwdPath, gitWorktrees, gitWorktreesAvailable, hostRef]);
 
   const closeShipFlow = useCallback(() => {
     if (shipBusy) return;
@@ -370,7 +371,7 @@ export function useGitWorktreeChrome(opts: {
 
   const submitShipFlow = useCallback(async () => {
     const h = hostRef.current;
-    if (!api.isTauri() || !h.activeProject?.path) return;
+    if (!api.isTauri() || !cwdPath) return;
     let title: string;
     let body: string;
     try {
@@ -385,12 +386,12 @@ export function useGitWorktreeChrome(opts: {
     setShipSuccess(null);
     setShipStatus(h.tr("composer.worktreeShipPushing"));
     try {
-      const push = await api.gitPushBranch(h.activeProject.path);
+      const push = await api.gitPushBranch(cwdPath);
       let pr: api.GhPrCreateResult | null = null;
       if (shipCreatePr) {
         setShipStatus(h.tr("composer.worktreeShipCreatingPr"));
         pr = await api.ghPrCreate({
-          projectPath: h.activeProject.path,
+          projectPath: cwdPath,
           title,
           body,
           draft: shipDraft,
@@ -436,7 +437,7 @@ export function useGitWorktreeChrome(opts: {
     } finally {
       setShipBusy(false);
     }
-  }, [hostRef, shipBody, shipCreatePr, shipDraft, shipTitle]);
+  }, [cwdPath, hostRef, shipBody, shipCreatePr, shipDraft, shipTitle]);
 
   const refreshWorktreeGcPreview = useCallback(async () => {
     const h = hostRef.current;

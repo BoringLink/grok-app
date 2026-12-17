@@ -301,6 +301,9 @@ fn collect_worktree_blocking(path: &str) -> CollectResult {
     // CLI registry: remove it with `grok worktree rm <id>` (never forced) so
     // `grok worktree list` does not keep a stale row.
     if let Some(id) = crate::cli_worktrees::cli_registry_id_for_path_blocking(&remove_path) {
+        // A side terminal left inside the worktree would make the CLI report it
+        // as in use; stop it before asking the CLI to remove the checkout.
+        crate::pty_host::kill_under_paths(std::slice::from_ref(&remove_path));
         match crate::cli_worktrees::cli_worktree_rm_blocking(&id, false) {
             Ok(()) if !std::path::Path::new(&remove_path).exists() => {
                 forget_owned();
@@ -342,6 +345,7 @@ fn collect_worktree_blocking(path: &str) -> CollectResult {
         return CollectResult::Unmanaged;
     }
 
+    crate::pty_host::kill_under_paths(std::slice::from_ref(&remove_path));
     match git_worktree_remove_safe(&main, &remove_path) {
         Ok(()) => {
             forget_owned();
@@ -382,6 +386,17 @@ pub async fn collect_session_worktrees(
     if gone.is_empty() {
         return;
     }
+    // The side terminal belongs to the chat: stop its shell and wait for the
+    // process to exit before the worktree in-use scan runs. Frontend tab
+    // cleanup runs after this command returns, so it cannot fix this timing.
+    let owner_keys: Vec<String> = gone
+        .iter()
+        .map(|s| format!("session:{}", s.id.trim()))
+        .collect();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        crate::pty_host::kill_by_owners(&owner_keys);
+    })
+    .await;
     let sessions = store::load_sessions_index();
     let projects = store::load_projects();
     let candidates = plan_worktree_collects(&sessions, &projects, &gone);

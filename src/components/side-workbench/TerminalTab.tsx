@@ -48,6 +48,8 @@ import {
 export type TerminalTabProps = {
   locale: Locale | string;
   tabId: string;
+  /** Owning side-workbench scope (`session:<id>` / `draft:<path>`). */
+  ownerKey?: string | null;
   projectPath?: string | null;
   sshAlias?: string | null;
   active?: boolean;
@@ -85,6 +87,7 @@ function honestyDisplay(
 export function TerminalTab({
   locale,
   tabId,
+  ownerKey = null,
   projectPath,
   sshAlias = null,
   active = true,
@@ -317,6 +320,7 @@ export function TerminalTab({
         // (old reader EOF would remove the new session from the map).
         const spawned = await api.terminalPtySpawn({
           sessionId: null,
+          ownerKey,
           projectPath: bootProjectRef.current,
           sshAlias: bootSshAliasRef.current,
           cols,
