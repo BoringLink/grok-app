@@ -125,7 +125,6 @@ export type WorkbenchSettingsStageProps = {
   refreshSessions: () => Promise<void>;
   refreshLiveVoiceGate: () => Promise<void>;
   reopenLastSession: boolean;
-  replaceProviderBrandLogo: boolean;
   welcomeMotionEnabled: boolean;
   setWelcomeMotionEnabled: Dispatch<SetStateAction<boolean>>;
   outputMotionEnabled: boolean;
@@ -184,7 +183,6 @@ export type WorkbenchSettingsStageProps = {
   setProxyNoProxy: Dispatch<SetStateAction<string>>;
   setProxyUrl: Dispatch<SetStateAction<string>>;
   setReopenLastSession: Dispatch<SetStateAction<boolean>>;
-  setReplaceProviderBrandLogo: Dispatch<SetStateAction<boolean>>;
   setResourceOpenTarget: Dispatch<SetStateAction<ResourceOpenTarget | null>>;
   setSession: (next: SessionSnapshot | ((prev: SessionSnapshot) => SessionSnapshot)) => void;
   setSessionDataMode: Dispatch<SetStateAction<"shared" | "independent">>;

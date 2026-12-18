@@ -6,7 +6,6 @@
 import { SettingsPage } from "@/components/SettingsPage";
 import { UiErrorBoundary } from "@/components/UiErrorBoundary";
 import { saveMessageTimestampsPref } from "@/lib/messageTimestampsPref";
-import { saveReplaceProviderBrandLogoPref } from "@/lib/replaceProviderBrandLogoPref";
 import { saveWelcomeMotionPref } from "@/lib/welcomeMotionPref";
 import { saveOutputMotionPref } from "@/lib/outputMotionPref";
 import { notifyAppearanceChanged } from "@/lib/appearanceLiveSync";
@@ -60,7 +59,7 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
     notifySound, openAsidePane, openBatchAgents, openDoctor, openReliability, openSandboxWizardGuide,
     permissionTimeoutSec, phoneLayout, planEnabled, policy, prHubHighlightPr, preferredAgent,
     projects, proxyMode, proxyNoProxy, proxyUrl, refreshAccount,
-    refreshLiveVoiceGate, refreshProviderRoute, refreshSessions, reopenLastSession, replaceProviderBrandLogo, restoreSessions,
+    refreshLiveVoiceGate, refreshProviderRoute, refreshSessions, reopenLastSession, restoreSessions,
     runAccountLogin, runAccountLogout, runAddAccount, runRemoveAccount, runSaveAccount, runSwitchAccount,
     sandboxProfile, savedAccounts, sessionDataMode, sessions, setAcpServerAddr,
     setAgentProfilePath, setAgentsJson, setAllowUnverifiedCliInstall, setAllowedTools, setAppDialog,
@@ -70,7 +69,7 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
     setLocale, setLocalePreference, setManualCliPath, setMaxAgentTurns, setMaxConcurrentAgents, setMessageTimeFormat,
     setNoAskUser, setNotifyOnPermission, setNotifyOnTurnDone, setNotifySound, setPermissionTimeoutSec, setPlanEnabled,
     setPreferredAgent, setProviderBalanceCache, setProxyMode, setProxyNoProxy, setProxyUrl,
-    setReopenLastSession, setReplaceProviderBrandLogo, setResourceOpenTarget, setSessionDataMode, setSettingsFocusAnchor,
+    setReopenLastSession, setResourceOpenTarget, setSessionDataMode, setSettingsFocusAnchor,
     setSetup, setShowMessageTimestamps, setShowProductTutorial, setShowShortcuts, setSidebarShowRelativeTime,
     setSkillsReloadToken, setStoreApiKeysInKeychain, setStreamStallSeconds,
     setSubagentWorktreeSnapshotEnabled, setSubagentsEnabled, setToast, setTodoGateEnabled,
@@ -137,11 +136,6 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
           onShowMessageTimestamps={(v) => {
           saveMessageTimestampsPref(v, localStorage);
           setShowMessageTimestamps(v);
-          }}
-          replaceProviderBrandLogo={replaceProviderBrandLogo}
-          onReplaceProviderBrandLogo={(v) => {
-          saveReplaceProviderBrandLogoPref(v, localStorage);
-          setReplaceProviderBrandLogo(v);
           }}
           welcomeMotionEnabled={welcomeMotionEnabled}
           onWelcomeMotionEnabled={(v) => {

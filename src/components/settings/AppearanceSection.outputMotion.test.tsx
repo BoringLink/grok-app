@@ -81,8 +81,6 @@ function buildModel(overrides: Partial<SettingsViewModel> = {}): SettingsViewMod
     setConfirmExternalLinks: vi.fn(),
     goalOrchUiEnabled: true,
     onGoalOrchUiEnabled: vi.fn(),
-    replaceProviderBrandLogo: false,
-    onReplaceProviderBrandLogo: vi.fn(),
     exportLogo: null,
     exportLogoInputRef: { current: null },
     onExportLogoFile: vi.fn(),

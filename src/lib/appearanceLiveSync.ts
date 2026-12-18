@@ -32,10 +32,6 @@ import {
   MESSAGE_TIMESTAMPS_CHANGE_EVENT,
 } from "@/lib/messageTimestampsPref";
 import {
-  loadReplaceProviderBrandLogoPref,
-  REPLACE_PROVIDER_BRAND_LOGO_CHANGE_EVENT,
-} from "@/lib/replaceProviderBrandLogoPref";
-import {
   loadWelcomeMotionPref,
   WELCOME_MOTION_CHANGE_EVENT,
 } from "@/lib/welcomeMotionPref";
@@ -128,10 +124,6 @@ export function hydrateDocumentAppearancePrefs(): void {
   applySidebarDensity(loadSidebarDensity());
   applyMessageActionsVisibility(loadMessageActionsVisibility());
   dispatchBool(MESSAGE_TIMESTAMPS_CHANGE_EVENT, loadMessageTimestampsPref());
-  dispatchBool(
-    REPLACE_PROVIDER_BRAND_LOGO_CHANGE_EVENT,
-    loadReplaceProviderBrandLogoPref(),
-  );
   dispatchBool(WELCOME_MOTION_CHANGE_EVENT, loadWelcomeMotionPref());
   const outputMotionEnabled = loadOutputMotionPref();
   applyOutputMotionToDocument(outputMotionEnabled);

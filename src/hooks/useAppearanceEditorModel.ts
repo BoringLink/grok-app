@@ -112,11 +112,6 @@ import {
   MESSAGE_TIMESTAMPS_CHANGE_EVENT,
 } from "@/lib/messageTimestampsPref";
 import {
-  loadReplaceProviderBrandLogoPref,
-  saveReplaceProviderBrandLogoPref,
-  REPLACE_PROVIDER_BRAND_LOGO_CHANGE_EVENT,
-} from "@/lib/replaceProviderBrandLogoPref";
-import {
   loadWelcomeMotionPref,
   saveWelcomeMotionPref,
   WELCOME_MOTION_CHANGE_EVENT,
@@ -299,9 +294,6 @@ export function useAppearanceEditorModel(opts: {
   const [showMessageTimestamps, setShowMessageTimestamps] = useState(() =>
     loadMessageTimestampsPref(),
   );
-  const [replaceProviderBrandLogo, setReplaceProviderBrandLogo] = useState(() =>
-    loadReplaceProviderBrandLogoPref(),
-  );
   const [welcomeMotionEnabled, setWelcomeMotionEnabled] = useState(() =>
     loadWelcomeMotionPref(),
   );
@@ -321,11 +313,6 @@ export function useAppearanceEditorModel(opts: {
     MESSAGE_TIMESTAMPS_CHANGE_EVENT,
     () => loadMessageTimestampsPref(),
     setShowMessageTimestamps,
-  );
-  useBooleanEvent(
-    REPLACE_PROVIDER_BRAND_LOGO_CHANGE_EVENT,
-    () => loadReplaceProviderBrandLogoPref(),
-    setReplaceProviderBrandLogo,
   );
   useBooleanEvent(
     WELCOME_MOTION_CHANGE_EVENT,
@@ -574,11 +561,6 @@ export function useAppearanceEditorModel(opts: {
     showMessageTimestamps,
     onShowMessageTimestamps: (v: boolean) => {
       saveMessageTimestampsPref(v);
-      notifyAppearanceChanged();
-    },
-    replaceProviderBrandLogo,
-    onReplaceProviderBrandLogo: (v: boolean) => {
-      saveReplaceProviderBrandLogoPref(v);
       notifyAppearanceChanged();
     },
     welcomeMotionEnabled,

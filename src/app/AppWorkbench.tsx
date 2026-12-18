@@ -775,8 +775,6 @@ export function AppWorkbench() {
   const {
     showMessageTimestamps,
     setShowMessageTimestamps,
-    replaceProviderBrandLogo,
-    setReplaceProviderBrandLogo,
     welcomeMotionEnabled,
     setWelcomeMotionEnabled,
     outputMotionEnabled,
@@ -11717,7 +11715,6 @@ export function AppWorkbench() {
         refreshSessions={refreshSessions}
         refreshLiveVoiceGate={refreshLiveVoiceGate}
         reopenLastSession={reopenLastSession}
-        replaceProviderBrandLogo={replaceProviderBrandLogo}
         welcomeMotionEnabled={welcomeMotionEnabled}
         setWelcomeMotionEnabled={setWelcomeMotionEnabled}
         outputMotionEnabled={outputMotionEnabled}
@@ -11776,7 +11773,6 @@ export function AppWorkbench() {
         setProxyNoProxy={setProxyNoProxy}
         setProxyUrl={setProxyUrl}
         setReopenLastSession={setReopenLastSession}
-        setReplaceProviderBrandLogo={setReplaceProviderBrandLogo}
         setResourceOpenTarget={setResourceOpenTarget}
         setSession={setSession}
         setSessionDataMode={setSessionDataMode}
@@ -11905,7 +11901,6 @@ export function AppWorkbench() {
           beginSidebarResize={beginSidebarResize}
           dragRegion={dragRegion}
           titlebarMax={titlebarMax}
-          replaceProviderBrandLogo={replaceProviderBrandLogo}
           customRouteActive={customRouteActive}
           activeCustomProvider={activeCustomProvider}
           mainPane={mainPane}

@@ -43,10 +43,6 @@ import {
   PERMISSION_TIMEOUT_CHANGE_EVENT,
 } from "@/lib/permissionTimeout";
 import {
-  loadReplaceProviderBrandLogoPref,
-  REPLACE_PROVIDER_BRAND_LOGO_CHANGE_EVENT,
-} from "@/lib/replaceProviderBrandLogoPref";
-import {
   loadSidebarDensity,
   SIDEBAR_DENSITY_EVENT,
   type SidebarDensity,
@@ -121,9 +117,6 @@ export function useWorkbenchDisplayPrefs() {
   const [showMessageTimestamps, setShowMessageTimestamps] = useState(() =>
     loadMessageTimestampsPref(localStorage),
   );
-  const [replaceProviderBrandLogo, setReplaceProviderBrandLogo] = useState(
-    () => loadReplaceProviderBrandLogoPref(localStorage),
-  );
   const [welcomeMotionEnabled, setWelcomeMotionEnabled] = useState(() =>
     loadWelcomeMotionPref(localStorage),
   );
@@ -174,11 +167,6 @@ export function useWorkbenchDisplayPrefs() {
     MESSAGE_TIMESTAMPS_CHANGE_EVENT,
     () => loadMessageTimestampsPref(localStorage),
     setShowMessageTimestamps,
-  );
-  useBooleanPrefSync(
-    REPLACE_PROVIDER_BRAND_LOGO_CHANGE_EVENT,
-    () => loadReplaceProviderBrandLogoPref(localStorage),
-    setReplaceProviderBrandLogo,
   );
   useBooleanPrefSync(
     WELCOME_MOTION_CHANGE_EVENT,
@@ -275,8 +263,6 @@ export function useWorkbenchDisplayPrefs() {
   return {
     showMessageTimestamps,
     setShowMessageTimestamps,
-    replaceProviderBrandLogo,
-    setReplaceProviderBrandLogo,
     welcomeMotionEnabled,
     setWelcomeMotionEnabled,
     outputMotionEnabled,

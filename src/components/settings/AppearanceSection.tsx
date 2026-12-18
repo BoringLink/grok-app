@@ -114,7 +114,6 @@ export function AppearanceSection() {
     onMessageTimeFormat,
     onSection,
     onShowMessageTimestamps,
-    onReplaceProviderBrandLogo,
     onSidebarDensity,
     onSidebarShowRelativeTime,
     onSkin,
@@ -150,7 +149,6 @@ export function AppearanceSection() {
     setWallpaperFocusOpen,
     setWallpaperSourceOpen,
     showMessageTimestamps,
-    replaceProviderBrandLogo,
     sidebarDensity,
     sidebarShowRelativeTime,
     skin,
@@ -1538,31 +1536,6 @@ export function AppearanceSection() {
                   checked={!!goalOrchUiEnabled}
                   onChange={() => onGoalOrchUiEnabled(!goalOrchUiEnabled)}
                   ariaLabel={t("settings.goalOrchUi")}
-                />
-              </div>
-            ) : null}
-            {onReplaceProviderBrandLogo ? (
-              <div
-                className={
-                  "settings-row" +
-                  rowHighlight(
-                    "settings-anchor-replaceProviderBrandLogo",
-                  )
-                }
-                id="settings-anchor-replaceProviderBrandLogo"
-              >
-                <div className="settings-row__text">
-                  <SettingsLabelWithTip
-                    label={t("settings.replaceProviderBrandLogo")}
-                    tip={t("settings.replaceProviderBrandLogoDesc")}
-                  />
-                </div>
-                <UiCheck
-                  checked={!!replaceProviderBrandLogo}
-                  onChange={() =>
-                    onReplaceProviderBrandLogo(!replaceProviderBrandLogo)
-                  }
-                  ariaLabel={t("settings.replaceProviderBrandLogo")}
                 />
               </div>
             ) : null}

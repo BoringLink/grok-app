@@ -801,28 +801,6 @@ html.platform-mac[data-theme="light"] .settings-page__content {
   flex-shrink: 1;
 }
 
-/* Swappable provider brand marks — height-locked for size parity with nav icons.
- * Wordmarks (DeepSeek / OpenCode) scale by height; icon-only (Volcengine /
- * Amux) use the same height via ProviderBrandIcon `size`. */
-.sidebar-brand-row__left .sidebar-brand-mark--wordmark,
-.sidebar-brand-row__left .deepseek-full-mark.sidebar-brand-mark,
-.sidebar-brand-row__left .opencode-wordmark.sidebar-brand-mark,
-.nav-new__brand .sidebar-brand-mark--wordmark,
-.nav-new__brand .deepseek-full-mark.sidebar-brand-mark,
-.nav-new__brand .opencode-wordmark.sidebar-brand-mark {
-  display: block;
-  height: 16px;
-  width: auto;
-  max-width: min(120px, 42vw);
-  flex-shrink: 1;
-  min-width: 0;
-}
-
-.sidebar-brand-row__left .sidebar-brand-mark--icon {
-  flex-shrink: 0;
-  display: block;
-}
-
 .sidebar-brand-row__label {
   min-width: 0;
   overflow: hidden;

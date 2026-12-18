@@ -360,8 +360,6 @@ export const trSettings = {
   "settings.exportLogoPreview": "Logo önizlemesi",
   "settings.exportLogoTooLarge": "Görsel çok büyük (en fazla 1,5 MB)",
   "settings.exportLogoInvalid": "Bu görsel okunamadı",
-  "settings.replaceProviderBrandLogo": "Marka logosunu değiştir",
-  "settings.replaceProviderBrandLogoDesc": "Etkin kanal markalı bir sağlayıcıysa (DeepSeek, OpenCode, Volcengine Ark, Amux, Zhipu), kenar çubuğunun sol üstündeki Grok işaretini o sağlayıcının logosuyla değiştirir. Yalnızca simgeli markalarda işaretin yanında metin etiketi kalır. Varsayılan kapalı.",
   "settings.messageTimeFormat": "Zaman biçimi",
   "settings.messageTimeFormatDesc": "Mutlak, haftanın günü ve saati gösterir; göreli \"2 dakika önce\" gösterir ve yaklaşık dakikada bir yenilenir.",
   "settings.messageTimeFormat.absolute": "Mutlak",
