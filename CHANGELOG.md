@@ -13,6 +13,20 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-18
+
+> **Highlight:** Composer dictation is removed, and chats now remember model and permission preferences.
+>
+> **中文 · 亮点：** 输入框语音听写已移除，新会话会记住模型与权限偏好。
+
+### Changed
+- Composer voice dictation and its speech-to-text settings have been removed. Live Voice stays available.
+- Model and permission preferences now follow the workspace and each session. The remember-at scope setting is gone.
+
+**中文 · 变更**
+- 输入框语音听写及其语音转文字设置已移除。实时语音继续可用。
+- 模型与权限偏好现在按工作区和每条会话保存。「记忆范围」设置已移除。
+
 ### Fixed
 - New chats now inherit the model and permission preference of their workspace.
 
