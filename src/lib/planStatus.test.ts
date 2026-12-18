@@ -173,6 +173,64 @@ describe("resolvePlanBarModel", () => {
     expect(m.kind).toBe("hidden");
   });
 
+  it("leaves a steps-only plan to the in-thread step card", () => {
+    const m = resolvePlanBarModel({
+      goalMode: false,
+      mode: "agent",
+      planVisible: true,
+      planWaiting: true,
+      planRpcId: null,
+      hasBody: false,
+      entries: [
+        { content: "a", status: "completed" },
+        { content: "b", status: "in_progress" },
+      ],
+    });
+    expect(m.kind).toBe("hidden");
+  });
+
+  it("keeps the goal strip and plan-mode chip over a steps-only plan", () => {
+    const base = {
+      planVisible: true,
+      planWaiting: true,
+      planRpcId: null,
+      hasBody: false,
+      entries: [{ content: "b", status: "in_progress" }],
+    };
+    expect(
+      resolvePlanBarModel({ ...base, goalMode: true, mode: "agent" }).kind,
+    ).toBe("goal");
+    expect(
+      resolvePlanBarModel({ ...base, goalMode: false, mode: "plan" }).kind,
+    ).toBe("plan_mode");
+  });
+
+  it("still reviews a steps-only plan when exit_plan_mode is pending", () => {
+    const m = resolvePlanBarModel({
+      goalMode: false,
+      mode: "plan",
+      planVisible: true,
+      planWaiting: false,
+      planRpcId: 4,
+      hasBody: false,
+      entries: [{ content: "b", status: "pending" }],
+    });
+    expect(m.kind).toBe("plan_review");
+  });
+
+  it("keeps the plan card when a plan body accompanies the steps", () => {
+    const m = resolvePlanBarModel({
+      goalMode: false,
+      mode: "agent",
+      planVisible: true,
+      planWaiting: true,
+      planRpcId: null,
+      hasBody: true,
+      entries: [{ content: "b", status: "in_progress" }],
+    });
+    expect(m.kind).toBe("plan_progress");
+  });
+
   it("marks done when all completed", () => {
     const m = resolvePlanBarModel({
       goalMode: false,

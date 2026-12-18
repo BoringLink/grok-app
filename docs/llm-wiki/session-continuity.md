@@ -73,6 +73,11 @@ event; UI also saves on dismiss/approve. On session open the UI loads chrome +
 `session_agent_plan_snapshot` (agent `plan_mode.json` + `plan.md`). Restored
 state never carries a live `rpcId` — Approve waits for Build re-park. Sticky
 bar uses `planBar.resume` while `gateStale` / `awaitingAgentApproval`.
+The sticky bar carries only the goal strip and plan-mode review; it shows no
+step progress. Agent steps (plan `entries`) render as a step card at the live
+end of the thread (`StepCard`, `src/lib/stepCard.ts`) only while an entry is
+pending / in progress — never as transcript rows. A restored chrome with
+unfinished entries shows the card again; a fully finished plan shows nothing.
 
 **Post-turn disk recovery after rewind:** reconcile matches CLI user prompts to
 surviving journal prompts in order, after stripping sole-line attachment paths.

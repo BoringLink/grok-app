@@ -815,3 +815,33 @@
   border-top: 1px solid color-mix(in srgb, var(--chat-border, #888) 28%, transparent);
 }
 /* Error state: no loud chrome — only red step dots / title count */
+
+/* Agent steps card at the live end of the thread — grok-act rows with state
+ * markers; the header is a static label, not a fold toggle. */
+.step-card__header {
+  cursor: default;
+}
+.step-card__header:hover {
+  color: var(--grok-act-fg-dim);
+}
+.step-card__steps {
+  list-style: none;
+}
+.step-card__dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+.step-card__step[data-marker="done"] .grok-act__label {
+  color: var(--grok-act-fg-dim);
+}
+.step-card__step[data-marker="cancelled"] .grok-act__icon,
+.step-card__step[data-marker="cancelled"] .grok-act__label {
+  color: var(--grok-act-fg-dim);
+}
+.step-card__step[data-marker="cancelled"] .grok-act__label {
+  text-decoration: line-through;
+}

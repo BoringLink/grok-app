@@ -101,6 +101,13 @@ export const enChat = {
   /** Live work phase with wall-clock. */
   "chat.workingFor": "Working for {duration}",
   "chat.working": "Working",
+  /** Agent steps (ACP plan entries) card at the live end of the thread. */
+  "chat.steps.title": "Agent steps",
+  "chat.steps.count": "{done}/{total}",
+  "chat.steps.pending": "Pending",
+  "chat.steps.inProgress": "In progress",
+  "chat.steps.completed": "Completed",
+  "chat.steps.cancelled": "Cancelled",
   "chat.duration.seconds": "{n}s",
   "chat.duration.minutes": "{n}m",
   "chat.duration.minutesSeconds": "{m}m {s}s",

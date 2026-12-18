@@ -237,6 +237,7 @@ export function WorkbenchChatStage(p: WorkbenchChatStageProps) {
                 plan.rpcId == null &&
                 (plan.gateStale || plan.awaitingAgentApproval)
               }
+              hasBody={!!plan.body.trim()}
               entries={plan.entries}
               labels={{
                 goal: tr("planBar.goal"),
@@ -245,8 +246,6 @@ export function WorkbenchChatStage(p: WorkbenchChatStageProps) {
                 review: tr("planBar.review"),
                 done: tr("planBar.done"),
                 resume: tr("planBar.resume"),
-                fraction: tr("planBar.fraction"),
-                current: tr("planBar.current"),
                 approve: tr("plan.approve"),
                 changes: tr("plan.changes"),
                 dismiss: tr("plan.dismiss"),
@@ -470,6 +469,8 @@ export function WorkbenchChatStage(p: WorkbenchChatStageProps) {
             structuredOutputSchema={sessionJsonSchema}
             structuredOutputUsage={structuredOutputUsage}
             structuredOutputLabels={structuredOutputLabels}
+            stepEntries={plan.entries}
+            stepsClosed={plan.userClosed}
           />
           </UiErrorBoundary>
           </AttachedChatLookupContext.Provider>

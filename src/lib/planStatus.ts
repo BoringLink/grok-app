@@ -154,11 +154,18 @@ export function resolvePlanBarModel(input: {
   entries: unknown[];
   /** Process died / App restart; waiting for Build re-park. */
   planNeedsResume?: boolean;
+  /**
+   * Whether the plan carries a markdown body. `false` marks a steps-only plan,
+   * which the in-thread step card shows instead of the floating bar; omit to
+   * keep the step-progress model (Resources → Plan panel).
+   */
+  hasBody?: boolean;
 }): PlanBarModel {
   const parsed = parsePlanEntries(input.entries);
   const progress = computePlanProgress(parsed);
   const hasEntries = progress.total > 0;
   const canAct = input.planRpcId != null;
+  const stepsOnly = hasEntries && input.hasBody === false;
 
   // exit_plan_mode pending — user must approve / revise.
   if (input.planVisible && canAct) {
@@ -185,7 +192,7 @@ export function resolvePlanBarModel(input: {
   // Live step list (while planning, after approve, or mid-execution).
   // Require planVisible so soft-dismiss of the top bar can hide progress without
   // wiping entries (progress still updates when a new plan event re-shows the bar).
-  if (hasEntries && input.planVisible) {
+  if (hasEntries && input.planVisible && !stepsOnly) {
     const allDone =
       progress.completed + progress.cancelled >= progress.total &&
       progress.inProgress === 0 &&
@@ -200,7 +207,7 @@ export function resolvePlanBarModel(input: {
   }
 
   // Card visible but only markdown body so far.
-  if (input.planVisible) {
+  if (input.planVisible && !stepsOnly) {
     return {
       kind: "plan_progress",
       progress,
