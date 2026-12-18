@@ -14,6 +14,9 @@
 //! A failed archive or collection keeps the task finished and flags
 //! `cleanup = failed` with the reason in history. The session, git and
 //! timing live behind [`FinishSteps`] so the rules are tested with fakes.
+//!
+//! At startup [`resume_cleanup`] runs the same routine for finished tasks
+//! whose cleanup never completed (see [`resume_due`]).
 
 use std::future::Future;
 use std::sync::Arc;
@@ -297,6 +300,50 @@ async fn run<S: FinishSteps>(
         }
         Err(detail) => failed(steps, tasks, &task.id, actor, detail).await,
     }
+}
+
+/// Finished tasks whose cleanup never completed — the app quit while it
+/// waited for the turn, crashed, or the last attempt failed: done and
+/// landed, or canceled, with a task worktree still recorded. A cancel already
+/// flagged `kept_worktree` and a done task that never landed have nothing
+/// left to do. Oldest first.
+pub fn resume_due(tasks: &ProjectTasks) -> Result<Vec<String>, TaskError> {
+    Ok(tasks
+        .list()?
+        .tasks
+        .into_iter()
+        .filter(|t| t.worktree.is_some())
+        .filter(|t| match t.status {
+            TaskStatus::Done => t.land_state == Some(LandState::Landed),
+            TaskStatus::Canceled => t.cleanup != Some(CleanupState::KeptWorktree),
+            _ => false,
+        })
+        .map(|t| t.id)
+        .collect())
+}
+
+/// Runs the finish cleanup for every [`resume_due`] task, one at a time, as
+/// the user. Idempotent: an archived task forgets its worktree and a kept
+/// one is flagged, so neither is due again; a failure is flagged and retried
+/// by the next run.
+pub async fn resume_cleanup<S: FinishSteps>(
+    steps: Arc<S>,
+    tasks: ProjectTasks,
+) -> Vec<(String, FinishOutcome)> {
+    let t = tasks.clone();
+    let due = match off_thread(move || resume_due(&t)).await {
+        Ok(due) => due,
+        Err(error) => {
+            tracing::warn!("task cleanup resume of {}: {error}", tasks.project_path);
+            return Vec::new();
+        }
+    };
+    let mut outcomes = Vec::with_capacity(due.len());
+    for id in due {
+        let outcome = finish_task(steps.clone(), tasks.clone(), id.clone(), Actor::User).await;
+        outcomes.push((id, outcome));
+    }
+    outcomes
 }
 
 async fn failed<S: FinishSteps>(

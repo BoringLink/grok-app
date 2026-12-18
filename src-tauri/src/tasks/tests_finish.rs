@@ -13,7 +13,7 @@ use super::session_start::{
     start_task_session, NewSession, SendOutcome, StartRequest, StartSteps, TASK_SESSION_SOURCE,
 };
 use super::tests_land::{
-    add, commit, finish_done, git, scratch_repo, set_status, start_in_worktree, S1,
+    add, commit, finish_done, git, scratch_repo, set_status, start_in_worktree, S1, S2,
 };
 use super::types::*;
 use super::{open_project, ProjectTasks};
@@ -324,6 +324,129 @@ async fn a_task_reopened_while_the_turn_runs_is_left_alone() {
         r.tasks.resolve(&task.id).unwrap().claim.unwrap().session_id,
         S1
     );
+}
+
+// ── Resume at startup: finished tasks whose cleanup never ran ─────────────
+
+fn plain_start(r: &Repo, title: &str, session_id: &str, branch: &str) -> (Task, PathBuf) {
+    let task = add(&r.tasks, title);
+    let wt = start_in_worktree(&r.tasks, &r.repo, &task, session_id, branch);
+    (task, wt)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn resume_selects_landed_done_and_canceled_tasks_that_still_hold_a_worktree() {
+    let r = setup("task-resume-select");
+    let (landed, wt) = plain_start(&r, "Landed", S1, "t-1-landed");
+    commit(&wt, "a.txt", "a\n");
+    set_status(&r.tasks, S1, "T-1", TaskStatus::InReview);
+    land_task(&r.tasks, S1, "T-1").await.unwrap();
+    finish_done(&r.tasks, S1, "T-1", &[]);
+    let (unlanded, wt) = plain_start(&r, "Unlanded", "s-2", "t-2-unlanded");
+    commit(&wt, "b.txt", "b\n");
+    user_done(&r.tasks, &unlanded.id);
+    let (empty_cancel, _) = plain_start(&r, "Empty cancel", "s-3", "t-3-empty");
+    user_cancel(&r.tasks, &empty_cancel.id);
+    let (kept_cancel, wt) = plain_start(&r, "Kept cancel", "s-4", "t-4-kept");
+    commit(&wt, "d.txt", "d\n");
+    user_cancel(&r.tasks, &kept_cancel.id);
+    let (flagged, wt) = plain_start(&r, "Already kept", "s-5", "t-5-flagged");
+    commit(&wt, "e.txt", "e\n");
+    user_cancel(&r.tasks, &flagged.id);
+    let fake = Arc::new(Fake::default());
+    assert_eq!(
+        finish(&fake, &r, &flagged.id, Actor::User).await,
+        FinishOutcome::KeptWorktree
+    );
+    plain_start(&r, "Still open", "s-6", "t-6-open");
+    let no_worktree = add(&r.tasks, "No worktree");
+    r.tasks.agent_claim("s-7", &no_worktree.key).unwrap();
+    user_done(&r.tasks, &no_worktree.id);
+
+    let due = resume_due(&r.tasks).unwrap();
+
+    assert_eq!(
+        due,
+        [landed.id, empty_cancel.id, kept_cancel.id],
+        "landed done, canceled, and canceled-with-commits not yet flagged"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn resume_runs_the_finish_cleanup_once_and_a_second_run_changes_nothing() {
+    let r = setup("task-resume-run");
+    let (landed, wt) = plain_start(&r, "Landed", S1, "t-1-landed");
+    commit(&wt, "a.txt", "a\n");
+    set_status(&r.tasks, S1, "T-1", TaskStatus::InReview);
+    land_task(&r.tasks, S1, "T-1").await.unwrap();
+    finish_done(&r.tasks, S1, "T-1", &[]);
+    let (kept, wt) = plain_start(&r, "Kept cancel", S2, "t-2-kept");
+    commit(&wt, "b.txt", "b\n");
+    user_cancel(&r.tasks, &kept.id);
+    let fake = Arc::new(Fake::default());
+
+    let first = resume_cleanup(fake.clone(), r.tasks.clone()).await;
+
+    assert_eq!(
+        first,
+        [
+            (landed.id.clone(), FinishOutcome::Archived),
+            (kept.id.clone(), FinishOutcome::KeptWorktree),
+        ]
+    );
+    assert_eq!(*fake.archived.lock().unwrap(), [S1]);
+    let after = r.tasks.resolve(&landed.id).unwrap();
+    assert!(after.worktree.is_none() && after.claim.is_none());
+    let kept_after = r.tasks.resolve(&kept.id).unwrap();
+    assert_eq!(kept_after.cleanup, Some(CleanupState::KeptWorktree));
+    assert!(wt.is_dir(), "unlanded work is kept");
+
+    let versions = |tasks: &ProjectTasks| -> Vec<i64> {
+        tasks
+            .list()
+            .unwrap()
+            .tasks
+            .iter()
+            .map(|t| t.version)
+            .collect()
+    };
+    let before = versions(&r.tasks);
+    let second = resume_cleanup(fake.clone(), r.tasks.clone()).await;
+    assert!(second.is_empty(), "{second:?}");
+    assert_eq!(versions(&r.tasks), before, "nothing written again");
+    assert_eq!(*fake.archived.lock().unwrap(), [S1], "archived once");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_cleanup_that_fails_is_flagged_and_retried_on_the_next_run() {
+    let r = setup("task-resume-failed");
+    let (task, _) = plain_start(&r, "Empty cancel", S1, "t-1-empty");
+    user_cancel(&r.tasks, &task.id);
+    let failing = Arc::new(Fake {
+        fail_archive: Some("worktree kept at /x: locked".into()),
+        ..Fake::default()
+    });
+
+    let first = resume_cleanup(failing.clone(), r.tasks.clone()).await;
+
+    assert_eq!(
+        first,
+        [(
+            task.id.clone(),
+            FinishOutcome::CleanupFailed("worktree kept at /x: locked".into())
+        )]
+    );
+    let flagged = r.tasks.resolve(&task.id).unwrap();
+    assert_eq!(flagged.cleanup, Some(CleanupState::Failed));
+    assert_eq!(resume_due(&r.tasks).unwrap(), [task.id.clone()]);
+
+    let fixed = Arc::new(Fake::default());
+    let second = resume_cleanup(fixed.clone(), r.tasks.clone()).await;
+    assert_eq!(second, [(task.id.clone(), FinishOutcome::Archived)]);
+    let done = r.tasks.resolve(&task.id).unwrap();
+    assert_eq!(done.cleanup, None);
+    assert!(done.worktree.is_none());
+    assert!(resume_due(&r.tasks).unwrap().is_empty());
 }
 
 // ── Real steps: task session start, land, done, archive and collect ──────

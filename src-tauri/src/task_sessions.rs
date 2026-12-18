@@ -2,7 +2,8 @@
 //! session index, agent turn) behind `task_start_session`, and the Tasks
 //! tab's commands — start, assign to an existing session, the session picker,
 //! the sidebar's task chips and "open this session" — and the real
-//! [`FinishSteps`] that archive a finished task's session.
+//! [`FinishSteps`] that archive a finished task's session, also resumed at
+//! startup for cleanups that never completed.
 
 use std::sync::Arc;
 
@@ -14,7 +15,7 @@ use crate::commands::BaseWorktree;
 use crate::session_api::{SessionPrefs, TurnResult, TurnStatus};
 use crate::session_manager::SessionManager;
 use crate::store;
-use crate::tasks::finish::{finish_task, leftovers, FinishSteps};
+use crate::tasks::finish::{finish_task, leftovers, resume_cleanup, FinishSteps};
 use crate::tasks::session_start::{
     assign_task_session, start_task_session, AssignTarget, AssignedTaskSession, NewSession,
     SendOutcome, StartRequest, StartSteps, StartedTaskSession, TASK_SESSION_SOURCE,
@@ -341,6 +342,43 @@ pub fn spawn_finish(app: &AppHandle, tasks: ProjectTasks, task_id: String, actor
     tauri::async_runtime::spawn(async move {
         let outcome = finish_task(steps, tasks, task_id.clone(), actor).await;
         tracing::info!("task {task_id} finish cleanup: {outcome:?}");
+    });
+}
+
+/// Startup: finishes the cleanup of tasks finished before the app last quit
+/// (see [`crate::tasks::finish::resume_due`]) in every local, trusted project
+/// that has a task store. Runs in the background; never blocks startup.
+pub fn spawn_resume_cleanup(app: &AppHandle) {
+    let Some(mgr) = app.try_state::<Arc<SessionManager>>() else {
+        return;
+    };
+    let (app, mgr) = (app.clone(), Arc::clone(&mgr));
+    tauri::async_runtime::spawn(async move {
+        let stores = tauri::async_runtime::spawn_blocking(|| {
+            store::load_projects()
+                .into_iter()
+                .filter(|p| p.trusted && p.path_ok && !p.is_ssh_remote())
+                .filter_map(|p| match open_existing_project(&p.path) {
+                    Ok(tasks) => tasks,
+                    Err(error) => {
+                        tracing::warn!("task store of {} not opened: {error}", p.path);
+                        None
+                    }
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        for tasks in stores {
+            let steps = Arc::new(AppFinishSteps {
+                app: app.clone(),
+                mgr: Arc::clone(&mgr),
+                project_path: tasks.project_path.clone(),
+            });
+            for (task_id, outcome) in resume_cleanup(steps, tasks).await {
+                tracing::info!("task {task_id} cleanup resumed: {outcome:?}");
+            }
+        }
     });
 }
 

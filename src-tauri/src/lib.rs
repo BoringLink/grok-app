@@ -870,6 +870,9 @@ pub fn run() {
             // Editors / terminals / git GUIs: non-blocking background scan + cache.
             editors::start_background_scan_on_launch(app.handle().clone());
 
+            // Task cleanups (archive + worktree collection) the last run did not finish.
+            task_sessions::spawn_resume_cleanup(app.handle());
+
             // Media HTTP + relay proxy: never block setup/show. Frontend uses
             // try_state / soft-fail until ready (ensureMediaEndpoint retries).
             {
