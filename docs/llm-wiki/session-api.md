@@ -106,55 +106,9 @@ App 启动后 Host 绑定 `127.0.0.1:0`，把 `{url, token, pid}` 写到：
 
 ### 项目任务（Agent 的 `tasks` MCP 用）
 
-同一个监听、同一个 token。路由在 `src-tauri/src/tasks/api.rs`，由每个会话注入的 `tasks` MCP（`scripts/tasks-mcp.mjs`，`src-tauri/src/tasks/mcp.rs`；env 只带 `GROK_APP_TASKS_ENDPOINT` 与 `GROK_APP_SESSION_ID`）驱动。每个请求带 `?session_id=`：Host 按会话索引行的 `projectId` 找到**项目根**的任务存储（worktree 会话也落到项目根），会话不存在或项目未信任 → 403 `forbidden`。写入的 actor 是该会话；每次提交的写入都发 `tasks://changed`，任务面板实时更新。
+同一个监听、同一个 token 还挂着 `/v1/tasks` 路由（`GET`/`POST /v1/tasks`、`GET /v1/tasks/next`、`GET`/`PATCH`/`DELETE /v1/tasks/{task}`、`POST /v1/tasks/{task}/claim` · `/release` · `/land` · `/session`），每个请求带 `?session_id=`，Host 以该会话的身份写入它所在项目根的任务存储。路由、错误码、`task_start_session`（worktree + 会话 + 认领，全成或全不留）、`task_land`、Done 门与完成后的清理，现行规格都在 [tasks.md](./tasks.md)，这里不重复。
 
-| 方法 | 路径 | 工具 |
-|------|------|------|
-| GET | `/v1/tasks?status=a,b&ready_only=` | `task_list` |
-| POST | `/v1/tasks` | `task_create`（body：`title`, `priority?`, `status?`（不能是 done）, `parent?`, `blockedBy?`） |
-| GET | `/v1/tasks/next` | `task_next`（只读） |
-| GET | `/v1/tasks/{task}` | `task_get`（含 `children`、`unblocksOnDone`、最近 10 条历史） |
-| PATCH | `/v1/tasks/{task}` | `task_update`（body：`version`, `patch{title,status,priority,assignee:none\|me,parent,addBlockers,removeBlockers}`, `review?`, `started?`） |
-| DELETE | `/v1/tasks/{task}` | 无工具；永远 403 `forbidden`（Agent 只能取消，删除只走 UI） |
-| POST | `/v1/tasks/{task}/claim` · `/release` | `task_claim` · `task_release` |
-| POST | `/v1/tasks/{task}/land` | `task_land`（无 body） |
-| POST | `/v1/tasks/{task}/session` | `task_start_session`（无 body） |
-
-`{task}` 接受 `T-12` 或 id。错误体 `{ ok: false, code, message, … }`：`not_found` 404、`invalid_input` 400、`forbidden` 403、`version_conflict` / `already_claimed` / `not_ready` / `review_required` / `ready_unclaimed` / `no_git` / `main_dirty` / `base_moved` / `conflict` 409、`retry_later` 503、`start_failed` 500。
-
-预认领（pre-claim）：认领检查只认一个谓词（`tasks::store::blocker_released_for`）。阻塞项已完成（done / canceled）即放行；另外，Agent 认领时，阻塞项处于 `in_review`、正被**调用方自己**认领、并且**已落地**（`landState = landed`），也算放行，这样它在把自己的任务标成 done 之前就能把下游任务认领好，过 Done 门。没有任务 worktree 的阻塞项（例如「分配给会话…」来的）没有分支可落地，`in_review` + 自己认领即可。用户（UI）认领从不预认领。
-
-`task_land`（`src-tauri/src/tasks/land.rs`）：调用方必须持有认领，任务在 `in_review`，并且 `task_worktrees` 里记着**调用方自己的**任务 worktree，否则 `already_claimed` / `forbidden` / `invalid_input`。同一项目的落地由一把异步锁串行，项目之间互不等待；git 期间不持有存储锁。拒绝：
-
-- `main_dirty`：主检出有已跟踪文件的未提交改动（未跟踪文件不算），消息列出文件；
-- `base_moved`：任务分支不包含基线分支当前的 HEAD。会话先把基线合进自己的分支、提交，再调一次；
-- `conflict`：其他 git 原因（附 git 的消息），包括基线分支被另一个非主 worktree 检出。
-
-否则只做快进：基线在主检出里检出 → 在主检出 `git merge --ff-only`（文件跟着更新）；哪里都没检出 → `git update-ref` 带旧值保护。从不 push、从不强制。成功后 `landState = landed`，历史一行 `landed`（`land: { commit, branch, base }`，actor 是会话），发 `tasks://changed`；任务仍是 `in_review`。回包：`{ ok, task, landedCommit, branch, baseBranch }`。
-
-完成后的清理（`src-tauri/src/tasks/finish.rs`，Agent 路由和 UI 改状态都会触发，在写入提交之后后台跑，不持存储锁，失败不回滚状态）：
-
-- **done 且已落地** → 等认领会话这一轮结束（轮询 `session_turn_busy`，0.5s 起翻倍到 15s，约一小时后放弃），再归档会话、安全回收 worktree 和分支（从不强制；基线已包含的任务分支会被删掉），释放认领，删 `task_worktrees` 记录，历史一行 `archived`，发 `tasks://changed` 与 `sessions://changed`；
-- **done 但没落地** → 什么都不动，任务面板显示 **Not landed**；
-- **canceled 且分支没有基线之外的提交** → 同「done 且已落地」；
-- **canceled 且有未落地提交** → 保留 worktree、分支、会话和认领，`cleanup = kept_worktree`，面板显示 **Worktree kept**（点一下打开会话）；
-- 归档或回收失败、或这一轮迟迟不结束 → 任务保持完成，`cleanup = failed`，原因写进历史（`cleanupDetail`），面板显示 **Cleanup failed**。
-
-任务重新打开（改回未完成状态）时清掉 `cleanup` 标记。
-
-`task_start_session` 一步完成，要么全成要么全不留：
-
-1. 检查任务就绪且未被认领（或认领已失效），套用上面的预认领规则；
-2. 从主检出当前分支（无分支时用 HEAD 提交）新建 worktree，分支 `t-<序号>-<标题 slug>`（≤48 字符，例：`t-12-add-login`），放置规则同 `createWorktree`；
-3. 新建绑定该 worktree 的会话，标题 `T-12 标题`，`source` 为 `task`；
-4. 以新会话认领任务，历史 actor 是调用方会话（UI 路径是用户），并在 `task_worktrees` 表记下 worktree、分支和基线分支（历史里一行 `branch`）；
-5. 以 origin `task_session` 发 App 语言的开场提示词（任务、已认领、worktree 分支与基线、用 tasks 工具；收尾流程：in_review → Reviewer 子代理 → 把基线合进自己的分支 → `task_land` → 为新就绪任务 `task_start_session` → done，带 review 与 started）。
-
-任一步失败都倒序撤销（释放认领 → 删会话 → 安全删除 worktree），返回带 code 的错误；撤销本身没清干净时，残留写在 `message` 里。代理池满或 15s 内派不出第一轮 → `retry_later`；不是 git 仓库或还没有提交 → `no_git`。Agent 路径的新会话继承调用方会话的模型、effort 和权限模式；UI 路径用项目 / App 默认。成功体：`{ ok, task, sessionId, worktreePath, branch, baseBranch, turn: "started" | "queued" }`。
-
-任务面板里还能「分配给会话…」：选项目里一条没归档的会话，用户认领并给它发同一份开场提示词；那条会话没有 worktree 时，提示词里不写分支那句，也不记 `task_worktrees`。侧栏会话行在 worktree 标记旁显示 `T-n` 标签（悬停看完整标题），收到 `tasks://changed` 时刷新。
-
-Done 门（只对 Agent）：`patch.status = done` 必须带 `review: "passed"`（否则 `review_required`）和 `started: string[]`（可为空，缺失为 `invalid_input`）。同一事务里，Host 算出「本任务完成后才变为就绪」的任务（被它阻塞、其余阻塞都已完成、本身未完成、未指派给人）；其中任何一个没有被活跃会话认领 → `ready_unclaimed`（带 `keys`），任务保持原样。通过后历史行记录 `review` 与 `started`，回包带 `newlyReady` 及其认领。
+`task_start_session` 建会话走的就是上面的 `createWorktree` 同一套放置规则与会话设置字段：Agent 路径继承调用方会话的 `model` / `providerId` / `effort` / `permissionMode`，UI 路径用项目 / App 默认。
 
 ## CLI（不抢焦点）
 
@@ -219,7 +173,6 @@ Grok App **启动时**读系统代理，子进程继承 App 环境。命令行�
 ## 后续（本切片不做）
 
 - 侧栏 / Kanban 的 `source` badge 与过滤
-- 由本接口创建 git worktree（只接受仓库里已经有的）
 - headless `grok` 导入、sub-agent 分组
 - interrupt 模式
 - 回执 / 完整 transcript 拉取

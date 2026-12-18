@@ -1,0 +1,323 @@
+# Tasks — the project task store, task sessions, land and the Done gate
+
+A project's tasks are its requirements, shared by the user and every session
+in the project. The host owns them (ADR 0009): one SQLite store per project,
+written only through host functions that the Tasks tab (actor = user) and the
+agent's `tasks` MCP tools (actor = the calling session) both call. A session
+**claims** a task to execute it, usually in its own **task worktree**; when
+the work is done it **lands** the branch (a local fast-forward of the base
+branch), passes the **Done gate**, and the host archives the session and
+collects the worktree.
+
+Vocabulary: `CONTEXT.md` → 任务系统. Code: `src-tauri/src/tasks/`,
+`src-tauri/src/task_sessions.rs`, `scripts/tasks-mcp.mjs`,
+`src/components/side-workbench/TasksTab.tsx`, `src/lib/projectTasks.ts`.
+
+## Store
+
+- `{app_data}/tasks/{key}.sqlite`, `key = p-` + 24 hex chars of the SHA-256
+  of the canonical project path (`/repo` and `/repo/` share one store).
+  Nothing is written into the project folder. Read-only callers (sidebar chips,
+  startup cleanup) skip projects that never had a task and create no file.
+- Every write is an IMMEDIATE transaction: two writers (two processes, two
+  sessions) serialize on the SQLite write lock; the loser waits up to 5 s.
+- Writes that take a version are checked: a stale `version` is refused with
+  `version_conflict` (`expected`, `actual`), never overwritten.
+- Every committed write emits `tasks://changed` `{ projectKey, projectPath,
+  taskIds }`; the Tasks tab and the sidebar chips reload on it.
+- History is append-only and outlives a deleted task. Actions: `created`,
+  `updated`, `deleted`, `claimed`, `released`, `landed`, `archived`.
+
+## Task
+
+| Field | Meaning |
+| --- | --- |
+| `id` | UUID |
+| `key` / `seq` | `T-{seq}`, project-scoped, never reused |
+| `title` | 1–500 characters, trimmed. There is no description field |
+| `status` | see below |
+| `priority` | 0 none, 1 urgent, 2 high, 3 medium, 4 low |
+| `assignee` | `none` · `human` · `session` (`sessionId`). Assignment is not a claim |
+| `parentId` | one level only: a parent has no parent, a child has no children |
+| `blockedBy` | ids of every blocker, finished or not; self-blocks and cycles are refused |
+| `blocked` | derived: some blocker is neither done nor canceled |
+| `claim` | `{ sessionId, claimedAt, stale }`; `stale` is computed at read time |
+| `landState` | `landed` after a successful `task_land`, else `null` |
+| `cleanup` | `kept_worktree` · `failed` · `null`; cleared when the task is reopened |
+| `worktree` | `{ sessionId, branch, baseBranch }` while a task worktree is recorded |
+| `source` / `externalId` | `local` / `null` (see Tracker source) |
+| `createdBy`, `createdAt`, `updatedAt`, `version` | bookkeeping; every write bumps `version` |
+
+### Statuses
+
+`backlog` · `todo` (default) · `in_progress` · `in_review` · `done` ·
+`canceled`. Done and canceled are **finished**: they block nothing and cannot
+be claimed. **Blocked** is not a status; it is derived from unfinished
+blockers and shown as a badge.
+
+### Ready rule
+
+A task is **ready** when it is unfinished, not assigned to `human`, and has
+no unfinished blocker. Whether it is claimed is separate: `task_list
+readyOnly` returns ready tasks claimed or not; `task_next` returns the ready
+task with no live claim, most urgent first (priority 1→4, then 0), then
+oldest.
+
+## Claims
+
+- A claim makes one session the task's executing session **and** its
+  assignee, in one transaction: of two racing claims exactly one wins, the
+  other gets `already_claimed`.
+- Only ready tasks can be claimed (`not_ready`, with the reason: finished,
+  assigned to the user, or unfinished blockers) — except for **pre-claim**,
+  below. Claiming a task you already hold changes nothing.
+- **Stale claim**: the claiming session has no live agent process (the session
+  manager's liveness query, installed at startup). A stale claim counts as
+  absent and is taken over by the next claim. Until the query is installed
+  every session counts as live, so nothing is taken over on missing
+  information.
+- Release: the claimant or the user; another session gets `already_claimed`.
+  Releasing clears a session assignee equal to the claimant and forgets that
+  session's task worktree record. No claim → no write.
+- Assigning the task to anyone but the claimant ends the claim.
+- **Pre-claim**: one predicate (`tasks::store::blocker_released_for`). A
+  finished blocker never holds a dependent back. For a claim made on behalf of
+  a session (agent claim, agent `task_start_session`), an unfinished blocker
+  also counts as released when it is `in_review`, claimed by **that** session,
+  and — if it has a task worktree — already landed. A blocker without a task
+  worktree (assigned through *Assign to session…*) has no branch to land, so
+  `in_review` + own claim suffices. User (UI) claims never pre-claim.
+
+## Task session (`task_start_session`)
+
+One call, all or nothing (`tasks/session_start.rs`):
+
+1. Check the task is claimable by a new session (ready, not live-claimed;
+   pre-claim applies for an agent caller). These refusals create nothing.
+2. Require a local git repository with a commit (`no_git`; SSH projects
+   included). The base is the main checkout's current branch, or its HEAD
+   commit when detached.
+3. Create a worktree on a new branch `t-<seq>-<title slug>` (ASCII slug,
+   ≤ 48 characters, e.g. `t-12-add-login`; `t-12` when the title yields no
+   slug; `-2`…`-5` on a name clash), placed like the sidebar's *New worktree
+   session* for the current session data mode.
+4. Create a session bound to that worktree: title `T-12 <title>`, `source`
+   `task`, in the task's project.
+5. Claim the task for the new session (history actor: the calling session, or
+   the user from the UI) and record `task_worktrees` (path, branch, base) —
+   history adds a `branch` change.
+6. Send the opening prompt in the app language (origin `task_session`): the
+   task, that it is claimed, the branch and base, the tasks tools, and the
+   finishing flow.
+
+A failing step undoes the earlier ones in reverse (release the claim, delete
+the session, safely remove the worktree and its branch — never forced); what
+the rollback could not undo is appended to the error `message`.
+
+| Error | When |
+| --- | --- |
+| `not_found` | no such task |
+| `not_ready` / `already_claimed` | step 1 |
+| `no_git` | step 2 |
+| `start_failed` | worktree, session row or prompt delivery failed (rolled back) |
+| `retry_later` | agent process pool full, or the first turn did not start within 15 s (rolled back) |
+
+Settings: an agent caller's new session inherits the caller's effective
+model, provider, effort and permission mode; the Tasks tab uses project / app
+defaults. A prompt queued behind a running turn counts as success
+(`turn: "queued"`). Reply: `{ ok, task, sessionId, worktreePath, branch,
+baseBranch, turn: "started" | "queued" }`.
+
+**Assign to session…** (Tasks tab): the user picks one of the project's open
+sessions; the host claims the task for it (actor user, no pre-claim) and sends
+the same opening prompt. When that session works in a linked worktree, its
+branch and the main checkout's branch are recorded as the task worktree;
+otherwise nothing is recorded and the prompt omits the branch sentence. A
+prompt that cannot be delivered releases a claim made by this call.
+
+The sidebar shows a `T-n` chip on sessions that claim an unfinished task
+(lowest key plus a count for several; hover lists the titles).
+
+## Land (`task_land`)
+
+`tasks/land.rs`. The caller must hold the claim (`already_claimed` when
+another session does, `forbidden` when nobody does), the task must be
+`in_review`, and a task worktree of **the caller** must be recorded (both
+`invalid_input`). Lands of one project run one at a time under an async lock;
+projects never wait on each other, and the store lock is never held during
+git.
+
+Checks, in the main checkout, in order:
+
+| Refusal | Condition |
+| --- | --- |
+| `conflict` | not a git repository, no main checkout, the base is not a local branch, or the task branch is missing |
+| `main_dirty` | uncommitted changes to tracked files (untracked files do not count); the message lists up to 10 |
+| `base_moved` | the task branch does not contain the base branch's current HEAD: merge the base into the task branch, commit, call again |
+| `conflict` | the base is checked out in another (non-main) worktree, or git refused (git's message included) |
+
+Then fast-forward only: base checked out in the main checkout → `git merge
+--ff-only` there (its files follow); checked out nowhere → `git update-ref`
+with the old value as guard. Never a push, never a force. The result is
+verified (base == task branch HEAD, else `conflict`).
+
+Success sets `landState = landed`, appends a `landed` history row (`land:
+{ commit, branch, base }`, actor the session) and emits `tasks://changed`.
+**The task stays `in_review`**; done is the agent's next step. Reply: `{ ok,
+task, landedCommit, branch, baseBranch }`.
+
+## Done gate (agents only)
+
+`task_update` with `patch.status = done` (from any other status), checked in
+the same transaction as the write — a refusal leaves the task exactly as it
+was:
+
+1. `review` must be `"passed"` → else `review_required`.
+2. `started: string[]` must be present (keys or ids of the tasks this session
+   started sessions for; `[]` is fine) → else `invalid_input`. `review` /
+   `started` without a done patch are `invalid_input` too.
+3. The task must not be claimed by another live session → `already_claimed`.
+4. Every task that becomes ready only because this one finishes (a dependent
+   whose other blockers are all finished, itself unfinished and not assigned
+   to `human` — `task_get → unblocksOnDone`) must be claimed by a live
+   session → else `ready_unclaimed` with `keys`.
+
+The agent passes step 4 by starting those tasks first: once its own task is
+`in_review` and landed, pre-claim lets `task_start_session` claim the
+dependents for new sessions. On success the history row records `review` and
+`started` (as keys), and the reply carries `newlyReady` with their claims.
+
+The user is not gated: the Tasks tab sets any status. Agents cannot create a
+task as done and cannot delete (they cancel).
+
+## Finish cleanup and badges
+
+`tasks/finish.rs`, triggered after a committed write moves a task to done or
+canceled (agent route or Tasks tab). Runs in the background, off the store
+lock; it never fails or rolls back the status write. Only tasks with a
+recorded task worktree are touched:
+
+| Finished as | Cleanup | Tasks tab |
+| --- | --- | --- |
+| done, landed | wait for the claimant's turn to end, archive the session, safely collect the worktree and branch, release the claim, forget the worktree, `archived` history row; emits `tasks://changed` and `sessions://changed` | **Landed** |
+| done, not landed | nothing | **Not landed** (hover: branch → base) |
+| canceled, no commits beyond the base | same as done + landed | — |
+| canceled with unlanded commits | keep worktree, branch, claim and session; `cleanup = kept_worktree` | **Worktree kept** (click opens the session) |
+| archive / collection failed, or the turn never ended | task stays finished; `cleanup = failed`, reason in history (`cleanupDetail`) | **Cleanup failed** (click opens the session) |
+
+- The turn wait polls `session_turn_busy` from 0.5 s doubling to 15 s, 250
+  polls (a bit over an hour), then fails. A task reopened (or re-started)
+  meanwhile is left alone.
+- Collection is never forced: a dirty or locked worktree stays and is named in
+  the reason. A task branch is deleted when the base contains it, also after a
+  ref-only land.
+- Reopening a task clears `cleanup`.
+- **Resume at startup**: once the app starts, a background pass over every
+  local, trusted project with a task store runs the same cleanup (as the user)
+  for finished tasks that still record a task worktree — done and landed, or
+  canceled — skipping cancels already flagged `kept_worktree`. It never blocks
+  startup. It is idempotent: an archived task forgets its worktree and a kept
+  one is flagged; a failure stays *Cleanup failed* and is retried on the next
+  start.
+
+## Finishing flow (what the agent is told)
+
+The opening prompt and the MCP instructions give the same order:
+
+1. `task_claim` (task sessions start claimed), set `in_progress`, work.
+2. Set `in_review`; run a Reviewer subagent on the changes; fix what it finds.
+3. Merge the base branch into the task branch, commit, `task_land`. On
+   `base_moved` merge again; on `main_dirty` the user must commit or stash.
+4. `task_get` → `unblocksOnDone`; `task_start_session` for each.
+5. `task_update` status `done`, `review: "passed"`, `started: [...]`.
+6. The host archives the session and removes the worktree once the turn ends.
+
+## Steps and plan
+
+- **Steps** are the agent's own ACP `plan` entries, never tasks. The chat
+  shows them as a step card at the live end of the thread while any step is
+  pending or in progress (unless the user closed it); a fully finished list
+  disappears and is never written into the transcript (`src/lib/stepCard.ts`).
+- **Plan** is plan mode's Markdown file. The Plan panel reads it through
+  `session_plan_file_read`, which only reads the `plan.md` the host resolves
+  for the session's agent session directory (symlinks are not followed;
+  unchanged reads skip the body by fingerprint). The panel polls every 2 s
+  while visible and falls back to the plan body received over the session when
+  the file is missing or unreadable (`src/lib/planFile.ts`).
+
+## Agent MCP tools
+
+The `tasks` MCP (`scripts/tasks-mcp.mjs`, injected per session by
+`tasks/mcp.rs`; env `GROK_APP_TASKS_ENDPOINT`, `GROK_APP_SESSION_ID`) calls the
+loopback routes as its session. Every tool takes a key (`T-12`, any case) or
+an id. A failed call returns `code: message` (plus `ready_unclaimed: [keys]`).
+
+Errors every tool can return: `invalid_input` (missing `session_id`, bad
+body), `forbidden` (unknown session, or its project is not trusted),
+`not_found`, `storage`, and `unauthorized` (bad token).
+
+| Tool | Does | Specific errors |
+| --- | --- | --- |
+| `task_list` | rows; filter `status[]`, `readyOnly` | `invalid_input` (unknown status) |
+| `task_get` | row + `children`, `unblocksOnDone`, `createdAt`, `updatedAt`, newest 10 history rows | — |
+| `task_create` | `title`, `priority?`, `status?` (not done), `parent?`, `blockedBy?` in one transaction | `invalid_input` (title, priority, status done, nested parent) |
+| `task_update` | `version` + `patch{title,status,priority,assignee: none\|me,parent (null clears),addBlockers,removeBlockers}`, `review?`, `started?`; reply `{ task, newlyReady }` | `version_conflict`, `invalid_input`, `review_required`, `already_claimed`, `ready_unclaimed` |
+| `task_claim` | claim for this session (pre-claim applies) | `not_ready`, `already_claimed` |
+| `task_release` | end this session's own claim | `already_claimed` (someone else's) |
+| `task_land` | fast-forward the base to the task branch | `forbidden`, `already_claimed`, `invalid_input`, `main_dirty`, `base_moved`, `conflict` |
+| `task_next` | the next ready, unclaimed task, or none (read only) | — |
+| `task_start_session` | worktree + session + claim + opening prompt | `not_ready`, `already_claimed`, `no_git`, `start_failed`, `retry_later` |
+
+There is no delete tool. Rows are compact: relations as keys, `assignee` as
+`none` / `human` / `me` / `session:<id>`, `claim` with `mine` and `stale`,
+`landState`, `version`.
+
+## HTTP routes
+
+Same listener and token as the [session API](./session-api.md)
+(`Authorization: Bearer` or `x-grok-token`). Every route requires
+`?session_id=`; the host resolves that session's `projectId` to the project
+**root** (worktree sessions too) and acts as that session.
+
+| Method | Path | Tool |
+| --- | --- | --- |
+| GET | `/v1/tasks?status=a,b&ready_only=` | `task_list` |
+| POST | `/v1/tasks` | `task_create` |
+| GET | `/v1/tasks/next` | `task_next` |
+| GET | `/v1/tasks/{task}` | `task_get` |
+| PATCH | `/v1/tasks/{task}` | `task_update` |
+| DELETE | `/v1/tasks/{task}` | none — always 403 `forbidden` |
+| POST | `/v1/tasks/{task}/claim` | `task_claim` |
+| POST | `/v1/tasks/{task}/release` | `task_release` |
+| POST | `/v1/tasks/{task}/land` | `task_land` (no body) |
+| POST | `/v1/tasks/{task}/session` | `task_start_session` (no body) |
+
+Errors: `{ ok: false, code, message, …fields }`.
+
+| HTTP | Codes |
+| --- | --- |
+| 400 | `invalid_input` |
+| 401 | `unauthorized` |
+| 403 | `forbidden` |
+| 404 | `not_found` |
+| 409 | `version_conflict`, `already_claimed`, `not_ready`, `review_required`, `ready_unclaimed`, `no_git`, `main_dirty`, `base_moved`, `conflict` |
+| 500 | `storage`, `start_failed` |
+| 503 | `retry_later` |
+
+## Tasks tab (user)
+
+Create, rename, status, priority, *Assign to me* / *Unassign* (assignee
+`human` / `none`), parent, blockers, delete (detaches children and
+dependents, each with a history row; history is kept), *Release claim*,
+*Start session*, *Assign to session…*, *Open session*, history, and the land /
+cleanup badges above. User
+writes are version-checked like agent writes; Tauri commands are `tasks_*` in
+`src-tauri/src/tasks/mod.rs` and `src-tauri/src/task_sessions.rs`.
+
+## Tracker source
+
+`tasks/source.rs` defines the interface only: a `TrackerSource` names its
+`TaskSource` and maps statuses to a tracker-neutral category (`Backlog`,
+`Unstarted`, `Started` = in progress + in review, `Completed`, `Canceled`).
+Tasks carry `source` and `externalId`. Only the local source exists; no
+external tracker is synced.
