@@ -578,6 +578,7 @@ export function SideWorkbench({
             {active.kind === "plan" ? (
               <PlanTab
                 locale={locale}
+                sessionId={sessionId}
                 plan={plan}
                 planFocusKey={planFocusKey}
                 planChrome={planChrome}

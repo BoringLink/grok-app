@@ -362,6 +362,20 @@ export async function sessionAgentPlanSnapshot(
   return invoke("session_agent_plan_snapshot", { sessionId });
 }
 
+/** Session plan mode `plan.md` (host-resolved path only) for the Plan panel. */
+export async function sessionPlanFileRead(
+  sessionId: string,
+  knownFingerprint?: string | null,
+): Promise<import("@/lib/planFile").PlanFileRead> {
+  if (!sessionId?.trim() || !isTauri()) {
+    return { status: "noSession", changed: false };
+  }
+  return invoke("session_plan_file_read", {
+    sessionId,
+    knownFingerprint: knownFingerprint ?? null,
+  });
+}
+
 /** Answer or dismiss pending `_x.ai/ask_user_question`. */
 export async function sessionResolveAskUser(args: {
   decision: "accepted" | "cancelled" | string;

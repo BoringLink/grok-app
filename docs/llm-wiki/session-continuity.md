@@ -79,6 +79,17 @@ end of the thread (`StepCard`, `src/lib/stepCard.ts`) only while an entry is
 pending / in progress — never as transcript rows. A restored chrome with
 unfinished entries shows the card again; a fully finished plan shows nothing.
 
+**Plan panel renders the plan file:** the side Plan tab reads plan mode's
+`plan.md` through `session_plan_file_read(sessionId, knownFingerprint)` — the
+host resolves the path itself (agent session dir), refuses symlinks / non-files
+/ files over 4 MiB, and returns `noSession` / `missing` / `unreadable` / `ok`.
+There is no arbitrary-path read. The tab polls every 2 s while mounted and the
+window is visible (`usePlanFile`); an unchanged mtime+size fingerprint returns
+no body. The header shows the `~`-folded path (full on hover) with Copy path and
+Reveal (`path_reveal`, platform label). File unavailable but a body exists →
+render the in-memory body with a note. During a live review the file body feeds
+`PlanReviewPanel`; Approve / Request changes are unchanged.
+
 **Post-turn disk recovery after rewind:** reconcile matches CLI user prompts to
 surviving journal prompts in order, after stripping sole-line attachment paths.
 A matching prompt count alone does not authorize a row: a replacement prompt
