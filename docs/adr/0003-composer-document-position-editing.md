@@ -75,7 +75,7 @@ composer 的**编辑操作以 ProseMirror 文档位置为唯一坐标空间**；
 
 ## 影响
 
-- 改动集中在：`src/components/ComposerEditor.tsx`、`src/app/AppWorkbench.tsx` 的
+- 改动集中在：`src/components/ComposerEditor.tsx`（历史路径：该文件在 Markdown 编辑器成为唯一 composer 后已移除）、`src/app/AppWorkbench.tsx` 的
   `applyAtFile` / `applySlashItem`、`src/components/ComposerAtPanel.tsx`、
   `src/lib/atFileQuery.ts`、`src/lib/composerMarkdown.ts`；新增领域模块承载插入路径。
 - 待删（无人引用后）：`locateAtRangeInMarkdown`、`locateSlashRangeInMarkdown`、

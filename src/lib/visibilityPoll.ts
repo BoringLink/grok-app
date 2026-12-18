@@ -7,13 +7,6 @@
  * `document.visibilityState` reliably, so no native listeners are needed.
  */
 
-/** Whether a tick may run right now (window actually visible). */
-export function shouldPollTickVisible(
-  visibilityState: string | null | undefined,
-): boolean {
-  return visibilityState !== "hidden";
-}
-
 export type VisibilityPollSchedule = {
   tick: () => void;
   /** Can a tick run? Defaults to `document.visibilityState !== "hidden"`. */

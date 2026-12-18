@@ -38,7 +38,7 @@
 ## 影响
 
 - composer 的扩展注册集中在 `src/components/ComposerEditor.tsx` 的
-  `useEditor` 配置；新增内联引用节点走 `composerSkillNode.ts` 的 Node +
+  `useEditor` 配置（历史路径：该文件在 Markdown 编辑器成为唯一 composer 后已移除）；新增内联引用节点走 `composerSkillNode.ts` 的 Node +
   `addStorage().markdown` 范式。
 - 新增原子节点时必须同步泛化 `src/lib/composerMarkdown.ts` 的 `collectSegments`
   （当前只识别 `skillToken` 一种 atom），否则 slash 检测与光标定位会漂移。
