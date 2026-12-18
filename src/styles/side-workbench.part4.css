@@ -168,3 +168,195 @@
 .sw-tasks__priority--p1 {
   color: var(--danger, #dc2626);
 }
+
+.sw-tasks__title-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sw-tasks__title-btn:hover {
+  text-decoration: underline;
+}
+.sw-tasks__title-btn:focus-visible {
+  outline: 2px solid var(--accent, #6b8cff);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+
+.sw-tasks__chip,
+.sw-tasks__badge {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.sw-tasks__chip {
+  color: var(--text-tertiary, #6b7280);
+  background: var(--bg-hover, rgba(0, 0, 0, 0.05));
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.sw-tasks__badge {
+  color: var(--danger, #b91c1c);
+  background: var(--danger-muted, rgba(185, 28, 28, 0.08));
+  font-weight: 600;
+}
+.sw-tasks__badge--stale {
+  color: var(--warning, #b45309);
+  background: var(--warning-muted, rgba(217, 119, 6, 0.1));
+}
+.sw-tasks__assignee--stale {
+  color: var(--warning, #d97706);
+}
+
+/* Detail view (replaces the list while a task is open). */
+.sw-tasks__detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 4px 12px;
+  font-size: 12px;
+}
+.sw-tasks__detail-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sw-tasks__detail-title {
+  color: var(--text-primary, inherit);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.sw-tasks__fields {
+  display: grid;
+  grid-template-columns: minmax(64px, auto) 1fr;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+}
+.sw-tasks__fields dt {
+  color: var(--text-tertiary, #6b7280);
+  font-size: 11px;
+}
+.sw-tasks__fields dd {
+  min-width: 0;
+  margin: 0;
+}
+.sw-tasks__field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.sw-tasks__field-btn,
+.sw-tasks__text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-primary, inherit);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sw-tasks__text-btn {
+  color: var(--accent, #6b8cff);
+  font-size: 11px;
+}
+.sw-tasks__field-btn:hover,
+.sw-tasks__text-btn:hover {
+  background: var(--bg-hover, rgba(0, 0, 0, 0.06));
+}
+.sw-tasks__field-btn:focus-visible,
+.sw-tasks__text-btn:focus-visible {
+  outline: 2px solid var(--accent, #6b8cff);
+  outline-offset: 1px;
+}
+.sw-tasks__muted {
+  color: var(--text-tertiary, #6b7280);
+  font-size: 11px;
+}
+
+.sw-tasks__section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sw-tasks__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--text-secondary, inherit);
+  font-size: 11px;
+  font-weight: 600;
+}
+.sw-tasks__section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sw-tasks__links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sw-tasks__link {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 6px;
+}
+.sw-tasks__link:hover {
+  background: var(--bg-hover, rgba(0, 0, 0, 0.04));
+}
+.sw-tasks__link-main {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sw-tasks__history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sw-tasks__history-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--text-tertiary, #6b7280);
+  font-size: 11px;
+}
+.sw-tasks__history-actor {
+  color: var(--text-secondary, inherit);
+  font-weight: 600;
+}
+.sw-tasks__history-line {
+  color: var(--text-primary, inherit);
+  line-height: 1.45;
+  word-break: break-word;
+}

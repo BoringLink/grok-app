@@ -45,6 +45,29 @@ export type ProjectTask = {
   createdAt: string;
   updatedAt: string;
   version: number;
+  /** One level only: a task with a parent has no children. */
+  parentId: string | null;
+  /** Every blocker id, finished or not. */
+  blockedBy: string[];
+  /** Host-derived: some blocker is neither done nor canceled. */
+  blocked: boolean;
+  claim: TaskClaim | null;
+};
+
+/** The session executing a task. `stale`: that session's agent process is gone. */
+export type TaskClaim = { sessionId: string; claimedAt: string; stale: boolean };
+
+export type TaskHistoryAction = "created" | "updated" | "deleted" | "claimed" | "released";
+
+export type TaskFieldChange = { field: string; from: unknown; to: unknown };
+
+export type TaskHistoryEntry = {
+  id: number;
+  taskId: string;
+  action: TaskHistoryAction;
+  actor: TaskActor;
+  changes: TaskFieldChange[];
+  at: string;
 };
 
 export type ProjectTaskList = {
@@ -78,6 +101,8 @@ export type TaskErrorCode =
   | "not_found"
   | "version_conflict"
   | "invalid_input"
+  | "already_claimed"
+  | "not_ready"
   | "storage"
   | "unknown";
 
@@ -85,6 +110,8 @@ const KNOWN_ERROR_CODES: ReadonlySet<string> = new Set([
   "not_found",
   "version_conflict",
   "invalid_input",
+  "already_claimed",
+  "not_ready",
   "storage",
 ]);
 
@@ -129,17 +156,21 @@ const PRIORITY_LABEL_KEYS: Record<TaskPriority, MessageKey> = {
 };
 
 export function taskStatusLabelKey(status: TaskStatus): MessageKey {
-  return STATUS_LABEL_KEYS[status];
+  return STATUS_LABEL_KEYS[status] ?? STATUS_LABEL_KEYS.todo;
 }
 
 export function taskPriorityLabelKey(priority: number): MessageKey {
   return PRIORITY_LABEL_KEYS[priority as TaskPriority] ?? PRIORITY_LABEL_KEYS[0];
 }
 
-export function taskAssigneeLabel(
-  assignee: TaskAssignee,
-  tr: (key: MessageKey, vars?: Record<string, string>) => string,
-): string {
+type Translate = (key: MessageKey, vars?: Record<string, string>) => string;
+
+/** Session ids are UUIDs; the first block is enough to tell sessions apart. */
+export function shortSessionId(sessionId: string): string {
+  return sessionId.slice(0, 8);
+}
+
+export function taskAssigneeLabel(assignee: TaskAssignee, tr: Translate): string {
   switch (assignee.kind) {
     case "none":
       return tr("projectTasks.assignee.none");
@@ -147,9 +178,144 @@ export function taskAssigneeLabel(
       return tr("projectTasks.assignee.human");
     case "session":
       return tr("projectTasks.assignee.session", {
-        id: assignee.sessionId.slice(0, 8),
+        id: shortSessionId(assignee.sessionId),
       });
   }
+}
+
+export function taskActorLabel(actor: TaskActor, tr: Translate): string {
+  return actor.kind === "user"
+    ? tr("projectTasks.actor.user")
+    : tr("projectTasks.actor.session", { id: shortSessionId(actor.sessionId) });
+}
+
+function isFinished(status: TaskStatus): boolean {
+  return status === "done" || status === "canceled";
+}
+
+function bySeq(a: ProjectTask, b: ProjectTask): number {
+  return a.seq - b.seq;
+}
+
+/** Blockers that still keep `task` blocked, by key. */
+export function unfinishedBlockers(
+  task: ProjectTask,
+  tasks: readonly ProjectTask[],
+): ProjectTask[] {
+  const blockers = new Set(task.blockedBy);
+  return tasks.filter((t) => blockers.has(t.id) && !isFinished(t.status)).sort(bySeq);
+}
+
+/** Every task `id` waits on, directly or through other blockers. */
+function transitiveBlockers(id: string, byId: ReadonlyMap<string, ProjectTask>): Set<string> {
+  const seen = new Set<string>();
+  const stack = [...(byId.get(id)?.blockedBy ?? [])];
+  while (stack.length > 0) {
+    const next = stack.pop()!;
+    if (seen.has(next)) continue;
+    seen.add(next);
+    stack.push(...(byId.get(next)?.blockedBy ?? []));
+  }
+  return seen;
+}
+
+/**
+ * Tasks the picker may offer as a new blocker of `task`: not itself, not
+ * already a blocker, and not waiting on `task` (that would be a cycle).
+ */
+export function blockerCandidates(
+  task: ProjectTask,
+  tasks: readonly ProjectTask[],
+): ProjectTask[] {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const existing = new Set(task.blockedBy);
+  return tasks
+    .filter(
+      (t) =>
+        t.id !== task.id &&
+        !existing.has(t.id) &&
+        !transitiveBlockers(t.id, byId).has(task.id),
+    )
+    .sort(bySeq);
+}
+
+export function taskChildren(task: ProjectTask, tasks: readonly ProjectTask[]): ProjectTask[] {
+  return tasks.filter((t) => t.parentId === task.id).sort(bySeq);
+}
+
+/**
+ * Tasks the picker may offer as `task`'s parent. Parents are one level deep:
+ * a task with children gets none, and children are never offered.
+ */
+export function parentCandidates(
+  task: ProjectTask,
+  tasks: readonly ProjectTask[],
+): ProjectTask[] {
+  if (tasks.some((t) => t.parentId === task.id)) return [];
+  return tasks
+    .filter((t) => t.id !== task.id && t.id !== task.parentId && t.parentId === null)
+    .sort(bySeq);
+}
+
+function asText(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function claimSession(value: unknown): string {
+  if (value && typeof value === "object" && "sessionId" in value) {
+    return shortSessionId(asText((value as { sessionId: unknown }).sessionId));
+  }
+  return "";
+}
+
+function isAssignee(value: unknown): value is TaskAssignee {
+  return !!value && typeof value === "object" && "kind" in value;
+}
+
+function describeChange(change: TaskFieldChange, tr: Translate): string {
+  const { field, from, to } = change;
+  switch (field) {
+    case "title":
+      return tr("projectTasks.history.title", { from: asText(from), to: asText(to) });
+    case "status":
+      return tr("projectTasks.history.status", {
+        from: tr(taskStatusLabelKey(from as TaskStatus)),
+        to: tr(taskStatusLabelKey(to as TaskStatus)),
+      });
+    case "priority":
+      return tr("projectTasks.history.priority", {
+        from: tr(taskPriorityLabelKey(Number(from))),
+        to: tr(taskPriorityLabelKey(Number(to))),
+      });
+    case "assignee":
+      if (isAssignee(from) && isAssignee(to)) {
+        return tr("projectTasks.history.assignee", {
+          from: taskAssigneeLabel(from, tr),
+          to: taskAssigneeLabel(to, tr),
+        });
+      }
+      break;
+    case "parent":
+      if (from == null) return tr("projectTasks.history.parentSet", { key: asText(to) });
+      if (to == null) return tr("projectTasks.history.parentCleared", { key: asText(from) });
+      return tr("projectTasks.history.parentChanged", { from: asText(from), to: asText(to) });
+    case "blocker":
+      return from == null
+        ? tr("projectTasks.history.blockerAdded", { key: asText(to) })
+        : tr("projectTasks.history.blockerRemoved", { key: asText(from) });
+    case "claim":
+      return to == null
+        ? tr("projectTasks.history.released", { id: claimSession(from) })
+        : tr("projectTasks.history.claimed", { id: claimSession(to) });
+  }
+  return tr("projectTasks.history.fieldChanged", { field });
+}
+
+/** One readable line per change; creation and deletion collapse to one line. */
+export function describeTaskHistory(entry: TaskHistoryEntry, tr: Translate): string[] {
+  if (entry.action === "created") return [tr("projectTasks.history.created")];
+  if (entry.action === "deleted") return [tr("projectTasks.history.deleted")];
+  return entry.changes.map((change) => describeChange(change, tr));
 }
 
 export function isTasksChangeForProject(

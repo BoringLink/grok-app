@@ -12,6 +12,11 @@ const tasksList = vi.hoisted(() => vi.fn());
 const tasksCreate = vi.hoisted(() => vi.fn());
 const tasksUpdate = vi.hoisted(() => vi.fn());
 const tasksDelete = vi.hoisted(() => vi.fn());
+const tasksHistory = vi.hoisted(() => vi.fn());
+const tasksAddBlocker = vi.hoisted(() => vi.fn());
+const tasksRemoveBlocker = vi.hoisted(() => vi.fn());
+const tasksSetParent = vi.hoisted(() => vi.fn());
+const tasksRelease = vi.hoisted(() => vi.fn());
 const onTasksChanged = vi.hoisted(() => vi.fn(async () => () => {}));
 const isDesktopHost = vi.hoisted(() => vi.fn(() => true));
 
@@ -20,6 +25,11 @@ vi.mock("@/lib/api", () => ({
   tasksCreate,
   tasksUpdate,
   tasksDelete,
+  tasksHistory,
+  tasksAddBlocker,
+  tasksRemoveBlocker,
+  tasksSetParent,
+  tasksRelease,
   onTasksChanged,
   isDesktopHost,
 }));
@@ -43,8 +53,16 @@ function task(seq: number, over: Partial<ProjectTask> = {}): ProjectTask {
     createdAt: "2026-12-19T00:00:00.000Z",
     updatedAt: "2026-12-19T00:00:00.000Z",
     version: 1,
+    parentId: null,
+    blockedBy: [],
+    blocked: false,
+    claim: null,
     ...over,
   };
+}
+
+function listing(tasks: ProjectTask[]) {
+  return { projectKey: "p-1", projectPath: PROJECT, tasks };
 }
 
 beforeEach(() => {
@@ -152,5 +170,137 @@ describe("TasksTab", () => {
     expect(
       (await screen.findByTestId("tasks-error")).textContent,
     ).toContain("This task was changed elsewhere.");
+  });
+
+  it("badges blocked tasks and chips children with their parent key", async () => {
+    tasksList.mockResolvedValue(
+      listing([
+        task(1, { title: "Parent work" }),
+        task(2, { title: "Child work", parentId: "id-1", blockedBy: ["id-3"], blocked: true }),
+        task(3, { title: "Prerequisite", status: "in_progress" }),
+      ]),
+    );
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    const child = (await screen.findByText("Child work")).closest("li")!;
+    expect(within(child).getByTestId("tasks-blocked-badge").textContent).toBe("Blocked");
+    expect(within(child).getByTestId("tasks-blocked-badge").getAttribute("title")).toBe(
+      "Blocked by T-3",
+    );
+    expect(within(child).getByTestId("tasks-parent-chip").textContent).toContain("T-1");
+    const parent = screen.getByText("Parent work").closest("li")!;
+    expect(within(parent).queryByTestId("tasks-blocked-badge")).toBeNull();
+  });
+
+  it("adds a blocker from the row menu picker", async () => {
+    tasksList.mockResolvedValue(listing([task(1), task(2, { title: "Other" })]));
+    tasksAddBlocker.mockResolvedValue(
+      task(1, { blockedBy: ["id-2"], blocked: true, version: 2 }),
+    );
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    const row = (await screen.findByText("Task 1")).closest("li")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Task actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Add blocker/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /T-2\s+Other/ }));
+
+    await waitFor(() => expect(tasksAddBlocker).toHaveBeenCalledWith(PROJECT, "id-1", 1, "id-2"));
+    await waitFor(() =>
+      expect(within(screen.getByText("Task 1").closest("li")!).getByText("Blocked")).toBeTruthy(),
+    );
+  });
+
+  it("sets a parent and assigns to me from the row menu", async () => {
+    tasksList.mockResolvedValue(listing([task(1), task(2, { title: "Epic" })]));
+    tasksSetParent.mockResolvedValue(task(1, { parentId: "id-2", version: 2 }));
+    tasksUpdate.mockResolvedValue(task(1, { assignee: { kind: "human" }, version: 2 }));
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    const row = (await screen.findByText("Task 1")).closest("li")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Task actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Set parent/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /T-2\s+Epic/ }));
+    await waitFor(() => expect(tasksSetParent).toHaveBeenCalledWith(PROJECT, "id-1", 1, "id-2"));
+
+    fireEvent.click(within(row).getByRole("button", { name: "Task actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Assign to me/ }));
+    await waitFor(() =>
+      expect(tasksUpdate).toHaveBeenCalledWith(PROJECT, "id-1", 2, {
+        assignee: { kind: "human" },
+      }),
+    );
+  });
+
+  it("explains a rejected relation edit", async () => {
+    tasksList.mockResolvedValue(listing([task(1), task(2)]));
+    tasksAddBlocker.mockRejectedValue({ code: "invalid_input", message: "cycle" });
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    const row = (await screen.findByText("Task 1")).closest("li")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Task actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Add blocker/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /T-2/ }));
+
+    expect((await screen.findByTestId("tasks-error")).textContent).toContain(
+      "blockers cannot form a cycle",
+    );
+  });
+
+  it("opens a task's detail with blockers, claim and history by actor", async () => {
+    tasksList.mockResolvedValue(
+      listing([
+        task(1, {
+          title: "Main",
+          blockedBy: ["id-2"],
+          blocked: true,
+          claim: { sessionId: "abcdef12-3456", claimedAt: "2026-12-19T01:00:00.000Z", stale: true },
+          assignee: { kind: "session", sessionId: "abcdef12-3456" },
+        }),
+        task(2, { title: "Before" }),
+      ]),
+    );
+    tasksHistory.mockResolvedValue([
+      {
+        id: 1,
+        taskId: "id-1",
+        action: "created",
+        actor: { kind: "user" },
+        changes: [],
+        at: "2026-12-19T00:00:00.000Z",
+      },
+      {
+        id: 2,
+        taskId: "id-1",
+        action: "claimed",
+        actor: { kind: "session", sessionId: "abcdef12-3456" },
+        changes: [{ field: "claim", from: null, to: { sessionId: "abcdef12-3456" } }],
+        at: "2026-12-19T01:00:00.000Z",
+      },
+    ]);
+    tasksRemoveBlocker.mockResolvedValue(task(1, { title: "Main", version: 2 }));
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open details of T-1" }));
+    const detail = await screen.findByTestId("tasks-detail");
+    expect(within(detail).getByText("Main")).toBeTruthy();
+    expect(within(within(detail).getByTestId("tasks-detail-claim")).getByText("Stale")).toBeTruthy();
+    expect(within(detail).getByText("Before")).toBeTruthy();
+
+    const history = await within(detail).findByTestId("tasks-history");
+    const items = within(history).getAllByRole("listitem");
+    // Newest first.
+    expect(items[0]!.textContent).toContain("Session abcdef12");
+    expect(items[0]!.textContent).toContain("Claimed by session abcdef12");
+    expect(items[1]!.textContent).toContain("You");
+    expect(items[1]!.textContent).toContain("Created the task");
+    expect(tasksHistory).toHaveBeenCalledWith(PROJECT, "id-1");
+
+    fireEvent.click(within(detail).getByRole("button", { name: "Remove blocker T-2" }));
+    await waitFor(() =>
+      expect(tasksRemoveBlocker).toHaveBeenCalledWith(PROJECT, "id-1", 1, "id-2"),
+    );
+
+    fireEvent.click(within(detail).getByRole("button", { name: "Back to tasks" }));
+    expect(screen.queryByTestId("tasks-detail")).toBeNull();
   });
 });

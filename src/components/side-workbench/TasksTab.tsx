@@ -3,8 +3,11 @@
  * grouped by status. Works without an open chat: it only needs a project.
  *
  * Row actions go through the shared ContextMenu (status / priority flyouts,
- * rename, delete); delete confirms in a GlassModal. Layout reuses the
- * `.sw-skills` side-tab rhythm (head + scroll list) under `.sw-tasks`.
+ * assignment, parent / blocker pickers, rename, delete); delete confirms in a
+ * GlassModal. A child shows its parent as a key chip (statuses can differ, so
+ * children are not nested). Clicking a title opens the task's detail view in
+ * place of the list. Layout reuses the `.sw-skills` side-tab rhythm (head +
+ * scroll list) under `.sw-tasks`.
  */
 
 import {
@@ -29,7 +32,9 @@ import {
   IconCircleX,
   IconClose,
   IconEdit,
+  IconLink,
   IconListCheck,
+  IconListTree,
   IconMore,
   IconPlus,
   IconPriorityHigh,
@@ -41,19 +46,23 @@ import {
   IconTrash,
   IconUser,
 } from "@/components/icons";
-import { useProjectTasks } from "@/hooks/useProjectTasks";
+import { useProjectTasks, type TaskViewError } from "@/hooks/useProjectTasks";
 import {
   TASK_PRIORITIES,
   TASK_STATUSES,
+  blockerCandidates,
   groupTasksByStatus,
+  parentCandidates,
+  shortSessionId,
   taskAssigneeLabel,
   taskPriorityLabelKey,
   taskStatusLabelKey,
+  unfinishedBlockers,
   type ProjectTask,
-  type TaskErrorCode,
   type TaskPriority,
   type TaskStatus,
 } from "@/lib/projectTasks";
+import { TaskDetail, type TaskDetailMenu } from "./TaskDetail";
 
 export type TasksTabProps = {
   locale: Locale | string;
@@ -67,13 +76,16 @@ type MenuState = {
   x: number;
   y: number;
   taskId: string;
-  kind: "row" | "status" | "priority";
+  kind: "row" | TaskDetailMenu;
 };
 
-const ERROR_KEYS: Record<TaskErrorCode, MessageKey> = {
+const ERROR_KEYS: Record<TaskViewError, MessageKey> = {
   version_conflict: "projectTasks.error.versionConflict",
   not_found: "projectTasks.error.notFound",
   invalid_input: "projectTasks.error.invalidInput",
+  invalid_relation: "projectTasks.error.invalidRelation",
+  already_claimed: "projectTasks.error.alreadyClaimed",
+  not_ready: "projectTasks.error.notReady",
   storage: "projectTasks.error.storage",
   unknown: "projectTasks.error.unknown",
 };
@@ -120,9 +132,23 @@ function anchorBelow(e: ReactMouseEvent<HTMLElement>): { x: number; y: number } 
 
 export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps) {
   const tr = useMemo(() => createT((locale as Locale) || "en"), [locale]);
-  const { available, ready, tasks, error, clearError, create, update, remove } =
-    useProjectTasks(remote ? null : projectPath);
+  const {
+    available,
+    ready,
+    tasks,
+    error,
+    clearError,
+    create,
+    update,
+    remove,
+    addBlocker,
+    removeBlocker,
+    setParent,
+    release,
+    history,
+  } = useProjectTasks(remote ? null : projectPath);
   const groups = useMemo(() => groupTasksByStatus(tasks), [tasks]);
+  const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
   const [draft, setDraft] = useState("");
   const [adding, setAdding] = useState(false);
   const [collapsed, setCollapsed] = useState<ReadonlySet<TaskStatus>>(
@@ -131,9 +157,12 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ProjectTask | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
   const addInputRef = useRef<HTMLInputElement>(null);
 
   const menuTask = menu ? tasks.find((t) => t.id === menu.taskId) ?? null : null;
+  /** Gone (deleted elsewhere) → back to the list. */
+  const detailTask = detailId ? tasks.find((t) => t.id === detailId) ?? null : null;
 
   const submitDraft = async () => {
     const title = draft.trim();
@@ -205,10 +234,64 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
       },
     }));
 
+  const taskPickItem = (candidate: ProjectTask, onPick: () => void): ContextMenuItem => ({
+    id: `task-${candidate.id}`,
+    label: `${candidate.key}  ${candidate.title}`,
+    icon: (
+      <span className={`sw-tasks__status sw-tasks__status--${candidate.status}`}>
+        {statusIcon(candidate.status)}
+      </span>
+    ),
+    onClick: onPick,
+  });
+
+  const noCandidates: ContextMenuItem = {
+    id: "none",
+    label: tr("projectTasks.menu.noCandidates"),
+    disabled: true,
+  };
+
+  const parentItems = (task: ProjectTask): ContextMenuItem[] => {
+    const items = parentCandidates(task, tasks).map((p) =>
+      taskPickItem(p, () => void setParent(task, p.id)),
+    );
+    if (task.parentId) {
+      items.unshift({
+        id: "clear-parent",
+        label: tr("projectTasks.menu.clearParent"),
+        onClick: () => void setParent(task, null),
+      });
+    }
+    return items.length > 0 ? items : [noCandidates];
+  };
+
+  const blockerItems = (task: ProjectTask): ContextMenuItem[] => {
+    const items = blockerCandidates(task, tasks).map((b) =>
+      taskPickItem(b, () => void addBlocker(task, b.id)),
+    );
+    return items.length > 0 ? items : [noCandidates];
+  };
+
   const menuItems = (): ContextMenuItem[] => {
     if (!menu || !menuTask) return [];
     if (menu.kind === "status") return statusItems(menuTask);
     if (menu.kind === "priority") return priorityItems(menuTask);
+    if (menu.kind === "parent") return parentItems(menuTask);
+    if (menu.kind === "blocker") return blockerItems(menuTask);
+    const assignItem: ContextMenuItem =
+      menuTask.assignee.kind === "human"
+        ? {
+            id: "unassign",
+            label: tr("projectTasks.menu.unassign"),
+            icon: <IconUser size={14} />,
+            onClick: () => void update(menuTask, { assignee: { kind: "none" } }),
+          }
+        : {
+            id: "assign-me",
+            label: tr("projectTasks.menu.assignToMe"),
+            icon: <IconUser size={14} />,
+            onClick: () => void update(menuTask, { assignee: { kind: "human" } }),
+          };
     return [
       {
         id: "status",
@@ -221,6 +304,30 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
         label: tr("projectTasks.menu.priority"),
         icon: priorityIcon(menuTask.priority),
         children: priorityItems(menuTask),
+      },
+      { separator: true },
+      assignItem,
+      ...(menuTask.claim
+        ? [
+            {
+              id: "release",
+              label: tr("projectTasks.menu.releaseClaim"),
+              icon: <IconRobot size={14} />,
+              onClick: () => void release(menuTask),
+            },
+          ]
+        : []),
+      {
+        id: "parent",
+        label: tr("projectTasks.menu.setParent"),
+        icon: <IconListTree size={14} />,
+        children: parentItems(menuTask),
+      },
+      {
+        id: "blocker",
+        label: tr("projectTasks.menu.addBlocker"),
+        icon: <IconLink size={14} />,
+        children: blockerItems(menuTask),
       },
       { separator: true },
       {
@@ -309,6 +416,27 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
         <div className="sw-skills__empty-hint">{tr("projectTasks.emptyHint")}</div>
       </div>
     );
+  } else if (detailTask) {
+    const openMenu = (kind: TaskDetailMenu, e: ReactMouseEvent<HTMLElement>) =>
+      setMenu({ ...anchorBelow(e), taskId: detailTask.id, kind });
+    body = (
+      <TaskDetail
+        locale={locale}
+        tr={tr}
+        task={detailTask}
+        tasks={tasks}
+        statusIcon={statusIcon}
+        priorityIcon={priorityIcon}
+        onBack={() => setDetailId(null)}
+        onOpenTask={setDetailId}
+        onMenu={openMenu}
+        onAssign={(assignee) => void update(detailTask, { assignee })}
+        onRelease={() => void release(detailTask)}
+        onRemoveBlocker={(blockerId) => void removeBlocker(detailTask, blockerId)}
+        onClearParent={() => void setParent(detailTask, null)}
+        loadHistory={history}
+      />
+    );
   } else {
     body = groups.map(({ status, tasks: rows }) => {
       const open = !collapsed.has(status);
@@ -330,8 +458,14 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
           {open && rows.length > 0 ? (
             <ul className="sw-tasks__rows">
               {rows.map((task) => {
-                const assignee = taskAssigneeLabel(task.assignee, tr);
+                const stale = task.claim?.stale ? task.claim : null;
+                const assignee = stale
+                  ? `${taskAssigneeLabel(task.assignee, tr)} · ${tr("projectTasks.claimStaleHint", {
+                      id: shortSessionId(stale.sessionId),
+                    })}`
+                  : taskAssigneeLabel(task.assignee, tr);
                 const isRenaming = renaming?.id === task.id;
+                const parent = task.parentId ? byId.get(task.parentId) : undefined;
                 return (
                   <li
                     key={task.id}
@@ -367,14 +501,38 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
                         onBlur={() => void commitRename()}
                       />
                     ) : (
-                      <span
-                        className="sw-tasks__title"
+                      <button
+                        type="button"
+                        className="sw-tasks__title sw-tasks__title-btn"
                         title={task.title}
-                        onDoubleClick={() => setRenaming({ id: task.id, value: task.title })}
+                        aria-label={tr("projectTasks.openAria", { key: task.key })}
+                        onClick={() => setDetailId(task.id)}
                       >
                         {task.title}
-                      </span>
+                      </button>
                     )}
+                    {parent ? (
+                      <span
+                        className="sw-tasks__chip"
+                        title={tr("projectTasks.parentChip", { key: parent.key })}
+                        data-testid="tasks-parent-chip"
+                      >
+                        ↳ {parent.key}
+                      </span>
+                    ) : null}
+                    {task.blocked ? (
+                      <span
+                        className="sw-tasks__badge"
+                        data-testid="tasks-blocked-badge"
+                        title={tr("projectTasks.blockedBy", {
+                          keys: unfinishedBlockers(task, tasks)
+                            .map((b) => b.key)
+                            .join(", "),
+                        })}
+                      >
+                        {tr("projectTasks.blocked")}
+                      </span>
+                    ) : null}
                     <button
                       type="button"
                       className={`sw-tasks__icon-btn sw-tasks__priority sw-tasks__priority--p${task.priority}`}
@@ -387,7 +545,9 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
                       {priorityIcon(task.priority)}
                     </button>
                     <span
-                      className={`sw-tasks__assignee sw-tasks__assignee--${task.assignee.kind}`}
+                      className={`sw-tasks__assignee sw-tasks__assignee--${task.assignee.kind}${
+                        stale ? " sw-tasks__assignee--stale" : ""
+                      }`}
                       title={assignee}
                       aria-label={assignee}
                       role="img"

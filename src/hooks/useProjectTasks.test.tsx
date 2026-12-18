@@ -13,6 +13,11 @@ const tasksList = vi.hoisted(() => vi.fn());
 const tasksCreate = vi.hoisted(() => vi.fn());
 const tasksUpdate = vi.hoisted(() => vi.fn());
 const tasksDelete = vi.hoisted(() => vi.fn());
+const tasksHistory = vi.hoisted(() => vi.fn());
+const tasksAddBlocker = vi.hoisted(() => vi.fn());
+const tasksRemoveBlocker = vi.hoisted(() => vi.fn());
+const tasksSetParent = vi.hoisted(() => vi.fn());
+const tasksRelease = vi.hoisted(() => vi.fn());
 const onTasksChanged = vi.hoisted(() => vi.fn());
 const isDesktopHost = vi.hoisted(() => vi.fn(() => true));
 
@@ -21,6 +26,11 @@ vi.mock("@/lib/api", () => ({
   tasksCreate,
   tasksUpdate,
   tasksDelete,
+  tasksHistory,
+  tasksAddBlocker,
+  tasksRemoveBlocker,
+  tasksSetParent,
+  tasksRelease,
   onTasksChanged,
   isDesktopHost,
 }));
@@ -47,6 +57,10 @@ function task(seq: number, over: Partial<ProjectTask> = {}): ProjectTask {
     createdAt: "2026-12-19T00:00:00.000Z",
     updatedAt: "2026-12-19T00:00:00.000Z",
     version: 1,
+    parentId: null,
+    blockedBy: [],
+    blocked: false,
+    claim: null,
     ...over,
   };
 }
@@ -155,5 +169,56 @@ describe("useProjectTasks", () => {
     });
     expect(tasksDelete).toHaveBeenCalledWith(PROJECT, "id-1", 1);
     expect(result.current.tasks.map((t) => t.key)).toEqual(["T-2"]);
+  });
+
+  it("applies relation edits and releases through the host", async () => {
+    tasksList.mockResolvedValue(listing([task(1), task(2)]));
+    tasksAddBlocker.mockResolvedValue(task(1, { blockedBy: ["id-2"], blocked: true, version: 2 }));
+    tasksSetParent.mockResolvedValue(task(2, { parentId: "id-1", version: 2 }));
+    tasksRelease.mockResolvedValue(task(1, { blockedBy: ["id-2"], blocked: true, version: 3 }));
+    const { result } = renderHook(() => useProjectTasks(PROJECT));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+
+    await act(async () => {
+      await result.current.addBlocker(result.current.tasks[0]!, "id-2");
+      await result.current.setParent(result.current.tasks[1]!, "id-1");
+    });
+    expect(tasksAddBlocker).toHaveBeenCalledWith(PROJECT, "id-1", 1, "id-2");
+    expect(tasksSetParent).toHaveBeenCalledWith(PROJECT, "id-2", 1, "id-1");
+    expect(result.current.tasks[0]!.blocked).toBe(true);
+    expect(result.current.tasks[1]!.parentId).toBe("id-1");
+
+    await act(async () => {
+      await result.current.release(result.current.tasks[0]!);
+    });
+    expect(tasksRelease).toHaveBeenCalledWith(PROJECT, "id-1");
+    expect(result.current.tasks[0]!.version).toBe(3);
+  });
+
+  it("reports a rejected relation as invalid_relation, other invalid input as is", async () => {
+    tasksList.mockResolvedValue(listing([task(1), task(2)]));
+    tasksAddBlocker.mockRejectedValue({ code: "invalid_input", message: "cycle" });
+    tasksUpdate.mockRejectedValue({ code: "invalid_input", message: "title" });
+    const { result } = renderHook(() => useProjectTasks(PROJECT));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+
+    await act(async () => {
+      await result.current.addBlocker(result.current.tasks[0]!, "id-2");
+    });
+    expect(result.current.error).toBe("invalid_relation");
+    await act(async () => {
+      await result.current.update(result.current.tasks[0]!, { title: " " });
+    });
+    expect(result.current.error).toBe("invalid_input");
+  });
+
+  it("reads one task's history", async () => {
+    tasksList.mockResolvedValue(listing([task(1)]));
+    tasksHistory.mockResolvedValue([]);
+    const { result } = renderHook(() => useProjectTasks(PROJECT));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+
+    await expect(result.current.history("id-1")).resolves.toEqual([]);
+    expect(tasksHistory).toHaveBeenCalledWith(PROJECT, "id-1");
   });
 });

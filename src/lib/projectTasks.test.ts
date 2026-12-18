@@ -1,13 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
   TASK_STATUSES,
+  blockerCandidates,
+  describeTaskHistory,
   groupTasksByStatus,
   isTasksChangeForProject,
+  parentCandidates,
+  taskActorLabel,
   taskAssigneeLabel,
+  taskChildren,
   taskErrorCode,
   taskPriorityLabelKey,
   taskStatusLabelKey,
+  unfinishedBlockers,
   type ProjectTask,
+  type TaskHistoryEntry,
 } from "./projectTasks";
 
 function task(partial: Partial<ProjectTask> & Pick<ProjectTask, "seq">): ProjectTask {
@@ -24,9 +31,123 @@ function task(partial: Partial<ProjectTask> & Pick<ProjectTask, "seq">): Project
     createdAt: "2026-12-19T00:00:00.000Z",
     updatedAt: "2026-12-19T00:00:00.000Z",
     version: 1,
+    parentId: null,
+    blockedBy: [],
+    blocked: false,
+    claim: null,
     ...partial,
   };
 }
+
+const tr = (key: string, vars?: Record<string, string>) =>
+  vars ? `${key}:${JSON.stringify(vars)}` : key;
+
+describe("relations", () => {
+  it("lists only unfinished blockers as what keeps a task blocked", () => {
+    const tasks = [
+      task({ seq: 1, blockedBy: ["id-2", "id-3", "id-4"], blocked: true }),
+      task({ seq: 2, status: "done" }),
+      task({ seq: 3, status: "in_progress" }),
+      task({ seq: 4, status: "canceled" }),
+    ];
+    expect(unfinishedBlockers(tasks[0]!, tasks).map((t) => t.key)).toEqual(["T-3"]);
+    expect(unfinishedBlockers(tasks[1]!, tasks)).toEqual([]);
+  });
+
+  it("offers blockers that are not the task, not already blockers, and not waiting on it", () => {
+    // T-2 waits on T-1 directly, T-3 through T-2: either as T-1's blocker is a cycle.
+    const tasks = [
+      task({ seq: 1, blockedBy: ["id-4"] }),
+      task({ seq: 2, blockedBy: ["id-1"] }),
+      task({ seq: 3, blockedBy: ["id-2"] }),
+      task({ seq: 4 }),
+      task({ seq: 5 }),
+    ];
+    expect(blockerCandidates(tasks[0]!, tasks).map((t) => t.key)).toEqual(["T-5"]);
+  });
+
+  it("offers parents one level deep", () => {
+    const tasks = [
+      task({ seq: 1 }),
+      task({ seq: 2, parentId: "id-1" }),
+      task({ seq: 3 }),
+      task({ seq: 4 }),
+    ];
+    // A child cannot be a parent; the current parent is not offered again.
+    expect(parentCandidates(tasks[3]!, tasks).map((t) => t.key)).toEqual(["T-1", "T-3"]);
+    expect(parentCandidates(tasks[1]!, tasks).map((t) => t.key)).toEqual(["T-3", "T-4"]);
+    // A parent cannot get a parent.
+    expect(parentCandidates(tasks[0]!, tasks)).toEqual([]);
+    expect(taskChildren(tasks[0]!, tasks).map((t) => t.key)).toEqual(["T-2"]);
+  });
+});
+
+describe("history text", () => {
+  const entry = (
+    over: Partial<TaskHistoryEntry> & Pick<TaskHistoryEntry, "changes">,
+  ): TaskHistoryEntry => ({
+    id: 1,
+    taskId: "id-1",
+    action: "updated",
+    actor: { kind: "user" },
+    at: "2026-12-19T00:00:00.000Z",
+    ...over,
+  });
+
+  it("names the actor as the user or a short session id", () => {
+    expect(taskActorLabel({ kind: "user" }, tr)).toBe("projectTasks.actor.user");
+    expect(taskActorLabel({ kind: "session", sessionId: "0193f2aa-bbbb" }, tr)).toBe(
+      'projectTasks.actor.session:{"id":"0193f2aa"}',
+    );
+  });
+
+  it("summarizes creation in one line", () => {
+    const lines = describeTaskHistory(
+      entry({
+        action: "created",
+        changes: [{ field: "title", from: null, to: "a" }],
+      }),
+      tr,
+    );
+    expect(lines).toEqual(["projectTasks.history.created"]);
+  });
+
+  it("describes field changes with labels and keys", () => {
+    const lines = describeTaskHistory(
+      entry({
+        changes: [
+          { field: "title", from: "a", to: "b" },
+          { field: "status", from: "todo", to: "done" },
+          { field: "priority", from: 0, to: 1 },
+          { field: "assignee", from: { kind: "none" }, to: { kind: "human" } },
+          { field: "parent", from: null, to: "T-4" },
+          { field: "parent", from: "T-4", to: null },
+          { field: "parent", from: "T-4", to: "T-5" },
+          { field: "blocker", from: null, to: "T-2" },
+          { field: "blocker", from: "T-2", to: null },
+          { field: "claim", from: null, to: { sessionId: "abcdef1234" } },
+          { field: "claim", from: { sessionId: "abcdef1234" }, to: null },
+          { field: "mystery", from: 1, to: 2 },
+        ],
+      }),
+      tr,
+    );
+    expect(lines).toEqual([
+      'projectTasks.history.title:{"from":"a","to":"b"}',
+      'projectTasks.history.status:{"from":"projectTasks.status.todo","to":"projectTasks.status.done"}',
+      'projectTasks.history.priority:{"from":"projectTasks.priority.none","to":"projectTasks.priority.urgent"}',
+      'projectTasks.history.assignee:{"from":"projectTasks.assignee.none","to":"projectTasks.assignee.human"}',
+      'projectTasks.history.parentSet:{"key":"T-4"}',
+      'projectTasks.history.parentCleared:{"key":"T-4"}',
+      'projectTasks.history.parentChanged:{"from":"T-4","to":"T-5"}',
+      'projectTasks.history.blockerAdded:{"key":"T-2"}',
+      'projectTasks.history.blockerRemoved:{"key":"T-2"}',
+      'projectTasks.history.claimed:{"id":"abcdef12"}',
+      'projectTasks.history.released:{"id":"abcdef12"}',
+      'projectTasks.history.fieldChanged:{"field":"mystery"}',
+    ]);
+  });
+});
 
 describe("groupTasksByStatus", () => {
   it("returns all six statuses in workflow order, empty ones included", () => {
@@ -97,8 +218,6 @@ describe("labels", () => {
   });
 
   it("labels assignees, shortening session ids", () => {
-    const tr = (key: string, vars?: Record<string, string>) =>
-      vars ? `${key}:${JSON.stringify(vars)}` : key;
     expect(taskAssigneeLabel({ kind: "none" }, tr)).toBe("projectTasks.assignee.none");
     expect(taskAssigneeLabel({ kind: "human" }, tr)).toBe("projectTasks.assignee.human");
     expect(
@@ -122,6 +241,10 @@ describe("taskErrorCode", () => {
       taskErrorCode({ code: "version_conflict", id: "a", expected: 1, actual: 2 }),
     ).toBe("version_conflict");
     expect(taskErrorCode({ code: "not_found", id: "a" })).toBe("not_found");
+    expect(taskErrorCode({ code: "already_claimed", id: "a", sessionId: "s" })).toBe(
+      "already_claimed",
+    );
+    expect(taskErrorCode({ code: "not_ready", id: "a", message: "m" })).toBe("not_ready");
   });
 
   it("treats anything else as unknown", () => {
