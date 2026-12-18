@@ -6,7 +6,7 @@
 use crate::{
     cli_worktrees, code_intel, commands, desktop_notify, git_pr_hub, leader, lsp, mirror, os_theme,
     pet_quick, pet_window, pr_monitor, remote_im, serve, session_api, ssh_remote, system_fonts,
-    theme_editor_window, tray, updater, voice_host, window_min,
+    tasks, theme_editor_window, tray, updater, voice_host, window_min,
 };
 
 /// Single invoke handler consumed by `Builder::invoke_handler` in `run()`.
@@ -98,6 +98,12 @@ pub fn app_invoke_handler(
         commands::workspace_validate_root,
         commands::workspaces_diagnose,
         commands::session_set_workspace,
+        // ── Project tasks ──
+        tasks::tasks_list,
+        tasks::tasks_create,
+        tasks::tasks_update,
+        tasks::tasks_delete,
+        tasks::tasks_history,
         // ── Session list/search & CLI session import ──
         commands::sessions_list,
         commands::sessions_search,
