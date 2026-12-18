@@ -296,7 +296,7 @@ export const jaSettingsUi = {
   "settings.notifyQuietHoursEnd": "終了",
   "settings.notifyQuietHours.activeNow": "いまサイレント時間中です — デスクトップ通知を抑止しています。",
   "settings.wallpaper": "背景画像",
-  "settings.wallpaperDesc": "ローカルファイル、X 検索、Imagine 生成、またはライブラリから選べます（JPEG/PNG/WebP、GIF、MP4/WebM）。静止画は圧縮してローカル保存します。動画と GIF はアニメーション背景として再生します。",
+  "settings.wallpaperDesc": "ローカルファイルから選べます（JPEG/PNG/WebP、GIF、MP4/WebM）。静止画は圧縮してローカル保存します。動画と GIF はアニメーション背景として再生します。",
   "settings.wallpaperEmpty": "クリックして壁紙を選ぶ",
   "settings.wallpaperUpload": "壁紙を選ぶ",
   "settings.wallpaperColor": "色を選ぶ",

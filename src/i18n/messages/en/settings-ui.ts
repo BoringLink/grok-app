@@ -296,7 +296,7 @@ export const enSettingsUi = {
   "settings.notifyQuietHoursEnd": "End",
   "settings.notifyQuietHours.activeNow": "Quiet hours active now — desktop notifications suppressed.",
   "settings.wallpaper": "Background image",
-  "settings.wallpaperDesc": "Choose a local file, search X, generate with Imagine, or pick from the library (JPEG/PNG/WebP, GIF, or MP4/WebM). Still images are compressed and saved locally; videos and GIFs play as an animated background.",
+  "settings.wallpaperDesc": "Choose a local file (JPEG/PNG/WebP, GIF, or MP4/WebM). Still images are compressed and saved locally; videos and GIFs play as an animated background.",
   "settings.wallpaperEmpty": "Click to choose a wallpaper",
   "settings.wallpaperUpload": "Choose wallpaper",
   "settings.wallpaperColor": "Solid color",

@@ -296,7 +296,7 @@ export const ukSettingsUi = {
   "settings.notifyQuietHoursEnd": "Кінець",
   "settings.notifyQuietHours.activeNow": "Тихі години активні зараз — сповіщення на робочому столі придушено.",
   "settings.wallpaper": "Фонове зображення",
-  "settings.wallpaperDesc": "Виберіть локальний файл, здійсніть пошук X, створіть за допомогою Imagine або виберіть із бібліотеки (JPEG/PNG/WebP, GIF або MP4/WebM). Нерухомі зображення стискаються та зберігаються локально; відео та GIF-файли відтворюються як анімований фон.",
+  "settings.wallpaperDesc": "Виберіть локальний файл (JPEG/PNG/WebP, GIF або MP4/WebM). Нерухомі зображення стискаються та зберігаються локально; відео та GIF-файли відтворюються як анімований фон.",
   "settings.wallpaperEmpty": "Клацніть, щоб вибрати шпалери",
   "settings.wallpaperUpload": "Вибрати шпалери",
   "settings.wallpaperColor": "Вибрати колір",

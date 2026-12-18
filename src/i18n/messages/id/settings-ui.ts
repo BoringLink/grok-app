@@ -296,7 +296,7 @@ export const idSettingsUi = {
   "settings.notifyQuietHoursEnd": "Selesai",
   "settings.notifyQuietHours.activeNow": "Jam senyap aktif sekarang — notifikasi desktop ditekan.",
   "settings.wallpaper": "Gambar latar",
-  "settings.wallpaperDesc": "Pilih berkas lokal, cari di X, hasilkan dengan Imagine, atau pilih dari pustaka (JPEG/PNG/WebP, GIF, atau MP4/WebM). Gambar diam dikompresi dan disimpan lokal; video dan GIF diputar sebagai latar animasi.",
+  "settings.wallpaperDesc": "Pilih berkas lokal (JPEG/PNG/WebP, GIF, atau MP4/WebM). Gambar diam dikompresi dan disimpan lokal; video dan GIF diputar sebagai latar animasi.",
   "settings.wallpaperEmpty": "Klik untuk memilih wallpaper",
   "settings.wallpaperUpload": "Pilih wallpaper",
   "settings.wallpaperColor": "Pilih warna",

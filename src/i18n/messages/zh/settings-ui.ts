@@ -296,7 +296,7 @@ export const zhSettingsUi = {
   "settings.notifyQuietHoursEnd": "结束",
   "settings.notifyQuietHours.activeNow": "当前处于免打扰时段 — 桌面通知已抑制。",
   "settings.wallpaper": "背景图",
-  "settings.wallpaperDesc": "可本机选图、从 X 搜索、用 Imagine 生成，或从壁纸库选取（JPEG/PNG/WebP、GIF 或 MP4/WebM）。静态图会压缩后保存在本地；视频和 GIF 会作为动态背景播放。",
+  "settings.wallpaperDesc": "可从本机选图（JPEG/PNG/WebP、GIF 或 MP4/WebM）。静态图会压缩后保存在本地；视频和 GIF 会作为动态背景播放。",
   "settings.wallpaperEmpty": "点击选择壁纸",
   "settings.wallpaperUpload": "选择壁纸",
   "settings.wallpaperColor": "纯色",

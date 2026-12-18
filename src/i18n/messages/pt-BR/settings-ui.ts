@@ -296,7 +296,7 @@ export const ptBRSettingsUi = {
   "settings.notifyQuietHoursEnd": "Fim",
   "settings.notifyQuietHours.activeNow": "Horário silencioso ativo agora — notificações de desktop suprimidas.",
   "settings.wallpaper": "Imagem de fundo",
-  "settings.wallpaperDesc": "Escolha um arquivo local, busque no X, gere com o Imagine, ou escolha na biblioteca (JPEG/PNG/WebP, GIF ou MP4/WebM). Imagens estáticas são compactadas e salvas localmente; vídeos e GIFs reproduzem como fundo animado.",
+  "settings.wallpaperDesc": "Escolha um arquivo local (JPEG/PNG/WebP, GIF ou MP4/WebM). Imagens estáticas são compactadas e salvas localmente; vídeos e GIFs reproduzem como fundo animado.",
   "settings.wallpaperEmpty": "Clique para escolher um papel de parede",
   "settings.wallpaperUpload": "Escolher papel de parede",
   "settings.wallpaperColor": "Escolher cor",

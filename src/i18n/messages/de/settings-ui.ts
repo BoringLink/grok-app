@@ -296,7 +296,7 @@ export const deSettingsUi = {
   "settings.notifyQuietHoursEnd": "Ende",
   "settings.notifyQuietHours.activeNow": "Ruhezeiten jetzt aktiv — Desktop-Benachrichtigungen unterdrückt.",
   "settings.wallpaper": "Hintergrundbild",
-  "settings.wallpaperDesc": "Lokale Datei wählen, auf X suchen, mit Imagine erzeugen oder aus der Bibliothek wählen (JPEG/PNG/WebP, GIF oder MP4/WebM). Standbilder werden komprimiert und lokal gespeichert; Videos und GIFs laufen als animierter Hintergrund.",
+  "settings.wallpaperDesc": "Lokale Datei wählen (JPEG/PNG/WebP, GIF oder MP4/WebM). Standbilder werden komprimiert und lokal gespeichert; Videos und GIFs laufen als animierter Hintergrund.",
   "settings.wallpaperEmpty": "Klicken, um ein Hintergrundbild zu wählen",
   "settings.wallpaperUpload": "Hintergrundbild wählen",
   "settings.wallpaperColor": "Farbe wählen",

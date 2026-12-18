@@ -296,7 +296,7 @@ export const filSettingsUi = {
   "settings.notifyQuietHoursEnd": "Tapos",
   "settings.notifyQuietHours.activeNow": "Aktibo ngayon ang quiet hours — pinipigilan ang mga desktop notification.",
   "settings.wallpaper": "Larawan sa background",
-  "settings.wallpaperDesc": "Pumili ng lokal na file, maghanap sa X, gumawa gamit ang Imagine, o pumili mula sa library (JPEG/PNG/WebP, GIF, o MP4/WebM). Nako-compress at nase-save nang lokal ang still images; tumutugtog ang videos at GIFs bilang animated background.",
+  "settings.wallpaperDesc": "Pumili ng lokal na file (JPEG/PNG/WebP, GIF, o MP4/WebM). Nako-compress at nase-save nang lokal ang still images; tumutugtog ang videos at GIFs bilang animated background.",
   "settings.wallpaperEmpty": "I-click para pumili ng wallpaper",
   "settings.wallpaperUpload": "Pumili ng wallpaper",
   "settings.wallpaperColor": "Pumili ng kulay",

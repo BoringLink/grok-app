@@ -296,7 +296,7 @@ export const trSettingsUi = {
   "settings.notifyQuietHoursEnd": "Bitiş",
   "settings.notifyQuietHours.activeNow": "Sessiz saatler şu an etkin; masaüstü bildirimleri bastırılıyor.",
   "settings.wallpaper": "Arka plan görseli",
-  "settings.wallpaperDesc": "Yerel bir dosya seçin, X'te arayın, Imagine ile oluşturun ya da kütüphaneden seçin (JPEG/PNG/WebP, GIF ya da MP4/WebM). Hareketsiz görseller sıkıştırılıp yerel olarak kaydedilir; videolar ve GIF'ler hareketli arka plan olarak oynar.",
+  "settings.wallpaperDesc": "Yerel bir dosya seçin (JPEG/PNG/WebP, GIF ya da MP4/WebM). Hareketsiz görseller sıkıştırılıp yerel olarak kaydedilir; videolar ve GIF'ler hareketli arka plan olarak oynar.",
   "settings.wallpaperEmpty": "Duvar kâğıdı seçmek için tıklayın",
   "settings.wallpaperUpload": "Duvar kâğıdı seç",
   "settings.wallpaperColor": "Düz renk",

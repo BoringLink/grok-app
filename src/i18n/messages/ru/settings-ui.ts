@@ -296,7 +296,7 @@ export const ruSettingsUi = {
   "settings.notifyQuietHoursEnd": "Конец",
   "settings.notifyQuietHours.activeNow": "Сейчас тихие часы — уведомления рабочего стола подавлены.",
   "settings.wallpaper": "Фоновое изображение",
-  "settings.wallpaperDesc": "Выберите локальный файл, найдите в X, сгенерируйте Imagine или возьмите из библиотеки (JPEG/PNG/WebP, GIF или MP4/WebM). Статичные изображения сжимаются и сохраняются локально; видео и GIF играют как анимированный фон.",
+  "settings.wallpaperDesc": "Выберите локальный файл (JPEG/PNG/WebP, GIF или MP4/WebM). Статичные изображения сжимаются и сохраняются локально; видео и GIF играют как анимированный фон.",
   "settings.wallpaperEmpty": "Нажмите, чтобы выбрать обои",
   "settings.wallpaperUpload": "Выбрать обои",
   "settings.wallpaperColor": "Выбрать цвет",

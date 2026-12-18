@@ -296,7 +296,7 @@ export const frSettingsUi = {
   "settings.notifyQuietHoursEnd": "Fin",
   "settings.notifyQuietHours.activeNow": "Heures calmes actives maintenant — notifications de bureau supprimées.",
   "settings.wallpaper": "Image de fond",
-  "settings.wallpaperDesc": "Choisissez un fichier local, cherchez sur X, générez avec Imagine, ou prenez dans la bibliothèque (JPEG/PNG/WebP, GIF, ou MP4/WebM). Les images fixes sont compressées et enregistrées localement ; les vidéos et GIF jouent comme fond animé.",
+  "settings.wallpaperDesc": "Choisissez un fichier local (JPEG/PNG/WebP, GIF, ou MP4/WebM). Les images fixes sont compressées et enregistrées localement ; les vidéos et GIF jouent comme fond animé.",
   "settings.wallpaperEmpty": "Cliquez pour choisir un fond d’écran",
   "settings.wallpaperUpload": "Choisir un fond d’écran",
   "settings.wallpaperColor": "Choisir une couleur",

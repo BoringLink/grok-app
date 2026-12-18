@@ -296,7 +296,7 @@ export const itSettingsUi = {
   "settings.notifyQuietHoursEnd": "Fine",
   "settings.notifyQuietHours.activeNow": "Ore di silenzio attive ora — notifiche desktop soppresse.",
   "settings.wallpaper": "Sfondo",
-  "settings.wallpaperDesc": "Immagine di sfondo della chat. Trascina un file o scegli dalla libreria.",
+  "settings.wallpaperDesc": "Immagine di sfondo della chat. Scegli un file locale.",
   "settings.wallpaperEmpty": "Clicca per scegliere uno sfondo",
   "settings.wallpaperUpload": "Scegli sfondo",
   "settings.wallpaperColor": "Scegli colore",
