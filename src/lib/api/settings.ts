@@ -5,8 +5,6 @@ import {
   isTauri,
 } from "./host";
 
-export type ComposerPrefsScope = "global" | "project" | "session";
-
 export interface AppSettings {
   wallpaperXSearchMode?: string;
   theme: string;
@@ -28,6 +26,7 @@ export interface AppSettings {
   wslGrokHome?: string | null;
   permissionPolicy: string;
   modelId: string | null;
+  providerId?: string | null;
   effort: string | null;
   onboardingDone: boolean;
   setupSkipped: boolean;
@@ -36,8 +35,6 @@ export interface AppSettings {
   /** User skipped account/provider step during setup. */
   authSetupDeferred?: boolean;
   defaultOpenTarget?: string;
-  /** global | project | session — where model/permission chips are remembered */
-  composerPrefsScope?: ComposerPrefsScope | string;
   /** API mode: `host:port` of a remote ACP server. When set, sessions connect
    *  over TCP instead of spawning the local CLI. Empty/unset = local spawn. */
   acpServerAddr?: string | null;
@@ -283,8 +280,6 @@ export interface ComposerPrefs {
   modelId: string;
   effort: string;
   permissionPolicy: string;
-  scope: string;
-  source: string;
   /** `official` or a custom provider id. Missing on older chats. */
   providerId?: string | null;
   /** Model id saved on this session, when it exists independently of defaults. */
@@ -337,7 +332,7 @@ export async function settingsSet(settings: Record<string, unknown>) {
   return invoke<AppSettings>("settings_set", { settings });
 }
 
-/** Switch live agent model + persist at configured prefs scope. */
+/** Switch live agent model + persist the session and workspace preference. */
 export async function sessionSetModel(
   modelId: string,
   opts?: { projectId?: string | null; sessionId?: string | null },

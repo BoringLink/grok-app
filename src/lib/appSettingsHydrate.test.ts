@@ -42,7 +42,6 @@ describe("parseAppSettingsPrefs", () => {
     expect(p.subagentsEnabled).toBe(true);
     expect(p.planEnabled).toBe(true);
     expect(p.directorEnabled).toBe(false);
-    expect(p.prefsScope).toBeNull();
   });
 
   it("defaults the composer editor to legacy and accepts tiptap", () => {

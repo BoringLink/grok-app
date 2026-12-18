@@ -368,13 +368,19 @@ pub async fn session_set_model(
         live_proj,
         false,
     )?;
+    let previous_provider = store::resolve_composer_prefs(
+        project_id.as_deref(),
+        session_id.as_deref(),
+    )
+    .provider_id
+    .or_else(|| Some("official".into()));
     let prefs = store::save_composer_prefs(
         project_id.as_deref(),
         session_id.as_deref(),
         Some(model_id.clone()),
         None,
         None,
-        None,
+        previous_provider,
     )?;
     if let Err(e) = mgr.set_model(model_id, session_id.as_deref()).await {
         tracing::warn!("session_set_model soft-fail: {e}");

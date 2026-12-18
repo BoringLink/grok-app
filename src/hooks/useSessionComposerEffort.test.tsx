@@ -65,8 +65,6 @@ function savedPrefs(effort = "medium"): ComposerPrefs {
     modelId: "m1",
     effort,
     permissionPolicy: "ask",
-    scope: "session",
-    source: "session",
   };
 }
 

@@ -45,15 +45,6 @@ export type PermissionModeId =
   | "acceptEdits"
   | "bypassPermissions";
 
-/** Where composer model / permission choices are remembered. */
-export type ComposerPrefsScope = "global" | "project" | "session";
-
-export const COMPOSER_PREFS_SCOPES: ComposerPrefsScope[] = [
-  "global",
-  "project",
-  "session",
-];
-
 /**
  * Static 3-tier fallback (low / medium / high) when a model has no
  * `reasoning_efforts` in cache. Default **high** matches Grok Build 1.0
@@ -373,10 +364,6 @@ export function effortOptionsFromProvider(
 
 export function isValidPermissionMode(id: string): id is PermissionModeId {
   return PERMISSION_MODES.some((p) => p.id === id);
-}
-
-export function isValidPrefsScope(id: string): id is ComposerPrefsScope {
-  return COMPOSER_PREFS_SCOPES.includes(id as ComposerPrefsScope);
 }
 
 export function pickDefaultModelId(catalog: ModelOption[]): string {

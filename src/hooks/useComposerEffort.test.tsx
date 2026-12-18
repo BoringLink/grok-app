@@ -55,8 +55,6 @@ describe("useComposerEffort session guards", () => {
         modelId: "m-raw",
         effort: "low",
         permissionPolicy: "ask",
-        scope: "session",
-        source: "session",
       }));
     const setEffort = vi.fn();
     const queueRef = { current: Promise.resolve() };
@@ -108,8 +106,6 @@ describe("useComposerEffort session guards", () => {
         modelId: "m-raw",
         effort: "low",
         permissionPolicy: "ask",
-        scope: "session",
-        source: "session",
       });
       await queueRef.current;
     });
@@ -140,8 +136,6 @@ describe("useComposerEffort session guards", () => {
         modelId: "model-a",
         effort: "high",
         permissionPolicy: "ask",
-        scope: "session",
-        source: "session",
       });
       await Promise.resolve();
       await Promise.resolve();
@@ -174,8 +168,6 @@ describe("useComposerEffort session guards", () => {
         modelId: "m-raw",
         effort: "high",
         permissionPolicy: "ask",
-        scope: "session",
-        source: "session",
       });
       await queueRef.current;
     });
@@ -275,8 +267,6 @@ describe("useComposerEffort session guards", () => {
         modelId: "m-raw",
         effort: "high",
         permissionPolicy: "ask",
-        scope: "global",
-        source: "global",
       });
       await queueRef.current;
     });
@@ -321,8 +311,6 @@ describe("useComposerEffort session guards", () => {
         modelId: "m-raw",
         effort: "high",
         permissionPolicy: "ask",
-        scope: "global",
-        source: "global",
       });
       await queueRef.current;
     });

@@ -3,8 +3,7 @@
  * Pure — no React / persistence. Side effects (open-target storage, catalog
  * fetch) stay in the settings-prefs hook.
  */
-import type { AppSettings, ComposerPrefsScope } from "@/lib/api";
-import { isValidPrefsScope } from "@/lib/grokCatalog";
+import type { AppSettings } from "@/lib/api";
 import {
   DEFAULT_SANDBOX_PROFILE,
   normalizeSandboxProfile,
@@ -23,7 +22,6 @@ import {
 export type AppSettingsPrefsSnapshot = {
   sessionDataMode: ReturnType<typeof normalizeSessionDataMode>;
   defaultOpenTarget: string;
-  prefsScope: ComposerPrefsScope | null;
   acpServerAddr: string;
   proxyMode: ProxyMode;
   proxyUrl: string;
@@ -101,11 +99,6 @@ export function parseAppSettingsPrefs(
       settings.sessionDataMode || DEFAULT_SESSION_DATA_MODE,
     ),
     defaultOpenTarget: settings.defaultOpenTarget || "finder",
-    prefsScope:
-      settings.composerPrefsScope &&
-      isValidPrefsScope(settings.composerPrefsScope)
-        ? settings.composerPrefsScope
-        : null,
     acpServerAddr: settings.acpServerAddr || "",
     proxyMode: normalizeProxyMode(settings.proxyMode, proxyUrl),
     proxyUrl,

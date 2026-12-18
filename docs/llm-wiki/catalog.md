@@ -4,7 +4,7 @@
 
 ## 模型
 
-**UI 只展示官方真正可用的模型。服务商是 Composer 模型菜单里的按会话选择，不存在全局启用路由。**
+**UI 只展示官方真正可用的模型。服务商由 Composer 模型菜单选择：工作区偏好供新会话继承，每条会话保存自己的选择；不存在全局启用路由。**
 
 | 来源 | 说明 |
 |------|------|
@@ -106,7 +106,7 @@ Spawn / 应用：`--reasoning-effort <raw id>`，该 id 必须已出现在模型
 
 1. 连接成功后 `session/set_mode`（尝试 `plan` / `ask` / `agent` 等候选 modeId）。  
 2. 中途切换：优先 `set_mode`；失败则 soft-respawn。  
-3. 模式默认值遵循 `composerPrefsScope`；`plan` 是仅限单会话的临时覆盖，不会写成全局或项目默认值。新对话草稿中的 Plan 会在连接前保存到新会话；保存失败时停止连接、保留草稿选择，并尽可能删除空会话。
+3. 模式切换仅影响当前会话，不写入工作区或应用默认偏好。新对话草稿中的 Plan 会在连接前保存到新会话；保存失败时停止连接、保留草稿选择，并尽可能删除空会话。
 
 ## 后台等待（headless，CLI 0.2.117+）
 
@@ -212,9 +212,10 @@ grok --no-auto-update --permission-mode <mode> agent [--model <id>] [--reasoning
 
 ## 偏好记忆范围
 
-`composerPrefsScope` = `global` | `project` | `session`。
-
-覆盖 model / effort / mode / permission。Composer 更改由 `composer_prefs_set` 持久化并应用；model 的 live session 另由 `session_set_model` 即时调节。
+- 工作区（已保存项目；未绑定项目时是默认工作区）保存 provider / model / effort / permission 偏好，新会话继承该工作区偏好。
+- 会话行保存自己的 provider / model / effort / permission 选择；在会话中修改时同时更新该会话和所属工作区，其他已有会话保留自己的选择。
+- 草稿阶段的修改更新当前工作区偏好；会话创建后，草稿路由写入该会话。不再提供 `composerPrefsScope` 设置。
+- Composer 更改由 `composer_prefs_set` 持久化并应用；model 的 live session 另由 `session_set_model` 即时调节。
 
 ## 服务商
 
@@ -223,7 +224,7 @@ grok --no-auto-update --permission-mode <mode> agent [--model <id>] [--reasoning
 1. **官方**分组：catalog 模型（`availableModels`）
 2. **每个已配置提供商**一组：列出该提供商 catalog 中的全部请求模型（`models[]`，每项含 **展示名称** + model id），**不**在菜单里拉远程 `/v1/models`
 
-选择一条模型只写入这条对话（`composer_prefs_set` 的 `provider_id` / `modelId`）。没有全局激活路由，也不改 `[models].default`；其他会话的 provider / 进程不受影响。没有适用偏好的会话使用官方路由。
+选择一条模型会写入这条对话和所属工作区偏好（`composer_prefs_set` 的 `provider_id` / `modelId`）。没有全局激活路由，也不改 `[models].default`；其他已有会话的 provider / 进程不受影响。没有适用偏好的会话使用官方路由。
 
 芯片文案：官方用 catalog label；自定义路由用 **当前选中模型的展示名称**（`models[].name`，空则回退 model id）。
 

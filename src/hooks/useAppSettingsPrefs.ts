@@ -3,7 +3,7 @@
  * Locale/catalog, composer model chips, and CLI probe stay on the host.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AppSettings, ComposerPrefsScope } from "@/lib/api";
+import type { AppSettings } from "@/lib/api";
 import {
   parseAppSettingsPrefs,
   type AppSettingsPrefsSnapshot,
@@ -23,8 +23,6 @@ export function useAppSettingsPrefs() {
     DEFAULT_SESSION_DATA_MODE,
   );
   const [defaultOpenTarget, setDefaultOpenTarget] = useState("finder");
-  const [prefsScope, setPrefsScope] =
-    useState<ComposerPrefsScope>("global");
   const [acpServerAddr, setAcpServerAddr] = useState("");
   const [proxyMode, setProxyMode] = useState("system");
   const [proxyUrl, setProxyUrl] = useState("");
@@ -95,7 +93,6 @@ export function useAppSettingsPrefs() {
     setSessionDataMode(p.sessionDataMode);
     setDefaultOpenTarget(p.defaultOpenTarget);
     writeOpenTargetStorage(p.defaultOpenTarget);
-    if (p.prefsScope) setPrefsScope(p.prefsScope);
     setAcpServerAddr(p.acpServerAddr);
     setProxyMode(p.proxyMode);
     setProxyUrl(p.proxyUrl);
@@ -154,8 +151,6 @@ export function useAppSettingsPrefs() {
     setSessionDataMode,
     defaultOpenTarget,
     setDefaultOpenTarget,
-    prefsScope,
-    setPrefsScope,
     acpServerAddr,
     setAcpServerAddr,
     proxyMode,

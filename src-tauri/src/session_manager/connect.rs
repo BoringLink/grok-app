@@ -580,9 +580,12 @@ impl SessionManager {
             .model_id
             .as_deref()
             .is_some_and(|model_id| !model_id.trim().is_empty());
-        let stored_provider_id = meta.provider_id.clone();
+        let stored_provider_id = meta
+            .provider_id
+            .clone()
+            .or_else(|| prefs.provider_id.clone());
         let requested_route =
-            crate::providers::connect_route_id(ssh_alias.is_some(), meta.provider_id.as_deref());
+            crate::providers::connect_route_id(ssh_alias.is_some(), stored_provider_id.as_deref());
         let route = crate::providers::existing_session_route(
             &requested_route,
             &prefs.model_id,
@@ -1371,7 +1374,7 @@ impl SessionManager {
                         // resolved one.
                         let session_model = connect_set_model_argument(
                             &route,
-                            meta.provider_id.as_deref(),
+                            stored_provider_id.as_deref(),
                             &session_model,
                             disk_session_model_id(&meta.id).as_deref(),
                         );
@@ -1851,7 +1854,7 @@ impl SessionManager {
                 // and proxy relays send the catalog id (#1000, #1394).
                 let session_model = connect_set_model_argument(
                     &route,
-                    meta.provider_id.as_deref(),
+                    stored_provider_id.as_deref(),
                     &session_model,
                     disk_session_model_id(&meta.id).as_deref(),
                 );

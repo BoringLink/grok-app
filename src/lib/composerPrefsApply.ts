@@ -242,9 +242,9 @@ export function resolveComposerPrefsSelection(opts: {
   /** SSH sessions are pinned to the official route. */
   forceOfficial?: boolean;
   /**
-   * A chat that has not been created yet keeps its pick in memory only, so a
-   * resolve — which reads the global / project defaults — would otherwise put
-   * the model back to the default. The provider is already restored this way.
+   * A chat that has not been created yet keeps its pick in memory, so a
+   * resolve — which reads the workspace preference — otherwise puts the model
+   * back to the workspace default. The provider is already restored this way.
    */
   draft?: ComposerPrefsDraftPick | null;
 }): ComposerPrefsSelection {
