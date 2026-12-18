@@ -354,11 +354,6 @@ pub fn format_session_menu(sessions: &[AppSessionEntry], lang: &str) -> String {
 
 /// Whether this channel should use interactive cards for /p /r.
 /// Instance `presenter` / `enable_card` override the channel default.
-#[allow(dead_code)]
-pub fn channel_uses_cards(channel: &str) -> bool {
-    channel_uses_cards_with_options(channel, None)
-}
-
 pub fn channel_uses_cards_with_options(channel: &str, options: Option<&serde_json::Value>) -> bool {
     if let Some(opts) = options {
         if let Some(p) = opts.get("presenter").and_then(|v| v.as_str()) {
@@ -374,7 +369,7 @@ pub fn channel_uses_cards_with_options(channel: &str, options: Option<&serde_jso
             return b;
         }
     }
-    matches!(channel, "feishu" | "lark")
+    super::channels::is_supported_channel(channel)
 }
 
 /// Card action payload values (encoded in button value).
@@ -852,9 +847,9 @@ mod tests {
 
     #[test]
     fn feishu_and_lark_use_cards_unless_text_presenter() {
-        assert!(channel_uses_cards("feishu"));
-        assert!(channel_uses_cards("lark"));
-        assert!(!channel_uses_cards("telegram"));
+        assert!(channel_uses_cards_with_options("feishu", None));
+        assert!(channel_uses_cards_with_options("lark", None));
+        assert!(!channel_uses_cards_with_options("telegram", None));
         assert!(!channel_uses_cards_with_options(
             "feishu",
             Some(&serde_json::json!({ "presenter": "text" })),

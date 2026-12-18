@@ -29,44 +29,47 @@ fn secrets_path() -> PathBuf {
     remote_dir().join("channel-secrets.json")
 }
 
-/// Every read goes through here, so instances of retired channels are pruned
-/// (with their secrets) before anything can list, count, or start them.
+/// Every read goes through here, so instances of retired channels and any
+/// orphaned secret entries are pruned before anything can list, count, or start them.
 pub fn list_instances() -> Vec<ChannelInstanceDto> {
     let path = channels_path();
-    if !path.exists() {
-        return vec![];
-    }
-    let instances = match fs::read_to_string(&path) {
-        Ok(raw) => serde_json::from_str::<ChannelsFile>(&raw)
-            .map(|f| f.instances)
-            .unwrap_or_default(),
-        Err(_) => return vec![],
+    let instances = if path.exists() {
+        match fs::read_to_string(&path) {
+            Ok(raw) => serde_json::from_str::<ChannelsFile>(&raw)
+                .map(|f| f.instances)
+                .unwrap_or_default(),
+            Err(_) => return vec![],
+        }
+    } else {
+        vec![]
     };
     let (kept, removed): (Vec<_>, Vec<_>) = instances
         .into_iter()
         .partition(|i| super::channels::is_supported_channel(&i.channel));
     if !removed.is_empty() {
-        prune_removed_instances(&kept, &removed);
+        for inst in &removed {
+            tracing::info!(
+                instance = %inst.id,
+                channel = %inst.channel,
+                "remote_im: pruning instance of a removed channel"
+            );
+        }
+        if let Err(e) = write_instances(&kept) {
+            tracing::warn!("remote_im: persist pruned channels failed: {e}");
+        }
     }
+    prune_orphan_secrets(&kept);
     kept
 }
 
-fn prune_removed_instances(kept: &[ChannelInstanceDto], removed: &[ChannelInstanceDto]) {
-    for inst in removed {
-        tracing::info!(
-            instance = %inst.id,
-            channel = %inst.channel,
-            "remote_im: pruning instance of a removed channel"
-        );
+fn prune_orphan_secrets(kept: &[ChannelInstanceDto]) {
+    if !secrets_path().exists() {
+        return;
     }
-    if let Err(e) = write_instances(kept) {
-        tracing::warn!("remote_im: persist pruned channels failed: {e}");
-    }
+    let kept_ids: std::collections::HashSet<&str> = kept.iter().map(|i| i.id.as_str()).collect();
     let mut secrets = load_secrets_map();
     let before = secrets.len();
-    for inst in removed {
-        secrets.remove(&inst.id);
-    }
+    secrets.retain(|id, _| kept_ids.contains(id.as_str()));
     if secrets.len() != before {
         if let Err(e) = write_secrets_map(&secrets) {
             tracing::warn!("remote_im: persist pruned secrets failed: {e}");
@@ -82,7 +85,8 @@ fn write_instances(list: &[ChannelInstanceDto]) -> Result<(), String> {
     };
     let raw =
         serde_json::to_string_pretty(&file).map_err(|e| format!("serialize channels: {e}"))?;
-    fs::write(&path, raw).map_err(|e| format!("write channels: {e}"))?;
+    crate::store_lock::write_bytes_atomic(&path, raw.as_bytes())
+        .map_err(|e| format!("write channels: {e}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -105,7 +109,8 @@ fn load_secrets_map() -> HashMap<String, HashMap<String, String>> {
 fn write_secrets_map(map: &HashMap<String, HashMap<String, String>>) -> Result<(), String> {
     let path = secrets_path();
     let raw = serde_json::to_string_pretty(map).map_err(|e| format!("serialize secrets: {e}"))?;
-    fs::write(&path, raw).map_err(|e| format!("write secrets: {e}"))?;
+    crate::store_lock::write_bytes_atomic(&path, raw.as_bytes())
+        .map_err(|e| format!("write secrets: {e}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -261,7 +266,8 @@ pub fn save_bridge_config(cfg: &BridgePersistedConfig) -> Result<(), String> {
     let _ = ensure_app_dirs();
     let path = bridge_persist_path();
     let raw = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-    fs::write(&path, raw).map_err(|e| format!("write bridge-config: {e}"))?;
+    crate::store_lock::write_bytes_atomic(&path, raw.as_bytes())
+        .map_err(|e| format!("write bridge-config: {e}"))?;
     Ok(())
 }
 
@@ -338,6 +344,33 @@ mod tests {
         assert_eq!(secret_ids, vec!["fs-1"]);
         assert_eq!(get_secrets("fs-1").get("app_secret").unwrap(), "fs-secret");
         assert!(get_secrets("tg-1").is_empty());
+    }
+
+    #[test]
+    fn load_prunes_orphan_secrets_when_channels_clean() {
+        let home = crate::test_support::TestAppHome::new("rim-orphan-secrets");
+        let dir = home.path().join("remote");
+        fs::create_dir_all(&dir).unwrap();
+        let channels = json!({
+            "instances": [instance_json("fs-1", "feishu")]
+        });
+        fs::write(dir.join("channels.json"), channels.to_string()).unwrap();
+        let secrets = json!({
+            "fs-1": { "app_secret": "fs-secret" },
+            "orphan-1": { "token": "stale-token" },
+        });
+        fs::write(dir.join("channel-secrets.json"), secrets.to_string()).unwrap();
+
+        let ids: Vec<String> = list_instances().into_iter().map(|i| i.id).collect();
+        assert_eq!(ids, vec!["fs-1".to_string()]);
+
+        let persisted: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(dir.join("channel-secrets.json")).unwrap())
+                .unwrap();
+        let secret_ids: Vec<&String> = persisted.as_object().unwrap().keys().collect();
+        assert_eq!(secret_ids, vec!["fs-1"]);
+        assert_eq!(get_secrets("fs-1").get("app_secret").unwrap(), "fs-secret");
+        assert!(get_secrets("orphan-1").is_empty());
     }
 
     #[test]

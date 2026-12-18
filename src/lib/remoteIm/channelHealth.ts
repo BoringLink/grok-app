@@ -1,4 +1,4 @@
-import type { ChannelInstance, ChannelStatusTone, RemoteChannelId } from "./types";
+import { REMOTE_CHANNEL_IDS, type ChannelInstance, type ChannelStatusTone, type RemoteChannelId } from "./types";
 import {
   feishuHealthHintKeys,
   validateFeishuConfig,
@@ -64,7 +64,7 @@ export type ClassifyChannelHealthInput = {
 
 /** Host ids are strings; anything outside Feishu/Lark degrades to a plain badge. */
 function isFeishuLike(channel: string): boolean {
-  return channel === "feishu" || channel === "lark";
+  return (REMOTE_CHANNEL_IDS as readonly string[]).includes(channel);
 }
 
 function maskSecretValue(raw: string): string {

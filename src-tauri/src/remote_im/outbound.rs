@@ -52,6 +52,19 @@ impl OutboundRouter {
         self.creds.write().clear();
     }
 
+    fn feishu_creds(&self, instance_id: &str) -> Result<InstanceCreds, String> {
+        let cred = self
+            .creds
+            .read()
+            .get(instance_id)
+            .cloned()
+            .ok_or_else(|| format!("no outbound creds for {instance_id}"))?;
+        if !super::channels::is_supported_channel(&cred.channel) {
+            return Err(format!("unsupported remote IM channel: {}", cred.channel));
+        }
+        Ok(cred)
+    }
+
     pub async fn reply(
         &self,
         instance_id: &str,
@@ -59,29 +72,16 @@ impl OutboundRouter {
         reply_to: Option<&str>,
         text: &str,
     ) -> Result<(), String> {
-        let cred = self
-            .creds
-            .read()
-            .get(instance_id)
-            .cloned()
-            .ok_or_else(|| format!("no outbound creds for {instance_id}"))?;
-        match cred.channel.as_str() {
-            "feishu" | "lark" => {
-                super::channels::feishu::send_text(
-                    &cred.channel,
-                    &cred.secrets,
-                    &cred.options,
-                    chat_id,
-                    reply_to,
-                    text,
-                )
-                .await
-            }
-            other => {
-                tracing::warn!(channel = other, "outbound reply not implemented; dropping");
-                Ok(())
-            }
-        }
+        let cred = self.feishu_creds(instance_id)?;
+        super::channels::feishu::send_text(
+            &cred.channel,
+            &cred.secrets,
+            &cred.options,
+            chat_id,
+            reply_to,
+            text,
+        )
+        .await
     }
 
     /// Send one local file as a native channel attachment.
@@ -94,31 +94,21 @@ impl OutboundRouter {
         kind: AttachmentKind,
         name: &str,
     ) -> Result<(), String> {
-        let cred = self
-            .creds
-            .read()
-            .get(instance_id)
-            .cloned()
-            .ok_or_else(|| format!("no outbound creds for {instance_id}"))?;
-        match cred.channel.as_str() {
-            "feishu" | "lark" => {
-                super::channels::feishu::send_media(
-                    &cred.channel,
-                    &cred.secrets,
-                    &cred.options,
-                    chat_id,
-                    reply_to,
-                    path,
-                    kind,
-                    name,
-                )
-                .await
-            }
-            other => Err(format!("channel {other} does not support media")),
-        }
+        let cred = self.feishu_creds(instance_id)?;
+        super::channels::feishu::send_media(
+            &cred.channel,
+            &cred.secrets,
+            &cred.options,
+            chat_id,
+            reply_to,
+            path,
+            kind,
+            name,
+        )
+        .await
     }
 
-    /// Interactive Feishu / Lark card; other channels get a text summary.
+    /// Interactive Feishu / Lark card.
     pub async fn reply_card(
         &self,
         instance_id: &str,
@@ -126,42 +116,16 @@ impl OutboundRouter {
         reply_to: Option<&str>,
         card: &serde_json::Value,
     ) -> Result<(), String> {
-        let cred = self
-            .creds
-            .read()
-            .get(instance_id)
-            .cloned()
-            .ok_or_else(|| format!("no outbound creds for {instance_id}"))?;
-        match cred.channel.as_str() {
-            "feishu" | "lark" => {
-                super::channels::feishu::send_card(
-                    &cred.channel,
-                    &cred.secrets,
-                    &cred.options,
-                    chat_id,
-                    reply_to,
-                    card,
-                )
-                .await
-            }
-            _ => {
-                // Fallback: dump card as text menu summary
-                let text = format!(
-                    "{}\n{}",
-                    card.pointer("/header/title/content")
-                        .and_then(|x| x.as_str())
-                        .unwrap_or("Select:"),
-                    card
-                );
-                self.reply(
-                    instance_id,
-                    chat_id,
-                    reply_to,
-                    &text.chars().take(2000).collect::<String>(),
-                )
-                .await
-            }
-        }
+        let cred = self.feishu_creds(instance_id)?;
+        super::channels::feishu::send_card(
+            &cred.channel,
+            &cred.secrets,
+            &cred.options,
+            chat_id,
+            reply_to,
+            card,
+        )
+        .await
     }
 }
 

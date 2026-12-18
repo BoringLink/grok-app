@@ -17,9 +17,10 @@ pub fn is_supported_channel(channel: &str) -> bool {
 
 /// Protocol entry name for a channel (for doctor / tests).
 pub fn protocol_for(channel: &str) -> &'static str {
-    match channel {
-        "feishu" | "lark" => feishu::protocol_name(),
-        _ => "unsupported",
+    if is_supported_channel(channel) {
+        feishu::protocol_name()
+    } else {
+        "unsupported"
     }
 }
 

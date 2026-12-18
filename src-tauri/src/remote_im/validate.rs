@@ -32,13 +32,14 @@ pub async fn test_connection(
         }
     }
 
-    match channel {
-        "feishu" | "lark" => test_feishu(&creds, channel, &options).await,
-        other => Ok(TestConnectionDto {
+    if super::channels::is_supported_channel(channel) {
+        test_feishu(&creds, channel, &options).await
+    } else {
+        Ok(TestConnectionDto {
             ok: false,
-            message: format!("unsupported_channel:{other}"),
+            message: format!("unsupported_channel:{channel}"),
             mock: false,
-        }),
+        })
     }
 }
 

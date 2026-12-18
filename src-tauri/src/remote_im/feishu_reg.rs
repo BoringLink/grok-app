@@ -50,7 +50,7 @@ async fn registration_call(
 
 /// Channels whose Settings bind form offers the scan tab.
 pub fn channel_supports_scan(channel: &str) -> bool {
-    matches!(channel, "feishu" | "lark")
+    super::channels::is_supported_channel(channel)
 }
 
 pub async fn scan_begin(channel: &str) -> Result<ScanBeginDto, String> {

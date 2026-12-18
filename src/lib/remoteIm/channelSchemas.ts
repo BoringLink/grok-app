@@ -3,12 +3,12 @@
  * Field lists and CHANNEL_SCHEMAS live in channelSchemaCatalog.ts.
  */
 
-import type { ChannelInstance, ChannelSchema, RemoteChannelId } from "./types";
+import { REMOTE_CHANNEL_IDS, type ChannelInstance, type ChannelSchema, type RemoteChannelId } from "./types";
 import { CHANNEL_SCHEMAS } from "./channelSchemaCatalog";
 export { CHANNEL_SCHEMAS };
 
 /** Channel ids the Settings sidebar must list (mirrors Host `CATALOG_CHANNELS`). */
-export const REQUIRED_CHANNEL_IDS: RemoteChannelId[] = ["feishu", "lark"];
+export const REQUIRED_CHANNEL_IDS: RemoteChannelId[] = [...REMOTE_CHANNEL_IDS];
 
 export function getChannelSchema(
   id: RemoteChannelId | string,

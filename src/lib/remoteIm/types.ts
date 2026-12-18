@@ -4,7 +4,8 @@
  */
 
 /** Feishu and Lark share one connector (remote-im.md §6.1). */
-export type RemoteChannelId = "feishu" | "lark";
+export const REMOTE_CHANNEL_IDS = ["feishu", "lark"] as const;
+export type RemoteChannelId = (typeof REMOTE_CHANNEL_IDS)[number];
 
 /** Sidebar status light */
 export type ChannelStatusTone = "connected" | "configured" | "unconfigured" | "error";
