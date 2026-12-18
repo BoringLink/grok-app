@@ -11,6 +11,8 @@
  */
 
 import {
+  useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -22,6 +24,7 @@ import { createT, type Locale, type MessageKey } from "@/i18n";
 import { ContextMenu, type ContextMenuItem } from "@/components/ContextMenu";
 import { GlassModal } from "@/components/GlassModal";
 import {
+  IconChat,
   IconChevronDown,
   IconChevronRight,
   IconCircle,
@@ -32,6 +35,7 @@ import {
   IconCircleX,
   IconClose,
   IconEdit,
+  IconGitBranch,
   IconLink,
   IconListCheck,
   IconListTree,
@@ -47,10 +51,12 @@ import {
   IconUser,
 } from "@/components/icons";
 import { useProjectTasks, type TaskViewError } from "@/hooks/useProjectTasks";
+import * as api from "@/lib/api";
 import {
   TASK_PRIORITIES,
   TASK_STATUSES,
   blockerCandidates,
+  canStartTaskSession,
   groupTasksByStatus,
   parentCandidates,
   shortSessionId,
@@ -60,6 +66,7 @@ import {
   unfinishedBlockers,
   type ProjectTask,
   type TaskPriority,
+  type TaskSessionOption,
   type TaskStatus,
 } from "@/lib/projectTasks";
 import { TaskDetail, type TaskDetailMenu } from "./TaskDetail";
@@ -86,6 +93,10 @@ const ERROR_KEYS: Record<TaskViewError, MessageKey> = {
   invalid_relation: "projectTasks.error.invalidRelation",
   already_claimed: "projectTasks.error.alreadyClaimed",
   not_ready: "projectTasks.error.notReady",
+  forbidden: "projectTasks.error.forbidden",
+  no_git: "projectTasks.error.noGit",
+  retry_later: "projectTasks.error.retryLater",
+  start_failed: "projectTasks.error.startFailed",
   storage: "projectTasks.error.storage",
   unknown: "projectTasks.error.unknown",
 };
@@ -145,6 +156,9 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
     removeBlocker,
     setParent,
     release,
+    startSession,
+    assignSession,
+    projectSessions,
     history,
   } = useProjectTasks(remote ? null : projectPath);
   const groups = useMemo(() => groupTasksByStatus(tasks), [tasks]);
@@ -158,11 +172,56 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ProjectTask | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
+  /** Tasks whose session start is in flight (one start per task at a time). */
+  const [starting, setStarting] = useState<ReadonlySet<string>>(() => new Set());
+  /** `null` while the picker list loads. */
+  const [sessions, setSessions] = useState<TaskSessionOption[] | null>(null);
+  const sessionsSeq = useRef(0);
   const addInputRef = useRef<HTMLInputElement>(null);
 
   const menuTask = menu ? tasks.find((t) => t.id === menu.taskId) ?? null : null;
   /** Gone (deleted elsewhere) → back to the list. */
   const detailTask = detailId ? tasks.find((t) => t.id === detailId) ?? null : null;
+  const detailClaimSession = detailTask?.claim?.sessionId ?? null;
+
+  const loadSessions = useCallback(() => {
+    const seq = ++sessionsSeq.current;
+    setSessions(null);
+    void projectSessions().then((rows) => {
+      if (seq === sessionsSeq.current) setSessions(rows);
+    });
+  }, [projectSessions]);
+
+  useEffect(() => {
+    if (detailClaimSession) loadSessions();
+  }, [detailClaimSession, loadSessions]);
+
+  const showMenu = (next: MenuState) => {
+    setMenu(next);
+    if (next.kind === "row" || next.kind === "assign") loadSessions();
+  };
+
+  const startTaskSession = async (task: ProjectTask) => {
+    if (starting.has(task.id)) return;
+    setStarting((prev) => new Set(prev).add(task.id));
+    try {
+      await startSession(task);
+    } finally {
+      setStarting((prev) => {
+        const next = new Set(prev);
+        next.delete(task.id);
+        return next;
+      });
+    }
+  };
+
+  const openSession = (sessionId: string) => {
+    void api.tasksOpenSession(sessionId).catch(() => undefined);
+  };
+
+  const sessionName = (sessionId: string) =>
+    sessions?.find((s) => s.id === sessionId)?.title.trim() ||
+    tr("projectTasks.actor.session", { id: shortSessionId(sessionId) });
 
   const submitDraft = async () => {
     const title = draft.trim();
@@ -272,12 +331,62 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
     return items.length > 0 ? items : [noCandidates];
   };
 
+  const sessionItems = (task: ProjectTask): ContextMenuItem[] => {
+    if (sessions === null) {
+      return [{ id: "loading", label: tr("projectTasks.menu.loadingSessions"), disabled: true }];
+    }
+    if (sessions.length === 0) {
+      return [{ id: "none", label: tr("projectTasks.menu.noSessions"), disabled: true }];
+    }
+    return sessions.map((s) => ({
+      id: `session-${s.id}`,
+      label: s.title.trim() || tr("projectTasks.actor.session", { id: shortSessionId(s.id) }),
+      icon: s.worktreeBranch ? <IconGitBranch size={14} /> : <IconRobot size={14} />,
+      onClick: () => void assignSession(task, s.id),
+    }));
+  };
+
+  const sessionActionItems = (task: ProjectTask): ContextMenuItem[] => {
+    const items: ContextMenuItem[] = [];
+    if (canStartTaskSession(task)) {
+      const busy = starting.has(task.id);
+      items.push(
+        {
+          id: "start-session",
+          label: tr(busy ? "projectTasks.menu.startingSession" : "projectTasks.menu.startSession"),
+          icon: <IconGitBranch size={14} />,
+          disabled: busy,
+          onClick: () => void startTaskSession(task),
+        },
+        {
+          id: "assign-session",
+          label: tr("projectTasks.menu.assignSession"),
+          icon: <IconRobot size={14} />,
+          disabled: busy,
+          children: sessionItems(task),
+        },
+      );
+    }
+    const claim = task.claim;
+    if (claim) {
+      items.push({
+        id: "open-session",
+        label: tr("projectTasks.menu.openSession"),
+        icon: <IconChat size={14} />,
+        onClick: () => openSession(claim.sessionId),
+      });
+    }
+    return items;
+  };
+
   const menuItems = (): ContextMenuItem[] => {
     if (!menu || !menuTask) return [];
     if (menu.kind === "status") return statusItems(menuTask);
     if (menu.kind === "priority") return priorityItems(menuTask);
     if (menu.kind === "parent") return parentItems(menuTask);
     if (menu.kind === "blocker") return blockerItems(menuTask);
+    if (menu.kind === "assign") return sessionItems(menuTask);
+    const sessionActions = sessionActionItems(menuTask);
     const assignItem: ContextMenuItem =
       menuTask.assignee.kind === "human"
         ? {
@@ -305,6 +414,7 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
         icon: priorityIcon(menuTask.priority),
         children: priorityItems(menuTask),
       },
+      ...(sessionActions.length > 0 ? [{ separator: true }, ...sessionActions] : []),
       { separator: true },
       assignItem,
       ...(menuTask.claim
@@ -418,7 +528,7 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
     );
   } else if (detailTask) {
     const openMenu = (kind: TaskDetailMenu, e: ReactMouseEvent<HTMLElement>) =>
-      setMenu({ ...anchorBelow(e), taskId: detailTask.id, kind });
+      showMenu({ ...anchorBelow(e), taskId: detailTask.id, kind });
     body = (
       <TaskDetail
         locale={locale}
@@ -432,6 +542,11 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
         onMenu={openMenu}
         onAssign={(assignee) => void update(detailTask, { assignee })}
         onRelease={() => void release(detailTask)}
+        canStartSession={canStartTaskSession(detailTask)}
+        startingSession={starting.has(detailTask.id)}
+        onStartSession={() => void startTaskSession(detailTask)}
+        claimSessionName={detailClaimSession ? sessionName(detailClaimSession) : null}
+        onOpenSession={openSession}
         onRemoveBlocker={(blockerId) => void removeBlocker(detailTask, blockerId)}
         onClearParent={() => void setParent(detailTask, null)}
         loadHistory={history}
@@ -474,7 +589,7 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
                     data-task-key={task.key}
                     onContextMenu={(e) => {
                       e.preventDefault();
-                      setMenu({ x: e.clientX, y: e.clientY, taskId: task.id, kind: "row" });
+                      showMenu({ x: e.clientX, y: e.clientY, taskId: task.id, kind: "row" });
                     }}
                   >
                     <button
@@ -563,7 +678,7 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
                       className="sw-tasks__icon-btn sw-tasks__more"
                       aria-label={tr("projectTasks.rowActions")}
                       onClick={(e) =>
-                        setMenu({ ...anchorBelow(e), taskId: task.id, kind: "row" })
+                        showMenu({ ...anchorBelow(e), taskId: task.id, kind: "row" })
                       }
                     >
                       <IconMore size={14} />

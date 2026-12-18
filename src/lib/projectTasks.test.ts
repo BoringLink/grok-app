@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   TASK_STATUSES,
   blockerCandidates,
+  buildTaskSessionChips,
+  canStartTaskSession,
+  taskSessionChipsSignature,
+  type SessionTaskClaim,
   describeTaskHistory,
   groupTasksByStatus,
   isTasksChangeForProject,
@@ -169,6 +173,73 @@ describe("history text", () => {
       describeTaskHistory(entry({ changes: [{ field: "started", from: null, to: [] }] }), tr),
     ).toEqual(["projectTasks.history.startedNone"]);
   });
+
+  it("describes the branch a task session started on", () => {
+    const lines = describeTaskHistory(
+      entry({
+        action: "claimed",
+        changes: [
+          { field: "claim", from: null, to: { sessionId: "0193f2aa-bbbb" } },
+          { field: "branch", from: null, to: { branch: "t-3-login", base: "main" } },
+        ],
+      }),
+      tr,
+    );
+    expect(lines).toEqual([
+      'projectTasks.history.claimed:{"id":"0193f2aa"}',
+      'projectTasks.history.branch:{"branch":"t-3-login","base":"main"}',
+    ]);
+  });
+});
+
+describe("task sessions", () => {
+  it("offers Start session only for ready tasks no live session holds", () => {
+    const live = { sessionId: "s", claimedAt: "", stale: false };
+    expect(canStartTaskSession(task({ seq: 1 }))).toBe(true);
+    expect(canStartTaskSession(task({ seq: 2, claim: { ...live, stale: true } }))).toBe(true);
+    expect(canStartTaskSession(task({ seq: 3, claim: live }))).toBe(false);
+    expect(canStartTaskSession(task({ seq: 4, blocked: true }))).toBe(false);
+    expect(canStartTaskSession(task({ seq: 5, status: "done" }))).toBe(false);
+    expect(canStartTaskSession(task({ seq: 6, status: "canceled" }))).toBe(false);
+    expect(canStartTaskSession(task({ seq: 7, assignee: { kind: "human" } }))).toBe(false);
+    expect(canStartTaskSession(task({ seq: 8, status: "in_review" }))).toBe(true);
+  });
+
+  const claim = (sessionId: string, key: string, title: string): SessionTaskClaim => ({
+    projectPath: "/p",
+    sessionId,
+    taskId: `id-${key}`,
+    key,
+    title,
+    status: "in_progress",
+  });
+
+  it("builds one chip per session with the key and the full title", () => {
+    const chips = buildTaskSessionChips([
+      claim("a", "T-12", "Add login"),
+      claim("b", "T-10", "Docs"),
+      claim("b", "T-3", "Fix build"),
+    ], tr);
+    expect(chips.get("a")).toEqual({
+      label: "T-12",
+      title: "T-12 Add login",
+      ariaLabel: 'projectTasks.sessionChip:{"tasks":"T-12 Add login"}',
+    });
+    expect(chips.get("b")).toEqual({
+      label: "T-3 +1",
+      title: "T-3 Fix build\nT-10 Docs",
+      ariaLabel: 'projectTasks.sessionChip:{"tasks":"T-3 Fix build, T-10 Docs"}',
+    });
+    expect(chips.has("c")).toBe(false);
+  });
+
+  it("signs chip maps by content, not by order", () => {
+    const one = buildTaskSessionChips([claim("a", "T-1", "A"), claim("b", "T-2", "B")], tr);
+    const two = buildTaskSessionChips([claim("b", "T-2", "B"), claim("a", "T-1", "A")], tr);
+    expect(taskSessionChipsSignature(one)).toBe(taskSessionChipsSignature(two));
+    const renamed = buildTaskSessionChips([claim("a", "T-1", "A2"), claim("b", "T-2", "B")], tr);
+    expect(taskSessionChipsSignature(renamed)).not.toBe(taskSessionChipsSignature(one));
+  });
 });
 
 describe("groupTasksByStatus", () => {
@@ -267,6 +338,12 @@ describe("taskErrorCode", () => {
       "already_claimed",
     );
     expect(taskErrorCode({ code: "not_ready", id: "a", message: "m" })).toBe("not_ready");
+  });
+
+  it("reads the task session start codes", () => {
+    for (const code of ["no_git", "retry_later", "start_failed", "forbidden"]) {
+      expect(taskErrorCode({ code, message: "m" })).toBe(code);
+    }
   });
 
   it("treats anything else as unknown", () => {

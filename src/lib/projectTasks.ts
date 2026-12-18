@@ -97,6 +97,41 @@ export type TasksChangedEvent = {
   taskIds: string[];
 };
 
+/** `tasks_start_session` result: the new session, its worktree and claim. */
+export type StartedTaskSession = {
+  task: ProjectTask;
+  sessionId: string;
+  worktreePath: string;
+  branch: string;
+  baseBranch: string;
+  /** The opening prompt waits behind a running turn. */
+  queued: boolean;
+};
+
+export type AssignedTaskSession = {
+  task: ProjectTask;
+  sessionId: string;
+  queued: boolean;
+};
+
+/** One row of the "Assign to session…" picker. */
+export type TaskSessionOption = {
+  id: string;
+  title: string;
+  worktreeBranch: string | null;
+  updatedAt: string;
+};
+
+/** A claimed, unfinished task and the session executing it (sidebar chips). */
+export type SessionTaskClaim = {
+  projectPath: string;
+  sessionId: string;
+  taskId: string;
+  key: string;
+  title: string;
+  status: TaskStatus;
+};
+
 export type TaskErrorCode =
   | "not_found"
   | "version_conflict"
@@ -104,6 +139,10 @@ export type TaskErrorCode =
   | "already_claimed"
   | "not_ready"
   | "storage"
+  | "forbidden"
+  | "no_git"
+  | "retry_later"
+  | "start_failed"
   | "unknown";
 
 const KNOWN_ERROR_CODES: ReadonlySet<string> = new Set([
@@ -113,6 +152,10 @@ const KNOWN_ERROR_CODES: ReadonlySet<string> = new Set([
   "already_claimed",
   "not_ready",
   "storage",
+  "forbidden",
+  "no_git",
+  "retry_later",
+  "start_failed",
 ]);
 
 export type TaskStatusGroup = { status: TaskStatus; tasks: ProjectTask[] };
@@ -307,6 +350,12 @@ function describeChange(change: TaskFieldChange, tr: Translate): string {
       return to == null
         ? tr("projectTasks.history.released", { id: claimSession(from) })
         : tr("projectTasks.history.claimed", { id: claimSession(to) });
+    case "branch":
+      if (to && typeof to === "object" && "branch" in to) {
+        const { branch, base } = to as { branch: unknown; base: unknown };
+        return tr("projectTasks.history.branch", { branch: asText(branch), base: asText(base) });
+      }
+      break;
     // The agent Done gate's record: the declared review and the tasks it started.
     case "review":
       if (to === "passed") return tr("projectTasks.history.reviewPassed");
@@ -335,6 +384,60 @@ export function isTasksChangeForProject(
   projectKey: string | null,
 ): boolean {
   return !!projectKey && event.projectKey === projectKey;
+}
+
+/**
+ * Whether the Tasks tab offers Start session / Assign to session for `task`:
+ * ready (unfinished, not the user's, no unfinished blocker) and not held by
+ * a live session. The host re-checks; this only hides offers that would fail.
+ */
+export function canStartTaskSession(task: ProjectTask): boolean {
+  return (
+    !isFinished(task.status) &&
+    task.assignee.kind !== "human" &&
+    !task.blocked &&
+    (task.claim === null || task.claim.stale)
+  );
+}
+
+/** Sidebar chip of one session: its task key and full title for the hover. */
+export type TaskSessionChip = { label: string; title: string; ariaLabel: string };
+
+/**
+ * Session id → chip. A session executing several tasks shows the lowest key
+ * plus a count; the hover lists every task.
+ */
+export function buildTaskSessionChips(
+  claims: readonly SessionTaskClaim[],
+  tr: Translate,
+): Map<string, TaskSessionChip> {
+  const bySession = new Map<string, SessionTaskClaim[]>();
+  for (const claim of claims) {
+    const list = bySession.get(claim.sessionId) ?? [];
+    list.push(claim);
+    bySession.set(claim.sessionId, list);
+  }
+  const seq = (key: string) => Number(key.replace(/^T-/, "")) || 0;
+  const chips = new Map<string, TaskSessionChip>();
+  for (const [sessionId, list] of bySession) {
+    list.sort((a, b) => seq(a.key) - seq(b.key));
+    const [first] = list;
+    const lines = list.map((c) => `${c.key} ${c.title}`);
+    chips.set(sessionId, {
+      label: list.length > 1 ? `${first.key} +${list.length - 1}` : first.key,
+      title: lines.join("\n"),
+      ariaLabel: tr("projectTasks.sessionChip", { tasks: lines.join(", ") }),
+    });
+  }
+  return chips;
+}
+
+/** Stable identity for a chip map, so unchanged claims do not re-render rows. */
+export function taskSessionChipsSignature(chips: ReadonlyMap<string, TaskSessionChip>): string {
+  return [...chips]
+    .map(([id, chip]) => `${id}\u0000${chip.label}\u0000${chip.title}\u0000${chip.ariaLabel}`)
+    .sort()
+    .join("\u0001");
 }
 
 /** Host errors arrive as `{ code, … }`; anything else (IPC, no host) is unknown. */

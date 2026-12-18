@@ -61,6 +61,40 @@ describe("SidebarSessionRow", () => {
     expect(html).toContain("Hello chat");
     expect(html).toContain("tree-l3--unread");
     expect(html).toContain("data-session-id=\"s1\"");
+    expect(html).not.toContain("sidebar-session-task-chip");
+  });
+
+  it("shows the task chip with the full title on hover", () => {
+    const html = renderToString(
+      React.createElement(SidebarSessionRow, {
+        session: { id: "s1", title: "T-12 Add login" },
+        variant: "project",
+        active: false,
+        working: false,
+        unread: false,
+        checked: false,
+        selectMode: false,
+        muted: false,
+        noteTitle: null,
+        worktreeBadge: null,
+        taskChip: { label: "T-12", title: "T-12 Add login", ariaLabel: "Task: T-12 Add login" },
+        labels,
+        locale: "en",
+        showRelativeTime: false,
+        onOpen: vi.fn(),
+        onContextMenu: vi.fn(),
+        onToggleSelect: vi.fn(),
+        onPin: vi.fn(),
+        onArchive: vi.fn(),
+        onMenu: vi.fn(),
+        onRename: vi.fn(),
+      }),
+    );
+    expect(html).toContain('data-testid="sidebar-session-task-chip"');
+    expect(html).toContain("tree-l3__wt--task");
+    expect(html).toContain('title="T-12 Add login"');
+    expect(html).toContain('aria-label="Task: T-12 Add login"');
+    expect(html).toContain(">T-12</span>");
   });
 
   it("renders orphan variant class", () => {

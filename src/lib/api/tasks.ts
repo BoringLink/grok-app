@@ -1,11 +1,15 @@
 /** API domain: project tasks (host-owned per-project task store). */
 
 import type {
+  AssignedTaskSession,
   NewProjectTask,
   ProjectTask,
   ProjectTaskList,
   ProjectTaskPatch,
+  SessionTaskClaim,
+  StartedTaskSession,
   TaskHistoryEntry,
+  TaskSessionOption,
   TasksChangedEvent,
 } from "../projectTasks";
 import { invoke, isDesktopHost, listen } from "./host";
@@ -119,6 +123,47 @@ export async function tasksSetParent(
 export async function tasksRelease(projectPath: string, id: string): Promise<ProjectTask> {
   requireDesktop("tasks_release");
   return invoke<ProjectTask>("tasks_release", { projectPath, id });
+}
+
+/**
+ * Worktree + session + claim + opening prompt, all or nothing, with the
+ * project / app default settings. Rejects with `no_git`, `not_ready`,
+ * `already_claimed`, `retry_later` or `start_failed`.
+ */
+export async function tasksStartSession(
+  projectPath: string,
+  id: string,
+): Promise<StartedTaskSession> {
+  requireDesktop("tasks_start_session");
+  return invoke<StartedTaskSession>("tasks_start_session", { projectPath, id });
+}
+
+/** Hands the task to an existing session of the project (claim + opening prompt). */
+export async function tasksAssignSession(
+  projectPath: string,
+  id: string,
+  sessionId: string,
+): Promise<AssignedTaskSession> {
+  requireDesktop("tasks_assign_session");
+  return invoke<AssignedTaskSession>("tasks_assign_session", { projectPath, id, sessionId });
+}
+
+/** The project's open (non-archived) sessions, newest first. */
+export async function tasksProjectSessions(projectPath: string): Promise<TaskSessionOption[]> {
+  requireDesktop("tasks_project_sessions");
+  return invoke<TaskSessionOption[]>("tasks_project_sessions", { projectPath });
+}
+
+/** Claimed, unfinished tasks of these projects by session (sidebar chips). */
+export async function tasksSessionClaims(projectPaths: string[]): Promise<SessionTaskClaim[]> {
+  if (!isDesktopHost() || projectPaths.length === 0) return [];
+  return invoke<SessionTaskClaim[]>("tasks_session_claims", { projectPaths });
+}
+
+/** Opens the session's chat in the main window. */
+export async function tasksOpenSession(sessionId: string): Promise<void> {
+  requireDesktop("tasks_open_session");
+  await invoke<null>("tasks_open_session", { sessionId });
 }
 
 /** Subscribe to task writes in any project. Returns an unlisten function. */

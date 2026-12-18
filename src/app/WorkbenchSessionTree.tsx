@@ -56,6 +56,7 @@ import { notePreview } from "@/lib/sessionNotes";
 import { SESSION_DROP_ORPHAN } from "@/lib/sessionMoveProject";
 import { isMirrorClient } from "@/lib/mirrorTransport";
 import type { SidebarProjectReorderApi } from "@/hooks/useSidebarProjectReorder";
+import { useTaskSessionChips } from "@/hooks/useTaskSessionChips";
 import type { ProjectSpacesState } from "@/lib/projectSpaces";
 import { SshRemoteSessionRail } from "@/components/SshRemoteSessionRail";
 
@@ -193,6 +194,11 @@ export function WorkbenchSessionTree(props: WorkbenchSessionTreeProps) {
   const treeProjects = visibleProjects.filter(
     (p) => !hideSshProjectInLocalTree(p, watchAliases),
   );
+  const taskChipProjectPaths = useMemo(
+    () => projects.filter((p) => p.trusted && p.pathOk && !p.sshAlias).map((p) => p.path),
+    [projects],
+  );
+  const taskChips = useTaskSessionChips(taskChipProjectPaths, locale);
   // Group + sort once per sessions/projects change — previously the full list
   // was filtered per project and re-sorted on every render (O(P×S) churn).
   const [pinnedSessions, sortedByProject, orphanSessions] = useMemo(() => {
@@ -310,6 +316,7 @@ export function WorkbenchSessionTree(props: WorkbenchSessionTreeProps) {
                               : null
                           }
                           worktreeBadge={buildSidebarWorktreeBadge(s)}
+                          taskChip={taskChips.get(s.id) ?? null}
                           showPinBadge={false}
                           labels={sidebarSessionLabels}
                           locale={locale}
@@ -731,6 +738,7 @@ export function WorkbenchSessionTree(props: WorkbenchSessionTreeProps) {
                                         worktreeBadge={buildSidebarWorktreeBadge(
                                           s,
                                         )}
+                                        taskChip={taskChips.get(s.id) ?? null}
                                         labels={sidebarSessionLabels}
                                         locale={locale}
                                         showRelativeTime={
@@ -921,6 +929,7 @@ export function WorkbenchSessionTree(props: WorkbenchSessionTreeProps) {
                                   : null
                               }
                               worktreeBadge={buildSidebarWorktreeBadge(s)}
+                              taskChip={taskChips.get(s.id) ?? null}
                               labels={sidebarSessionLabels}
                               locale={locale}
                               showRelativeTime={sidebarShowRelativeTime}

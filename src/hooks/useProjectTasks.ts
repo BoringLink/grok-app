@@ -17,6 +17,7 @@ import {
   type ProjectTaskPatch,
   type TaskErrorCode,
   type TaskHistoryEntry,
+  type TaskSessionOption,
 } from "@/lib/projectTasks";
 
 /**
@@ -41,6 +42,12 @@ export type UseProjectTasksResult = {
   removeBlocker: (task: ProjectTask, blockerId: string) => Promise<boolean>;
   setParent: (task: ProjectTask, parentId: string | null) => Promise<boolean>;
   release: (task: ProjectTask) => Promise<boolean>;
+  /** New worktree + session for the task; the failure code lands in {@link error}. */
+  startSession: (task: ProjectTask) => Promise<boolean>;
+  /** Hands the task to an existing session of the project. */
+  assignSession: (task: ProjectTask, sessionId: string) => Promise<boolean>;
+  /** The project's open sessions for the assign picker; empty on failure. */
+  projectSessions: () => Promise<TaskSessionOption[]>;
   /** Rejects on host failure; the caller shows its own state. */
   history: (taskId: string) => Promise<TaskHistoryEntry[]>;
 };
@@ -182,6 +189,26 @@ export function useProjectTasks(projectPath: string | null): UseProjectTasksResu
     [write],
   );
 
+  const startSession = useCallback(
+    (task: ProjectTask) => write(async (p) => (await api.tasksStartSession(p, task.id)).task),
+    [write],
+  );
+
+  const assignSession = useCallback(
+    (task: ProjectTask, sessionId: string) =>
+      write(async (p) => (await api.tasksAssignSession(p, task.id, sessionId)).task),
+    [write],
+  );
+
+  const projectSessions = useCallback(async () => {
+    if (!available || !path) return [];
+    try {
+      return await api.tasksProjectSessions(path);
+    } catch {
+      return [];
+    }
+  }, [available, path]);
+
   const history = useCallback(
     async (taskId: string) => {
       if (!available || !path) return [];
@@ -220,6 +247,9 @@ export function useProjectTasks(projectPath: string | null): UseProjectTasksResu
     removeBlocker,
     setParent,
     release,
+    startSession,
+    assignSession,
+    projectSessions,
     history,
   };
 }

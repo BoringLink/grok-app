@@ -17,10 +17,18 @@ const tasksAddBlocker = vi.hoisted(() => vi.fn());
 const tasksRemoveBlocker = vi.hoisted(() => vi.fn());
 const tasksSetParent = vi.hoisted(() => vi.fn());
 const tasksRelease = vi.hoisted(() => vi.fn());
+const tasksStartSession = vi.hoisted(() => vi.fn());
+const tasksAssignSession = vi.hoisted(() => vi.fn());
+const tasksProjectSessions = vi.hoisted(() => vi.fn(async () => []));
+const tasksOpenSession = vi.hoisted(() => vi.fn(async () => undefined));
 const onTasksChanged = vi.hoisted(() => vi.fn(async () => () => {}));
 const isDesktopHost = vi.hoisted(() => vi.fn(() => true));
 
 vi.mock("@/lib/api", () => ({
+  tasksStartSession,
+  tasksAssignSession,
+  tasksProjectSessions,
+  tasksOpenSession,
   tasksList,
   tasksCreate,
   tasksUpdate,
@@ -302,5 +310,141 @@ describe("TasksTab", () => {
 
     fireEvent.click(within(detail).getByRole("button", { name: "Back to tasks" }));
     expect(screen.queryByTestId("tasks-detail")).toBeNull();
+  });
+});
+
+describe("TasksTab task sessions", () => {
+  const claimed = (over: Partial<ProjectTask> = {}) =>
+    task(1, {
+      status: "in_progress",
+      assignee: { kind: "session", sessionId: "s-new" },
+      claim: { sessionId: "s-new", claimedAt: "2026-12-19T01:00:00.000Z", stale: false },
+      version: 2,
+      ...over,
+    });
+
+  it("starts a session from the row menu with a busy state", async () => {
+    tasksList.mockResolvedValue(listing([task(1)]));
+    let finish!: (value: unknown) => void;
+    tasksStartSession.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    const row = (await screen.findByText("Task 1")).closest("li")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Task actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^Start session$/ }));
+    expect(tasksStartSession).toHaveBeenCalledWith(PROJECT, "id-1");
+
+    fireEvent.click(within(row).getByRole("button", { name: "Task actions" }));
+    const busy = await screen.findByRole("menuitem", { name: /Starting session…/ });
+    expect(busy.getAttribute("aria-disabled") ?? String((busy as HTMLButtonElement).disabled)).toBe(
+      "true",
+    );
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    finish({
+      task: claimed(),
+      sessionId: "s-new",
+      worktreePath: "/w/t-1-task-1",
+      branch: "t-1-task-1",
+      baseBranch: "main",
+      queued: false,
+    });
+    await waitFor(() =>
+      expect(
+        within(screen.getByText("Task 1").closest("li")!).getByRole("img", {
+          name: "Session s-new",
+        }),
+      ).toBeTruthy(),
+    );
+  });
+
+  it("explains a refused start with the localized error", async () => {
+    tasksList.mockResolvedValue(listing([task(1)]));
+    tasksStartSession.mockRejectedValue({ code: "retry_later", message: "pool full" });
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Task actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^Start session$/ }));
+
+    expect((await screen.findByTestId("tasks-error")).textContent).toContain(
+      "No agent process is free right now.",
+    );
+  });
+
+  it("assigns the task to a session picked from the project's sessions", async () => {
+    tasksList.mockResolvedValue(listing([task(1)]));
+    tasksProjectSessions.mockResolvedValue([
+      { id: "s-1", title: "Refactor auth", worktreeBranch: null, updatedAt: "2026-12-19T02:00:00Z" },
+    ] as never);
+    tasksAssignSession.mockResolvedValue({ task: claimed(), sessionId: "s-1", queued: true });
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Task actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Assign to session…/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Refactor auth/ }));
+
+    await waitFor(() =>
+      expect(tasksAssignSession).toHaveBeenCalledWith(PROJECT, "id-1", "s-1"),
+    );
+  });
+
+  it("says so when the project has no session to assign", async () => {
+    tasksList.mockResolvedValue(listing([task(1)]));
+    tasksProjectSessions.mockResolvedValue([]);
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Task actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Assign to session…/ }));
+    expect(await screen.findByText("No open sessions in this project")).toBeTruthy();
+  });
+
+  it("does not offer a start for blocked, human or live-claimed tasks", async () => {
+    tasksList.mockResolvedValue(
+      listing([
+        task(1, { title: "Blocked one", blocked: true, blockedBy: ["id-3"] }),
+        task(2, { title: "Mine", assignee: { kind: "human" } }),
+        claimed({ id: "id-4", key: "T-4", seq: 4, title: "Running" }),
+        task(3, { title: "Prereq", status: "in_progress" }),
+      ]),
+    );
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    for (const title of ["Blocked one", "Mine", "Running"]) {
+      const row = (await screen.findByText(title)).closest("li")!;
+      fireEvent.click(within(row).getByRole("button", { name: "Task actions" }));
+      await screen.findByRole("menuitem", { name: /Rename/ });
+      expect(screen.queryByRole("menuitem", { name: /^Start session$/ })).toBeNull();
+      expect(screen.queryByRole("menuitem", { name: /Assign to session…/ })).toBeNull();
+      fireEvent.keyDown(document, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("menuitem", { name: /Rename/ })).toBeNull());
+    }
+  });
+
+  it("starts from the detail view and opens the claiming session's chat", async () => {
+    tasksList.mockResolvedValue(listing([task(1)]));
+    tasksHistory.mockResolvedValue([]);
+    tasksStartSession.mockResolvedValue({
+      task: claimed(),
+      sessionId: "s-new",
+      worktreePath: "/w/t-1-task-1",
+      branch: "t-1-task-1",
+      baseBranch: "main",
+      queued: false,
+    });
+    tasksProjectSessions.mockResolvedValue([
+      { id: "s-new", title: "T-1 Task 1", worktreeBranch: "t-1-task-1", updatedAt: "2026-12-19T02:00:00Z" },
+    ] as never);
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open details of T-1" }));
+    const detail = await screen.findByTestId("tasks-detail");
+    fireEvent.click(within(detail).getByTestId("tasks-detail-start-session"));
+    await waitFor(() => expect(tasksStartSession).toHaveBeenCalledWith(PROJECT, "id-1"));
+
+    const open = await within(detail).findByTestId("tasks-detail-open-session");
+    await waitFor(() => expect(open.textContent).toContain("T-1 Task 1"));
+    expect(within(detail).queryByTestId("tasks-detail-start-session")).toBeNull();
+    fireEvent.click(open);
+    expect(tasksOpenSession).toHaveBeenCalledWith("s-new");
   });
 });

@@ -282,6 +282,22 @@
   outline: 2px solid var(--accent, #6b8cff);
   outline-offset: 1px;
 }
+.sw-tasks__text-btn:disabled {
+  color: var(--text-tertiary, #6b7280);
+  cursor: default;
+  background: transparent;
+}
+.sw-tasks__claim-link {
+  min-width: 0;
+  padding-left: 0;
+  color: var(--text-primary, inherit);
+  font-size: 12px;
+}
+.sw-tasks__claim-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .sw-tasks__muted {
   color: var(--text-tertiary, #6b7280);
   font-size: 11px;

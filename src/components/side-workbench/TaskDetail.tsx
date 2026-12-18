@@ -6,7 +6,14 @@
 
 import { useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { intlLocale, type Locale, type MessageKey } from "@/i18n";
-import { IconArrowLeft, IconClose, IconHistory, IconPlus } from "@/components/icons";
+import {
+  IconArrowLeft,
+  IconChat,
+  IconClose,
+  IconGitBranch,
+  IconHistory,
+  IconPlus,
+} from "@/components/icons";
 import {
   describeTaskHistory,
   shortSessionId,
@@ -19,7 +26,7 @@ import {
   type TaskHistoryEntry,
 } from "@/lib/projectTasks";
 
-export type TaskDetailMenu = "status" | "priority" | "parent" | "blocker";
+export type TaskDetailMenu = "status" | "priority" | "parent" | "blocker" | "assign";
 
 export type TaskDetailProps = {
   locale: Locale | string;
@@ -33,6 +40,13 @@ export type TaskDetailProps = {
   onMenu: (kind: TaskDetailMenu, e: ReactMouseEvent<HTMLElement>) => void;
   onAssign: (assignee: ProjectTask["assignee"]) => void;
   onRelease: () => void;
+  /** Ready, unclaimed (or stale-claimed) and not a human's task. */
+  canStartSession: boolean;
+  startingSession: boolean;
+  onStartSession: () => void;
+  /** Display name of the claiming session, when the task is claimed. */
+  claimSessionName: string | null;
+  onOpenSession: (sessionId: string) => void;
   onRemoveBlocker: (blockerId: string) => void;
   onClearParent: () => void;
   loadHistory: (taskId: string) => Promise<TaskHistoryEntry[]>;
@@ -80,6 +94,11 @@ export function TaskDetail({
   onMenu,
   onAssign,
   onRelease,
+  canStartSession,
+  startingSession,
+  onStartSession,
+  claimSessionName,
+  onOpenSession,
   onRemoveBlocker,
   onClearParent,
   loadHistory,
@@ -184,11 +203,57 @@ export function TaskDetail({
           ) : null}
         </dd>
 
+        {canStartSession ? (
+          <>
+            <dt>{tr("projectTasks.detail.session")}</dt>
+            <dd className="sw-tasks__field-row" data-testid="tasks-detail-session">
+              <button
+                type="button"
+                className="sw-tasks__text-btn"
+                data-testid="tasks-detail-start-session"
+                disabled={startingSession}
+                aria-busy={startingSession}
+                onClick={onStartSession}
+              >
+                <IconGitBranch size={12} />
+                {tr(startingSession ? "projectTasks.menu.startingSession" : "projectTasks.menu.startSession")}
+              </button>
+              <button
+                type="button"
+                className="sw-tasks__text-btn"
+                data-testid="tasks-detail-assign-session"
+                disabled={startingSession}
+                onClick={(e) => onMenu("assign", e)}
+              >
+                {tr("projectTasks.menu.assignSession")}
+              </button>
+            </dd>
+          </>
+        ) : null}
+
         {task.claim ? (
           <>
             <dt>{tr("projectTasks.detail.claim")}</dt>
             <dd className="sw-tasks__field-row" data-testid="tasks-detail-claim">
-              <span>{tr("projectTasks.actor.session", { id: shortSessionId(task.claim.sessionId) })}</span>
+              <button
+                type="button"
+                className="sw-tasks__text-btn sw-tasks__claim-link"
+                data-testid="tasks-detail-open-session"
+                title={tr("projectTasks.detail.openSession", {
+                  name:
+                    claimSessionName ??
+                    tr("projectTasks.actor.session", { id: shortSessionId(task.claim.sessionId) }),
+                })}
+                onClick={() => {
+                  if (task.claim) onOpenSession(task.claim.sessionId);
+                }}
+              >
+                <IconChat size={12} />
+                <span className="sw-tasks__claim-name">
+                  {claimSessionName ??
+                    tr("projectTasks.actor.session", { id: shortSessionId(task.claim.sessionId) })}
+                </span>
+              </button>
               {task.claim.stale ? (
                 <span
                   className="sw-tasks__badge sw-tasks__badge--stale"
