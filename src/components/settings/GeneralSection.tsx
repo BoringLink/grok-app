@@ -53,7 +53,6 @@ import {
   type ComposerSendKeyPref,
 } from "@/lib/composerSendKey";
 import { saveComposerEnterInsertsLive } from "@/lib/composerEnterInsertsLive";
-import { saveComposerDraftStatsPref } from "@/lib/draftStats";
 import { saveComposerSpellcheck } from "@/lib/composerSpellcheck";
 import { COMPOSER_MIN_ROWS_OPTIONS } from "@/lib/composerMinRows";
 import { saveVoiceHotkeyEnabled } from "@/lib/voiceHotkeyPref";
@@ -101,7 +100,6 @@ export function GeneralSection() {
     closeToTray,
     compactionDetail,
     compactionMode,
-    composerDraftStats,
     composerMinRows,
     composerSendKeyPref,
     composerEnterInsertsLive,
@@ -193,7 +191,6 @@ export function GeneralSection() {
     setAgentsJsonSaving,
     setAlwaysQuitWithoutAsking,
     setClearMemoryOpen,
-    setComposerDraftStats,
     setComposerSendKeyPref,
     setComposerSpellcheck,
     setSectionTab,
@@ -340,31 +337,6 @@ export function GeneralSection() {
                     saveComposerSpellcheck(next);
                   }}
                   ariaLabel={t("settings.composerSpellcheck")}
-                />
-              </div>
-              <div
-                className={
-                  "settings-row" +
-                  rowHighlight("settings-anchor-composerDraftStats")
-                }
-                id="settings-anchor-composerDraftStats"
-              >
-                <div className="settings-row__text">
-                  <div className="settings-row__label">
-                    {t("settings.composerDraftStats")}
-                  </div>
-                  <div className="settings-row__desc">
-                    {t("settings.composerDraftStatsDesc")}
-                  </div>
-                </div>
-                <UiCheck
-                  checked={composerDraftStats}
-                  onChange={() => {
-                    const next = !composerDraftStats;
-                    setComposerDraftStats(next);
-                    saveComposerDraftStatsPref(next);
-                  }}
-                  ariaLabel={t("settings.composerDraftStats")}
                 />
               </div>
             </div>

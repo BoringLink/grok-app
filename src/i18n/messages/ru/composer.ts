@@ -56,8 +56,6 @@ export const ruComposer = {
   "attach.preview.broken": "Предпросмотр недоступен — файл может отсутствовать или быть нечитаемым.",
   "attach.preview.missing": "Файл не найден на диске.",
   "attach.preview.pending": "Загрузка предпросмотра…",
-  "composer.draftStats": "{chars} симв.",
-  "composer.draftStatsAria": "Длина черновика: {chars} символов",
   "composer.quotes": "Цитаты",
   "composer.quoteCount": "заметок: {n}",
   "composer.quoteRemove": "Удалить цитату",

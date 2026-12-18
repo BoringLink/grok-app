@@ -56,8 +56,6 @@ export const frComposer = {
   "attach.preview.broken": "Aperçu indisponible — le fichier est peut-être manquant ou illisible.",
   "attach.preview.missing": "Fichier introuvable sur le disque.",
   "attach.preview.pending": "Chargement de l’aperçu…",
-  "composer.draftStats": "{chars} car.",
-  "composer.draftStatsAria": "Longueur du brouillon : {chars} caractères",
   "composer.quotes": "Extraits cités",
   "composer.quoteCount": "{n} notes",
   "composer.quoteRemove": "Retirer la citation",

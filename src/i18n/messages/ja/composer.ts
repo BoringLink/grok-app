@@ -56,8 +56,6 @@ export const jaComposer = {
   "attach.preview.broken": "プレビュー不可 — ファイルがないか読めない可能性があります。",
   "attach.preview.missing": "ディスク上にファイルが見つかりません。",
   "attach.preview.pending": "プレビューを読み込み中…",
-  "composer.draftStats": "{chars} 文字",
-  "composer.draftStatsAria": "下書きの長さ: {chars} 文字",
   "composer.quotes": "抜粋メモ",
   "composer.quoteCount": "{n} 件のメモ",
   "composer.quoteRemove": "抜粋を外す",

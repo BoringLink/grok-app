@@ -255,8 +255,6 @@ export const taSettings = {
   "settings.composerSendKey.modEnter": "அனுப்ப ⌘/Ctrl+Enter (புதிய வரிக்கு உள்ளிடவும்)",
   "settings.composerEnterInsertsLive": "Enter நடப்பு முறைக்குள் செருகும்",
   "settings.composerEnterInsertsLiveDesc": "பதில் இயங்கும்போது, அனுப்பும் விசை வரைவை அந்த முறைக்குள் செருகும்; காத்திருக்காது. Shift+Enter இன்னும் புதிய வரி. உரையாடல் காலியாக இருக்கும்போது அனுப்பும் விசை அனுப்பும். வரிசை பொத்தான் முறை முடியும் வரை காத்திருக்கும்.",
-  "settings.composerDraftStats": "வரைவு எழுத்து எண்ணிக்கை",
-  "settings.composerDraftStatsDesc": "உரையாடல் உள்ளீடு காலியாக இல்லாதபோது, ஒலியடக்கப்பட்ட எழுத்து மற்றும் வார்த்தை எண்ணிக்கையைக் காட்டு.",
   "settings.composerSpellcheck": "எழுத்துப்பிழை சோதனை",
   "settings.composerSpellcheckDesc": "கணினி அகராதியைப் பயன்படுத்தி உரையாடல் உள்ளீட்டில் எழுத்துப் பிழையான வார்த்தைகளை அடிக்கோடிடவும். இயல்பாக ஆஃப்.",
   "settings.theme": "தோற்றம்",

@@ -257,8 +257,6 @@ export const zhSettings = {
   "settings.composerEnterInsertsLiveDesc": "回复还在进行时，发送键把草稿插进这一回合，而不是先排队。Shift+Enter 仍然换行。对话空闲时，发送键仍然发送。排队按钮仍然等到回合结束。",
   "settings.composerSpellcheck": "拼写检查",
   "settings.composerSpellcheckDesc": "在对话输入框用系统词典标出拼写错误。默认关闭。",
-  "settings.composerDraftStats": "草稿字数",
-  "settings.composerDraftStatsDesc": "输入框有内容时以低调样式显示字符数与词数。",
   "settings.theme": "主题",
   "settings.themeDesc": "跟随系统，或固定浅色 / 深色",
   "settings.welcomeMotion": "欢迎动画",

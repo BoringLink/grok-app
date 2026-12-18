@@ -21,10 +21,6 @@ import {
   COMPOSER_SPELLCHECK_CHANGED_EVENT,
 } from "@/lib/composerSpellcheck";
 import {
-  loadComposerDraftStatsPref,
-  COMPOSER_DRAFT_STATS_CHANGED_EVENT,
-} from "@/lib/draftStats";
-import {
   GOAL_ORCH_UI_CHANGE_EVENT,
   loadGoalOrchUiEnabled,
   type GoalOrchEvent,
@@ -168,9 +164,6 @@ export function useWorkbenchDisplayPrefs() {
   const [composerEnterInsertsLive, setComposerEnterInsertsLive] = useState(
     () => loadComposerEnterInsertsLive(),
   );
-  const [showComposerDraftStats, setShowComposerDraftStats] = useState(() =>
-    loadComposerDraftStatsPref(),
-  );
   const [composerSpellcheck, setComposerSpellcheck] = useState(() =>
     loadComposerSpellcheck(),
   );
@@ -248,9 +241,6 @@ export function useWorkbenchDisplayPrefs() {
   useReloadPrefSync(COMPOSER_ENTER_INSERTS_LIVE_CHANGED_EVENT, () =>
     setComposerEnterInsertsLive(loadComposerEnterInsertsLive()),
   );
-  useReloadPrefSync(COMPOSER_DRAFT_STATS_CHANGED_EVENT, () =>
-    setShowComposerDraftStats(loadComposerDraftStatsPref()),
-  );
   useReloadPrefSync(COMPOSER_SPELLCHECK_CHANGED_EVENT, () =>
     setComposerSpellcheck(loadComposerSpellcheck()),
   );
@@ -325,8 +315,6 @@ export function useWorkbenchDisplayPrefs() {
     setComposerSendKeyPref,
     composerEnterInsertsLive,
     setComposerEnterInsertsLive,
-    showComposerDraftStats,
-    setShowComposerDraftStats,
     composerSpellcheck,
     setComposerSpellcheck,
     sidebarDensity,

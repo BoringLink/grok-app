@@ -9,7 +9,7 @@ import { AttachChatPanel } from "@/components/AttachChatPanel";
 import { AttachmentCard } from "@/components/AttachmentCard";
 import { ChatRefChip } from "@/components/ChatRefChip";
 import { ComposerAtPanel } from "@/components/ComposerAtPanel";
-import { ComposerClearDraftButton, ComposerDraftStats, ComposerSendCluster } from "@/components/ComposerDraftChrome";
+import { ComposerClearDraftButton, ComposerSendCluster } from "@/components/ComposerDraftChrome";
 import { ComposerDraftEditor } from "@/components/ComposerDraftEditor";
 import { ComposerAccessMenu } from "@/components/ComposerModelMenu";
 import { ComposerPlusPanel } from "@/components/ComposerPlusPanel";
@@ -154,7 +154,6 @@ export function WorkbenchComposerShell(p: WorkbenchComposerShellProps) {
     setShowUsageLimitModal,
     setSlashActiveIndex,
     setSlashKindFilter,
-    showComposerDraftStats,
     showToast,
     sideWorkbench,
     skillsLoadError,
@@ -787,7 +786,6 @@ export function WorkbenchComposerShell(p: WorkbenchComposerShellProps) {
                     />
                   </>
                 ) : null}
-                <ComposerDraftStats show={showComposerDraftStats} tr={tr} />
                 <ComposerClearDraftButton
                   attachmentsLength={attachments.length + quotes.length}
                   onClear={() => requestClearComposerDraft()}

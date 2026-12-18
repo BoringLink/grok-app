@@ -255,8 +255,6 @@ export const frSettings = {
   "settings.composerSendKey.modEnter": "⌘/Ctrl+Entrée pour envoyer (Entrée pour nouvelle ligne)",
   "settings.composerEnterInsertsLive": "Entrée insère dans le tour en cours",
   "settings.composerEnterInsertsLiveDesc": "Pendant qu’une réponse est en cours, la touche d’envoi insère le brouillon dans ce tour au lieu d’attendre. Maj+Entrée reste un saut de ligne. Quand le chat est au repos, la touche d’envoi envoie toujours. Le bouton de file attend toujours la fin du tour.",
-  "settings.composerDraftStats": "Compte de caractères du brouillon",
-  "settings.composerDraftStatsDesc": "Afficher un compte de caractères et de mots atténué lorsque la saisie du chat n’est pas vide.",
   "settings.composerSpellcheck": "Vérification orthographique",
   "settings.composerSpellcheckDesc": "Souligner les mots mal orthographiés dans la saisie du chat via le dictionnaire système. Désactivé par défaut.",
   "settings.theme": "Thème",

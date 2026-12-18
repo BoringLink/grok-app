@@ -97,8 +97,6 @@ export const zhTWComposer = {
   "attach.preview.broken": "預覽不可用 — 檔案可能缺失或無法讀取。",
   "attach.preview.missing": "磁碟上未找到該檔案。",
   "attach.preview.pending": "正在載入預覽…",
-  "composer.draftStats": "{chars} 字",
-  "composer.draftStatsAria": "草稿長度：{chars} 字",
   "composer.quotes": "摘錄註解",
   "composer.quoteCount": "{n} 條註解",
   "composer.quoteRemove": "移除摘錄",

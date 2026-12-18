@@ -56,8 +56,6 @@ export const zhComposer = {
   "attach.preview.broken": "预览不可用 — 文件可能缺失或无法读取。",
   "attach.preview.missing": "磁盘上未找到该文件。",
   "attach.preview.pending": "正在加载预览…",
-  "composer.draftStats": "{chars} 字",
-  "composer.draftStatsAria": "草稿长度：{chars} 字",
   "composer.quotes": "摘录注释",
   "composer.quoteCount": "{n} 条注释",
   "composer.quoteRemove": "移除摘录",

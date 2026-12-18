@@ -56,8 +56,6 @@ export const esComposer = {
   "attach.preview.broken": "Vista previa no disponible: el archivo puede faltar o ser ilegible.",
   "attach.preview.missing": "Archivo no encontrado en el disco.",
   "attach.preview.pending": "Cargando vista previa…",
-  "composer.draftStats": "{chars} caracteres",
-  "composer.draftStatsAria": "Longitud del borrador: {chars} caracteres",
   "composer.quotes": "Extractos citados",
   "composer.quoteCount": "{n} notas",
   "composer.quoteRemove": "Quitar cita",

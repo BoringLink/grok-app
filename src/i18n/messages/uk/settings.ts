@@ -255,8 +255,6 @@ export const ukSettings = {
   "settings.composerSendKey.modEnter": "⌘/Ctrl+Enter — надіслати (Enter — новий рядок)",
   "settings.composerEnterInsertsLive": "Enter вставляє в поточний хід",
   "settings.composerEnterInsertsLiveDesc": "Поки відповідь іде, клавіша надсилання вставляє чернетку в цей хід, а не чекає. Shift+Enter і далі переносить рядок. Коли чат вільний, клавіша надсилання і далі надсилає. Кнопка черги і далі чекає кінця ходу.",
-  "settings.composerDraftStats": "Лічильник символів чернетки",
-  "settings.composerDraftStatsDesc": "Показувати приглушений символ і кількість слів, коли введені дані чату не пусті.",
   "settings.composerSpellcheck": "Перевірка правопису",
   "settings.composerSpellcheckDesc": "Підкресліть неправильно написані слова в чаті за допомогою системного словника. За замовчуванням вимкнено.",
   "settings.theme": "Тема",

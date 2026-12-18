@@ -364,7 +364,6 @@ export type SettingsViewModel = SettingsPageProps & {
   codeLineNumbers: boolean;
   codeWrapDefault: boolean;
   composerEditor: ComposerEditorId;
-  composerDraftStats: boolean;
   composerMinRows: ComposerMinRows;
   composerSendKeyPref: ComposerSendKeyPref;
   composerEnterInsertsLive: boolean;
@@ -415,7 +414,6 @@ export type SettingsViewModel = SettingsPageProps & {
   setClearMemoryOpen: Dispatch<SetStateAction<boolean>>;
   setCodeLineNumbers: Dispatch<SetStateAction<boolean>>;
   setCodeWrapDefault: Dispatch<SetStateAction<boolean>>;
-  setComposerDraftStats: Dispatch<SetStateAction<boolean>>;
   setComposerSendKeyPref: Dispatch<SetStateAction<ComposerSendKeyPref>>;
   setComposerEnterInsertsLive: Dispatch<SetStateAction<boolean>>;
   setComposerSpellcheck: Dispatch<SetStateAction<boolean>>;

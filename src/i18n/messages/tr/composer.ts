@@ -56,8 +56,6 @@ export const trComposer = {
   "attach.preview.broken": "Önizleme yok; dosya eksik ya da okunamıyor olabilir.",
   "attach.preview.missing": "Dosya diskte bulunamadı.",
   "attach.preview.pending": "Önizleme yükleniyor…",
-  "composer.draftStats": "{chars} karakter",
-  "composer.draftStatsAria": "Taslak uzunluğu: {chars} karakter",
   "composer.quotes": "Alıntılanan bölümler",
   "composer.quoteCount": "{n} not",
   "composer.quoteRemove": "Alıntıyı kaldır",

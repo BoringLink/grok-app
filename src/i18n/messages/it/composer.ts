@@ -56,8 +56,6 @@ export const itComposer = {
   "attach.preview.broken": "Anteprima non disponibile — il file potrebbe mancare o essere illeggibile.",
   "attach.preview.missing": "File non trovato sul disco.",
   "attach.preview.pending": "Caricamento anteprima…",
-  "composer.draftStats": "{chars} caratteri",
-  "composer.draftStatsAria": "Lunghezza della bozza: {chars} caratteri",
   "composer.quotes": "Estratti citati",
   "composer.quoteCount": "{n} note",
   "composer.quoteRemove": "Rimuovi citazione",

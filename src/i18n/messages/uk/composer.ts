@@ -56,8 +56,6 @@ export const ukComposer = {
   "attach.preview.broken": "Попередній перегляд недоступний — файл може бути відсутній або нечитабельний.",
   "attach.preview.missing": "Файл не знайдено на диску.",
   "attach.preview.pending": "Завантаження попереднього перегляду…",
-  "composer.draftStats": "{chars} символів",
-  "composer.draftStatsAria": "Довжина чернетки: {chars} символів",
   "composer.quotes": "Цитовані уривки",
   "composer.quoteCount": "Нотаток: {n}",
   "composer.quoteRemove": "Прибрати цитату",

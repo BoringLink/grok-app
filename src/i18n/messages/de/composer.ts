@@ -56,8 +56,6 @@ export const deComposer = {
   "attach.preview.broken": "Keine Vorschau — Datei fehlt oder ist unlesbar.",
   "attach.preview.missing": "Datei nicht auf der Festplatte gefunden.",
   "attach.preview.pending": "Vorschau wird geladen…",
-  "composer.draftStats": "{chars} Zeichen",
-  "composer.draftStatsAria": "Entwurfslänge: {chars} Zeichen",
   "composer.quotes": "Zitierte Auszüge",
   "composer.quoteCount": "{n} Notizen",
   "composer.quoteRemove": "Zitat entfernen",

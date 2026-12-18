@@ -801,7 +801,6 @@ export function AppWorkbench() {
     setWinTaskbarOverlay,
     composerSendKeyPref,
     composerEnterInsertsLive,
-    showComposerDraftStats,
     composerSpellcheck,
     sidebarDensity,
     permissionTimeoutSec,
@@ -12438,7 +12437,6 @@ export function AppWorkbench() {
             setShowUsageLimitModal={setShowUsageLimitModal}
             setSlashActiveIndex={setSlashActiveIndex}
             setSlashKindFilter={setSlashKindFilter}
-            showComposerDraftStats={showComposerDraftStats}
             showToast={showToast}
             sideDockActive={sideDockActive}
             sideWorkbench={sideWorkbench}

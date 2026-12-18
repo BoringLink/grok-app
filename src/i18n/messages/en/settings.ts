@@ -255,8 +255,6 @@ export const enSettings = {
   "settings.composerSendKey.modEnter": "⌘/Ctrl+Enter to send (Enter for newline)",
   "settings.composerEnterInsertsLive": "Enter inserts into the live turn",
   "settings.composerEnterInsertsLiveDesc": "While a reply is running, the send key inserts the draft into that turn instead of waiting. Shift+Enter still starts a new line. When the chat is idle, the send key still sends. The queue button still waits until the turn ends.",
-  "settings.composerDraftStats": "Draft character count",
-  "settings.composerDraftStatsDesc": "Show a muted character and word count when the chat input is not empty.",
   "settings.composerSpellcheck": "Spellcheck",
   "settings.composerSpellcheckDesc": "Underline misspelled words in the chat input using the system dictionary. Off by default.",
   "settings.theme": "Theme",

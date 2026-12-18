@@ -255,8 +255,6 @@ export const filSettings = {
   "settings.composerSendKey.modEnter": "⌘/Ctrl+Enter para magpadala (Enter para sa bagong linya)",
   "settings.composerEnterInsertsLive": "Ipinapasok ng Enter sa tumatakbong turn",
   "settings.composerEnterInsertsLiveDesc": "Habang tumatakbo ang sagot, ipinapasok ng send key ang draft sa turn na iyon sa halip na maghintay. Bagong linya pa rin ang Shift+Enter. Kapag idle ang chat, nagpapadala pa rin ang send key. Naghihintay pa rin ang queue button hanggang matapos ang turn.",
-  "settings.composerDraftStats": "Bilang ng character ng draft",
-  "settings.composerDraftStatsDesc": "Magpakita ng muted na bilang ng character at salita kapag hindi walang laman ang input ng chat.",
   "settings.composerSpellcheck": "Spellcheck",
   "settings.composerSpellcheckDesc": "Salungguhitan ang mga maling spelling sa input ng chat gamit ang system dictionary. Naka-off bilang default.",
   "settings.theme": "Tema",

@@ -255,8 +255,6 @@ export const trSettings = {
   "settings.composerSendKey.modEnter": "Göndermek için ⌘/Ctrl+Enter (yeni satır için Enter)",
   "settings.composerEnterInsertsLive": "Enter çalışan tura ekler",
   "settings.composerEnterInsertsLiveDesc": "Yanıt sürerken gönder tuşu, taslağı beklemek yerine o tura ekler. Shift+Enter yine yeni satır açar. Sohbet boştayken gönder tuşu yine gönderir. Sıra düğmesi yine tur bitene kadar bekler.",
-  "settings.composerDraftStats": "Taslak karakter sayısı",
-  "settings.composerDraftStatsDesc": "Sohbet girişi boş değilken soluk bir karakter ve kelime sayısı gösterir.",
   "settings.composerSpellcheck": "Yazım denetimi",
   "settings.composerSpellcheckDesc": "Sistem sözlüğünü kullanarak sohbet girişindeki yanlış yazılmış kelimelerin altını çizer. Varsayılan kapalı.",
   "settings.theme": "Tema",

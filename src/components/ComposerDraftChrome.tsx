@@ -1,9 +1,9 @@
 /**
- * Small draft-subscribing islands for composer chrome (stats, clear, send).
+ * Small draft-subscribing islands for composer chrome (clear, send).
  * Keep these tiny so keystrokes only re-render the islands, not App.
  */
 
-import { memo, useMemo, type ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import {
   IconArrowUp,
   IconClose,
@@ -11,40 +11,11 @@ import {
   IconStop,
 } from "@/components/icons";
 import { Tip } from "@/components/ui/tooltip";
-import {
-  useComposerDraft,
-  useComposerDraftMeta,
-} from "@/hooks/useComposerDraft";
-import { computeDraftStats } from "@/lib/draftStats";
+import { useComposerDraftMeta } from "@/hooks/useComposerDraft";
 import type { MessageKey } from "@/i18n";
 import type { SessionState } from "@/lib/session";
 
 type Tr = (key: MessageKey, vars?: Record<string, string>) => string;
-
-/** Muted char/word counter; hidden when draft is empty / whitespace-only. */
-export const ComposerDraftStats = memo(function ComposerDraftStats({
-  show,
-  tr,
-}: {
-  show: boolean;
-  tr: Tr;
-}) {
-  const draft = useComposerDraft();
-  const stats = useMemo(() => computeDraftStats(draft), [draft]);
-  if (!show || stats.empty) return null;
-  return (
-    <span
-      className="composer__draft-stats"
-      aria-label={tr("composer.draftStatsAria", {
-        chars: String(stats.chars),
-      })}
-    >
-      {tr("composer.draftStats", {
-        chars: String(stats.chars),
-      })}
-    </span>
-  );
-});
 
 /** Clear button; hidden when draft empty and no attachments. */
 export const ComposerClearDraftButton = memo(function ComposerClearDraftButton({

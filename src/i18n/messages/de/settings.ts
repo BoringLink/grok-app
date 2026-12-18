@@ -255,8 +255,6 @@ export const deSettings = {
   "settings.composerSendKey.modEnter": "⌘/Ctrl+Enter zum Senden (Enter für Zeilenumbruch)",
   "settings.composerEnterInsertsLive": "Enter in die laufende Runde einfügen",
   "settings.composerEnterInsertsLiveDesc": "Während eine Antwort läuft, fügt die Sendetaste den Entwurf in diese Runde ein, statt zu warten. Shift+Enter beginnt weiter eine neue Zeile. Im Leerlauf sendet die Sendetaste weiter. Die Warteschlangen-Schaltfläche wartet weiter bis zum Rundenende.",
-  "settings.composerDraftStats": "Entwurfs-Zeichenzahl",
-  "settings.composerDraftStatsDesc": "Gedämpfte Zeichen- und Wortzahl zeigen, wenn die Chat-Eingabe nicht leer ist.",
   "settings.composerSpellcheck": "Rechtschreibprüfung",
   "settings.composerSpellcheckDesc": "Falsch geschriebene Wörter in der Chat-Eingabe mit dem Systemwörterbuch unterstreichen. Standard aus.",
   "settings.theme": "Design",

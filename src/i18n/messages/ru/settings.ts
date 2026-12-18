@@ -255,8 +255,6 @@ export const ruSettings = {
   "settings.composerSendKey.modEnter": "⌘/Ctrl+Enter — отправить (Enter — новая строка)",
   "settings.composerEnterInsertsLive": "Enter вставляет в текущий ход",
   "settings.composerEnterInsertsLiveDesc": "Пока ответ идёт, клавиша отправки вставляет черновик в этот ход, а не ждёт. Shift+Enter по-прежнему переносит строку. Когда чат свободен, клавиша отправки по-прежнему отправляет. Кнопка очереди по-прежнему ждёт конца хода.",
-  "settings.composerDraftStats": "Счётчик текста черновика",
-  "settings.composerDraftStatsDesc": "Показывать ненавязчивый счётчик символов и слов, когда поле ввода не пустое.",
   "settings.composerSpellcheck": "Проверка орфографии",
   "settings.composerSpellcheckDesc": "Подчёркивать слова с ошибками в поле ввода с помощью системного словаря.",
   "settings.theme": "Тема",

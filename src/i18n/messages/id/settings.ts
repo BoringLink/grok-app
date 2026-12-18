@@ -255,8 +255,6 @@ export const idSettings = {
   "settings.composerSendKey.modEnter": "⌘/Ctrl+Enter untuk mengirim (Enter untuk baris baru)",
   "settings.composerEnterInsertsLive": "Enter menyisipkan ke giliran yang berjalan",
   "settings.composerEnterInsertsLiveDesc": "Saat balasan masih berjalan, tombol kirim menyisipkan draf ke giliran itu, bukan menunggu. Shift+Enter tetap baris baru. Saat obrolan diam, tombol kirim tetap mengirim. Tombol antrean tetap menunggu sampai giliran selesai.",
-  "settings.composerDraftStats": "Hitungan karakter draf",
-  "settings.composerDraftStatsDesc": "Tampilkan hitungan karakter dan kata redup saat masukan obrolan tidak kosong.",
   "settings.composerSpellcheck": "Pemeriksaan ejaan",
   "settings.composerSpellcheckDesc": "Garis bawahi kata salah eja di masukan obrolan memakai kamus sistem. Mati secara bawaan.",
   "settings.theme": "Tema",

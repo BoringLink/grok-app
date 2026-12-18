@@ -113,9 +113,6 @@ import { loadComposerEnterInsertsLive } from "@/lib/composerEnterInsertsLive";
 import { formatShortcutHint } from "@/lib/shortcuts";
 import { SHORTCUT_REMAP_CHANGED_EVENT } from "@/lib/shortcutRemap";
 import {
-  loadComposerDraftStatsPref,
-} from "@/lib/draftStats";
-import {
   loadComposerSpellcheck,
 } from "@/lib/composerSpellcheck";
 import type { DetectedEditor } from "@/lib/api";
@@ -500,10 +497,6 @@ export function SettingsPage({
   /** Browser spellcheck on main composer — localStorage only. */
   const [composerSpellcheck, setComposerSpellcheck] = useState(() =>
     loadComposerSpellcheck(),
-  );
-  /** Show muted char/word count on non-empty drafts — localStorage only. */
-  const [composerDraftStats, setComposerDraftStats] = useState(() =>
-    loadComposerDraftStatsPref(),
   );
   /** Pending scroll target after search jump / deep link. */
   const [pendingAnchor, setPendingAnchor] = useState<string | null>(null);
@@ -1710,8 +1703,6 @@ export function SettingsPage({
     setComposerEnterInsertsLive,
     composerSpellcheck,
     setComposerSpellcheck,
-    composerDraftStats,
-    setComposerDraftStats,
     editors,
     clearMemoryOpen,
     setClearMemoryOpen,
