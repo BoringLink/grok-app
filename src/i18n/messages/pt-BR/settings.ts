@@ -240,7 +240,7 @@ export const ptBRSettings = {
   "settings.reopenLastSession": "Reabrir o último chat na inicialização",
   "settings.reopenLastSessionDesc": "Desligado por padrão (começar num chat novo). Quando ligado, abre o chat que você estava vendo por último se ele ainda existir e não estiver arquivado.",
   "settings.stopAllSkipConfirm": "Pular confirmação ao parar todas",
-  "settings.stopAllSkipConfirmDesc": "Quando ligado, Parar todas as sessões ocupadas (em todo o app) em Tarefas / Painel de agentes executa imediatamente sem um diálogo de confirmação. Não afeta Parar do compositor (só o chat atual). Desligado por padrão.",
+  "settings.stopAllSkipConfirmDesc": "Quando ligado, Parar todas as sessões ocupadas (em todo o app) no painel de Tarefas executa imediatamente sem um diálogo de confirmação. Não afeta Parar do compositor (só o chat atual). Desligado por padrão.",
   "settings.alwaysQuitWithoutAsking": "Sempre sair sem perguntar",
   "settings.alwaysQuitWithoutAskingDesc": "Quando ligado, sai imediatamente mesmo se os agentes ainda estiverem ocupados (fechar a janela com fechar-para-a-bandeja desligado, ou Sair da bandeja). Desligado por padrão — você recebe um diálogo de confirmação enquanto as sessões estão em execução.",
   "settings.composerMinRows": "Altura do compositor",

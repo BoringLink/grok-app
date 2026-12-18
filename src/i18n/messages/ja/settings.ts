@@ -240,7 +240,7 @@ export const jaSettings = {
   "settings.reopenLastSession": "起動時に最後のチャットを開く",
   "settings.reopenLastSessionDesc": "既定はオフ（新しいチャットで開始）。オンのとき、最後に見ていたチャットがまだあり、アーカイブされていなければ開きます。",
   "settings.stopAllSkipConfirm": "すべて停止するとき確認をスキップ",
-  "settings.stopAllSkipConfirmDesc": "オンのとき、タスク / Agent ダッシュボードの「忙しいセッションをすべて停止」（アプリ全体）は確認ダイアログなしですぐ実行します。コンポーザーの停止（現在のチャットのみ）には影響しません。既定はオフ。",
+  "settings.stopAllSkipConfirmDesc": "オンのとき、タスクパネルの「忙しいセッションをすべて停止」（アプリ全体）は確認ダイアログなしですぐ実行します。コンポーザーの停止（現在のチャットのみ）には影響しません。既定はオフ。",
   "settings.alwaysQuitWithoutAsking": "確認せずに常に終了",
   "settings.alwaysQuitWithoutAskingDesc": "オンのとき、エージェントが実行中でもすぐに終了します（トレイへ閉じるがオフのウィンドウ閉じ、またはトレイからの終了）。既定はオフ — セッション実行中は確認ダイアログが出ます。",
   "settings.composerMinRows": "コンポーザーの高さ",

@@ -1,5 +1,5 @@
 /**
- * Session / agent action modals (status, dashboards, rewind/fork,
+ * Session / agent action modals (status, task board, rewind/fork,
  * plan history, json schema, session note/rules/turns/prompt).
  *
  * Compact / queue / chrome overlays stay elsewhere. Host owns send/open
@@ -32,10 +32,6 @@ import { normalizeMaxAgentTurns } from "@/lib/sessionMaxAgentTurns";
 import { sanitizeSystemPromptOverride } from "@/lib/sessionSystemPrompt";
 import { resolveForkCliOnConfirm } from "@/lib/sessionFork";
 
-const AgentDashboardModal = lazy(async () => {
-  const m = await import("@/components/AgentDashboardModal");
-  return { default: m.AgentDashboardModal };
-});
 const SessionTaskBoardModal = lazy(async () => {
   const m = await import("@/components/SessionTaskBoardModal");
   return { default: m.SessionTaskBoardModal };
@@ -62,8 +58,6 @@ export type WorkbenchSessionModalsProps = {
 export function WorkbenchSessionModals(p: WorkbenchSessionModalsProps) {
   const {
     account,
-    agentDashboardOpen,
-    agentDashboardRows,
     batchAgentsOpen,
     clearSessionMaxTurnsModal,
     clearSessionRulesModal,
@@ -99,7 +93,6 @@ export function WorkbenchSessionModals(p: WorkbenchSessionModalsProps) {
     mode,
     modelId,
     navigateSettings,
-    openBatchAgents,
     openOpsDestination,
     openPlanHistorySession,
     openSession,
@@ -158,7 +151,6 @@ export function WorkbenchSessionModals(p: WorkbenchSessionModalsProps) {
     sessionSysPromptTarget,
     sessionTaskBoard,
     sessions,
-    setAgentDashboardOpen,
     setBatchAgentsOpen,
     setForkCliSession,
     setForkConfirm,
@@ -200,8 +192,6 @@ export function WorkbenchSessionModals(p: WorkbenchSessionModalsProps) {
     showToast,
     showTraces,
     showUsageLimitModal,
-    stopAllBusySessions,
-    stopBusySessionsByIds,
     taskBoardIncludeArchived,
     taskBoardOpen,
     tr
@@ -235,39 +225,6 @@ export function WorkbenchSessionModals(p: WorkbenchSessionModalsProps) {
         }
         onClose={() => setShowUsageLimitModal(false)}
       />
-      {(agentDashboardOpen) ? (
-      <Suspense fallback={null}>
-      <AgentDashboardModal
-        open={agentDashboardOpen}
-        locale={locale}
-        rows={agentDashboardRows}
-        onClose={() => setAgentDashboardOpen(false)}
-        onSelectSession={(id) => {
-          const row = sessions.find((s: SessionRow) => s.id === id);
-          if (!row) return;
-          const proj = projects.find((p: Project) => p.id === row.projectId) || null;
-          void openSession(row, proj);
-        }}
-        onStopAllBusy={() => stopAllBusySessions("dashboard")}
-        onStopSessions={(ids) => {
-          const n = ids.length;
-          stopBusySessionsByIds(ids, {
-            title: tr("dashboard.stopSelectedTitle", { n }),
-            message: tr("dashboard.stopSelectedConfirm", { n: String(n) }),
-            confirmLabel: tr("dashboard.stopSelected", { n }),
-          });
-        }}
-        onOpenBatchAgents={() => {
-          setAgentDashboardOpen(false);
-          openBatchAgents();
-        }}
-        onOpenTaskBoard={() => {
-          setAgentDashboardOpen(false);
-          setTaskBoardOpen(true);
-        }}
-      />
-      </Suspense>
-      ) : null}
       {(opsEntryOpen) ? (
       <Suspense fallback={null}>
       <OpsEntryModal

@@ -240,7 +240,7 @@ export const koSettings = {
   "settings.reopenLastSession": "시작 시 마지막 대화 다시 열기",
   "settings.reopenLastSessionDesc": "기본값은 꺼짐입니다(새 대화로 시작). 켜면 마지막으로 보던 대화가 아직 있고 보관되지 않았으면 엽니다.",
   "settings.stopAllSkipConfirm": "모두 중지 시 확인 건너뛰기",
-  "settings.stopAllSkipConfirmDesc": "켜면 작업 / 에이전트 대시보드의 바쁜 세션 모두 중지(앱 전체)가 확인 대화 없이 즉시 실행됩니다. 작성기 중지(현재 대화만)에는 영향이 없습니다. 기본값은 꺼짐입니다.",
+  "settings.stopAllSkipConfirmDesc": "켜면 작업 패널의 바쁜 세션 모두 중지(앱 전체)가 확인 대화 없이 즉시 실행됩니다. 작성기 중지(현재 대화만)에는 영향이 없습니다. 기본값은 꺼짐입니다.",
   "settings.alwaysQuitWithoutAsking": "항상 묻지 않고 종료",
   "settings.alwaysQuitWithoutAskingDesc": "켜면 에이전트가 바빠도 즉시 종료합니다(트레이로 닫기가 꺼진 창 닫기, 또는 트레이에서 종료). 기본값은 꺼짐입니다 — 세션이 실행 중이면 확인 대화가 나옵니다.",
   "settings.composerMinRows": "작성기 높이",

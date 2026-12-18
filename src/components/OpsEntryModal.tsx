@@ -1,5 +1,5 @@
 /**
- * Ops hub — one entry that routes to Tasks / Dashboard / Task board / Batch.
+ * Ops hub — one entry that routes to Tasks / Task board / Batch.
  * Pure catalog + honesty meta from `opsEntry`; no invented fleet metrics.
  */
 
@@ -7,11 +7,7 @@ import { useMemo } from "react";
 import type { Locale, MessageKey } from "@/i18n";
 import { createT } from "@/i18n";
 import { GlassModal } from "@/components/GlassModal";
-import {
-  IconActivity,
-  IconList,
-  IconScheduled,
-} from "@/components/icons";
+import { IconList, IconScheduled } from "@/components/icons";
 import {
   buildOpsEntryRows,
   resolveOpsEntryEmptyBanner,
@@ -25,8 +21,6 @@ type TFn = (key: MessageKey, vars?: Record<string, string | number>) => string;
 function destIcon(id: OpsEntryDestinationId) {
   const size = 16;
   switch (id) {
-    case "dashboard":
-      return <IconActivity size={size} />;
     case "batch_agents":
       return <IconScheduled size={size} />;
     case "tasks":

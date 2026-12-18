@@ -240,7 +240,7 @@ export const itSettings = {
   "settings.reopenLastSession": "Riapri l’ultima chat all’avvio",
   "settings.reopenLastSessionDesc": "Disattivato per impostazione predefinita (parti su una nuova chat). Se on, apri la chat che stavi vedendo se esiste ancora e non è archiviata.",
   "settings.stopAllSkipConfirm": "Salta conferma quando fermi tutto",
-  "settings.stopAllSkipConfirmDesc": "Se on, Ferma tutte le sessioni occupate (in tutta l’app) su Attività / Dashboard agenti parte subito senza dialogo di conferma. Non influisce su Stop del composer (solo chat attuale). Disattivato per impostazione predefinita.",
+  "settings.stopAllSkipConfirmDesc": "Se on, Ferma tutte le sessioni occupate (in tutta l’app) nel pannello Attività parte subito senza dialogo di conferma. Non influisce su Stop del composer (solo chat attuale). Disattivato per impostazione predefinita.",
   "settings.alwaysQuitWithoutAsking": "Esci sempre senza chiedere",
   "settings.alwaysQuitWithoutAskingDesc": "Se on, esce subito anche se gli agenti sono ancora occupati (chiusura finestra con chiudi-nel-vassoio off, o Esci dal vassoio). Disattivato per impostazione predefinita — compare un dialogo di conferma mentre le sessioni sono in esecuzione.",
   "settings.composerMinRows": "Altezza del composer",

@@ -240,7 +240,7 @@ export const trSettings = {
   "settings.reopenLastSession": "Açılışta son sohbeti yeniden aç",
   "settings.reopenLastSessionDesc": "Varsayılan kapalı (yeni bir sohbetle başlar). Açıkken, hâlâ mevcutsa ve arşivlenmemişse en son görüntülediğiniz sohbeti açar.",
   "settings.stopAllSkipConfirm": "Tümünü durdururken onay isteme",
-  "settings.stopAllSkipConfirmDesc": "Açıkken Görevler / Ajan panosundaki Tüm meşgul oturumları durdur (uygulama geneli) onay penceresi olmadan hemen çalışır. Yazma kutusundaki Durdur'u (yalnızca mevcut sohbet) etkilemez. Varsayılan kapalı.",
+  "settings.stopAllSkipConfirmDesc": "Açıkken Görevler panelindeki Tüm meşgul oturumları durdur (uygulama geneli) onay penceresi olmadan hemen çalışır. Yazma kutusundaki Durdur'u (yalnızca mevcut sohbet) etkilemez. Varsayılan kapalı.",
   "settings.alwaysQuitWithoutAsking": "Her zaman sormadan çık",
   "settings.alwaysQuitWithoutAskingDesc": "Açıkken ajanlar hâlâ meşgul olsa bile hemen çıkar (tepsiye küçültme kapalıyken pencereyi kapatma ya da tepsiden Çık). Varsayılan kapalı; oturumlar çalışırken onay penceresi gösterilir.",
   "settings.composerMinRows": "Yazma kutusu yüksekliği",

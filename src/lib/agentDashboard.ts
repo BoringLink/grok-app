@@ -1,12 +1,12 @@
 /**
- * Cross-session Agent Dashboard row model.
+ * Cross-session status row model shared by the Ops hub counts, session task
+ * board, kanban, and pet focus.
  *
  * Distinct from AgentTasksPanel (per-turn tools): this aggregates App sessions
- * with Host liveMap snapshots for multi-session ops (focus / stop-all).
+ * with Host liveMap snapshots.
  * Host remains authoritative — no invented metrics.
  */
 
-import type { SessionState } from "./session";
 import type {
   SessionLiveMap,
   SessionLiveSnapshot,
@@ -62,8 +62,6 @@ export interface AgentDashboardRow {
   stoppable: boolean;
 }
 
-export type SessionDashboardLookup = AgentDashboardSessionInput;
-
 /** Map Host / live session state into a dashboard status. */
 export function mapDashboardStatus(
   snap: SessionLiveSnapshot | undefined | null,
@@ -95,7 +93,7 @@ export function isStoppableDashboardStatus(
  * Sort rank for dashboard rows: permission (needs you) first, then busy,
  * connecting, error, idle. Lower = higher priority.
  */
-export function dashboardStatusSortRank(status: AgentDashboardStatus): number {
+function dashboardStatusSortRank(status: AgentDashboardStatus): number {
   switch (status) {
     case "permission":
       return 0;
@@ -114,14 +112,6 @@ function parseUpdatedMs(iso: string | null | undefined): number {
   if (!iso) return 0;
   const t = Date.parse(iso);
   return Number.isFinite(t) ? t : 0;
-}
-
-function resolveStatusFromState(state: SessionState): AgentDashboardStatus {
-  if (state === "awaiting_permission") return "permission";
-  if (state === "connecting") return "connecting";
-  if (state === "streaming") return "busy";
-  if (state === "disconnected") return "error";
-  return "idle";
 }
 
 /**
@@ -229,321 +219,7 @@ export function collectAgentDashboardRows(opts: {
   return out;
 }
 
-/** Status order used by {@link groupDashboardRowsByStatus}. */
-export const AGENT_DASHBOARD_STATUS_GROUP_ORDER: readonly AgentDashboardStatus[] =
-  ["permission", "busy", "connecting", "error", "idle"] as const;
-
-export type DashboardStatusGroup = {
-  status: AgentDashboardStatus;
-  rows: AgentDashboardRow[];
-};
-
-/**
- * Group rows into status sections (permission → busy → … → idle).
- * Empty statuses are omitted. Within each group, input order is preserved.
- */
-export function groupDashboardRowsByStatus(
-  rows: readonly AgentDashboardRow[],
-): DashboardStatusGroup[] {
-  const buckets = new Map<AgentDashboardStatus, AgentDashboardRow[]>();
-  for (const status of AGENT_DASHBOARD_STATUS_GROUP_ORDER) {
-    buckets.set(status, []);
-  }
-  for (const row of rows) {
-    const list = buckets.get(row.status);
-    if (list) list.push(row);
-  }
-  const out: DashboardStatusGroup[] = [];
-  for (const status of AGENT_DASHBOARD_STATUS_GROUP_ORDER) {
-    const groupRows = buckets.get(status) ?? [];
-    if (groupRows.length > 0) out.push({ status, rows: groupRows });
-  }
-  return out;
-}
-
-/** Read-only peek card model for a dashboard row (no I/O). */
-export type DashboardPeekModel = {
-  title: string;
-  status: AgentDashboardStatus;
-  toolTitle: string | null;
-  projectPath: string | null;
-  projectName: string | null;
-  modelId: string | null;
-  effort: string | null;
-  lastActivityAt: number;
-  /** Always true when the row is listed (session can be focused). */
-  canOpen: boolean;
-  canStop: boolean;
-};
-
-/** Build a peek model from a collected row. */
-export function buildDashboardPeekModel(
-  row: AgentDashboardRow,
-): DashboardPeekModel {
-  return {
-    title: row.title,
-    status: row.status,
-    toolTitle: row.liveToolTitle?.trim() || null,
-    projectPath: row.projectPath,
-    projectName: row.projectName,
-    modelId: row.modelId,
-    effort: row.effort,
-    lastActivityAt: row.lastActivityAt,
-    canOpen: !!row.sessionId,
-    canStop: row.stoppable,
-  };
-}
-
-/** Default max length for a dashboard dispatch prompt. */
-export const DASHBOARD_DISPATCH_PROMPT_MAX = 8000;
-
-/**
- * Trim + clamp a dispatch prompt. Empty / whitespace-only → "".
- * Does not invent content.
- */
-export function sanitizeDispatchPrompt(
-  raw: string | null | undefined,
-  max: number = DASHBOARD_DISPATCH_PROMPT_MAX,
-): string {
-  const s = String(raw ?? "").trim();
-  if (!s) return "";
-  const cap = Number.isFinite(max) && max > 0 ? Math.floor(max) : DASHBOARD_DISPATCH_PROMPT_MAX;
-  return s.length <= cap ? s : s.slice(0, cap);
-}
-
-export type DashboardDispatchProject = {
-  id: string;
-  name: string;
-  path: string;
-  /** Trusted projects only may receive agent work. Default true when omitted. */
-  trusted?: boolean;
-};
-
-export type DashboardDispatchFailReason =
-  | "no_project"
-  | "untrusted"
-  | "empty_prompt"
-  | "no_trusted_project";
-
-export type DashboardDispatchPlan =
-  | {
-      ok: true;
-      prompt: string;
-      project: DashboardDispatchProject;
-    }
-  | {
-      ok: false;
-      reason: DashboardDispatchFailReason;
-    };
-
-/**
- * Plan a single-project dashboard dispatch (no I/O).
- *
- * Soft-fails:
- * - `empty_prompt` — sanitized prompt is empty
- * - `no_trusted_project` — catalog has no trusted targets (and no projectId)
- * - `no_project` — missing / unknown projectId
- * - `untrusted` — project found but not trusted
- */
-export function planDashboardDispatch(opts: {
-  projectId?: string | null;
-  prompt: string;
-  projects: readonly DashboardDispatchProject[];
-}): DashboardDispatchPlan {
-  const prompt = sanitizeDispatchPrompt(opts.prompt);
-  if (!prompt) return { ok: false, reason: "empty_prompt" };
-
-  const projects = opts.projects ?? [];
-  const trustedProjects = projects.filter((p) => {
-    const id = String(p?.id ?? "").trim();
-    return !!id && p.trusted !== false;
-  });
-
-  const projectId = String(opts.projectId ?? "").trim();
-  if (!projectId) {
-    if (trustedProjects.length === 0) {
-      return { ok: false, reason: "no_trusted_project" };
-    }
-    return { ok: false, reason: "no_project" };
-  }
-
-  const project = projects.find((p) => String(p.id ?? "").trim() === projectId);
-  if (!project) return { ok: false, reason: "no_project" };
-  if (project.trusted === false) return { ok: false, reason: "untrusted" };
-
-  return {
-    ok: true,
-    prompt,
-    project: {
-      id: project.id,
-      name: project.name,
-      path: project.path,
-      trusted: true,
-    },
-  };
-}
-
-/** Trusted-only project list for the dispatch select. */
-export function trustedDashboardDispatchProjects(
-  projects: readonly DashboardDispatchProject[],
-): DashboardDispatchProject[] {
-  return projects.filter((p) => {
-    const id = String(p?.id ?? "").trim();
-    return !!id && p.trusted !== false;
-  });
-}
-
-/** Rows that accept Stop / Stop all. */
-export function stoppableDashboardRows(
-  rows: AgentDashboardRow[],
-): AgentDashboardRow[] {
-  return rows.filter((r) => r.stoppable);
-}
-
 /** Count of busy / permission / connecting rows. */
 export function countBusyDashboardRows(rows: AgentDashboardRow[]): number {
   return rows.filter((r) => isStoppableDashboardStatus(r.status)).length;
-}
-
-/**
- * Among the current selection, keep only rows that can be stopped.
- *
- * Idle / error / missing rows may still be selected in the UI; **Stop selected**
- * targets only {@link AgentDashboardRow.stoppable} members. Order follows `rows`.
- */
-export function filterStoppableAmongSelection(
-  rows: readonly AgentDashboardRow[],
-  selectedIds: ReadonlySet<string> | readonly string[],
-): AgentDashboardRow[] {
-  const selected =
-    selectedIds instanceof Set
-      ? selectedIds
-      : new Set(selectedIds);
-  if (selected.size === 0) return [];
-  return rows.filter((r) => selected.has(r.sessionId) && r.stoppable);
-}
-
-/** Session ids for **Stop selected** (stoppable ∩ selection, row order). */
-export function stoppableSelectedSessionIds(
-  rows: readonly AgentDashboardRow[],
-  selectedIds: ReadonlySet<string> | readonly string[],
-): string[] {
-  return filterStoppableAmongSelection(rows, selectedIds).map(
-    (r) => r.sessionId,
-  );
-}
-
-/**
- * Status chip filter values (single-select).
- * `"all"` shows every row; other values match {@link AgentDashboardStatus}.
- */
-export type AgentDashboardStatusFilter = "all" | AgentDashboardStatus;
-
-/** Ordered chip list for the dashboard status filter bar. */
-export const AGENT_DASHBOARD_STATUS_FILTERS: readonly AgentDashboardStatusFilter[] =
-  ["all", "busy", "permission", "connecting", "idle", "error"] as const;
-
-/** Per-status counts plus total (`all`). Used for chip badges. */
-export type AgentDashboardStatusCounts = Record<
-  AgentDashboardStatusFilter,
-  number
->;
-
-/** Count rows per status (and total under `all`). */
-export function countDashboardRowsByStatus(
-  rows: AgentDashboardRow[],
-): AgentDashboardStatusCounts {
-  const counts: AgentDashboardStatusCounts = {
-    all: rows.length,
-    busy: 0,
-    permission: 0,
-    connecting: 0,
-    idle: 0,
-    error: 0,
-  };
-  for (const r of rows) {
-    counts[r.status] += 1;
-  }
-  return counts;
-}
-
-/**
- * Match a row against a project id / name / path substring (case-insensitive).
- * Empty query matches everything.
- */
-export function matchAgentDashboardProject(
-  row: AgentDashboardRow,
-  projectQuery: string,
-): boolean {
-  const q = projectQuery.trim().toLowerCase();
-  if (!q) return true;
-  const hay = [row.projectId || "", row.projectName || "", row.projectPath || ""]
-    .join("\n")
-    .toLowerCase();
-  return hay.includes(q);
-}
-
-/** Combined dashboard list filters (status chips + text + project). */
-export interface AgentDashboardFilter {
-  /** Free-text over title, project, model, path, status, tool, sessionId. */
-  query?: string;
-  /** Status chip; default `"all"`. */
-  status?: AgentDashboardStatusFilter;
-  /** Project id / name / path substring. */
-  projectQuery?: string;
-}
-
-function normalizeDashboardFilter(
-  queryOrFilter: string | AgentDashboardFilter | undefined,
-): AgentDashboardFilter {
-  if (queryOrFilter == null) return {};
-  if (typeof queryOrFilter === "string") return { query: queryOrFilter };
-  return queryOrFilter;
-}
-
-/**
- * Filter rows by free-text query, status chip, and/or project substring.
- *
- * Accepts a plain string (legacy free-text only) or a structured
- * {@link AgentDashboardFilter}. Filters combine with AND.
- */
-export function filterAgentDashboardRows(
-  rows: AgentDashboardRow[],
-  queryOrFilter: string | AgentDashboardFilter = "",
-): AgentDashboardRow[] {
-  const filter = normalizeDashboardFilter(queryOrFilter);
-  const status = filter.status ?? "all";
-  let out = rows;
-  if (status !== "all") {
-    out = out.filter((r) => r.status === status);
-  }
-  if (filter.projectQuery?.trim()) {
-    const pq = filter.projectQuery;
-    out = out.filter((r) => matchAgentDashboardProject(r, pq));
-  }
-  const q = (filter.query ?? "").trim().toLowerCase();
-  if (!q) return out;
-  return out.filter((r) => {
-    const hay = [
-      r.title,
-      r.projectName || "",
-      r.projectPath || "",
-      r.projectId || "",
-      r.modelId || "",
-      r.effort || "",
-      r.status,
-      r.liveToolTitle || "",
-      r.sessionId,
-    ]
-      .join("\n")
-      .toLowerCase();
-    return hay.includes(q);
-  });
-}
-
-/** Exported for tests that assert state mapping without a full snapshot. */
-export function dashboardStatusFromSessionState(
-  state: SessionState,
-): AgentDashboardStatus {
-  return resolveStatusFromState(state);
 }

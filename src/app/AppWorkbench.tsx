@@ -38,7 +38,6 @@ import {
   stopAllDialogKeys,
   stopAllEmptyMessageKey,
   stopAllResultToast,
-  type StopAllSurface,
 } from "@/lib/stopAllHonesty";
 import {
   detectAppPlatform,
@@ -1937,12 +1936,11 @@ export function AppWorkbench() {
   });
     const didRestoreLastRef = useRef(false);
   const [tasksPanelOpen, setTasksPanelOpen] = useState(false);
-  const [agentDashboardOpen, setAgentDashboardOpen] = useState(false);
   const [taskBoardOpen, setTaskBoardOpen] = useState(false);
   const [taskBoardIncludeArchived, setTaskBoardIncludeArchived] =
     useState(false);
   const [batchAgentsOpen, setBatchAgentsOpen] = useState(false);
-  /** Ops hub (palette open-ops) — routes to tasks / dashboard / board / batch. */
+  /** Ops hub (palette open-ops) — routes to tasks / board / batch. */
   const [opsEntryOpen, setOpsEntryOpen] = useState(false);
   const {
     gitWorktrees,
@@ -2007,7 +2005,6 @@ export function AppWorkbench() {
     hostRef: sessionConnectHostRef,
     liveMapEnabled:
       showReliability ||
-      agentDashboardOpen ||
       taskBoardOpen ||
       opsEntryOpen ||
       streamStall != null ||
@@ -6654,7 +6651,7 @@ export function AppWorkbench() {
     forceCloseSessionNoteModal();
   }, [sessionNoteTarget, forceCloseSessionNoteModal]);
 
-  /** Confirm then stop the given session ids (dashboard / multi-select / stop-all). */
+  /** Confirm then stop the given session ids (stop-all). */
   const stopBusySessionsByIds = useCallback(
     (
       idsIn: string[],
@@ -6740,14 +6737,13 @@ export function AppWorkbench() {
   );
 
   /**
-   * Global Stop-all (Tasks / dashboard): every stoppable busy **session**
+   * Global Stop-all (Tasks panel): every stoppable busy **session**
    * app-wide via Host sessionStop. Distinct from:
    * - composer / Escape Stop → current chat only
    * - per-tool kill → not available over ACP
-   * Surface selects confirm copy; action scope is always app busy sessions.
    */
   const stopAllBusySessions = useCallback(
-    (surface: StopAllSurface = "tasks") => {
+    () => {
       const rows = stoppableActivitySessions(
         collectActivitySessions({
           liveMap: liveMapRef.current,
@@ -6766,7 +6762,7 @@ export function AppWorkbench() {
         showToast(tr(stopAllEmptyMessageKey() as MessageKey), 2400);
         return;
       }
-      const keys = stopAllDialogKeys(surface);
+      const keys = stopAllDialogKeys();
       stopBusySessionsByIds(plan.sessionIds, {
         title: tr(keys.titleKey as MessageKey),
         message: tr(keys.messageKey as MessageKey, {
@@ -9667,9 +9663,6 @@ export function AppWorkbench() {
           }
           setTasksPanelOpen(true);
           break;
-        case "dashboard":
-          setAgentDashboardOpen(true);
-          break;
         case "task_board":
           setTaskBoardOpen(true);
           break;
@@ -9913,7 +9906,7 @@ export function AppWorkbench() {
         navigateAutomations();
         break;
       case "open-ops":
-        // Ops hub: pick tasks / dashboard / board / batch (not a silent dashboard alias).
+        // Ops hub: pick tasks / board / batch.
         closeSettings();
         setOpsEntryOpen(true);
         if (
@@ -9927,16 +9920,6 @@ export function AppWorkbench() {
         closeSettings();
         setMainPane("chat");
         setTasksPanelOpen(true);
-        if (
-          typeof window !== "undefined" &&
-          window.location.hash.includes("settings")
-        ) {
-          window.location.hash = "#/workbench";
-        }
-        break;
-      case "open-agent-dashboard":
-        closeSettings();
-        setAgentDashboardOpen(true);
         if (
           typeof window !== "undefined" &&
           window.location.hash.includes("settings")
@@ -11360,7 +11343,6 @@ export function AppWorkbench() {
         worktreeChrome.gc.open ||
         worktreeChrome.ship.open ||
         projectRulesTarget ||
-        agentDashboardOpen ||
         taskBoardOpen ||
         batchAgentsOpen ||
         opsEntryOpen,
@@ -12229,7 +12211,6 @@ export function AppWorkbench() {
             sessionJsonSchema={sessionJsonSchema}
             sessionTranscriptStore={sessionTranscriptStore}
             sessions={sessions}
-            setAgentDashboardOpen={setAgentDashboardOpen}
             setErrorDetailOpen={setErrorDetailOpen}
             setGoalMode={setGoalMode}
             setLiveMap={setLiveMap}
@@ -12756,8 +12737,6 @@ export function AppWorkbench() {
 
       <WorkbenchSessionModals
         account={account}
-        agentDashboardOpen={agentDashboardOpen}
-        agentDashboardRows={agentDashboardRows}
         batchAgentsOpen={batchAgentsOpen}
         clearSessionMaxTurnsModal={clearSessionMaxTurnsModal}
         clearSessionRulesModal={clearSessionRulesModal}
@@ -12792,7 +12771,6 @@ export function AppWorkbench() {
         messages={messages}
         modelId={modelId}
         navigateSettings={navigateSettings}
-        openBatchAgents={openBatchAgents}
         openOpsDestination={openOpsDestination}
         openPlanHistorySession={openPlanHistorySession}
         openSession={openSession}
@@ -12851,7 +12829,6 @@ export function AppWorkbench() {
         sessionSysPromptTarget={sessionSysPromptTarget}
         sessionTaskBoard={sessionTaskBoard}
         sessions={sessions}
-        setAgentDashboardOpen={setAgentDashboardOpen}
         setBatchAgentsOpen={setBatchAgentsOpen}
         setForkCliSession={setForkCliSession}
         setForkConfirm={setForkConfirm}
@@ -12893,8 +12870,6 @@ export function AppWorkbench() {
         showToast={showToast}
         showTraces={showTraces}
         showUsageLimitModal={showUsageLimitModal}
-        stopAllBusySessions={stopAllBusySessions}
-        stopBusySessionsByIds={stopBusySessionsByIds}
         taskBoardIncludeArchived={taskBoardIncludeArchived}
         taskBoardOpen={taskBoardOpen}
         tr={tr}

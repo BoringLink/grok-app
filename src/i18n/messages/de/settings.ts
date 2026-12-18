@@ -240,7 +240,7 @@ export const deSettings = {
   "settings.reopenLastSession": "Letzten Chat beim Start wieder öffnen",
   "settings.reopenLastSessionDesc": "Standard aus (Start auf neuem Chat). Wenn an, den Chat öffnen, den du zuletzt angesehen hast, wenn er noch existiert und nicht archiviert ist.",
   "settings.stopAllSkipConfirm": "Bestätigung beim Alle stoppen überspringen",
-  "settings.stopAllSkipConfirmDesc": "Wenn an, läuft Alle beschäftigten Sitzungen stoppen (app-weit) auf Aufgaben / Agenten-Dashboard sofort ohne Bestätigungsdialog. Betrifft nicht Composer-Stopp (nur aktueller Chat). Standard aus.",
+  "settings.stopAllSkipConfirmDesc": "Wenn an, läuft Alle beschäftigten Sitzungen stoppen (app-weit) im Aufgabenbereich sofort ohne Bestätigungsdialog. Betrifft nicht Composer-Stopp (nur aktueller Chat). Standard aus.",
   "settings.alwaysQuitWithoutAsking": "Immer ohne Nachfrage beenden",
   "settings.alwaysQuitWithoutAskingDesc": "Wenn an, sofort beenden, auch wenn Agenten noch beschäftigt sind (Fenster schließen mit Schließen-in-Tray aus, oder Beenden aus dem Tray). Standard aus — du bekommst einen Bestätigungsdialog, während Sitzungen laufen.",
   "settings.composerMinRows": "Composer-Höhe",

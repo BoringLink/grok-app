@@ -240,7 +240,7 @@ export const frSettings = {
   "settings.reopenLastSession": "Rouvrir la dernière conversation au démarrage",
   "settings.reopenLastSessionDesc": "Désactivé par défaut (démarrer sur une nouvelle conversation). Si activé, ouvrir la conversation que vous consultiez en dernier si elle existe encore et n’est pas archivée.",
   "settings.stopAllSkipConfirm": "Ignorer la confirmation pour tout arrêter",
-  "settings.stopAllSkipConfirmDesc": "Si activé, Tout arrêter les sessions occupées (toute l’app) dans Tâches / Tableau de bord des agents s’exécute immédiatement sans dialogue de confirmation. N’affecte pas Arrêter de la zone de saisie (conversation actuelle uniquement). Désactivé par défaut.",
+  "settings.stopAllSkipConfirmDesc": "Si activé, Tout arrêter les sessions occupées (toute l’app) dans le panneau Tâches s’exécute immédiatement sans dialogue de confirmation. N’affecte pas Arrêter de la zone de saisie (conversation actuelle uniquement). Désactivé par défaut.",
   "settings.alwaysQuitWithoutAsking": "Toujours quitter sans demander",
   "settings.alwaysQuitWithoutAskingDesc": "Si activé, quitter immédiatement même si des agents sont encore occupés (fermeture de fenêtre avec fermer vers le tiroir désactivé, ou Quitter depuis le tiroir). Désactivé par défaut — un dialogue de confirmation s’affiche tant que des sessions tournent.",
   "settings.composerMinRows": "Hauteur de la zone de saisie",

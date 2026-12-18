@@ -503,7 +503,6 @@ pub fn app_invoke_handler(
         commands::x_evidence_search,
         commands::x_evidence_list,
         commands::x_evidence_get,
-        commands::x_evidence_stats,
         commands::x_quote_pack,
         commands::path_exists_many,
         // ── Terminal PTY ──

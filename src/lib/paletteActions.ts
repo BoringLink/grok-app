@@ -88,23 +88,6 @@ export function defaultPaletteActions(): PaletteActionDef[] {
       group: "ops",
     },
     {
-      id: "open-agent-dashboard",
-      labelKey: "dashboard.open",
-      keywords: [
-        "dashboard",
-        "agent dashboard",
-        "sessions",
-        "multi session",
-        "busy sessions",
-        "stop all",
-        "activity monitor",
-        "cross session",
-        "ops",
-        "fleet",
-      ],
-      group: "ops",
-    },
-    {
       id: "open-task-board",
       labelKey: "taskBoard.open",
       keywords: [

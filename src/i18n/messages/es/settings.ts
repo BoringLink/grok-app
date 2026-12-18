@@ -240,7 +240,7 @@ export const esSettings = {
   "settings.reopenLastSession": "Reabrir el último chat al iniciar",
   "settings.reopenLastSessionDesc": "Desactivado de forma predeterminada (empieza en un chat nuevo). Si está activado, abre el chat que veías por última vez si aún existe y no está archivado.",
   "settings.stopAllSkipConfirm": "Omitir confirmación al detener todas",
-  "settings.stopAllSkipConfirmDesc": "Si está activado, Detener todas las sesiones ocupadas (en toda la app) en Tareas / panel de Agente se ejecuta de inmediato sin diálogo de confirmación. No afecta a Detener del cuadro de mensaje (solo el chat actual). Desactivado de forma predeterminada.",
+  "settings.stopAllSkipConfirmDesc": "Si está activado, Detener todas las sesiones ocupadas (en toda la app) en el panel de Tareas se ejecuta de inmediato sin diálogo de confirmación. No afecta a Detener del cuadro de mensaje (solo el chat actual). Desactivado de forma predeterminada.",
   "settings.alwaysQuitWithoutAsking": "Salir siempre sin preguntar",
   "settings.alwaysQuitWithoutAskingDesc": "Si está activado, sale de inmediato aunque los agentes sigan ocupados (cerrar ventana con cerrar-a-bandeja desactivado, o Salir desde la bandeja). Desactivado de forma predeterminada — aparece un diálogo de confirmación mientras hay sesiones en ejecución.",
   "settings.composerMinRows": "Altura del cuadro de mensaje",

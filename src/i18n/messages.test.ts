@@ -100,7 +100,7 @@ describe("i18n catalog", () => {
       "changes.title",
       "search.title",
       "tasks.title",
-      "dashboard.title",
+      "taskBoard.title",
       "slash.settings",
       "settings.language",
       "account.signedIn",

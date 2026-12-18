@@ -441,7 +441,6 @@ export const GENERAL_APP_ENTRIES: readonly SettingsEntry[] = [
       "skip confirm",
       "busy sessions",
       "tasks",
-      "dashboard",
       "no confirm",
       "全部停止",
       "跳过确认",

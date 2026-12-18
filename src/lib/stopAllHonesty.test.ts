@@ -51,26 +51,16 @@ describe("planStopAllBusySessions", () => {
 });
 
 describe("stopAllDialogKeys / button keys", () => {
-  it("tasks surface uses tasks.activity.* keys", () => {
-    expect(stopAllDialogKeys("tasks")).toEqual({
+  it("uses tasks.activity.* keys", () => {
+    expect(stopAllDialogKeys()).toEqual({
       titleKey: "tasks.activity.stopAllTitle",
       messageKey: "tasks.activity.stopAllConfirm",
       confirmKey: "tasks.activity.stopAll",
     });
-    expect(stopAllButtonLabelKey("tasks")).toBe("tasks.activity.stopAll");
-    expect(stopAllButtonTitleKey("tasks")).toBe(
+    expect(stopAllButtonLabelKey()).toBe("tasks.activity.stopAll");
+    expect(stopAllButtonTitleKey()).toBe(
       "tasks.activity.stopAllTitle",
     );
-  });
-
-  it("dashboard surface uses dashboard.* keys (app-wide wording)", () => {
-    expect(stopAllDialogKeys("dashboard")).toEqual({
-      titleKey: "dashboard.stopAllTitle",
-      messageKey: "dashboard.stopAllConfirm",
-      confirmKey: "dashboard.stopAll",
-    });
-    expect(stopAllButtonLabelKey("dashboard")).toBe("dashboard.stopAll");
-    expect(stopAllButtonTitleKey("dashboard")).toBe("dashboard.stopAllTitle");
   });
 });
 
