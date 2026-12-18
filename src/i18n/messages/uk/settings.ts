@@ -355,7 +355,6 @@ export const ukSettings = {
   "settings.messageTimeFormat.relative": "Відносний",
   "settings.sidebarShowRelativeTime": "Відносний час сесії",
   "settings.sidebarShowRelativeTimeDesc": "Показувати час останнього оновлення кожного чату на бічній панелі (e.g. «2 години тому»). Мітки оновлюються приблизно раз на хвилину.",
-  "settings.skinDesc": "Палітра акцентів і поверхонь (працює зі світлим/темним)",
   "settings.doctorDesc": "Діагностика CLI, автентифікації та з’єднання з провайдером",
   "settings.runDoctor": "Запустити діагностику",
   "settings.attachmentStore": "Сховище вкладень",

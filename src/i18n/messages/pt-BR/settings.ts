@@ -355,7 +355,6 @@ export const ptBRSettings = {
   "settings.messageTimeFormat.relative": "Relativo",
   "settings.sidebarShowRelativeTime": "Horário relativo da sessão",
   "settings.sidebarShowRelativeTimeDesc": "Mostrar quando cada chat foi atualizado por último na barra lateral (ex.: \"há 2 horas\"). Os rótulos atualizam cerca de uma vez por minuto.",
-  "settings.skinDesc": "Paleta de destaque e superfície (funciona com claro/escuro)",
   "settings.doctorDesc": "Diagnosticar CLI, autenticação e conectividade do provedor",
   "settings.runDoctor": "Executar Doctor",
   "settings.attachmentStore": "Armazenamento de anexos",

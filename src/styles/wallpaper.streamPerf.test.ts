@@ -7,7 +7,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 
 describe("stream-perf wallpaper CSS", () => {
   it("does not rebuild wallpaper pane filters while data-stream-perf changes", () => {
-    const css = readFileSync(join(here, "skins.css"), "utf8");
+    const css = readFileSync(join(here, "wallpaper.css"), "utf8");
     expect(css).not.toMatch(
       /html\[data-stream-perf="1"\]\[data-wallpaper="1"\][^{]*\{[^}]*backdrop-filter:/s,
     );
@@ -17,7 +17,7 @@ describe("stream-perf wallpaper CSS", () => {
   });
 
   it("keeps wallpaper media frost and inset during stream-perf (#941)", () => {
-    const css = readFileSync(join(here, "skins.css"), "utf8");
+    const css = readFileSync(join(here, "wallpaper.css"), "utf8");
     expect(css).not.toMatch(
       /html\[data-stream-perf="1"\]\[data-wallpaper="1"\]\s+\.app-wallpaper-media\s*\{[^}]*filter:\s*none/s,
     );
@@ -30,7 +30,7 @@ describe("stream-perf wallpaper CSS", () => {
   });
 
   it("only drops pane blur mid-gesture when wallpaper is absent", () => {
-    const css = readFileSync(join(here, "skins.css"), "utf8");
+    const css = readFileSync(join(here, "wallpaper.css"), "utf8");
     expect(css).toContain(
       'html:not([data-wallpaper="1"]):has(.lobe-chat__scroll[data-scrolling="1"]) .composer',
     );
@@ -43,14 +43,14 @@ describe("stream-perf wallpaper CSS", () => {
   });
 
   it("never paints an opaque transcript plate over wallpaper", () => {
-    const css = readFileSync(join(here, "skins.css"), "utf8");
+    const css = readFileSync(join(here, "wallpaper.css"), "utf8");
     expect(css).not.toMatch(
       /html\[data-wallpaper="1"\]\s+\.lobe-chat__scroll\[data-scrolling="1"\]\s*\{[^}]*background:\s*var\(--bg-main\)/s,
     );
   });
 
   it("keeps wallpaper plan-bar blur stable during stream-perf", () => {
-    const css = readFileSync(join(here, "skins.css"), "utf8");
+    const css = readFileSync(join(here, "wallpaper.css"), "utf8");
     expect(css).toContain(
       'html[data-stream-perf="1"]:not([data-wallpaper="1"]) .plan-bar',
     );
@@ -74,7 +74,7 @@ describe("stream-perf wallpaper CSS", () => {
   });
 
   it("keeps wallpaper media frost at scrim 0% (#941)", () => {
-    const css = readFileSync(join(here, "skins.css"), "utf8");
+    const css = readFileSync(join(here, "wallpaper.css"), "utf8");
     expect(css).not.toMatch(
       /html\[data-wallpaper="1"\]\[data-wallpaper-clear="1"\]\s+\.app-wallpaper-media\s*\{[^}]*filter:\s*none/s,
     );

@@ -355,7 +355,6 @@ export const esSettings = {
   "settings.messageTimeFormat.relative": "Relativo",
   "settings.sidebarShowRelativeTime": "Hora relativa de la sesión",
   "settings.sidebarShowRelativeTimeDesc": "Muestra cuándo se actualizó cada chat por última vez en la barra lateral (p. ej. «hace 2 horas»). Las etiquetas se actualizan aproximadamente una vez por minuto.",
-  "settings.skinDesc": "Acento y paleta de superficies (funciona con claro/oscuro)",
   "settings.doctorDesc": "Diagnosticar CLI, autenticación y conectividad de proveedores",
   "settings.runDoctor": "Ejecutar Doctor",
   "settings.attachmentStore": "Almacenamiento de adjuntos",

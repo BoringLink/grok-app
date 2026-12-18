@@ -98,8 +98,8 @@ Settings → About 的 `app.versionFooter` 用 `{version}`，构建时注入：H
 需要给维护者多写一点时，第二句才写补充：
 
 ```markdown
-- Settings overlay opacity can be adjusted. Appearance → Theme; 20% floor; not in `.grokskin`.
-- 设置页可调节不透明度。外观 → 主题；最低约 20%；不进皮肤包。
+- Settings overlay opacity can be adjusted. Appearance → Theme; 20% floor.
+- 设置页可调节不透明度。外观 → 主题；最低约 20%。
 ```
 
 其它发版规则：

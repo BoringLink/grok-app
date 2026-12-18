@@ -92,7 +92,7 @@
 ### 6. Accounts, Relays & Personalization
 - **Multi-Account & Quota Tracking**: Instant account switcher, official login, SuperGrok quota progress bar, cost heatmaps, and local tracking for custom providers.
 - **Flexible Relay Modes**: Independent configuration mode or non-destructive shared mode (protects existing `~/.grok` configurations); one-click presets for OpenRouter, Requesty, DeepSeek, AI98PRO, etc.
-- **Visual Customization**: Light, dark, and system-adaptive themes; custom skins, wallpapers, UI fonts, terminal fonts, and share card styling.
+- **Visual Customization**: Light, dark, and system-adaptive themes; custom wallpapers, UI fonts, terminal fonts, and share card styling.
 - **Internationalization**: 15 built-in languages (EN, ZH, JA, KO, DE, FR, RU, ES, PT-BR, IT, ID, TA, UK, FIL, ZH-TW) with automatic OS locale detection.
 
 ---

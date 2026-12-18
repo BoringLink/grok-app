@@ -1,5 +1,5 @@
 /**
- * Theme / skin / wallpaper ownership (extracted from App God Component).
+ * Theme / wallpaper ownership (extracted from App God Component).
  * localStorage keys and apply* behavior match the pre-split App.
  * The shared context lives separately so Fast Refresh preserves its identity.
  */
@@ -50,7 +50,6 @@ import {
 import {
   applyComposerOpacityToDocument,
   applySettingsOpacityToDocument,
-  applySkinToDocument,
   applyUiOpacityToDocument,
   applyWallpaperFlag,
   applyWallpaperColorFlag,
@@ -59,7 +58,6 @@ import {
   clearWallpaper,
   loadComposerOpacity,
   loadSettingsOpacity,
-  loadSkin,
   loadUiOpacity,
   loadWallpaperBlur,
   loadWallpaperRecord,
@@ -67,19 +65,16 @@ import {
   wallpaperColorHex,
   saveComposerOpacity,
   saveSettingsOpacity,
-  saveSkin,
   saveUiOpacity,
   saveWallpaper,
   saveWallpaperAdjust,
   saveWallpaperBlur,
   saveWallpaperMediaSize,
   saveWallpaperScrim,
-  skinPreferredTheme,
-  type ThemeSkinId,
   type WallpaperClip,
   type WallpaperFocus,
   type WallpaperRecord,
-} from "@/lib/themeSkin";
+} from "@/lib/wallpaper";
 import {
   appearanceWindowOrigin,
   hydrateDocumentAppearancePrefs,
@@ -140,7 +135,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       ),
     [themePreference, systemTheme, themeSchedule, scheduleClock],
   );
-  const [skin, setSkin] = useState<ThemeSkinId>(() => loadSkin(localStorage));
   const [wallpaperRecord, setWallpaperRecord] = useState<WallpaperRecord | null>(
     null,
   );
@@ -255,10 +249,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [scheduleActive]);
 
   useEffect(() => {
-    applySkinToDocument(skin);
-  }, [skin]);
-
-  useEffect(() => {
     // Mirror the persisted Thinking-blocks pref to the Host ACP runtime on
     // boot so `hide` filters thought chunks from the very first turn.
     notifyThinkingExpandPrefChanged();
@@ -288,7 +278,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         timer = null;
         setThemePreference(loadThemePreference(localStorage));
         setThemeSchedule(loadThemeSchedule(localStorage));
-        setSkin(loadSkin(localStorage));
         setWallpaperScrim(loadWallpaperScrim(localStorage));
         setWallpaperBlur(loadWallpaperBlur(localStorage));
         setComposerOpacity(loadComposerOpacity(localStorage));
@@ -458,21 +447,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     [themePreference],
   );
 
-  const applySkinChoice = useCallback(
-    (next: ThemeSkinId, opts?: { applyPreferredTheme?: boolean }) => {
-      saveSkin(localStorage, next);
-      applySkinToDocument(next);
-      setSkin(next);
-      notifyAppearanceChanged();
-      if (opts?.applyPreferredTheme === false) return;
-      const preferred = skinPreferredTheme(next);
-      if (preferred && preferred !== theme) {
-        applyThemeChoice(preferred);
-      }
-    },
-    [theme, applyThemeChoice],
-  );
-
   const applyWallpaperChoice = useCallback(
     async (
       record: WallpaperRecord | null,
@@ -633,8 +607,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       themeSchedule,
       setThemeSchedule,
       scheduleActive,
-      skin,
-      setSkin,
       wallpaperRecord,
       setWallpaperRecord,
       wallpaperUrl,
@@ -651,7 +623,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       fontShadow,
       applyThemeChoice,
       applyThemeScheduleChoice,
-      applySkinChoice,
       applyWallpaperChoice,
       applyWallpaperAdjustChoice,
       applyWallpaperMediaSize,
@@ -673,7 +644,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       // already reflects the schedule. Rebuilding the context value every
       // 60s tick forced a full workbench re-render.
       scheduleActive,
-      skin,
       wallpaperRecord,
       wallpaperUrl,
       wallpaperScrim,
@@ -685,7 +655,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       fontShadow,
       applyThemeChoice,
       applyThemeScheduleChoice,
-      applySkinChoice,
       applyWallpaperChoice,
       applyWallpaperAdjustChoice,
       applyWallpaperMediaSize,

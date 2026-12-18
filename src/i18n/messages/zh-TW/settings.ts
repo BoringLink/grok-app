@@ -357,7 +357,6 @@ export const zhTWSettings = {
   "settings.messageTimeFormat.relative": "相對",
   "settings.sidebarShowRelativeTime": "會話相對時間",
   "settings.sidebarShowRelativeTimeDesc": "在側欄會話列顯示上次更新時間（如「2 小時前」）。約每分鐘刷新。",
-  "settings.skinDesc": "強調色與表面色板（可與淺/深色疊加）",
   "settings.doctorDesc": "診斷 CLI、驗證與供應商連通性",
   "settings.runDoctor": "執行 Doctor",
   "settings.attachmentStore": "附件儲存",

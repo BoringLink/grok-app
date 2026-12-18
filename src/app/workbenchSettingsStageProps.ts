@@ -23,7 +23,7 @@ import type { SettingsTabId } from "@/lib/settingsCatalog/types";
 import type { SetupFlags } from "@/hooks/useSetupBootGate";
 import type { Theme, ThemePreference } from "@/lib/theme";
 import type { ThemeScheduleConfig } from "@/lib/themeSchedule";
-import type { ThemeSkinId, WallpaperRecord } from "@/lib/themeSkin";
+import type { WallpaperRecord } from "@/lib/wallpaper";
 import type { WallpaperClip } from "@/lib/wallpaperClip";
 import type { WallpaperFocus } from "@/lib/wallpaperFocus";
 import type { MessageTimeFormat } from "@/lib/messageTimeFormatPref";
@@ -53,7 +53,6 @@ export type WorkbenchSettingsStageProps = {
   allowedTools: string[];
   applyGlobalSandboxProfile: (nextRaw: string) => void;
   applyPermissionPolicy: (next: PermissionModeId) => void;
-  applySkinChoice: (next: ThemeSkinId, options?: { applyPreferredTheme?: boolean | undefined; } | undefined) => void;
   applyThemeChoice: (next: ThemePreference) => void;
   applyThemeScheduleChoice: (next: ThemeScheduleConfig) => void;
   applyWallpaperAdjustChoice: (patch: { focus: WallpaperFocus; clip: WallpaperClip | null; duration?: number | undefined; }) => void;
@@ -213,7 +212,6 @@ export type WorkbenchSettingsStageProps = {
   showMessageTimestamps: boolean;
   showToast: (msg: string, ms?: number) => void;
   sidebarShowRelativeTime: boolean;
-  skin: ThemeSkinId;
   storeApiKeysInKeychain: boolean;
   streamStallSeconds: number;
   subagentWorktreeSnapshotEnabled: boolean;

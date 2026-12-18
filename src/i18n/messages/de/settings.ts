@@ -355,7 +355,6 @@ export const deSettings = {
   "settings.messageTimeFormat.relative": "Relativ",
   "settings.sidebarShowRelativeTime": "Relative Sitzungszeit",
   "settings.sidebarShowRelativeTimeDesc": "Zeigen, wann jeder Chat zuletzt aktualisiert wurde, in der Seitenleiste (z. B. „vor 2 Stunden“). Labels aktualisieren etwa einmal pro Minute.",
-  "settings.skinDesc": "Akzent- und Oberflächenpalette (funktioniert mit Hell/Dunkel)",
   "settings.doctorDesc": "CLI, Auth und Anbieter-Konnektivität diagnostizieren",
   "settings.runDoctor": "Doctor ausführen",
   "settings.attachmentStore": "Anhangsspeicher",

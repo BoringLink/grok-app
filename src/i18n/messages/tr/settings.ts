@@ -355,7 +355,6 @@ export const trSettings = {
   "settings.messageTimeFormat.relative": "Göreli",
   "settings.sidebarShowRelativeTime": "Oturum göreli zamanı",
   "settings.sidebarShowRelativeTimeDesc": "Kenar çubuğunda her sohbetin en son ne zaman güncellendiğini gösterir (ör. \"2 saat önce\"). Etiketler yaklaşık dakikada bir yenilenir.",
-  "settings.skinDesc": "Vurgu ve yüzey paleti (açık/koyu ile çalışır)",
   "settings.doctorDesc": "CLI, kimlik doğrulama ve sağlayıcı bağlantısını tanıla",
   "settings.runDoctor": "Tanılamayı çalıştır",
   "settings.attachmentStore": "Ek depolama",

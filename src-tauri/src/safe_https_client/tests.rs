@@ -102,7 +102,7 @@ fn address_dependent_no_proxy_disables_remote_dns_after_resolution() {
 
 #[test]
 fn remote_dns_preflight_respects_no_proxy_and_route_scheme() {
-    let url = Url::parse("https://raw.githubusercontent.com/o/r/main/skin.json").unwrap();
+    let url = Url::parse("https://raw.githubusercontent.com/o/r/main/manifest.json").unwrap();
     let socks = RouteSnapshot {
         proxy_url: Some("socks5h://127.0.0.1:1080".into()),
         no_proxy: None,

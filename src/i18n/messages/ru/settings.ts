@@ -355,7 +355,6 @@ export const ruSettings = {
   "settings.messageTimeFormat.relative": "Относительный",
   "settings.sidebarShowRelativeTime": "Относительное время сессии",
   "settings.sidebarShowRelativeTimeDesc": "Показывать на боковой панели, когда каждый чат обновлялся в последний раз (напр. «2 часа назад»). Метки обновляются примерно раз в минуту.",
-  "settings.skinDesc": "Палитра акцента и поверхностей (работает со светлой/тёмной)",
   "settings.doctorDesc": "Диагностика CLI, авторизации и подключения провайдеров",
   "settings.runDoctor": "Запустить диагностику",
   "settings.attachmentStore": "Хранилище вложений",

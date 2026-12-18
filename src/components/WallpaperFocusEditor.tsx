@@ -19,7 +19,7 @@ import {
   type WheelEvent as ReactWheelEvent,
 } from "react";
 import { GlassModal } from "@/components/GlassModal";
-import type { WallpaperClip, WallpaperKind } from "@/lib/themeSkin";
+import type { WallpaperClip, WallpaperKind } from "@/lib/wallpaper";
 import {
   DEFAULT_WALLPAPER_FOCUS,
   WALLPAPER_CLIP_MIN_DURATION,
@@ -29,7 +29,7 @@ import {
   normalizeWallpaperClip,
   normalizeWallpaperFocus,
   type WallpaperFocus,
-} from "@/lib/themeSkin";
+} from "@/lib/wallpaper";
 import {
   containRect,
   focusWithZoom,

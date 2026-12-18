@@ -355,7 +355,6 @@ export const filSettings = {
   "settings.messageTimeFormat.relative": "Relatibo",
   "settings.sidebarShowRelativeTime": "Relative time ng session",
   "settings.sidebarShowRelativeTimeDesc": "Ipakita kung kailan huling na-update ang bawat chat sa sidebar (hal. \"2 oras ang nakalipas\"). Nire-refresh ang labels mga isang beses bawat minuto.",
-  "settings.skinDesc": "Accent at surface palette (gumagana sa maliwanag/madilim)",
   "settings.doctorDesc": "I-diagnose ang CLI, auth, at connectivity ng provider",
   "settings.runDoctor": "Patakbuhin ang Doctor",
   "settings.attachmentStore": "Imbakan ng attachment",

@@ -353,7 +353,7 @@ fn require_remote_thumb_https_url(url: &str) -> Result<(), String> {
 
 /// Download remote image (https) once and cache a chat thumb.
 ///
-/// Uses the skin-net hop check + [`crate::safe_https_client::SafeHttpsClient`]
+/// Uses the `safe_https_fetch` hop check + [`crate::safe_https_client::SafeHttpsClient`]
 /// (DNS pin, private/metadata IP block, redirect re-check).
 pub async fn ensure_remote_image_thumb(url: &str) -> Result<ImageThumbResult, String> {
     let url = url.trim();
@@ -392,11 +392,11 @@ pub async fn ensure_remote_image_thumb(url: &str) -> Result<ImageThumbResult, St
 async fn download_remote_image_bytes_safe(start: &str) -> Result<Vec<u8>, String> {
     use hyper::header::{HeaderMap, HeaderValue, ACCEPT};
 
-    let policy = crate::skin_net::OriginPolicy::AnyHttps;
+    let policy = crate::safe_https_fetch::OriginPolicy::AnyHttps;
     let client = crate::safe_https_client::SafeHttpsClient::new();
-    let mut current = crate::skin_net::check_hop_async(start, &policy).await?;
+    let mut current = crate::safe_https_fetch::check_hop_async(start, &policy).await?;
 
-    for hop in 0..=crate::skin_net::MAX_REDIRECTS {
+    for hop in 0..=crate::safe_https_fetch::MAX_REDIRECTS {
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("image/*,*/*;q=0.8"));
         let mut response = client
@@ -405,7 +405,7 @@ async fn download_remote_image_bytes_safe(start: &str) -> Result<Vec<u8>, String
             .map_err(|e| format!("download: {e}"))?;
 
         if response.status().is_redirection() {
-            if hop == crate::skin_net::MAX_REDIRECTS {
+            if hop == crate::safe_https_fetch::MAX_REDIRECTS {
                 return Err("too many redirects".into());
             }
             let location = response
@@ -416,7 +416,7 @@ async fn download_remote_image_bytes_safe(start: &str) -> Result<Vec<u8>, String
             let next = current
                 .join(location)
                 .map_err(|e| format!("redirect join: {e}"))?;
-            current = crate::skin_net::check_hop_async(next.as_str(), &policy).await?;
+            current = crate::safe_https_fetch::check_hop_async(next.as_str(), &policy).await?;
             continue;
         }
 
@@ -564,9 +564,9 @@ mod tests {
         );
         assert!(require_remote_thumb_https_url("https://cdn.example.com/a.png").is_ok());
 
-        let blocked = crate::skin_net::check_hop(
+        let blocked = crate::safe_https_fetch::check_hop(
             "https://10.0.0.5/secret.png",
-            &crate::skin_net::OriginPolicy::AnyHttps,
+            &crate::safe_https_fetch::OriginPolicy::AnyHttps,
             |_| Ok(vec![IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5))]),
         )
         .unwrap_err();
@@ -577,9 +577,9 @@ mod tests {
             "unexpected block reason: {blocked}"
         );
 
-        let loopback = crate::skin_net::check_hop(
+        let loopback = crate::safe_https_fetch::check_hop(
             "https://127.0.0.1/x.png",
-            &crate::skin_net::OriginPolicy::AnyHttps,
+            &crate::safe_https_fetch::OriginPolicy::AnyHttps,
             |_| Ok(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]),
         )
         .unwrap_err();

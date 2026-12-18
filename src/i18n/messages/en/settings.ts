@@ -356,7 +356,6 @@ export const enSettings = {
   "settings.messageTimeFormat.relative": "Relative",
   "settings.sidebarShowRelativeTime": "Session relative time",
   "settings.sidebarShowRelativeTimeDesc": "Show when each chat was last updated on the sidebar (e.g. \"2 hours ago\"). Labels refresh about once a minute.",
-  "settings.skinDesc": "Accent and surface palette (works with light/dark)",
   "settings.doctorDesc": "Diagnose CLI, auth, and provider connectivity",
   "settings.runDoctor": "Run Doctor",
   "settings.attachmentStore": "Attachment storage",

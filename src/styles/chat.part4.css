@@ -666,7 +666,7 @@
   white-space: nowrap;
 }
 
-/* Primary CTA — theme accent (follows light/dark + color skins). */
+/* Primary CTA — theme accent (follows light/dark). */
 .btn--primary {
   background: var(--accent);
   color: var(--accent-fg, #fff);

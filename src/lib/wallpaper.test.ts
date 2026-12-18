@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  applySkinToDocument,
   applyWallpaperFlag,
   applyWallpaperBlurToDocument,
   applyComposerOpacityToDocument,
@@ -8,14 +7,10 @@ import {
   applyUiOpacityToDocument,
   applyWallpaperScrimToDocument,
   clearWallpaper,
-  DEFAULT_SKIN,
   DEFAULT_SETTINGS_OPACITY,
   DEFAULT_WALLPAPER_BLUR,
   DEFAULT_WALLPAPER_SCRIM,
-  getThemeSkinMeta,
-  isThemeSkinId,
   loadSettingsOpacity,
-  loadSkin,
   loadWallpaperBlur,
   loadWallpaperMeta,
   loadWallpaperRecord,
@@ -25,32 +20,27 @@ import {
   DEFAULT_WALLPAPER_COLOR,
   WALLPAPER_COLOR_PRESETS,
   memoryWallpaperBlobStorage,
-  parseThemeSkin,
   parseSettingsOpacity,
   parseWallpaperBlur,
   wallpaperFlooredMixPct,
   parseWallpaperScrim,
   prepareWallpaperFromFile,
   saveSettingsOpacity,
-  saveSkin,
   saveWallpaper,
   saveWallpaperAdjust,
   saveWallpaperBlur,
   saveWallpaperFocus,
   saveWallpaperScrim,
   SETTINGS_OPACITY_STORAGE_KEY,
-  SKIN_STORAGE_KEY,
-  skinPreferredTheme,
-  THEME_SKINS,
   WALLPAPER_BLUR_STORAGE_KEY,
   WALLPAPER_MAX_VIDEO_BYTES,
   WALLPAPER_SCRIM_STORAGE_KEY,
   WALLPAPER_STORAGE_KEY,
-  type SkinStorage,
+  type AppearanceStorage,
   type WallpaperRecord,
-} from "./themeSkin";
+} from "./wallpaper";
 
-function memoryStorage(initial: Record<string, string> = {}): SkinStorage & {
+function memoryStorage(initial: Record<string, string> = {}): AppearanceStorage & {
   data: Record<string, string>;
   removeItem(key: string): void;
 } {
@@ -78,57 +68,6 @@ function memoryStorage(initial: Record<string, string> = {}): SkinStorage & {
 function fakeFile(type: string, name: string, size: number): File {
   return { type, name, size } as unknown as File;
 }
-
-describe("theme skins", () => {
-  it("defaults to default and rejects unknown ids", () => {
-    expect(DEFAULT_SKIN).toBe("default");
-    expect(parseThemeSkin(null)).toBe("default");
-    expect(parseThemeSkin("nope")).toBe("default");
-    expect(isThemeSkinId("gothic")).toBe(true);
-    expect(isThemeSkinId("custom-x")).toBe(false);
-  });
-
-  it("ships stable preset ids inspired by Dream Skin packs", () => {
-    const ids = THEME_SKINS.map((s) => s.id);
-    expect(ids).toContain("default");
-    expect(ids).toContain("rose");
-    expect(ids).toContain("gothic");
-    expect(ids).toContain("mist");
-    expect(new Set(ids).size).toBe(ids.length);
-  });
-
-  it("persists and reloads after simulated relaunch", () => {
-    const storage = memoryStorage();
-    expect(loadSkin(storage)).toBe("default");
-    saveSkin(storage, "ocean");
-    expect(storage.data[SKIN_STORAGE_KEY]).toBe("ocean");
-    expect(loadSkin(storage)).toBe("ocean");
-  });
-
-  it("no built-in skin forces dark/light (user shell stays put)", () => {
-    for (const pack of THEME_SKINS) {
-      expect(pack.appearance, pack.id).toBe("auto");
-      expect(skinPreferredTheme(pack.id)).toBeNull();
-    }
-    expect(getThemeSkinMeta("gothic").appearance).toBe("auto");
-  });
-
-  it("applySkinToDocument sets or clears data-skin", () => {
-    const attrs = new Map<string, string>();
-    const el = {
-      setAttribute(name: string, value: string) {
-        attrs.set(name, value);
-      },
-      removeAttribute(name: string) {
-        attrs.delete(name);
-      },
-    };
-    applySkinToDocument("ember", el);
-    expect(attrs.get("data-skin")).toBe("ember");
-    applySkinToDocument("default", el);
-    expect(attrs.has("data-skin")).toBe(false);
-  });
-});
 
 describe("wallpaper storage", () => {
   it("loadWallpaperMeta returns null when empty", () => {

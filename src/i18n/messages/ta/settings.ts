@@ -355,7 +355,6 @@ export const taSettings = {
   "settings.messageTimeFormat.relative": "உறவினர்",
   "settings.sidebarShowRelativeTime": "அமர்வு தொடர்புடைய நேரம்",
   "settings.sidebarShowRelativeTimeDesc": "பக்கப்பட்டியில் ஒவ்வொரு உரையாடல்யும் கடைசியாக எப்போது புதுப்பிக்கப்பட்டது என்பதைக் காட்டவும் (எ.கா. \"2 மணிநேரத்திற்கு முன்பு\"). லேபிள்கள் நிமிடத்திற்கு ஒருமுறை புதுப்பிக்கப்படும்.",
-  "settings.skinDesc": "உச்சரிப்பு மற்றும் மேற்பரப்பு தட்டு (ஒளி/இருட்டுடன் வேலை செய்கிறது)",
   "settings.doctorDesc": "CLI, அங்கீகாரம் மற்றும் வழங்குநர் இணைப்பு ஆகியவற்றைக் கண்டறியவும்",
   "settings.runDoctor": "Doctor ஐ இயக்கு",
   "settings.attachmentStore": "இணைப்பு சேமிப்பு",

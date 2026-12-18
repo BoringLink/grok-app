@@ -780,7 +780,7 @@
   overflow: hidden;
 }
 
-/* Stacked settings cards (e.g. Appearance: theme / skin / wallpaper) */
+/* Stacked settings cards (e.g. Appearance: theme / wallpaper) */
 .settings-page__main > .settings-card + .settings-card {
   margin-top: 14px;
 }

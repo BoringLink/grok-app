@@ -17,7 +17,7 @@ import { usePetCompanion } from "@/hooks/usePetCompanion";
 import { useAutomationRunNow } from "@/hooks/useAutomationRunNow";
 import { useFloatingMenu } from "@/lib/floatingMenu";
 import { restoreSessionGate } from "@/lib/sessionGateRestore";
-import { DEFAULT_WALLPAPER_FOCUS } from "@/lib/themeSkin";
+import { DEFAULT_WALLPAPER_FOCUS } from "@/lib/wallpaper";
 import {
   setStreamPerfActive,
   shouldSyncStreamPerfDataset,
@@ -756,14 +756,12 @@ export function AppWorkbench() {
     theme,
     themePreference,
     themeSchedule,
-    skin,
     wallpaperRecord,
     wallpaperUrl,
     wallpaperScrim,
     wallpaperBlur,
     applyThemeChoice,
     applyThemeScheduleChoice,
-    applySkinChoice,
     applyWallpaperChoice: applyWallpaperChoiceBase,
     applyWallpaperAdjustChoice,
     applyWallpaperMediaSize,
@@ -11621,7 +11619,6 @@ export function AppWorkbench() {
         allowedTools={allowedTools}
         applyGlobalSandboxProfile={applyGlobalSandboxProfile}
         applyPermissionPolicy={applyPermissionPolicy}
-        applySkinChoice={applySkinChoice}
         applyThemeChoice={applyThemeChoice}
         applyThemeScheduleChoice={applyThemeScheduleChoice}
         applyWallpaperAdjustChoice={applyWallpaperAdjustChoice}
@@ -11781,7 +11778,6 @@ export function AppWorkbench() {
         showMessageTimestamps={showMessageTimestamps}
         showToast={showToast}
         sidebarShowRelativeTime={sidebarShowRelativeTime}
-        skin={skin}
         storeApiKeysInKeychain={storeApiKeysInKeychain}
         streamStallSeconds={streamStallSeconds}
         subagentWorktreeSnapshotEnabled={subagentWorktreeSnapshotEnabled}

@@ -355,7 +355,6 @@ export const frSettings = {
   "settings.messageTimeFormat.relative": "Relatif",
   "settings.sidebarShowRelativeTime": "Heure relative des sessions",
   "settings.sidebarShowRelativeTimeDesc": "Afficher quand chaque conversation a été mise à jour dans la barre latérale (ex. « il y a 2 heures »). Les libellés s’actualisent environ une fois par minute.",
-  "settings.skinDesc": "Palette d’accent et de surface (fonctionne avec clair/sombre)",
   "settings.doctorDesc": "Diagnostiquer CLI, auth et connectivité des fournisseurs",
   "settings.runDoctor": "Lancer Doctor",
   "settings.attachmentStore": "Stockage des pièces jointes",

@@ -23,9 +23,8 @@ import {
   parseWallpaperColor,
   WALLPAPER_COLOR_PRESETS,
   wallpaperColorInputValue,
-  THEME_SKINS,
   WALLPAPER_ACCEPT,
-} from "@/lib/themeSkin";
+} from "@/lib/wallpaper";
 import { CHAT_FONT_SCALES } from "@/lib/chatFontScale";
 import { CODE_FONT_SCALES } from "@/lib/codeFontScalePref";
 import {
@@ -61,7 +60,6 @@ import { MESSAGE_ACTIONS_VISIBILITIES } from "@/lib/messageActionsPref";
 import { MESSAGE_TIME_FORMATS } from "@/lib/messageTimeFormatPref";
 import { normalizeHHmm } from "@/lib/notifyQuietHours";
 import { SettingsTabStrip, SettingsLabelWithTip, UiCheck } from "./shared";
-import { SkinPresetsCard } from "./SkinPresetsCard";
 import { AppearanceChromeCard } from "./AppearanceChromeCard";
 import { AppearanceOpacityCard } from "./AppearanceOpacityCard";
 
@@ -106,7 +104,6 @@ export function AppearanceSection() {
     onShowMessageTimestamps,
     onSidebarDensity,
     onSidebarShowRelativeTime,
-    onSkin,
     onTheme,
     onThemeSchedule,
     onWelcomeMotionEnabled,
@@ -139,7 +136,6 @@ export function AppearanceSection() {
     showMessageTimestamps,
     sidebarDensity,
     sidebarShowRelativeTime,
-    skin,
     t,
     themePreference = "system",
     themeSchedule = { enabled: false, lightFrom: "07:00", darkFrom: "19:00" },
@@ -190,9 +186,6 @@ export function AppearanceSection() {
 
       {(activeTab === "theme" || activeTab == null) && (
         <div className="settings-appearance-theme-layout">
-          <aside className="settings-appearance-theme-layout__rail">
-            <SkinPresetsCard />
-          </aside>
           <div className="settings-appearance-theme-layout__main">
           {/* Light / dark / schedule */}
           <div
@@ -322,57 +315,6 @@ export function AppearanceSection() {
               </>
             ) : null}
           </div>
-
-          {onSkin ? (
-            <div
-              className={
-                "settings-card" + rowHighlight("settings-anchor-skin")
-              }
-              id="settings-anchor-skin"
-            >
-              <div className="settings-row settings-row--stack">
-                <div className="settings-row__text">
-                  <SettingsLabelWithTip
-                    label={t("settings.skin")}
-                    tip={t("settings.skinDesc")}
-                  />
-                </div>
-                <div
-                  className="settings-skin-grid"
-                  role="listbox"
-                  aria-label={t("settings.skin")}
-                >
-                  {THEME_SKINS.map((pack) => {
-                    const selected = skin === pack.id;
-                    const label = t(
-                      `settings.skin.${pack.id}` as "settings.skin.default",
-                    );
-                    return (
-                      <button
-                        key={pack.id}
-                        type="button"
-                        role="option"
-                        aria-selected={selected}
-                        className={
-                          "settings-skin-card" + (selected ? " is-on" : "")
-                        }
-                        onClick={() => onSkin(pack.id)}
-                      >
-                        <span
-                          className="settings-skin-card__swatch"
-                          style={{ background: pack.swatch }}
-                          aria-hidden
-                        />
-                        <span className="settings-skin-card__name">
-                          {label}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          ) : null}
 
           {onWallpaper ? (
             <div

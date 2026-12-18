@@ -355,7 +355,6 @@ export const koSettings = {
   "settings.messageTimeFormat.relative": "상대",
   "settings.sidebarShowRelativeTime": "세션 상대 시간",
   "settings.sidebarShowRelativeTimeDesc": "사이드바에 각 대화가 마지막으로 업데이트된 때를 표시합니다(예: “2시간 전”). 레이블은 약 1분마다 새로고침됩니다.",
-  "settings.skinDesc": "액센트 및 표면 팔레트(라이트/다크와 함께 동작)",
   "settings.doctorDesc": "CLI, 인증, 공급자 연결을 진단합니다",
   "settings.runDoctor": "Doctor 실행",
   "settings.attachmentStore": "첨부 파일 저장소",

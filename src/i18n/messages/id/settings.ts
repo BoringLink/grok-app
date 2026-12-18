@@ -355,7 +355,6 @@ export const idSettings = {
   "settings.messageTimeFormat.relative": "Relatif",
   "settings.sidebarShowRelativeTime": "Waktu relatif sesi",
   "settings.sidebarShowRelativeTimeDesc": "Tampilkan kapan setiap obrolan terakhir diperbarui di bilah sisi (mis. \"2 jam lalu\"). Label disegarkan sekitar sekali per menit.",
-  "settings.skinDesc": "Palet aksen dan permukaan (bekerja dengan terang/gelap)",
   "settings.doctorDesc": "Diagnosis CLI, autentikasi, dan konektivitas penyedia",
   "settings.runDoctor": "Jalankan Doctor",
   "settings.attachmentStore": "Penyimpanan lampiran",

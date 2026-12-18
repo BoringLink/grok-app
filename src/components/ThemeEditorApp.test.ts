@@ -49,17 +49,17 @@ describe("theme editor OS window", () => {
   });
 
   it("keeps the editor plate solid — no wallpaper scrim on the settings window", () => {
-    const skins = readFileSync(
-      resolve(__dirname, "../styles/skins.css"),
+    const wallpaperCss = readFileSync(
+      resolve(__dirname, "../styles/wallpaper.css"),
       "utf8",
     );
-    expect(skins).toMatch(
+    expect(wallpaperCss).toMatch(
       /html\[data-theme-editor-shell\]\[data-wallpaper="1"\][^{]*\{[^}]*--wallpaper-theme-scrim-opacity:\s*0/s,
     );
-    expect(skins).toMatch(
+    expect(wallpaperCss).toMatch(
       /html\[data-theme-editor-shell\]\[data-wallpaper="1"\] \.app-shell::after\s*\{[^}]*content:\s*none\s*!important/s,
     );
-    expect(skins).toMatch(
+    expect(wallpaperCss).toMatch(
       /html\[data-theme-editor-shell\]\[data-wallpaper="1"\] \.theme-editor-shell\s*\{[^}]*background:\s*var\(--bg-main\)\s*!important/s,
     );
     const provider = readFileSync(

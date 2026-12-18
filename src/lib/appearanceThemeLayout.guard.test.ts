@@ -1,5 +1,5 @@
 /**
- * Appearance · Theme layout: presets rail left, look stack right.
+ * Appearance · Theme layout: one scrolling look stack.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -19,30 +19,26 @@ const wallpaperCss = readFileSync(
 );
 
 describe("appearance theme layout", () => {
-  it("puts presets in a sticky left rail before the look stack", () => {
+  it("stacks theme, wallpaper, then chrome in one column", () => {
     const layout = section.indexOf("settings-appearance-theme-layout");
-    const rail = section.indexOf("<SkinPresetsCard");
     const theme = section.indexOf('id="settings-anchor-theme"');
-    const skin = section.indexOf('id="settings-anchor-skin"');
     const wallpaper = section.indexOf('id="settings-anchor-wallpaper"');
     const chrome = section.indexOf("<AppearanceChromeCard");
     expect(layout).toBeGreaterThanOrEqual(0);
-    expect(rail).toBeGreaterThan(layout);
-    expect(theme).toBeGreaterThan(rail);
-    expect(skin).toBeGreaterThan(theme);
-    expect(wallpaper).toBeGreaterThan(skin);
+    expect(theme).toBeGreaterThan(layout);
+    expect(wallpaper).toBeGreaterThan(theme);
     expect(chrome).toBeGreaterThan(wallpaper);
     expect(section).not.toContain("settings-appearance-duo");
-    expect(section.match(/<SkinPresetsCard/g)?.length).toBe(1);
+    expect(section).not.toContain("settings-appearance-theme-layout__rail");
     expect(section).toContain("settings.wallpaperBlurMacHint");
   });
 
-  it("uses dual-column scroll without compressing card content height", () => {
+  it("scrolls the look stack without compressing card content height", () => {
     expect(css).toMatch(
-      /\.settings-appearance-theme-layout\s*\{[^}]*grid-template-columns:\s*minmax\(200px, 240px\) minmax\(0, 1fr\)/s,
+      /\.settings-appearance-theme-layout\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s,
     );
     expect(css).toMatch(
-      /\.settings-appearance-theme-layout__rail,\s*\.settings-appearance-theme-layout__main\s*\{[^}]*overflow-y:\s*auto/s,
+      /\.settings-appearance-theme-layout__main\s*\{[^}]*overflow-y:\s*auto/s,
     );
     expect(css).toMatch(
       /\.settings-appearance-theme-layout__main,\s*\.settings-appearance-interface\s*\{[^}]*gap:\s*14px/s,
@@ -84,36 +80,5 @@ describe("appearance theme layout", () => {
     expect(section).toContain('t("settings.wallpaperUpload")');
     expect(section).not.toContain("WallpaperSourceModal");
     expect(section).not.toContain("settings.wallpaperFind");
-  });
-
-  it("keeps appearance skin chips and preset cards flat (no bevel gradient)", () => {
-    const presets = readFileSync(
-      resolve(__dirname, "../components/settings/SkinPresetsCard.tsx"),
-      "utf8",
-    );
-    const part7 = readFileSync(
-      resolve(__dirname, "../styles/settings.part7.css"),
-      "utf8",
-    );
-    expect(section).not.toMatch(
-      /settings-skin-card__swatch[\s\S]{0,160}135deg/,
-    );
-    expect(section).toMatch(
-      /style=\{\{\s*background:\s*pack\.swatch\s*\}\}/,
-    );
-    expect(presets).toContain("<video");
-    expect(presets).toContain("skin-presets__card-media");
-    expect(presets).not.toMatch(/linear-gradient\(135deg/);
-    expect(part7).toMatch(/\.skin-presets__card-media\s*\{/);
-    expect(part7).not.toMatch(
-      /\.skin-presets__card\s*\{[^}]*inset 0 0 0 1px/s,
-    );
-    expect(part7).toMatch(/\.skin-presets__card\s*\{[^}]*border:\s*none/s);
-    expect(part7).not.toMatch(
-      /\.skin-presets__card:hover\s*\{[^}]*border-color/s,
-    );
-    expect(part7).toMatch(
-      /\.skin-presets__card\.is-current\s*\{[^}]*outline:\s*2px solid var\(--accent\)/s,
-    );
   });
 });

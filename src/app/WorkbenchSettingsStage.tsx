@@ -46,7 +46,7 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
   const {
     account, accountBusy, accountHeatmapError, accountLoading, accountProbeError, acpServerAddr,
     activeAccountId, agentCatalog, agentProfilePath, agentsJson,
-    allowUnverifiedCliInstall, allowedTools, applyGlobalSandboxProfile, applyPermissionPolicy, applySkinChoice,
+    allowUnverifiedCliInstall, allowedTools, applyGlobalSandboxProfile, applyPermissionPolicy,
     applyThemeChoice, applyThemeScheduleChoice, applyWallpaperAdjustChoice, applyWallpaperChoice, applyWallpaperMediaSize, applyWallpaperScrimChoice, applyWallpaperBlurChoice,
     archivedGroups, askUserTimeoutSec, auditLedgerRetentionDays, autoWakeEnabled, backgroundWaitPolicy,
     backgroundWaitTimeoutSec, cancelAccountLogin, cliAgentSkewRepairing, cliInfo, closeToTray, compactionDetail,
@@ -75,7 +75,7 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
     setTodoGateMaxFiresPerPrompt, setTrayBusyBadge, setTwoPassCompactionEnabled, setUseLeader, setVoiceId,
     setVoiceKeepAgentsOnEnd, setWinTaskbarOverlay, setWindowAlwaysOnTop, setWorkflowsEnabled, setZenModeEnabled, settingsFocusAnchor,
     settingsLabels, settingsSection, settingsTab, showMessageTimestamps,
-    showToast, sidebarShowRelativeTime, skin, storeApiKeysInKeychain, streamStallSeconds,
+    showToast, sidebarShowRelativeTime, storeApiKeysInKeychain, streamStallSeconds,
     subagentWorktreeSnapshotEnabled, subagentsEnabled,
     submitAccountLoginCode, theme, themePreference, themeSchedule, todoGateEnabled, todoGateMaxFiresPerPrompt,
     tr, trayBusyBadge, trayHandlersRef, twoPassCompactionEnabled, unreadSessionIds, useLeader,
@@ -168,8 +168,6 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
           onClearAllSessionUnread={handleClearAllSessionUnread}
           zenMode={zenMode}
           onZenMode={setZenModeEnabled}
-          skin={skin}
-          onSkin={applySkinChoice}
           wallpaperUrl={wallpaperUrl}
           wallpaperKind={wallpaperRecord?.kind ?? null}
           wallpaperFocus={wallpaperRecord?.focus ?? null}

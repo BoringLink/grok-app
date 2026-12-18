@@ -1,7 +1,7 @@
 /**
  * Appearance settings model for the homepage theme editor popup.
  * Reuses ThemeProvider + the same localStorage apply/save paths as SettingsPage
- * so wallpaper, skin, fonts, and interface prefs stay live on the workbench.
+ * so wallpaper, fonts, and interface prefs stay live on the workbench.
  */
 import {
   useCallback,
@@ -27,7 +27,7 @@ import {
 import {
   WallpaperPrepareError,
   prepareWallpaperFromFile,
-} from "@/lib/themeSkin";
+} from "@/lib/wallpaper";
 import {
   acquireAppearanceWrite,
   subscribeAppearanceWriteBusy,
@@ -486,8 +486,6 @@ export function useAppearanceEditorModel(opts: {
     themeSchedule: theme.themeSchedule,
     onThemeSchedule: theme.applyThemeScheduleChoice,
     themeScheduleHonesty,
-    skin: theme.skin,
-    onSkin: theme.applySkinChoice,
     wallpaperUrl: theme.wallpaperUrl,
     wallpaperKind: theme.wallpaperRecord?.kind ?? null,
     wallpaperFocus: theme.wallpaperRecord?.focus ?? null,

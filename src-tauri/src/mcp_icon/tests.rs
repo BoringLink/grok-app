@@ -76,9 +76,12 @@ fn declared_icon_urls_must_stay_on_the_vendor_domain() {
     let policy = OriginPolicy::SameRegistrableDomain {
         domain: "context7.com".into(),
     };
-    assert!(skin_net::check_hop("https://cdn.context7.com/icon.png", &policy, public_dns).is_ok());
     assert!(
-        skin_net::check_hop("https://evil.example/icon.png", &policy, public_dns).is_err(),
+        safe_https_fetch::check_hop("https://cdn.context7.com/icon.png", &policy, public_dns)
+            .is_ok()
+    );
+    assert!(
+        safe_https_fetch::check_hop("https://evil.example/icon.png", &policy, public_dns).is_err(),
         "a compromised server must not make the app fetch a third party"
     );
 }

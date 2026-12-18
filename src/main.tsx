@@ -7,7 +7,7 @@ import {
 } from "@/lib/themeEditorShell";
 import { UpdaterProvider } from "./hooks/UpdaterProvider";
 import "./styles/tokens.css";
-import "./styles/skins.css";
+import "./styles/wallpaper.css";
 import "./styles/tailwind.css";
 import "./styles/app.css";
 import "./styles/view-transitions.css";
@@ -33,19 +33,17 @@ import {
 import {
   applyComposerOpacityToDocument,
   applySettingsOpacityToDocument,
-  applySkinToDocument,
   applyUiOpacityToDocument,
   applyWallpaperBlurToDocument,
   applyWallpaperFlag,
   applyWallpaperScrimToDocument,
   loadComposerOpacity,
   loadSettingsOpacity,
-  loadSkin,
   loadUiOpacity,
   loadWallpaperBlur,
   loadWallpaperMeta,
   loadWallpaperScrim,
-} from "./lib/themeSkin";
+} from "./lib/wallpaper";
 import {
   applyChatFontScale,
   loadChatFontScale,
@@ -108,7 +106,6 @@ const bootTheme = isThemeScheduleActive(bootPref, bootSchedule)
   ? resolveThemeFromSchedule(new Date(), bootSchedule)
   : resolveTheme(bootPref, getSystemTheme());
 applyThemeToDocument(bootTheme);
-applySkinToDocument(loadSkin(localStorage));
 // Chat transcript font scale (Appearance) — html[data-chat-font].
 applyChatFontScale(loadChatFontScale(localStorage));
 // Chat code block font scale (Appearance) — html[data-code-font].

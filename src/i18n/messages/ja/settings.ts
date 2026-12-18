@@ -355,7 +355,6 @@ export const jaSettings = {
   "settings.messageTimeFormat.relative": "相対",
   "settings.sidebarShowRelativeTime": "セッションの相対時刻",
   "settings.sidebarShowRelativeTimeDesc": "サイドバーに各チャットの最終更新（例: 「2時間前」）を出します。ラベルは約1分ごとに更新します。",
-  "settings.skinDesc": "アクセントとサーフェスのパレット（ライト/ダークと併用）",
   "settings.doctorDesc": "CLI、認証、プロバイダー接続を診断",
   "settings.runDoctor": "Doctor を実行",
   "settings.attachmentStore": "添付ファイルの保存",

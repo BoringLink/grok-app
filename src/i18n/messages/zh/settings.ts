@@ -356,7 +356,6 @@ export const zhSettings = {
   "settings.messageTimeFormat.relative": "相对",
   "settings.sidebarShowRelativeTime": "会话相对时间",
   "settings.sidebarShowRelativeTimeDesc": "在侧栏会话行显示上次更新时间（如「2 小时前」）。约每分钟刷新。",
-  "settings.skinDesc": "强调色与表面色板（可与浅/深色叠加）",
   "settings.doctorDesc": "诊断 CLI、鉴权与供应商连通性",
   "settings.runDoctor": "运行 Doctor",
   "settings.attachmentStore": "附件存储",

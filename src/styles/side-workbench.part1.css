@@ -204,7 +204,7 @@ html:not([data-wallpaper="1"])
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  /* Card bg would leave a hard edge under transparent xterm — stay skin-native */
+  /* Card bg would leave a hard edge under transparent xterm — stay on the native surface */
   background: transparent;
   box-shadow: none;
 }

@@ -32,7 +32,7 @@ import type {
   SetStateAction,
 } from "react";
 import type { MessageTimeFormat } from "@/lib/messageTimeFormatPref";
-import type { ThemeSkinId, WallpaperClip, WallpaperFocus, WallpaperKind, WallpaperRecord } from "@/lib/themeSkin";
+import type { WallpaperClip, WallpaperFocus, WallpaperKind, WallpaperRecord } from "@/lib/wallpaper";
 import type { WallpaperFocusApplyResult } from "@/components/WallpaperFocusEditor";
 import type { PermissionModeId } from "@/lib/grokCatalog";
 import type { AccountStatus } from "@/lib/api";
@@ -95,8 +95,6 @@ export interface SettingsPageProps {
   onClearAllSessionUnread?: () => void;
   zenMode?: boolean;
   onZenMode?: (v: boolean) => void;
-  skin?: ThemeSkinId;
-  onSkin?: (v: ThemeSkinId) => void;
   wallpaperUrl?: string | null;
   wallpaperKind?: WallpaperKind | null;
   wallpaperFocus?: WallpaperFocus | null;

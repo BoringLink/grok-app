@@ -2,21 +2,6 @@ import type { SettingsEntry } from "../types";
 
 /** Settings catalog entries — appearance / interface (chat chrome). */
 export const APPEARANCE_INTERFACE_ENTRIES: readonly SettingsEntry[] = [
-  {
-    id: "appearance.skinSources",
-    section: "appearance",
-    tab: "theme",
-    anchorId: "settings-anchor-skin-sources",
-    labelKey: "settings.skinCatalog.manageSources",
-    descKeys: ["settings.skinCatalog.sourcesDesc"],
-    keywords: [
-      "source",
-      "catalog source",
-      "https",
-      "源",
-      "來源",
-    ],
-  },
   // ── appearance · interface (chat chrome) ──
   {
     id: "appearance.zenMode",

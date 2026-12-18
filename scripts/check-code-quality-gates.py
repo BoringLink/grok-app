@@ -492,7 +492,7 @@ def build_gates() -> list[Gate]:
         ),
         Gate(
             "THEME_PROVIDER",
-            "Theme/skin/wallpaper owned outside App core (ThemeProvider or hooks/theme*)",
+            "Theme/wallpaper owned outside App core (ThemeProvider or hooks/theme*)",
             "wave-b",
             lambda: (
                 (ROOT / "src/hooks/ThemeProvider.tsx").exists()

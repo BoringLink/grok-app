@@ -37,7 +37,7 @@ import {
 import {
   WallpaperPrepareError,
   prepareWallpaperFromFile,
-} from "@/lib/themeSkin";
+} from "@/lib/wallpaper";
 import {
   applyChatFontScale,
   loadChatFontScale,
@@ -272,8 +272,6 @@ export function SettingsPage({
   onClearAllSessionUnread,
   zenMode = false,
   onZenMode,
-  skin = "default",
-  onSkin,
   wallpaperUrl = null,
   wallpaperKind = null,
   wallpaperFocus = null,
@@ -1440,8 +1438,6 @@ export function SettingsPage({
     onClearAllSessionUnread,
     zenMode,
     onZenMode,
-    skin,
-    onSkin,
     wallpaperUrl,
     wallpaperKind,
     wallpaperFocus,

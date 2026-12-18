@@ -2,7 +2,7 @@
 //! (or proxy tunnel) to the validated public address whenever the destination
 //! is resolved locally.
 //!
-//! `skin_net::check_hop` validates URL policy before a request. That alone is
+//! `safe_https_fetch::check_hop` validates URL policy before a request. That alone is
 //! not sufficient for attacker-controlled hosts: a second resolver lookup by
 //! the HTTP stack can be rebound to loopback or a private network. This
 //! connector performs the security lookup while opening each new connection.
@@ -42,7 +42,7 @@ use tower::Service;
 use url::Url;
 
 use crate::proxy::{self, ProxyDecision};
-use crate::skin_net;
+use crate::safe_https_fetch;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const PROXY_REPLY_LIMIT: usize = 16 * 1024;
@@ -487,7 +487,7 @@ fn validate_public_addresses(addresses: Vec<SocketAddr>) -> Result<Vec<SocketAdd
     }
     if addresses
         .iter()
-        .any(|address| skin_net::is_blocked_ip(address.ip()))
+        .any(|address| safe_https_fetch::is_blocked_ip(address.ip()))
     {
         return Err(io_error(
             io::ErrorKind::PermissionDenied,
@@ -603,12 +603,7 @@ fn remote_dns_allowed_for_connection(
 
 fn validate_remote_dns_host(host: &str) -> Result<(), BoxError> {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
-    let configured_catalog_host = Url::parse(skin_net::OFFICIAL_SKIN_CATALOG_URL)
-        .ok()
-        .and_then(|url| url.host_str().map(str::to_ascii_lowercase));
-    let trusted = REMOTE_DNS_TRUSTED_HOSTS.contains(&host.as_str())
-        || configured_catalog_host.as_deref() == Some(host.as_str());
-    if trusted {
+    if REMOTE_DNS_TRUSTED_HOSTS.contains(&host.as_str()) {
         Ok(())
     } else {
         Err(io_error(

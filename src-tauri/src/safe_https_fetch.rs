@@ -1,8 +1,8 @@
-//! Shared `safe_https_get` for catalog, pack download, and `url=` imports.
-//!
-//! Do not reuse the wallpaper media downloader (different host allowlist).
+//! Guarded HTTPS GET for untrusted URLs (MCP vendor icons, remote image
+//! thumbs): https only, no userinfo, public IPs only, every redirect hop
+//! re-validated against the caller's origin policy.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::time::Duration;
 
 use hyper::header::{
@@ -17,7 +17,7 @@ pub const REQUEST_TIMEOUT_SECS: u64 = 60;
 const DNS_RESOLVE_TIMEOUT: Duration = Duration::from_secs(10);
 
 const BROWSER_DOCUMENT_USER_AGENT: &str =
-    "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 GrokApp/WallpaperDiscovery";
+    "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 GrokApp";
 const BROWSER_DOCUMENT_ACCEPT: &str =
     "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8";
 const BROWSER_DOCUMENT_ACCEPT_LANGUAGE: &str = "en-US,en;q=0.9,*;q=0.5";
@@ -29,25 +29,10 @@ pub struct SafeHttpsResponse {
     pub bytes: Vec<u8>,
 }
 
-pub const OFFICIAL_SKIN_CATALOG_ID: &str = "official";
-pub const OFFICIAL_SKIN_CATALOG_URL: &str = "";
-pub const OFFICIAL_SKIN_DOWNLOAD_ORIGINS: &[&str] = &[
-    "github.com",
-    "github.io",
-    "githubusercontent.com",
-    "release-assets.githubusercontent.com",
-    "objects.githubusercontent.com",
-    "x.ai",
-];
-
 #[derive(Debug, Clone)]
 pub enum OriginPolicy {
-    /// `url=` deeplink: https + no userinfo + non-private IP only.
+    /// https + no userinfo + non-private IP only.
     AnyHttps,
-    /// Official catalog / pack / preview: host must be on the compile-time allowlist.
-    Official,
-    /// User source: hop must stay same origin as the catalog URL.
-    UserSameOrigin { catalog: Url },
     /// Vendor-owned site (MCP icons): every hop must stay on this registrable
     /// domain, so a logo may come from `www.` / `cdn.` subdomains but never
     /// from a third party. Keeps "the MCP vendor list never leaves the vendor".
@@ -61,14 +46,8 @@ enum SafeHttpsRequestProfile {
     BrowserDocument,
 }
 
+#[cfg(test)]
 pub type ResolveFn = fn(&str) -> Result<Vec<IpAddr>, String>;
-
-pub fn default_resolve(host: &str) -> Result<Vec<IpAddr>, String> {
-    (host, 443u16)
-        .to_socket_addrs()
-        .map(|it| it.map(|s| s.ip()).collect())
-        .map_err(|e| format!("url_blocked: dns {e}"))
-}
 
 fn validate_hop_url(raw: &str, policy: &OriginPolicy) -> Result<Url, String> {
     let url = Url::parse(raw).map_err(|_| "url_blocked: invalid url".to_string())?;
@@ -87,16 +66,6 @@ fn validate_hop_url(raw: &str, policy: &OriginPolicy) -> Result<Url, String> {
     }
     match policy {
         OriginPolicy::AnyHttps => {}
-        OriginPolicy::Official => {
-            if !host_matches_official(host) {
-                return Err("url_blocked: host not on official allowlist".into());
-            }
-        }
-        OriginPolicy::UserSameOrigin { catalog } => {
-            if url.origin() != catalog.origin() {
-                return Err("url_blocked: user source must stay same origin".into());
-            }
-        }
         OriginPolicy::SameRegistrableDomain { domain } => {
             let host_domain = psl::domain_str(&host_l)
                 .map(|value| value.to_ascii_lowercase())
@@ -237,34 +206,8 @@ fn is_link_local_v6(v6: Ipv6Addr) -> bool {
     v6.segments()[0] & 0xffc0 == 0xfe80
 }
 
-pub fn host_matches_official(host: &str) -> bool {
-    let h = host.trim().to_ascii_lowercase();
-    if h.is_empty() {
-        return false;
-    }
-    for e in OFFICIAL_SKIN_DOWNLOAD_ORIGINS {
-        if h == *e || h.ends_with(&format!(".{e}")) {
-            return true;
-        }
-    }
-    if !OFFICIAL_SKIN_CATALOG_URL.is_empty() {
-        if let Ok(u) = Url::parse(OFFICIAL_SKIN_CATALOG_URL) {
-            if let Some(oh) = u.host_str() {
-                let oh = oh.to_ascii_lowercase();
-                if h == oh || h.ends_with(&format!(".{oh}")) {
-                    return true;
-                }
-            }
-        }
-    }
-    false
-}
-
-pub fn official_configured() -> bool {
-    !OFFICIAL_SKIN_CATALOG_URL.trim().is_empty()
-}
-
 /// Check one hop (first or redirect). Does not perform the HTTP request.
+#[cfg(test)]
 pub fn check_hop(raw: &str, policy: &OriginPolicy, resolve: ResolveFn) -> Result<Url, String> {
     let url = validate_hop_url(raw, policy)?;
     let host = url
@@ -306,22 +249,15 @@ fn transport_error(error: SafeHttpsError) -> String {
     }
 }
 
-/// Fetch bytes with hop-rechecked redirects. Writes optional dest path as a stream.
+/// Fetch bytes with hop-rechecked redirects.
 pub async fn safe_https_get(
     start: &str,
     policy: OriginPolicy,
     max_bytes: u64,
-    dest: Option<&std::path::Path>,
 ) -> Result<Vec<u8>, String> {
-    safe_https_get_response_profile(
-        start,
-        policy,
-        max_bytes,
-        dest,
-        SafeHttpsRequestProfile::Default,
-    )
-    .await
-    .map(|response| response.bytes)
+    safe_https_get_response_profile(start, policy, max_bytes, SafeHttpsRequestProfile::Default)
+        .await
+        .map(|response| response.bytes)
 }
 
 /// Fetch a public HTML document with a fixed browser-compatible request
@@ -335,7 +271,6 @@ pub async fn safe_https_get_browser_document_response(
         start,
         policy,
         max_bytes,
-        None,
         SafeHttpsRequestProfile::BrowserDocument,
     )
     .await
@@ -345,7 +280,6 @@ async fn safe_https_get_response_profile(
     start: &str,
     policy: OriginPolicy,
     max_bytes: u64,
-    dest: Option<&std::path::Path>,
     profile: SafeHttpsRequestProfile,
 ) -> Result<SafeHttpsResponse, String> {
     let client = safe_https_client::shared();
@@ -390,22 +324,9 @@ async fn safe_https_get_response_profile(
             return Err("too_large: download exceeds limit".into());
         }
         let mut bytes = Vec::new();
-        let mut writer = if let Some(p) = dest {
-            if let Some(parent) = p.parent() {
-                std::fs::create_dir_all(parent).map_err(|e| format!("disk_budget: {e}"))?;
-            }
-            Some(std::fs::File::create(p).map_err(|e| format!("invalid_pack: write dest: {e}"))?)
-        } else {
-            None
-        };
         while let Some(chunk) = resp.chunk().await.map_err(transport_error)? {
             if bytes.len() as u64 + chunk.len() as u64 > max_bytes {
                 return Err("too_large: download exceeds limit".into());
-            }
-            if let Some(w) = writer.as_mut() {
-                use std::io::Write;
-                w.write_all(&chunk)
-                    .map_err(|e| format!("invalid_pack: write: {e}"))?;
             }
             bytes.extend_from_slice(&chunk);
         }
@@ -446,7 +367,7 @@ mod tests {
     #[test]
     fn reject_http() {
         let e = check_hop(
-            "http://skins.example/p.grokskin",
+            "http://files.example/p.png",
             &OriginPolicy::AnyHttps,
             no_dns,
         )
@@ -457,7 +378,7 @@ mod tests {
     #[test]
     fn reject_userinfo() {
         let e = check_hop(
-            "https://user:pass@skins.example/p.grokskin",
+            "https://user:pass@files.example/p.png",
             &OriginPolicy::AnyHttps,
             no_dns,
         )
@@ -467,32 +388,23 @@ mod tests {
 
     #[test]
     fn reject_loopback_literal() {
-        let e = check_hop(
-            "https://127.0.0.1/p.grokskin",
-            &OriginPolicy::AnyHttps,
-            |h| {
-                assert_eq!(h, "127.0.0.1");
-                Ok(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)])
-            },
-        )
+        let e = check_hop("https://127.0.0.1/p.png", &OriginPolicy::AnyHttps, |h| {
+            assert_eq!(h, "127.0.0.1");
+            Ok(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)])
+        })
         .unwrap_err();
         assert!(e.contains("private") || e.contains("url_blocked"), "{e}");
     }
 
     #[test]
     fn reject_localhost() {
-        let e = check_hop(
-            "https://localhost/p.grokskin",
-            &OriginPolicy::AnyHttps,
-            no_dns,
-        )
-        .unwrap_err();
+        let e = check_hop("https://localhost/p.png", &OriginPolicy::AnyHttps, no_dns).unwrap_err();
         assert!(e.contains("localhost"), "{e}");
     }
 
     #[test]
     fn reject_v6_loopback() {
-        let e = check_hop("https://[::1]/p.grokskin", &OriginPolicy::AnyHttps, |_| {
+        let e = check_hop("https://[::1]/p.png", &OriginPolicy::AnyHttps, |_| {
             Ok(vec![IpAddr::V6(Ipv6Addr::LOCALHOST)])
         })
         .unwrap_err();
@@ -513,7 +425,7 @@ mod tests {
     #[test]
     fn reject_nip_io_when_resolves_loopback() {
         let e = check_hop(
-            "https://127.0.0.1.nip.io/p.grokskin",
+            "https://127.0.0.1.nip.io/p.png",
             &OriginPolicy::AnyHttps,
             loopback_dns,
         )
@@ -523,7 +435,7 @@ mod tests {
 
     #[test]
     fn reject_redirect_to_http() {
-        let next = check_hop("http://skins.example/x", &OriginPolicy::AnyHttps, no_dns);
+        let next = check_hop("http://files.example/x", &OriginPolicy::AnyHttps, no_dns);
         assert!(next.unwrap_err().contains("https"));
     }
 
@@ -534,15 +446,6 @@ mod tests {
         })
         .unwrap_err();
         assert!(e.contains("private") || e.contains("url_blocked"), "{e}");
-    }
-
-    #[test]
-    fn user_source_same_origin() {
-        let catalog = Url::parse("https://pages.example/catalog.json").unwrap();
-        let policy = OriginPolicy::UserSameOrigin { catalog };
-        check_hop("https://pages.example/packs/a.grokskin", &policy, no_dns).unwrap();
-        let e = check_hop("https://cdn.other/a.grokskin", &policy, no_dns).unwrap_err();
-        assert!(e.contains("same origin"), "{e}");
     }
 
     #[test]
@@ -567,41 +470,10 @@ mod tests {
         assert!(e.contains("vendor domain"), "{e}");
     }
 
-    #[test]
-    fn official_off_allowlist() {
-        let e = check_hop(
-            "https://evil.example/a.grokskin",
-            &OriginPolicy::Official,
-            no_dns,
-        )
-        .unwrap_err();
-        assert!(e.contains("allowlist"), "{e}");
-        check_hop(
-            "https://github.com/org/repo/releases/download/x/a.grokskin",
-            &OriginPolicy::Official,
-            no_dns,
-        )
-        .unwrap();
-    }
-
-    #[test]
-    fn official_url_empty() {
-        assert_eq!(OFFICIAL_SKIN_CATALOG_URL, "");
-        assert!(!official_configured());
-    }
-
-    #[test]
-    fn source_does_not_name_fetch_media() {
-        let src = include_str!("skin_net.rs");
-        let prod = src.split("#[cfg(test)]").next().unwrap();
-        assert!(!prod.contains("use crate::wallpaper_source"));
-        assert!(!prod.contains("wallpaper_source::"));
-    }
-
     #[tokio::test]
     async fn async_hop_resolution_times_out() {
         let error = check_hop_async_with(
-            "https://skins.example/p.grokskin",
+            "https://files.example/p.png",
             &OriginPolicy::AnyHttps,
             Duration::from_millis(10),
             |_, _| async { std::future::pending::<Result<Vec<IpAddr>, String>>().await },
@@ -615,7 +487,7 @@ mod tests {
     #[tokio::test]
     async fn async_hop_rejects_any_non_global_resolved_address() {
         let error = check_hop_async_with(
-            "https://skins.example/p.grokskin",
+            "https://files.example/p.png",
             &OriginPolicy::AnyHttps,
             Duration::from_secs(1),
             |_, _| async {

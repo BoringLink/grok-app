@@ -1,17 +1,14 @@
 /**
- * Color skins on top of dark/light (inspired by Codex Dream Skin presets).
- * Skins only remap design tokens via `data-skin` — they do not inject foreign CSS
- * or touch native chrome beyond optional preferred appearance.
- *
  * Optional custom wallpaper: user image / video / animated gif → persisted as a
  * Blob in IndexedDB (large payloads, durable across restarts) with a tiny meta
  * mirror in localStorage for synchronous boot (so the shell can flip to
  * transparent + scrim before React mounts). Rendered by a React media layer
  * (`<video>` / `<img>`) with absolute layout from {@link WallpaperFocus}
  * (pan + zoom). Source assets are never mutated / re-encoded.
+ *
+ * Also owns the scrim / blur / surface-opacity prefs layered over it.
  */
 
-import type { Theme } from "./theme";
 import {
   DEFAULT_WALLPAPER_FOCUS,
   normalizeWallpaperFocus,
@@ -43,30 +40,6 @@ export {
   parseWallpaperClip,
 } from "./wallpaperClip";
 
-export type ThemeSkinId =
-  | "default"
-  | "rose"
-  | "gothic"
-  | "mist"
-  | "ocean"
-  | "ember";
-
-export type ThemeSkinAppearance = "auto" | Theme;
-
-export interface ThemeSkinMeta {
-  id: ThemeSkinId;
-  /** Swatch shown in Settings (accent sample). */
-  swatch: string;
-  /** Secondary swatch for dual-tone preview. */
-  swatchAlt: string;
-  /**
-   * When not `auto`, selecting the skin also switches dark/light
-   * (Dream Skin pins appearance for art that only works in one shell).
-   */
-  appearance: ThemeSkinAppearance;
-}
-
-export const SKIN_STORAGE_KEY = "grok-app.skin";
 export const WALLPAPER_STORAGE_KEY = "grok-app.wallpaper";
 /** Scrim opacity over wallpaper only (0 = clear veil, 100 = full dim). */
 export const WALLPAPER_SCRIM_STORAGE_KEY = "grok-app.wallpaper-scrim";
@@ -90,7 +63,6 @@ export const DEFAULT_WALLPAPER_BLUR = 100;
 export const DEFAULT_COMPOSER_OPACITY = 100;
 export const DEFAULT_UI_OPACITY = 100;
 export const DEFAULT_SETTINGS_OPACITY = 100;
-export const DEFAULT_SKIN: ThemeSkinId = "default";
 
 /** Accept common image types + short-loop video for wallpaper upload. */
 export const WALLPAPER_ACCEPT =
@@ -118,107 +90,19 @@ export const WALLPAPER_ALLOWED_VIDEO_MIMES: ReadonlySet<string> = new Set([
   "video/webm",
 ]);
 
-/**
- * Built-in packs — ids stable for persistence.
- * All skins use appearance: "auto" so light/dark is user-controlled only
- * (selecting a skin never flips shell mode).
- */
-export const THEME_SKINS: readonly ThemeSkinMeta[] = [
-  {
-    id: "default",
-    swatch: "#8aa4ff",
-    swatchAlt: "#3d5fd9",
-    appearance: "auto",
-  },
-  {
-    id: "rose",
-    /* Salon blush — carmine on dusty mauve */
-    swatch: "#d4536a",
-    swatchAlt: "#9b6b7c",
-    appearance: "auto",
-  },
-  {
-    id: "gothic",
-    /* Cathedral brass on oxblood — works in light parchment too */
-    swatch: "#c4a35a",
-    swatchAlt: "#6b2e2a",
-    appearance: "auto",
-  },
-  {
-    id: "mist",
-    /* Nordic fog — cool sage + slate */
-    swatch: "#6f8f8a",
-    swatchAlt: "#5a6b78",
-    appearance: "auto",
-  },
-  {
-    id: "ocean",
-    /* Deep harbor — teal-cyan, distinct from default periwinkle */
-    swatch: "#2eb8c7",
-    swatchAlt: "#1a5f8a",
-    appearance: "auto",
-  },
-  {
-    id: "ember",
-    /* Forge coal — copper flame */
-    swatch: "#e8893a",
-    swatchAlt: "#5c2a18",
-    appearance: "auto",
-  },
-] as const;
-
-const SKIN_IDS = new Set<string>(THEME_SKINS.map((s) => s.id));
-
-export function isThemeSkinId(value: unknown): value is ThemeSkinId {
-  return typeof value === "string" && SKIN_IDS.has(value);
-}
-
-export function parseThemeSkin(raw: unknown): ThemeSkinId {
-  if (isThemeSkinId(raw)) return raw;
-  return DEFAULT_SKIN;
-}
-
-export function getThemeSkinMeta(id: ThemeSkinId): ThemeSkinMeta {
-  return THEME_SKINS.find((s) => s.id === id) ?? THEME_SKINS[0]!;
-}
-
-export interface SkinStorage {
+export interface AppearanceStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
 }
 
-export function loadSkin(storage: SkinStorage): ThemeSkinId {
-  try {
-    return parseThemeSkin(storage.getItem(SKIN_STORAGE_KEY));
-  } catch {
-    return DEFAULT_SKIN;
-  }
-}
-
-export function saveSkin(storage: SkinStorage, skin: ThemeSkinId): void {
-  storage.setItem(SKIN_STORAGE_KEY, skin);
-}
-
 /** Minimal DOM surface so unit tests need no jsdom. */
-export interface SkinRoot {
+export interface AppearanceRoot {
   setAttribute(name: string, value: string): void;
   removeAttribute(name: string): void;
   style?: {
     setProperty(name: string, value: string): void;
     removeProperty(name: string): void;
   };
-}
-
-/** Apply skin id to documentElement (`data-skin`). */
-export function applySkinToDocument(
-  skin: ThemeSkinId,
-  root: SkinRoot = document.documentElement,
-): void {
-  if (skin === DEFAULT_SKIN) {
-    root.removeAttribute("data-skin");
-  } else {
-    root.setAttribute("data-skin", skin);
-  }
 }
 
 /**
@@ -237,7 +121,7 @@ export function parseWallpaperScrim(raw: unknown): number {
 }
 
 export function loadWallpaperScrim(
-  storage: SkinStorage = localStorage,
+  storage: AppearanceStorage = localStorage,
 ): number {
   try {
     return parseWallpaperScrim(storage.getItem(WALLPAPER_SCRIM_STORAGE_KEY));
@@ -247,7 +131,7 @@ export function loadWallpaperScrim(
 }
 
 export function saveWallpaperScrim(
-  storage: SkinStorage,
+  storage: AppearanceStorage,
   value: number,
 ): void {
   storage.setItem(WALLPAPER_SCRIM_STORAGE_KEY, String(parseWallpaperScrim(value)));
@@ -274,7 +158,7 @@ export function parseComposerOpacity(raw: unknown): number {
 }
 
 export function loadComposerOpacity(
-  storage: SkinStorage = localStorage,
+  storage: AppearanceStorage = localStorage,
 ): number {
   try {
     return parseComposerOpacity(storage.getItem(COMPOSER_OPACITY_STORAGE_KEY));
@@ -284,7 +168,7 @@ export function loadComposerOpacity(
 }
 
 export function saveComposerOpacity(
-  storage: SkinStorage,
+  storage: AppearanceStorage,
   value: number,
 ): void {
   storage.setItem(
@@ -296,7 +180,7 @@ export function saveComposerOpacity(
 /** Direct mix % — not combined with wallpaper scrim. */
 export function applyComposerOpacityToDocument(
   value: number,
-  root: SkinRoot = document.documentElement,
+  root: AppearanceRoot = document.documentElement,
 ): void {
   if (!root.style?.setProperty) return;
   root.style.setProperty(
@@ -316,7 +200,7 @@ export function parseUiOpacity(raw: unknown): number {
   return Math.max(0, Math.min(100, Math.round(n)));
 }
 
-export function loadUiOpacity(storage: SkinStorage = localStorage): number {
+export function loadUiOpacity(storage: AppearanceStorage = localStorage): number {
   try {
     return parseUiOpacity(storage.getItem(UI_OPACITY_STORAGE_KEY));
   } catch {
@@ -324,14 +208,14 @@ export function loadUiOpacity(storage: SkinStorage = localStorage): number {
   }
 }
 
-export function saveUiOpacity(storage: SkinStorage, value: number): void {
+export function saveUiOpacity(storage: AppearanceStorage, value: number): void {
   storage.setItem(UI_OPACITY_STORAGE_KEY, String(parseUiOpacity(value)));
 }
 
 /** 20% floor + 80% × slider; not combined with wallpaper scrim. */
 export function applyUiOpacityToDocument(
   value: number,
-  root: SkinRoot = document.documentElement,
+  root: AppearanceRoot = document.documentElement,
 ): void {
   if (!root.style?.setProperty) return;
   root.style.setProperty(
@@ -352,7 +236,7 @@ export function parseSettingsOpacity(raw: unknown): number {
 }
 
 export function loadSettingsOpacity(
-  storage: SkinStorage = localStorage,
+  storage: AppearanceStorage = localStorage,
 ): number {
   try {
     return parseSettingsOpacity(storage.getItem(SETTINGS_OPACITY_STORAGE_KEY));
@@ -362,7 +246,7 @@ export function loadSettingsOpacity(
 }
 
 export function saveSettingsOpacity(
-  storage: SkinStorage,
+  storage: AppearanceStorage,
   value: number,
 ): void {
   storage.setItem(
@@ -377,7 +261,7 @@ export function saveSettingsOpacity(
  */
 export function applySettingsOpacityToDocument(
   value: number,
-  root: SkinRoot = document.documentElement,
+  root: AppearanceRoot = document.documentElement,
 ): void {
   if (!root.style?.setProperty) return;
   const mix = wallpaperFlooredMixPct(parseSettingsOpacity(value) / 100);
@@ -401,7 +285,7 @@ export function applySettingsOpacityToDocument(
  */
 export function applyWallpaperScrimToDocument(
   value: number,
-  root: SkinRoot = document.documentElement,
+  root: AppearanceRoot = document.documentElement,
 ): void {
   const next = parseWallpaperScrim(value);
   const t = next / 100;
@@ -455,7 +339,7 @@ export function parseWallpaperBlur(raw: unknown): number {
 }
 
 export function loadWallpaperBlur(
-  storage: SkinStorage = localStorage,
+  storage: AppearanceStorage = localStorage,
 ): number {
   try {
     const raw = storage.getItem(WALLPAPER_BLUR_STORAGE_KEY);
@@ -470,7 +354,7 @@ export function loadWallpaperBlur(
 }
 
 export function saveWallpaperBlur(
-  storage: SkinStorage,
+  storage: AppearanceStorage,
   value: number,
 ): void {
   storage.setItem(WALLPAPER_BLUR_STORAGE_KEY, String(parseWallpaperBlur(value)));
@@ -482,7 +366,7 @@ export function saveWallpaperBlur(
  */
 export function applyWallpaperBlurToDocument(
   value: number,
-  root: SkinRoot = document.documentElement,
+  root: AppearanceRoot = document.documentElement,
 ): void {
   const next = parseWallpaperBlur(value);
   const t = next / 100;
@@ -500,16 +384,6 @@ export function applyWallpaperBlurToDocument(
     14 * t,
   );
   root.style.setProperty("--wallpaper-overlay-blur", `${overlayBlurPx.toFixed(1)}px`);
-}
-
-/**
- * Resolve whether picking this skin should also flip dark/light.
- * `auto` → null (keep current theme).
- */
-export function skinPreferredTheme(skin: ThemeSkinId): Theme | null {
-  const appearance = getThemeSkinMeta(skin).appearance;
-  if (appearance === "auto") return null;
-  return appearance;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -706,10 +580,10 @@ export function memoryWallpaperBlobStorage(): WallpaperBlobStorage & {
 
 interface WallpaperOptions {
   blobs?: WallpaperBlobStorage;
-  meta?: SkinStorage;
+  meta?: AppearanceStorage;
 }
 
-function optsMeta(opts?: WallpaperOptions): SkinStorage {
+function optsMeta(opts?: WallpaperOptions): AppearanceStorage {
   return opts?.meta ?? localStorage;
 }
 
@@ -719,7 +593,7 @@ function optsBlobs(opts?: WallpaperOptions): WallpaperBlobStorage {
 
 /** Read wallpaper meta synchronously from localStorage (for boot, no flash). */
 export function loadWallpaperMeta(
-  storage: SkinStorage = localStorage,
+  storage: AppearanceStorage = localStorage,
 ): WallpaperMeta | null {
   try {
     const raw = storage.getItem(WALLPAPER_STORAGE_KEY);
@@ -777,7 +651,7 @@ function normalizeWallpaperMeta(value: unknown): WallpaperMeta | null {
 }
 
 function writeWallpaperMeta(
-  storage: SkinStorage,
+  storage: AppearanceStorage,
   meta: WallpaperMeta | null,
 ): void {
   if (!meta) {
@@ -786,7 +660,7 @@ function writeWallpaperMeta(
     } catch {
       /* ignore */
     }
-    const rem = storage as SkinStorage & { removeItem?(k: string): void };
+    const rem = storage as AppearanceStorage & { removeItem?(k: string): void };
     try {
       rem.removeItem?.(WALLPAPER_STORAGE_KEY);
     } catch {
@@ -972,7 +846,7 @@ export async function clearWallpaper(opts?: WallpaperOptions): Promise<void> {
  */
 export function applyWallpaperFlag(
   present: boolean,
-  root: SkinRoot = document.documentElement,
+  root: AppearanceRoot = document.documentElement,
 ): void {
   if (present) {
     root.setAttribute("data-wallpaper", "1");
@@ -984,7 +858,7 @@ export function applyWallpaperFlag(
 /** Solid-color fill: chat column should show the paint, not a heavy pane mix. */
 export function applyWallpaperColorFlag(
   present: boolean,
-  root: SkinRoot = document.documentElement,
+  root: AppearanceRoot = document.documentElement,
 ): void {
   if (present) {
     root.setAttribute("data-wallpaper-color", "1");

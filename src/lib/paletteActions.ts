@@ -284,7 +284,6 @@ export function defaultPaletteActions(): PaletteActionDef[] {
         "dark",
         "light",
         "wallpaper",
-        "skin",
       ],
       group: "settings",
     },
