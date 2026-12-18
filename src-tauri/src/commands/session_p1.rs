@@ -254,6 +254,19 @@ pub fn session_agent_plan_snapshot(
     Ok(crate::plan_chrome::load_agent_plan_snapshot(&session_id))
 }
 
+/// Read the session's plan mode `plan.md` (host-resolved path only) for the Plan panel.
+#[tauri::command]
+pub async fn session_plan_file_read(
+    session_id: String,
+    known_fingerprint: Option<String>,
+) -> Result<crate::plan_chrome::PlanFileRead, String> {
+    tokio::task::spawn_blocking(move || {
+        crate::plan_chrome::read_plan_file(&session_id, known_fingerprint.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 /// Answer or dismiss pending `_x.ai/ask_user_question`.
 #[tauri::command]
 pub async fn session_resolve_ask_user(

@@ -38,6 +38,7 @@ pub fn app_invoke_handler(
         commands::session_plan_chrome_get,
         commands::session_plan_chrome_set,
         commands::session_agent_plan_snapshot,
+        commands::session_plan_file_read,
         commands::session_resolve_ask_user,
         // ── CLI & environment probe ──
         commands::probe_cli,
