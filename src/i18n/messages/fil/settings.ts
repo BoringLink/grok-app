@@ -351,8 +351,6 @@ export const filSettings = {
   "settings.messageActions.always": "Palaging ipakita",
   "settings.messageTimestamps": "Ipakita ang timestamp ng mensahe",
   "settings.messageTimestampsDesc": "Ipakita ang oras ng pagpapadala sa tabi ng mga aksyon ng mensahe. I-off para sa mas malinis na transcript.",
-  "settings.showReplyLength": "Ipakita ang haba ng sagot",
-  "settings.showReplyLengthDesc": "Magpakita ng muted na bilang ng salita at character sa ilalim ng tapos na sagot ng assistant. Naka-off bilang default.",
   "settings.goalOrchUi": "Panel ng goal orchestration",
   "settings.goalOrchUiDesc": "Ipakita ang seksyon ng Goal orchestration sa Reliability kapag dumating ang mga event ng CLI goal. Display lang — hindi nito ina-enable o dini-disable ang CLI goal harness. Walang laman kapag hindi nag-e-emit ang agent ng goal_updated.",
   "settings.exportLogo": "Logo ng share-card",

@@ -351,8 +351,6 @@ export const ukSettings = {
   "settings.messageActions.always": "Завжди показувати",
   "settings.messageTimestamps": "Показувати час повідомлень",
   "settings.messageTimestampsDesc": "Показувати час надсилання поруч із діями повідомлення. Вимкніть, щоб транскрипція була чистішою.",
-  "settings.showReplyLength": "Показувати довжину відповіді",
-  "settings.showReplyLengthDesc": "Показувати приглушені слова та кількість символів під готовими відповідями помічника. За замовчуванням вимкнено.",
   "settings.goalOrchUi": "Панель оркестрації цілей",
   "settings.goalOrchUiDesc": "Показати розділ Оркестровка цілі в Надійності, коли надходить ціль CLI. Лише відображення — не вмикає та не вимикає ремені CLI. Порожній, коли агент не видає goal_updated.",
   "settings.exportLogo": "Логотип картки поширення",

@@ -75,8 +75,6 @@ export const ruChat = {
   "chat.selectionToolbar": "Выделенный текст",
   "message.edit": "Изменить",
   "message.exportMd": "Экспортировать MD",
-  "message.replyLength": "{words} слов · {chars} символов",
-  "message.replyLengthAria": "Длина ответа: {words} слов, {chars} символов",
   "message.editOnlyLast": "Можно изменить только последнее сообщение пользователя",
   "message.editBusy": "Дождитесь завершения текущего хода перед редактированием",
   "message.editCancel": "Отмена",

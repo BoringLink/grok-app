@@ -352,8 +352,6 @@ export const enSettings = {
   "settings.messageActions.always": "Always show",
   "settings.messageTimestamps": "Show message timestamps",
   "settings.messageTimestampsDesc": "Show the send time next to message actions. Turn off for a cleaner transcript.",
-  "settings.showReplyLength": "Show reply length",
-  "settings.showReplyLengthDesc": "Show a muted word and character count under finished assistant replies. Off by default.",
   "settings.goalOrchUi": "Goal orchestration panel",
   "settings.goalOrchUiDesc": "Show the Goal orchestration section in Reliability when CLI goal events arrive. Display only — does not enable or disable the CLI goal harness. Empty when the agent does not emit goal_updated.",
   "settings.exportLogo": "Share-card logo",

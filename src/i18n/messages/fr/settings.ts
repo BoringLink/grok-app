@@ -351,8 +351,6 @@ export const frSettings = {
   "settings.messageActions.always": "Toujours afficher",
   "settings.messageTimestamps": "Afficher les horodatages des messages",
   "settings.messageTimestampsDesc": "Afficher l’heure d’envoi à côté des actions de message. Désactivez pour une transcription plus épurée.",
-  "settings.showReplyLength": "Afficher la longueur de la réponse",
-  "settings.showReplyLengthDesc": "Afficher un compte de mots et de caractères atténué sous les réponses de l’assistant terminées. Désactivé par défaut.",
   "settings.goalOrchUi": "Panneau d’orchestration d’objectif",
   "settings.goalOrchUiDesc": "Afficher la section Orchestration d’objectif dans Fiabilité lorsque des événements d’objectif CLI arrivent. Affichage uniquement — n’active ni ne désactive le harnais d’objectif CLI. Vide lorsque l’agent n’émet pas goal_updated.",
   "settings.exportLogo": "Logo de carte de partage",

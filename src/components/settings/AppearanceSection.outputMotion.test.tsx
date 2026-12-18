@@ -65,8 +65,6 @@ function buildModel(overrides: Partial<SettingsViewModel> = {}): SettingsViewMod
     setCodeWrapDefault: vi.fn(),
     codeLineNumbers: false,
     setCodeLineNumbers: vi.fn(),
-    showReplyLength: false,
-    onShowReplyLength: vi.fn(),
     backBottomAlways: false,
     setBackBottomAlways: vi.fn(),
     selectionToolbar: true,

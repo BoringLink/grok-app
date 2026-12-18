@@ -351,8 +351,6 @@ export const idSettings = {
   "settings.messageActions.always": "Selalu tampilkan",
   "settings.messageTimestamps": "Tampilkan stempel waktu pesan",
   "settings.messageTimestampsDesc": "Tampilkan waktu kirim di samping tindakan pesan. Matikan untuk transkrip yang lebih bersih.",
-  "settings.showReplyLength": "Tampilkan panjang balasan",
-  "settings.showReplyLengthDesc": "Tampilkan hitungan kata dan karakter redup di bawah balasan asisten yang selesai. Mati secara bawaan.",
   "settings.goalOrchUi": "Panel orkestrasi Goal",
   "settings.goalOrchUiDesc": "Tampilkan bagian orkestrasi Goal di Keandalan saat peristiwa goal CLI tiba. Hanya tampilan — tidak mengaktifkan atau menonaktifkan harness goal CLI. Kosong saat agen tidak memancarkan goal_updated.",
   "settings.exportLogo": "Logo kartu bagikan",

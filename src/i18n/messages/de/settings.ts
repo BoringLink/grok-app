@@ -351,8 +351,6 @@ export const deSettings = {
   "settings.messageActions.always": "Immer zeigen",
   "settings.messageTimestamps": "Nachrichtenzeiten zeigen",
   "settings.messageTimestampsDesc": "Sendezeit neben Nachrichtenaktionen zeigen. Ausschalten für ein aufgeräumteres Transkript.",
-  "settings.showReplyLength": "Antwortlänge zeigen",
-  "settings.showReplyLengthDesc": "Gedämpfte Wort- und Zeichenzahl unter fertigen Assistentenantworten zeigen. Standard aus.",
   "settings.goalOrchUi": "Goal-Orchestrierungs-Panel",
   "settings.goalOrchUiDesc": "Goal-Orchestrierungsabschnitt in Reliability zeigen, wenn CLI-Goal-Events eintreffen. Nur Anzeige — aktiviert oder deaktiviert das CLI-Goal-Harness nicht. Leer, wenn der Agent kein goal_updated emittiert.",
   "settings.exportLogo": "Share-Card-Logo",

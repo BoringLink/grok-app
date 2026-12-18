@@ -75,8 +75,6 @@ export const trChat = {
   "chat.selectionToolbar": "Seçim",
   "message.edit": "Düzenle",
   "message.exportMd": "MD olarak dışa aktar",
-  "message.replyLength": "{words} kelime · {chars} karakter",
-  "message.replyLengthAria": "Yanıt uzunluğu: {words} kelime, {chars} karakter",
   "message.editOnlyLast": "Yalnızca son kullanıcı mesajı düzenlenebilir",
   "message.editBusy": "Düzenlemeden önce mevcut turun bitmesini bekleyin",
   "message.editCancel": "İptal",

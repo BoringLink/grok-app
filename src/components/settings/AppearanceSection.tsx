@@ -114,7 +114,6 @@ export function AppearanceSection() {
     onMessageTimeFormat,
     onSection,
     onShowMessageTimestamps,
-    onShowReplyLength,
     onReplaceProviderBrandLogo,
     onSidebarDensity,
     onSidebarShowRelativeTime,
@@ -151,7 +150,6 @@ export function AppearanceSection() {
     setWallpaperFocusOpen,
     setWallpaperSourceOpen,
     showMessageTimestamps,
-    showReplyLength,
     replaceProviderBrandLogo,
     sidebarDensity,
     sidebarShowRelativeTime,
@@ -1329,27 +1327,6 @@ export function AppearanceSection() {
                 ariaLabel={t("settings.codeLineNumbers")}
               />
             </div>
-            {onShowReplyLength ? (
-              <div
-                className={
-                  "settings-row" +
-                  rowHighlight("settings-anchor-showReplyLength")
-                }
-                id="settings-anchor-showReplyLength"
-              >
-                <div className="settings-row__text">
-                  <SettingsLabelWithTip
-                    label={t("settings.showReplyLength")}
-                    tip={t("settings.showReplyLengthDesc")}
-                  />
-                </div>
-                <UiCheck
-                  checked={!!showReplyLength}
-                  onChange={() => onShowReplyLength(!showReplyLength)}
-                  ariaLabel={t("settings.showReplyLength")}
-                />
-              </div>
-            ) : null}
             <div
               className={
                 "settings-row" +

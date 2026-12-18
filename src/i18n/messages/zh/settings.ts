@@ -352,8 +352,6 @@ export const zhSettings = {
   "settings.messageActions.always": "始终显示",
   "settings.messageTimestamps": "显示消息时间戳",
   "settings.messageTimestampsDesc": "在消息操作区显示发送时间。关闭后对话更简洁。",
-  "settings.showReplyLength": "显示回复长度",
-  "settings.showReplyLengthDesc": "在已完成的助手回复下方显示词数与字数。默认关闭。",
   "settings.goalOrchUi": "目标编排面板",
   "settings.goalOrchUiDesc": "在可靠性中心显示「目标编排」区块（仅当 CLI 发出 goal_updated 时有内容）。仅控制显示 — 不启停 CLI 目标系统。无事件时保持空态。",
   "settings.exportLogo": "分享卡片 Logo",

@@ -75,8 +75,6 @@ export const taChat = {
   "chat.selectionToolbar": "தேர்வு",
   "message.edit": "திருத்து",
   "message.exportMd": "ஏற்றுமதி எம்.டி",
-  "message.replyLength": "{words} சொற்கள் · {chars} எழுத்துகள்",
-  "message.replyLengthAria": "பதில் நீளம்: {words} வார்த்தைகள், {chars} எழுத்துகள்",
   "message.editOnlyLast": "சமீபத்திய பயனர் செய்தியை மட்டுமே திருத்த முடியும்",
   "message.editBusy": "திருத்துவதற்கு முன் தற்போதைய சுற்று முடிவடையும் வரை காத்திருக்கவும்",
   "message.editCancel": "ரத்து",

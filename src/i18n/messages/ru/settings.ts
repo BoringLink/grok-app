@@ -351,8 +351,6 @@ export const ruSettings = {
   "settings.messageActions.always": "Показывать всегда",
   "settings.messageTimestamps": "Показывать время сообщений",
   "settings.messageTimestampsDesc": "Показывать время отправки рядом с действиями сообщения. Выключите для более чистого транскрипта.",
-  "settings.showReplyLength": "Показывать длину ответа",
-  "settings.showReplyLengthDesc": "Показывать приглушённый счётчик слов и символов под готовыми ответами ассистента. По умолчанию выкл.",
   "settings.goalOrchUi": "Панель оркестрации цели",
   "settings.goalOrchUiDesc": "Показывать раздел оркестрации цели в Надёжности, когда приходят события цели CLI. Только отображение — не включает и не выключает harness цели CLI. Пусто, если агент не шлёт goal_updated.",
   "settings.exportLogo": "Логотип карточки шаринга",

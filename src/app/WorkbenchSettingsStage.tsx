@@ -6,7 +6,6 @@
 import { SettingsPage } from "@/components/SettingsPage";
 import { UiErrorBoundary } from "@/components/UiErrorBoundary";
 import { saveMessageTimestampsPref } from "@/lib/messageTimestampsPref";
-import { saveShowReplyLengthPref } from "@/lib/messageLength";
 import { saveReplaceProviderBrandLogoPref } from "@/lib/replaceProviderBrandLogoPref";
 import { saveWelcomeMotionPref } from "@/lib/welcomeMotionPref";
 import { saveOutputMotionPref } from "@/lib/outputMotionPref";
@@ -72,12 +71,12 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
     setNoAskUser, setNotifyOnPermission, setNotifyOnTurnDone, setNotifySound, setPermissionTimeoutSec, setPlanEnabled,
     setPreferredAgent, setProviderBalanceCache, setProxyMode, setProxyNoProxy, setProxyUrl,
     setReopenLastSession, setReplaceProviderBrandLogo, setResourceOpenTarget, setSessionDataMode, setSettingsFocusAnchor,
-    setSetup, setShowMessageTimestamps, setShowProductTutorial, setShowReplyLength, setShowShortcuts, setSidebarShowRelativeTime,
+    setSetup, setShowMessageTimestamps, setShowProductTutorial, setShowShortcuts, setSidebarShowRelativeTime,
     setSkillsReloadToken, setStoreApiKeysInKeychain, setStreamStallSeconds,
     setSubagentWorktreeSnapshotEnabled, setSubagentsEnabled, setToast, setTodoGateEnabled,
     setTodoGateMaxFiresPerPrompt, setTrayBusyBadge, setTwoPassCompactionEnabled, setUseLeader, setVoiceId,
     setVoiceKeepAgentsOnEnd, setWinTaskbarOverlay, setWindowAlwaysOnTop, setWorkflowsEnabled, setZenModeEnabled, settingsFocusAnchor,
-    settingsLabels, settingsSection, settingsTab, showMessageTimestamps, showReplyLength,
+    settingsLabels, settingsSection, settingsTab, showMessageTimestamps,
     showToast, sidebarShowRelativeTime, skin, storeApiKeysInKeychain, streamStallSeconds,
     subagentWorktreeSnapshotEnabled, subagentsEnabled,
     submitAccountLoginCode, theme, themePreference, themeSchedule, todoGateEnabled, todoGateMaxFiresPerPrompt,
@@ -138,11 +137,6 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
           onShowMessageTimestamps={(v) => {
           saveMessageTimestampsPref(v, localStorage);
           setShowMessageTimestamps(v);
-          }}
-          showReplyLength={showReplyLength}
-          onShowReplyLength={(v) => {
-          saveShowReplyLengthPref(v, localStorage);
-          setShowReplyLength(v);
           }}
           replaceProviderBrandLogo={replaceProviderBrandLogo}
           onReplaceProviderBrandLogo={(v) => {

@@ -84,8 +84,6 @@ export interface SettingsPageProps {
   /** Composer input editor: `legacy` (built-in, default) | `tiptap` (experimental). */
   composerEditor?: ComposerEditorId;
   onComposerEditor?: (v: ComposerEditorId) => void;
-  showReplyLength?: boolean;
-  onShowReplyLength?: (v: boolean) => void;
   /** When true, sidebar top-left Grok mark follows the active branded provider. */
   replaceProviderBrandLogo?: boolean;
   onReplaceProviderBrandLogo?: (v: boolean) => void;

@@ -139,7 +139,6 @@ export type WorkbenchChatStageProps = {
   shouldDisableReconnectBecauseConnecting: (connecting: boolean) => boolean;
   showChatFind: boolean;
   showMessageTimestamps: boolean;
-  showReplyLength: boolean;
   showToast: (msg: string, ms?: number) => void;
   stop: (sessionId?: string | null) => Promise<boolean>;
   stopAllBusySessions: (surface?: StopAllSurface) => void;
@@ -197,7 +196,7 @@ export function WorkbenchChatStage(p: WorkbenchChatStageProps) {
     openReliability, openRequestPlanChanges, openSession, plan, projects, regenerateLastAssistant,
     requestClearLocalGoalOrchTimeline, retryAgentConnect, runErrorBannerAction, session, sessionChanges, sessionJsonSchema, sessionTranscriptStore,
     sessions, setAgentDashboardOpen, setErrorDetailOpen, setGoalMode, setLiveMap, setShowChatFind,
-    setStreamStall, setTasksPanelOpen, shouldDisableReconnectBecauseConnecting, showChatFind, showMessageTimestamps, showReplyLength,
+    setStreamStall, setTasksPanelOpen, shouldDisableReconnectBecauseConnecting, showChatFind, showMessageTimestamps,
     showToast, stop, stopAllBusySessions, stopGate, stopLatch, streamA11yNote,
     streamStall, structuredOutputLabels, structuredOutputUsage, subagentWorktreeSnapshotEnabled, submitEditLastUser, switchToWorktree,
     tasksPanelOpen, tr, turnStartedAt, viewingSessionIdRef, welcomeSession, worktreeEntryForPath,
@@ -569,7 +568,6 @@ export function WorkbenchChatStage(p: WorkbenchChatStageProps) {
             attachLabels={attachLabels}
             showTimestamps={showMessageTimestamps}
             messageTimeFormat={messageTimeFormat}
-            showReplyLength={showReplyLength}
             structuredOutputActive={!!sessionJsonSchema}
             structuredOutputSchema={sessionJsonSchema}
             structuredOutputUsage={structuredOutputUsage}

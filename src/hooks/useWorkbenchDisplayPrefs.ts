@@ -30,10 +30,6 @@ import {
   MESSAGE_TIMESTAMPS_CHANGE_EVENT,
 } from "@/lib/messageTimestampsPref";
 import {
-  loadShowReplyLengthPref,
-  SHOW_REPLY_LENGTH_CHANGE_EVENT,
-} from "@/lib/messageLength";
-import {
   loadMessageTimeFormatPref,
   MESSAGE_TIME_FORMAT_CHANGE_EVENT,
   type MessageTimeFormat,
@@ -125,9 +121,6 @@ export function useWorkbenchDisplayPrefs() {
   const [showMessageTimestamps, setShowMessageTimestamps] = useState(() =>
     loadMessageTimestampsPref(localStorage),
   );
-  const [showReplyLength, setShowReplyLength] = useState(() =>
-    loadShowReplyLengthPref(localStorage),
-  );
   const [replaceProviderBrandLogo, setReplaceProviderBrandLogo] = useState(
     () => loadReplaceProviderBrandLogoPref(localStorage),
   );
@@ -181,11 +174,6 @@ export function useWorkbenchDisplayPrefs() {
     MESSAGE_TIMESTAMPS_CHANGE_EVENT,
     () => loadMessageTimestampsPref(localStorage),
     setShowMessageTimestamps,
-  );
-  useBooleanPrefSync(
-    SHOW_REPLY_LENGTH_CHANGE_EVENT,
-    () => loadShowReplyLengthPref(localStorage),
-    setShowReplyLength,
   );
   useBooleanPrefSync(
     REPLACE_PROVIDER_BRAND_LOGO_CHANGE_EVENT,
@@ -287,8 +275,6 @@ export function useWorkbenchDisplayPrefs() {
   return {
     showMessageTimestamps,
     setShowMessageTimestamps,
-    showReplyLength,
-    setShowReplyLength,
     replaceProviderBrandLogo,
     setReplaceProviderBrandLogo,
     welcomeMotionEnabled,

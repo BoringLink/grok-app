@@ -351,8 +351,6 @@ export const esSettings = {
   "settings.messageActions.always": "Mostrar siempre",
   "settings.messageTimestamps": "Mostrar marcas de tiempo de los mensajes",
   "settings.messageTimestampsDesc": "Muestra la hora de envío junto a las acciones del mensaje. Desactívalo para una transcripción más limpia.",
-  "settings.showReplyLength": "Mostrar longitud de la respuesta",
-  "settings.showReplyLengthDesc": "Muestra un recuento atenuado de palabras y caracteres bajo las respuestas terminadas del asistente. Desactivado de forma predeterminada.",
   "settings.goalOrchUi": "Panel de orquestación de Goal",
   "settings.goalOrchUiDesc": "Muestra la sección de orquestación de Goal en Fiabilidad cuando llegan eventos goal de la CLI. Solo visualización — no activa ni desactiva el arnés goal de la CLI. Vacío cuando el agente no emite goal_updated.",
   "settings.exportLogo": "Logotipo de la tarjeta para compartir",

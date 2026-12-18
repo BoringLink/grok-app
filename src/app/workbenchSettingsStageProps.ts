@@ -192,7 +192,6 @@ export type WorkbenchSettingsStageProps = {
   setSetup: Dispatch<SetStateAction<SetupFlags>>;
   setShowMessageTimestamps: Dispatch<SetStateAction<boolean>>;
   setShowProductTutorial: Dispatch<SetStateAction<boolean>>;
-  setShowReplyLength: Dispatch<SetStateAction<boolean>>;
   setShowShortcuts: Dispatch<SetStateAction<boolean>>;
   setSidebarShowRelativeTime: Dispatch<SetStateAction<boolean>>;
   setSkillsReloadToken: Dispatch<SetStateAction<number>>;
@@ -217,7 +216,6 @@ export type WorkbenchSettingsStageProps = {
   settingsSection: SettingsSectionId;
   settingsTab: SettingsTabId | null;
   showMessageTimestamps: boolean;
-  showReplyLength: boolean;
   showToast: (msg: string, ms?: number) => void;
   sidebarShowRelativeTime: boolean;
   skin: ThemeSkinId;

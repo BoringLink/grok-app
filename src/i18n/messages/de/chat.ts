@@ -75,8 +75,6 @@ export const deChat = {
   "chat.selectionToolbar": "Auswahl",
   "message.edit": "Bearbeiten",
   "message.exportMd": "MD exportieren",
-  "message.replyLength": "{words} Wörter · {chars} Zeichen",
-  "message.replyLengthAria": "Antwortlänge: {words} Wörter, {chars} Zeichen",
   "message.editOnlyLast": "Nur die letzte Nutzernachricht kann bearbeitet werden",
   "message.editBusy": "Warte, bis der aktuelle Vorgang endet, bevor du bearbeitest",
   "message.editCancel": "Abbrechen",

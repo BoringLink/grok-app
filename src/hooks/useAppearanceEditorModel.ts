@@ -112,11 +112,6 @@ import {
   MESSAGE_TIMESTAMPS_CHANGE_EVENT,
 } from "@/lib/messageTimestampsPref";
 import {
-  loadShowReplyLengthPref,
-  saveShowReplyLengthPref,
-  SHOW_REPLY_LENGTH_CHANGE_EVENT,
-} from "@/lib/messageLength";
-import {
   loadReplaceProviderBrandLogoPref,
   saveReplaceProviderBrandLogoPref,
   REPLACE_PROVIDER_BRAND_LOGO_CHANGE_EVENT,
@@ -304,9 +299,6 @@ export function useAppearanceEditorModel(opts: {
   const [showMessageTimestamps, setShowMessageTimestamps] = useState(() =>
     loadMessageTimestampsPref(),
   );
-  const [showReplyLength, setShowReplyLength] = useState(() =>
-    loadShowReplyLengthPref(),
-  );
   const [replaceProviderBrandLogo, setReplaceProviderBrandLogo] = useState(() =>
     loadReplaceProviderBrandLogoPref(),
   );
@@ -329,11 +321,6 @@ export function useAppearanceEditorModel(opts: {
     MESSAGE_TIMESTAMPS_CHANGE_EVENT,
     () => loadMessageTimestampsPref(),
     setShowMessageTimestamps,
-  );
-  useBooleanEvent(
-    SHOW_REPLY_LENGTH_CHANGE_EVENT,
-    () => loadShowReplyLengthPref(),
-    setShowReplyLength,
   );
   useBooleanEvent(
     REPLACE_PROVIDER_BRAND_LOGO_CHANGE_EVENT,
@@ -587,11 +574,6 @@ export function useAppearanceEditorModel(opts: {
     showMessageTimestamps,
     onShowMessageTimestamps: (v: boolean) => {
       saveMessageTimestampsPref(v);
-      notifyAppearanceChanged();
-    },
-    showReplyLength,
-    onShowReplyLength: (v: boolean) => {
-      saveShowReplyLengthPref(v);
       notifyAppearanceChanged();
     },
     replaceProviderBrandLogo,

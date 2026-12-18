@@ -75,8 +75,6 @@ export const zhTWChat = {
   "chat.selectionToolbar": "選取文字",
   "message.edit": "編輯",
   "message.exportMd": "匯出 MD",
-  "message.replyLength": "{words} 詞 · {chars} 字",
-  "message.replyLengthAria": "回覆長度：{words} 詞，{chars} 字",
   "message.editOnlyLast": "只能編輯最後一則使用者訊息",
   "message.editBusy": "請等待目前回合結束後再編輯",
   "message.editCancel": "取消",

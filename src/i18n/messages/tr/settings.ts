@@ -351,8 +351,6 @@ export const trSettings = {
   "settings.messageActions.always": "Her zaman göster",
   "settings.messageTimestamps": "Mesaj zamanlarını göster",
   "settings.messageTimestampsDesc": "Mesaj eylemlerinin yanında gönderim zamanını gösterir. Daha sade bir döküm için kapatın.",
-  "settings.showReplyLength": "Yanıt uzunluğunu göster",
-  "settings.showReplyLengthDesc": "Biten asistan yanıtlarının altında soluk bir kelime ve karakter sayısı gösterir. Varsayılan kapalı.",
   "settings.goalOrchUi": "Hedef düzenleme paneli",
   "settings.goalOrchUiDesc": "CLI hedef olayları geldiğinde Güvenilirlik bölümünde Hedef düzenleme kısmını gösterir. Yalnızca gösterimdir; CLI hedef altyapısını açıp kapatmaz. Ajan goal_updated göndermezse boştur.",
   "settings.exportLogo": "Paylaşım kartı logosu",

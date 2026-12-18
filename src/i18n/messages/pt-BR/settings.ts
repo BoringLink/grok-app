@@ -351,8 +351,6 @@ export const ptBRSettings = {
   "settings.messageActions.always": "Sempre mostrar",
   "settings.messageTimestamps": "Mostrar horários das mensagens",
   "settings.messageTimestampsDesc": "Mostrar o horário de envio ao lado das ações da mensagem. Desligue para uma transcrição mais limpa.",
-  "settings.showReplyLength": "Mostrar tamanho da resposta",
-  "settings.showReplyLengthDesc": "Mostrar uma contagem discreta de palavras e caracteres abaixo das respostas concluídas do assistente. Desligado por padrão.",
   "settings.goalOrchUi": "Painel de orquestração de metas",
   "settings.goalOrchUiDesc": "Mostrar a seção de orquestração de metas em Confiabilidade quando os eventos de meta da CLI chegarem. Só exibição — não ativa nem desativa o harness de meta da CLI. Vazio quando o agente não emite goal_updated.",
   "settings.exportLogo": "Logo do cartão de compartilhamento",

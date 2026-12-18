@@ -775,8 +775,6 @@ export function AppWorkbench() {
   const {
     showMessageTimestamps,
     setShowMessageTimestamps,
-    showReplyLength,
-    setShowReplyLength,
     replaceProviderBrandLogo,
     setReplaceProviderBrandLogo,
     welcomeMotionEnabled,
@@ -11786,7 +11784,6 @@ export function AppWorkbench() {
         setSetup={setSetup}
         setShowMessageTimestamps={setShowMessageTimestamps}
         setShowProductTutorial={setShowProductTutorial}
-        setShowReplyLength={setShowReplyLength}
         setShowShortcuts={setShowShortcuts}
         setSidebarShowRelativeTime={setSidebarShowRelativeTime}
         setSkillsReloadToken={setSkillsReloadToken}
@@ -11811,7 +11808,6 @@ export function AppWorkbench() {
         settingsSection={settingsSection}
         settingsTab={settingsTab}
         showMessageTimestamps={showMessageTimestamps}
-        showReplyLength={showReplyLength}
         showToast={showToast}
         sidebarShowRelativeTime={sidebarShowRelativeTime}
         skin={skin}
@@ -12248,7 +12244,6 @@ export function AppWorkbench() {
             shouldDisableReconnectBecauseConnecting={shouldDisableReconnectBecauseConnecting}
             showChatFind={showChatFind}
             showMessageTimestamps={showMessageTimestamps}
-            showReplyLength={showReplyLength}
             showToast={showToast}
             stop={stop}
             stopAllBusySessions={stopAllBusySessions}

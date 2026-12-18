@@ -351,8 +351,6 @@ export const koSettings = {
   "settings.messageActions.always": "항상 표시",
   "settings.messageTimestamps": "메시지 타임스탬프 표시",
   "settings.messageTimestampsDesc": "메시지 동작 옆에 보낸 시각을 표시합니다. 더 깔끔한 트랜스크립트를 위해 끄세요.",
-  "settings.showReplyLength": "응답 길이 표시",
-  "settings.showReplyLengthDesc": "끝난 어시스턴트 응답 아래에 흐린 단어 수와 글자 수를 표시합니다. 기본값은 꺼짐입니다.",
   "settings.goalOrchUi": "Goal 오케스트레이션 패널",
   "settings.goalOrchUiDesc": "CLI Goal 이벤트가 오면 신뢰성에 Goal 오케스트레이션 섹션을 표시합니다. 표시만이며 CLI Goal 하네스를 켜거나 끄지 않습니다. 에이전트가 goal_updated를 내보내지 않으면 비어 있습니다.",
   "settings.exportLogo": "공유 카드 로고",

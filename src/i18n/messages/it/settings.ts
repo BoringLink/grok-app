@@ -351,8 +351,6 @@ export const itSettings = {
   "settings.messageActions.always": "Mostra sempre",
   "settings.messageTimestamps": "Mostra timestamp dei messaggi",
   "settings.messageTimestampsDesc": "Mostra l’ora di invio accanto alle azioni del messaggio. Disattiva per una trascrizione più pulita.",
-  "settings.showReplyLength": "Mostra lunghezza della risposta",
-  "settings.showReplyLengthDesc": "Mostra un conteggio parole e caratteri attenuato sotto le risposte finite dell’assistente. Disattivato per impostazione predefinita.",
   "settings.goalOrchUi": "Pannello orchestrazione Goal",
   "settings.goalOrchUiDesc": "Mostra la sezione Orchestrazione Goal in Affidabilità quando arrivano eventi goal della CLI. Solo visualizzazione — non abilita né disabilita l’harness goal della CLI. Vuoto quando l’agente non emette goal_updated.",
   "settings.exportLogo": "Logo della scheda da condividere",

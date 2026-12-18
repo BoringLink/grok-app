@@ -351,8 +351,6 @@ export const jaSettings = {
   "settings.messageActions.always": "常に表示",
   "settings.messageTimestamps": "メッセージの時刻を表示",
   "settings.messageTimestampsDesc": "メッセージ操作の横に送信時刻を出します。オフにするとトランスクリプトがすっきりします。",
-  "settings.showReplyLength": "返信の長さを表示",
-  "settings.showReplyLengthDesc": "完了したアシスタント返信の下に、控えめな単語数と文字数を出します。既定はオフ。",
   "settings.goalOrchUi": "ゴールオーケストレーションパネル",
   "settings.goalOrchUiDesc": "CLI のゴールイベントが来たとき、信頼性にゴールオーケストレーションセクションを表示します。表示のみ — CLI ゴールハーネスの有効 / 無効は変えません。エージェントが goal_updated を出さないときは空です。",
   "settings.exportLogo": "シェアカードのロゴ",
