@@ -48,10 +48,14 @@ async fn registration_call(
     Ok(data)
 }
 
+/// Channels whose Settings bind form offers the scan tab.
+pub fn channel_supports_scan(channel: &str) -> bool {
+    matches!(channel, "feishu" | "lark")
+}
+
 pub async fn scan_begin(channel: &str) -> Result<ScanBeginDto, String> {
     let platform = if channel == "lark" { "lark" } else { "feishu" };
-    // Weixin and others: not this OAuth registration
-    if channel != "feishu" && channel != "lark" {
+    if !channel_supports_scan(channel) {
         return Err(format!(
             "scan not supported for channel {channel}; use paste credentials"
         ));
@@ -160,7 +164,6 @@ pub async fn scan_poll(channel: &str, device_code: &str) -> Result<ScanPollDto, 
                     "feishu".into()
                 }),
                 error: None,
-                ..Default::default()
             });
         }
 
@@ -177,7 +180,6 @@ pub async fn scan_poll(channel: &str, device_code: &str) -> Result<ScanPollDto, 
                 owner_open_id: None,
                 platform: None,
                 error: None,
-                ..Default::default()
             },
             "access_denied" => ScanPollDto {
                 status: "denied".into(),
@@ -186,7 +188,6 @@ pub async fn scan_poll(channel: &str, device_code: &str) -> Result<ScanPollDto, 
                 owner_open_id: None,
                 platform: None,
                 error: Some("authorization denied".into()),
-                ..Default::default()
             },
             "expired_token" => ScanPollDto {
                 status: "expired".into(),
@@ -195,7 +196,6 @@ pub async fn scan_poll(channel: &str, device_code: &str) -> Result<ScanPollDto, 
                 owner_open_id: None,
                 platform: None,
                 error: Some("session expired".into()),
-                ..Default::default()
             },
             other => ScanPollDto {
                 status: "error".into(),
@@ -209,7 +209,6 @@ pub async fn scan_poll(channel: &str, device_code: &str) -> Result<ScanPollDto, 
                         .and_then(|d| d.as_str())
                         .unwrap_or("")
                 )),
-                ..Default::default()
             },
         });
     }
@@ -220,6 +219,5 @@ pub async fn scan_poll(channel: &str, device_code: &str) -> Result<ScanPollDto, 
         owner_open_id: None,
         platform: None,
         error: None,
-        ..Default::default()
     })
 }

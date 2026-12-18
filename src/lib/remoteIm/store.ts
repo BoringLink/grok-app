@@ -15,9 +15,9 @@ import type {
 import {
   defaultOptionsFor,
   getChannelSchema,
+  knownChannelInstances,
 } from "./channelSchemas";
 import { credentialsRefFor } from "./secretsApi";
-import { isWecomLoopbackAdvisory } from "./wecomConfig";
 
 const LS_CHANNELS = "grok-app.remoteIm.channels";
 const LS_BRIDGE = "grok-app.remoteIm.bridge";
@@ -33,21 +33,9 @@ export function defaultAcl(): AclConfig {
   };
 }
 
-/**
- * Spec §6.9: Weixin personal has no interactive cards — always force text menus.
- * Other channels keep requested auto/text_only (default auto).
- */
-export function resolvePresenterForChannel(
-  channel: RemoteChannelId,
-  requested?: PresenterMode | null,
-): PresenterMode {
-  if (channel === "weixin" || channel === "imessage") return "text_only";
+/** Requested auto/text_only presenter (default auto). */
+export function normalizePresenter(requested?: PresenterMode | null): PresenterMode {
   return requested === "text_only" ? "text_only" : "auto";
-}
-
-/** True when the UI must lock the presenter control (no button cards). */
-export function isPresenterLocked(channel: RemoteChannelId): boolean {
-  return channel === "weixin" || channel === "imessage";
 }
 
 export function createDefaultInstance(
@@ -65,7 +53,7 @@ export function createDefaultInstance(
     options: schema ? defaultOptionsFor(schema) : {},
     acl: defaultAcl(),
     projectScope: "all_trusted",
-    presenter: resolvePresenterForChannel(channel),
+    presenter: normalizePresenter(),
     hasCredentials: false,
     lastError: null,
     status: "unconfigured",
@@ -77,8 +65,7 @@ export function loadChannelInstances(): ChannelInstance[] {
     if (typeof localStorage === "undefined") return [];
     const raw = localStorage.getItem(LS_CHANNELS);
     if (!raw) return [];
-    const list = JSON.parse(raw) as ChannelInstance[];
-    return Array.isArray(list) ? list : [];
+    return knownChannelInstances(JSON.parse(raw));
   } catch {
     return [];
   }
@@ -208,7 +195,7 @@ export function deriveStatus(
   bridgeRunning: boolean,
   bridgeLinked = false,
 ): ChannelStatusTone {
-  if (inst.lastError && !isWecomLoopbackAdvisory(inst.lastError)) return "error";
+  if (inst.lastError) return "error";
   if (
     inst.hasCredentials &&
     inst.enabled &&
@@ -245,7 +232,7 @@ export function applySaveInstance(input: {
     options: input.options,
     acl: input.acl,
     projectScope: input.projectScope,
-    presenter: resolvePresenterForChannel(input.channel, input.presenter),
+    presenter: normalizePresenter(input.presenter),
     hasCredentials: input.hasCredentials,
     lastError: null,
     status: "unconfigured",

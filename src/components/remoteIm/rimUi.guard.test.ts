@@ -44,7 +44,6 @@ describe("Remote IM UI chrome guard", () => {
     expect(src).toContain("RimSwitch");
     expect(src).toContain("<Select");
     expect(src).toContain("<SegmentedControl");
-    expect(src).toContain("showsPublicUrlCallout");
   });
 
   it("ChannelPanel secrets use RimSecretField (masked by default)", () => {
@@ -57,9 +56,6 @@ describe("Remote IM UI chrome guard", () => {
   it("ChannelPanel Feishu/Lark guide + draft health without window.confirm", () => {
     const src = readFileSync(join(ROOT, "RemoteImChannelPanel.tsx"), "utf8");
     expect(src).toContain("data-feishu-guide");
-    expect(src).toMatch(
-      /channelId === "feishu" \|\| channelId === "lark"/,
-    );
     expect(src).toContain("draftOptions");
     expect(src).toContain("validateFeishuConfig");
     expect(src).not.toMatch(/window\.confirm/);
@@ -106,58 +102,16 @@ describe("Remote IM UI chrome guard", () => {
     expect(src).toContain('type={revealed ? "text" : "password"}');
   });
 
-  it("ChannelPanel Discord guide + intent callout without window.confirm", () => {
+  it("ChannelPanel is schema-driven with no per-channel branches", () => {
     const src = readFileSync(join(ROOT, "RemoteImChannelPanel.tsx"), "utf8");
-    expect(src).toContain("data-discord-guide");
-    expect(src).toContain("data-discord-intent");
-    expect(src).toContain('channelId === "discord"');
-    expect(src).not.toMatch(/window\.confirm/);
-  });
-
-  it("ChannelPanel QQ OneBot guide + risk callout without window.confirm", () => {
-    const src = readFileSync(join(ROOT, "RemoteImChannelPanel.tsx"), "utf8");
-    expect(src).toContain("data-qq-guide");
-    expect(src).toContain("data-qq-risk");
-    expect(src).toContain('channelId === "qq"');
-    // Schema-driven bind validation (channel packs live under lib/remoteIm/*Config)
     expect(src).toContain("validateBindFields");
-    expect(src).not.toMatch(/window\.confirm/);
-  });
-
-  it("ChannelPanel Matrix guide without window.confirm", () => {
-    const src = readFileSync(join(ROOT, "RemoteImChannelPanel.tsx"), "utf8");
-    expect(src).toContain("data-matrix-guide");
-    expect(src).toContain('channelId === "matrix"');
-    // Matrix secrets go through RimSecretField + schema secret keys (not a local accessTokenValue)
-    expect(src).toContain("RimSecretField");
     expect(src).toContain("secretFormValue");
-    expect(src).not.toMatch(/window\.confirm/);
+    expect(src).not.toMatch(/channelId === "/);
   });
 
-  it("ChannelPanel Weibo guide + paste-first bind without window.confirm", () => {
-    const src = readFileSync(join(ROOT, "RemoteImChannelPanel.tsx"), "utf8");
-    expect(src).toContain("data-weibo-guide");
-    expect(src).toContain("validateWeiboConfig");
-    expect(src).toContain('channelId === "weibo"');
-    expect(src).not.toMatch(/window\.confirm/);
-  });
-
-  it("ChannelPanel QQ official bot guide + intents callout without window.confirm", () => {
-    const src = readFileSync(join(ROOT, "RemoteImChannelPanel.tsx"), "utf8");
-    expect(src).toContain("data-qqbot-guide");
-    expect(src).toContain("data-qqbot-intents");
-    expect(src).toContain('channelId === "qqbot"');
-    expect(src).not.toMatch(/window\.confirm/);
-  });
-
-  it("ChannelPanel CN channels: guides + weixin presenter lock + no native chrome", () => {
-    const src = readFileSync(join(ROOT, "RemoteImChannelPanel.tsx"), "utf8");
-    expect(src).toContain("data-dingtalk-guide");
-    expect(src).toContain("data-wecom-guide");
-    expect(src).toContain("data-weixin-guide");
-    expect(src).toContain("data-weixin-presenter-locked");
-    expect(src).toContain("resolvePresenterForChannel");
-    expect(src).toContain("isPresenterLocked");
-    expect(src).not.toMatch(/window\.confirm/);
+  it("Layout lists channels flat from the schema catalog", () => {
+    const src = readFileSync(join(ROOT, "RemoteImLayout.tsx"), "utf8");
+    expect(src).toContain("CHANNEL_SCHEMAS.map");
+    expect(src).not.toContain("rim-sidebar__group-label");
   });
 });

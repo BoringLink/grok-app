@@ -23,10 +23,8 @@ import {
   createDefaultInstance,
   deleteChannelInstance,
   deriveStatus,
-  filterActiveChannels,
   instancesForChannel,
   isRemoteChannelId,
-  isRetiredChannel,
   loadChannelInstances,
   loadBridgeConfig,
   recordRimBridgeEvent,
@@ -228,8 +226,6 @@ export function RemoteImLayout({
 
   const onSaveInstance = useCallback(
     async (inst: ChannelInstance) => {
-      // Soft-retired channels: no new bind / save-connect
-      if (isRetiredChannel(inst.channel)) return;
       setBusy("save");
       try {
         let saved = { ...inst };
@@ -323,15 +319,6 @@ export function RemoteImLayout({
     }
   }, [danger, instances, persistInstances, refreshBridge, select]);
 
-  const groups: Array<{
-    key: "domestic" | "overseas" | "other";
-    labelKey: string;
-  }> = [
-    { key: "domestic", labelKey: "settings.remoteIm.group.domestic" },
-    { key: "overseas", labelKey: "settings.remoteIm.group.overseas" },
-    { key: "other", labelKey: "settings.remoteIm.group.other" },
-  ];
-
   return (
     <div className="rim-layout">
       <aside className="rim-sidebar" aria-label={t("settings.remoteIm.sidebarAria")}>
@@ -361,50 +348,34 @@ export function RemoteImLayout({
           />
         </button>
 
-        {groups.map((g) => {
-          // Hide soft-retired WPS channels by default; re-show when legacy instances exist.
-          const channels = filterActiveChannels(
-            CHANNEL_SCHEMAS.filter((c) => c.group === g.key),
-            { includeRetiredWithInstances: true, instances },
-          );
-          if (channels.length === 0) return null;
-          return (
-            <div key={g.key} className="rim-sidebar__group">
-              <div className="rim-sidebar__group-label">{t(g.labelKey)}</div>
-              {channels.map((ch) => {
-                const tone = channelStatus(ch);
-                const active =
-                  selection.kind === "channel" &&
-                  selection.channelId === ch.id;
-                const count = instancesForChannel(instances, ch.id).filter(
-                  (i) => i.hasCredentials,
-                ).length;
-                return (
-                  <button
-                    key={ch.id}
-                    type="button"
-                    className={
-                      "rim-sidebar__item" + (active ? " is-active" : "")
-                    }
-                    data-channel={ch.id}
-                    onClick={() =>
-                      select({ kind: "channel", channelId: ch.id })
-                    }
-                  >
-                    <span className="rim-sidebar__icon" aria-hidden>
-                      <IconChat size={15} />
-                    </span>
-                    <span className="rim-sidebar__label">{t(ch.nameKey)}</span>
-                    {count > 0 ? (
-                      <span className="rim-sidebar__badge">{count}</span>
-                    ) : null}
-                    <RimStatusDot tone={tone} />
-                  </button>
-                );
-              })}
-            </div>
-          );
-        })}
+        <div className="rim-sidebar__group">
+          {CHANNEL_SCHEMAS.map((ch) => {
+            const tone = channelStatus(ch);
+            const active =
+              selection.kind === "channel" && selection.channelId === ch.id;
+            const count = instancesForChannel(instances, ch.id).filter(
+              (i) => i.hasCredentials,
+            ).length;
+            return (
+              <button
+                key={ch.id}
+                type="button"
+                className={"rim-sidebar__item" + (active ? " is-active" : "")}
+                data-channel={ch.id}
+                onClick={() => select({ kind: "channel", channelId: ch.id })}
+              >
+                <span className="rim-sidebar__icon" aria-hidden>
+                  <IconChat size={15} />
+                </span>
+                <span className="rim-sidebar__label">{t(ch.nameKey)}</span>
+                {count > 0 ? (
+                  <span className="rim-sidebar__badge">{count}</span>
+                ) : null}
+                <RimStatusDot tone={tone} />
+              </button>
+            );
+          })}
+        </div>
       </aside>
 
       <div className="rim-panel">
@@ -513,8 +484,6 @@ export function RemoteImLayout({
               })
             }
             onAddInstance={() => {
-              // Soft-retired channels: no new binds / instances
-              if (isRetiredChannel(selection.channelId)) return;
               const n = instancesForChannel(instances, selection.channelId)
                 .length;
               const inst = createDefaultInstance(

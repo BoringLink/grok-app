@@ -225,7 +225,7 @@ async fn run_once(
                                             sender_id: sender,
                                             content,
                                             mentioned_bot: true,
-                                            thread_id: None,                                    })
+                                        })
                                         .await
                                     {
                                         tracing::error!(

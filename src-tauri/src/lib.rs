@@ -989,11 +989,10 @@ pub fn run() {
 
             }
 
-            // Remote IM: restore Feishu/Weixin connectors after App restart so
+            // Remote IM: restore Feishu/Lark connectors after App restart so
             // already-bound channels keep receiving messages without a manual Start.
             // Defer a short beat so the main window can paint / frontend hydrate first
-            // (Weixin long-poll + Feishu WS connect can log for a long time otherwise
-            // and looks like a hang on the last "ilink long-poll starting" line).
+            // (the WS connect can log for a long time otherwise and looks like a hang).
             {
                 use tauri::Manager;
 

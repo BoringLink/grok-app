@@ -129,7 +129,7 @@ pub async fn prepare_for_app_update(
     // Pass SessionManager so keep_agents_on_end=false can cancel delegated turns.
     let _ = voice.stop(&app, mgr.inner()).await;
 
-    // Remote IM connectors (Feishu / Weixin / …).
+    // Remote IM connectors (Feishu / Lark).
     // Hold `inner` only while stop_async runs; stop_async does not re-enter `inner`.
     {
         let mut rt = remote_im.inner.lock().await;

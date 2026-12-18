@@ -114,15 +114,15 @@ describe("record / load / clear", () => {
     const next = recordRimBridgeEvent(
       {
         type: "channel_reloaded",
-        channel: "telegram",
-        instanceId: "tg-1",
+        channel: "lark",
+        instanceId: "lark-1",
         note: "reload",
       },
       storage,
     );
     expect(next).toHaveLength(1);
     expect(next[0].type).toBe("channel_reloaded");
-    expect(next[0].channel).toBe("telegram");
+    expect(next[0].channel).toBe("lark");
 
     const loaded = loadRimEventTimeline(storage);
     expect(loaded).toHaveLength(1);

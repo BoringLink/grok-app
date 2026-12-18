@@ -20,7 +20,7 @@
    - [session-api.md](docs/llm-wiki/session-api.md) — **local session API**: list + continue-by-id (#626); create in a trusted project + one-session status + optional existing worktree (#1356, no badge)
    - [setup.md](docs/llm-wiki/setup.md) — first-run gate (CLI required, account optional)  
    - [icons.md](docs/llm-wiki/icons.md) — app dock icons vs tray/status-bar icons (never mix)  
-   - [remote-im.md](docs/llm-wiki/remote-im.md) — **Remote IM** GUI 配置全渠道 · Bridge · Grok Build；本条目即现行规格
+   - [remote-im.md](docs/llm-wiki/remote-im.md) — **Remote IM** GUI 配置飞书 / Lark · Bridge · Grok Build；本条目即现行规格
    - [maintain.md](docs/llm-wiki/maintain.md) — **open-source maintenance**: Issues triage, PR review, community intake, ship loop, **branch hygiene**, commit-then-push, **no remote-ahead after merge**, local CI before PR
    - [chatcut.md](docs/llm-wiki/chatcut.md) — **ChatCut Codex plugin**: adapter, MCP surface header, Resources browser handoff, re-pull migration
      - [website.md](docs/llm-wiki/website.md) — **官网**: `site/` source, xAI DESIGN.md style contract, GitHub Pages deploy, domain cutover

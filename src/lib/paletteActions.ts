@@ -368,7 +368,7 @@ export function defaultPaletteActions(): PaletteActionDef[] {
         "mirror",
         "phone",
         "feishu",
-        "telegram",
+        "lark",
       ],
       group: "settings",
     },

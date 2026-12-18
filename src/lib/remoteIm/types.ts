@@ -3,26 +3,8 @@
  * Spec: docs/llm-wiki/remote-im.md
  */
 
-/** All channel ids listed in remote-im.md §6 / §2.2 */
-export type RemoteChannelId =
-  | "feishu"
-  | "lark"
-  | "dingtalk"
-  | "wecom"
-  | "weixin"
-  | "wps-xiezuo"
-  | "weibo"
-  | "qq"
-  | "qqbot"
-  | "telegram"
-  | "slack"
-  | "discord"
-  | "matrix"
-  | "line"
-  | "imessage"
-  | "wps-agentspace";
-
-export type ChannelGroup = "domestic" | "overseas" | "other";
+/** Feishu and Lark share one connector (remote-im.md §6.1). */
+export type RemoteChannelId = "feishu" | "lark";
 
 /** Sidebar status light */
 export type ChannelStatusTone = "connected" | "configured" | "unconfigured" | "error";
@@ -155,21 +137,8 @@ export type ChannelFieldSchema = {
 
 export type ChannelSchema = {
   id: RemoteChannelId;
-  group: ChannelGroup;
-  /** GUI bind + save available (not comingSoon) */
-  implemented: boolean;
-  /**
-   * Soft-retired / unsupported channel.
-   * Hidden from default sidebar + new-bind picker; existing instances
-   * keep a soft-retired banner (no crash, no setup guide pack).
-   */
-  retired?: boolean;
-  /** Alias of product language; prefer `retired` in code. */
-  unsupported?: boolean;
   scanSupport: boolean;
   pasteSupport: boolean;
-  /** Needs public webhook URL callout */
-  needsPublicUrl?: boolean;
   connectionKey: string;
   nameKey: string;
   fields: ChannelFieldSchema[];

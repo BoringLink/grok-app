@@ -28,12 +28,12 @@ describe("remoteIm secretsApi", () => {
   });
 
   it("deletes secrets", async () => {
-    const ref = credentialsRefFor("telegram", "t1");
+    const ref = credentialsRefFor("lark", "l1");
     await remoteImSecretsPut({
       credentialsRef: ref,
-      channel: "telegram",
-      instanceId: "t1",
-      secrets: { token: "123456:AA" },
+      channel: "lark",
+      instanceId: "l1",
+      secrets: { app_secret: "s3cret" },
     });
     await remoteImSecretsDelete(ref);
     expect(await remoteImSecretsGetMasked(ref)).toBeNull();

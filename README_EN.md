@@ -5,7 +5,7 @@
 <h1 align="center">Grok App</h1>
 
 <p align="center"><strong>Modern Desktop Workbench for Local Grok Build CLI</strong></p>
-<p align="center"><em>Multi-Project Spaces · Real-time Agent Streaming · Integrated File & Code Loop · Omnichannel Remote IM · Desktop Companion & Personalization</em></p>
+<p align="center"><em>Multi-Project Spaces · Real-time Agent Streaming · Integrated File & Code Loop · Feishu / Lark Remote IM · Desktop Companion & Personalization</em></p>
 <p align="center"><a href="https://boringlink.github.io/grok-app/">https://boringlink.github.io/grok-app/</a></p>
 
 <p align="center">
@@ -52,7 +52,7 @@
 - ⚡ **Native Build Sessions** — Deep integration with `grok agent stdio` via the ACP protocol. Granular permission tiers (Ask, Allow Once, Allow for Session, and YOLO mode) with Grok 4.7 Extra High (`xhigh`) enabled by default. Grok 4.7 Fast is also selectable.
 - 🗂️ **Multi-Project Workbench** — Isolated project workspaces, agent status Kanban, one-click Git Worktree switching, session forking from any assistant reply, and cross-session context attachment.
 - 📝 **Files & Creation Loop** — Embedded CodeMirror 6 editor with instant disk synchronization, visual Git Diff review, comprehensive media preview (images, video, audio, PDF, Office documents), and AI image/video generation via Imagine.
-- 📲 **Omnichannel Remote IM** — Unified bridge connecting your local agent to Feishu/Lark, Telegram, Discord, Slack, DingTalk, WeCom, WeChat personal, QQ, Matrix, LINE, and Weibo; token-gated mobile web mirror and loopback REST session API.
+- 📲 **Feishu / Lark Remote IM** — Built-in bridge connecting your local agent to Feishu and Lark bots; token-gated mobile web mirror and loopback REST session API.
 - 🐾 **Desktop Companion & Status Feedback** — Interactive always-on-top desktop pet companion with live agent status awareness, responsive reactions, and notification bubbles.
 - 🔐 **Privacy & Custom Relays** — API keys securely stored in your OS keychain. SuperGrok quota bar and heatmap tracking, custom provider relays (OpenRouter, Requesty, DeepSeek, AI98PRO, etc.), and 15 built-in UI languages.
 
@@ -85,7 +85,7 @@
 - **Scheduled Automations**: Schedule recurring or one-off tasks with natural-language prompt creation and visual execution logs.
 
 ### 5. Remote Connectivity & Cross-Device Access
-- **11+ IM Channel Bridges**: Connect to your preferred messaging apps to monitor, resume, and steer your local desktop agent on the go (`/p` project switch, `/r` resume).
+- **Feishu / Lark Bridge**: Monitor, resume, and steer your local desktop agent from a Feishu or Lark chat on the go (`/p` project switch, `/r` resume).
 - **Mobile Web Mirror**: Lightweight token-gated web app for mobile browsers; compatible with Cloudflare Quick Tunnel for secure remote access.
 - **Local Session API**: Loopback REST endpoints (`GET /v1/sessions`, `POST /v1/sessions/{id}/turns`) for scripting, CI, or third-party tool integrations.
 

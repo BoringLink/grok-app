@@ -1,5 +1,4 @@
 //! IM slash commands: /p project · /r resume · /help …
-//! Also used as the catalog for Telegram Bot API `setMyCommands` (native / menu).
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BuiltinCommand {
@@ -29,102 +28,7 @@ pub enum BuiltinCommand {
     },
 }
 
-/// One entry for Telegram-style native bot command menus.
-#[derive(Debug, Clone, Copy)]
-pub struct NativeBotCommand {
-    pub command: &'static str,
-    pub description_en: &'static str,
-    pub description_zh: &'static str,
-}
-
-/// Commands registered via Telegram `setMyCommands` (and documented in `/help`).
-/// Names: 1–32 chars, lowercase a-z / 0-9 / underscore only.
-pub fn native_bot_commands() -> &'static [NativeBotCommand] {
-    &[
-        NativeBotCommand {
-            command: "start",
-            description_en: "Welcome & help",
-            description_zh: "欢迎与帮助",
-        },
-        NativeBotCommand {
-            command: "help",
-            description_en: "List all commands",
-            description_zh: "显示全部命令",
-        },
-        NativeBotCommand {
-            command: "p",
-            description_en: "List / bind a trusted project",
-            description_zh: "列出或绑定已信任项目",
-        },
-        NativeBotCommand {
-            command: "project",
-            description_en: "Same as /p",
-            description_zh: "同 /p",
-        },
-        NativeBotCommand {
-            command: "r",
-            description_en: "List / resume a prior session",
-            description_zh: "列出或恢复历史会话",
-        },
-        NativeBotCommand {
-            command: "resume",
-            description_en: "Same as /r",
-            description_zh: "同 /r",
-        },
-        NativeBotCommand {
-            command: "new",
-            description_en: "Fresh session (keep project)",
-            description_zh: "保持项目，开启新会话",
-        },
-        NativeBotCommand {
-            command: "status",
-            description_en: "Binding & runtime snapshot",
-            description_zh: "绑定与运行状态",
-        },
-        NativeBotCommand {
-            command: "context",
-            description_en: "Show current context usage",
-            description_zh: "查看当前会话上下文用量",
-        },
-        NativeBotCommand {
-            command: "compact",
-            description_en: "Compact the current session",
-            description_zh: "压缩当前会话上下文",
-        },
-        NativeBotCommand {
-            command: "whoami",
-            description_en: "Show your sender id",
-            description_zh: "查看发送者 id",
-        },
-        NativeBotCommand {
-            command: "stop",
-            description_en: "Cancel in-flight turn",
-            description_zh: "中断当前任务",
-        },
-        NativeBotCommand {
-            command: "account",
-            description_en: "List accounts & quota; /account n to switch",
-            description_zh: "查看账号与额度；/account n 切换",
-        },
-        NativeBotCommand {
-            command: "accounts",
-            description_en: "Same as /account",
-            description_zh: "同 /account",
-        },
-        NativeBotCommand {
-            command: "switch",
-            description_en: "Switch Grok account by number",
-            description_zh: "按序号切换 Grok 账号",
-        },
-        NativeBotCommand {
-            command: "quota",
-            description_en: "Show SuperGrok remaining quota",
-            description_zh: "查看 SuperGrok 剩余额度",
-        },
-    ]
-}
-
-/// Strip Telegram group form `/cmd@BotName` → `cmd`.
+/// Strip the group form `/cmd@BotName` → `cmd`.
 fn normalize_command_head(head: &str) -> String {
     let lower = head.to_ascii_lowercase();
     match lower.split_once('@') {
@@ -155,7 +59,6 @@ pub fn parse_slash(text: &str) -> Option<BuiltinCommand> {
     };
     let head = normalize_command_head(&head_raw);
     Some(match head.as_str() {
-        // Telegram always sends /start on first open; treat as help/welcome.
         "start" | "help" | "h" | "?" => BuiltinCommand::Help,
         "new" | "reset" => BuiltinCommand::New,
         "whoami" | "id" => BuiltinCommand::Whoami,
@@ -163,7 +66,7 @@ pub fn parse_slash(text: &str) -> Option<BuiltinCommand> {
         "context" | "ctx" => BuiltinCommand::Context,
         "compact" => BuiltinCommand::Compact { note: query },
         "stop" | "cancel" => BuiltinCommand::Stop,
-        // Multi-account: list quota + switch (Telegram native menu + aliases).
+        // Multi-account: list quota + switch.
         "account" | "accounts" | "quota" | "usage" | "switch" => BuiltinCommand::Account { query },
         "p" | "project" => BuiltinCommand::Project { query },
         "r" | "resume" => BuiltinCommand::Resume { query },
@@ -178,7 +81,7 @@ pub fn help_text(lang: &str) -> String {
         [
             "**Grok Remote IM** — local Grok Build via IM (Rust)",
             "",
-            "Commands (Telegram: type `/` for the native menu):",
+            "Commands:",
             "- `/start` · `/help` — this message",
             "- `/p` · `/project` — list / bind a trusted project",
             "- `/p <name|n>` — bind by name or number",
@@ -199,7 +102,7 @@ pub fn help_text(lang: &str) -> String {
         [
             "**Grok Remote IM** — 本地 Grok Build 远程 IM 桥（Rust 内置）",
             "",
-            "命令（Telegram 输入 `/` 可唤起原生命令菜单）：",
+            "命令：",
             "- `/start` · `/help` — 显示帮助",
             "- `/p` · `/project` — 列出 / 绑定已信任项目",
             "- `/p <名|序号>` — 按名称或序号绑定",
@@ -255,7 +158,7 @@ mod tests {
     }
 
     #[test]
-    fn strips_telegram_bot_suffix() {
+    fn strips_bot_suffix() {
         assert_eq!(parse_slash("/help@MyGrokBot"), Some(BuiltinCommand::Help));
         assert_eq!(
             parse_slash("/p@MyGrokBot 2"),
@@ -307,14 +210,6 @@ mod tests {
     }
 
     #[test]
-    fn native_catalog_has_account_once() {
-        let names: Vec<&str> = native_bot_commands().iter().map(|c| c.command).collect();
-        assert_eq!(names.iter().filter(|n| **n == "account").count(), 1);
-        assert!(names.contains(&"switch"));
-        assert!(names.contains(&"quota"));
-    }
-
-    #[test]
     fn help_mentions_account() {
         let zh = help_text("zh");
         assert!(zh.contains("/account"));
@@ -322,18 +217,5 @@ mod tests {
         let en = help_text("en");
         assert!(en.contains("/account"));
         assert!(en.contains("quota") || en.contains("account"));
-    }
-
-    #[test]
-    fn native_catalog_commands_are_valid() {
-        for c in native_bot_commands() {
-            assert!(!c.command.is_empty() && c.command.len() <= 32);
-            assert!(c
-                .command
-                .chars()
-                .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_'));
-            assert!(!c.description_en.is_empty() && c.description_en.len() <= 256);
-            assert!(!c.description_zh.is_empty() && c.description_zh.len() <= 256);
-        }
     }
 }

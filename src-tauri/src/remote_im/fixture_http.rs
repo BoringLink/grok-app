@@ -30,15 +30,6 @@ impl FixtureState {
         );
     }
 
-    /// Queue multiple sequential responses for the same path match.
-    pub fn set_route_sequence(&self, path_contains: &str, responses: Vec<(u16, String)>) {
-        let q = responses
-            .into_iter()
-            .map(|(status, body)| RouteResp { status, body })
-            .collect();
-        self.routes.lock().unwrap().insert(path_contains.into(), q);
-    }
-
     /// Append one more response for a path (creates route if missing).
     #[allow(dead_code)]
     pub fn push_route(&self, path_contains: &str, status: u16, body: impl Into<String>) {

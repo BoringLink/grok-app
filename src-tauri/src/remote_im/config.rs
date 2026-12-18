@@ -29,16 +29,48 @@ fn secrets_path() -> PathBuf {
     remote_dir().join("channel-secrets.json")
 }
 
+/// Every read goes through here, so instances of retired channels are pruned
+/// (with their secrets) before anything can list, count, or start them.
 pub fn list_instances() -> Vec<ChannelInstanceDto> {
     let path = channels_path();
     if !path.exists() {
         return vec![];
     }
-    match fs::read_to_string(&path) {
+    let instances = match fs::read_to_string(&path) {
         Ok(raw) => serde_json::from_str::<ChannelsFile>(&raw)
             .map(|f| f.instances)
             .unwrap_or_default(),
-        Err(_) => vec![],
+        Err(_) => return vec![],
+    };
+    let (kept, removed): (Vec<_>, Vec<_>) = instances
+        .into_iter()
+        .partition(|i| super::channels::is_supported_channel(&i.channel));
+    if !removed.is_empty() {
+        prune_removed_instances(&kept, &removed);
+    }
+    kept
+}
+
+fn prune_removed_instances(kept: &[ChannelInstanceDto], removed: &[ChannelInstanceDto]) {
+    for inst in removed {
+        tracing::info!(
+            instance = %inst.id,
+            channel = %inst.channel,
+            "remote_im: pruning instance of a removed channel"
+        );
+    }
+    if let Err(e) = write_instances(kept) {
+        tracing::warn!("remote_im: persist pruned channels failed: {e}");
+    }
+    let mut secrets = load_secrets_map();
+    let before = secrets.len();
+    for inst in removed {
+        secrets.remove(&inst.id);
+    }
+    if secrets.len() != before {
+        if let Err(e) = write_secrets_map(&secrets) {
+            tracing::warn!("remote_im: persist pruned secrets failed: {e}");
+        }
     }
 }
 
@@ -159,21 +191,6 @@ pub fn set_instance_last_error(instance_id: &str, err: Option<String>) -> Result
     Ok(())
 }
 
-/// Persist a non-fatal runtime note without flipping status to error.
-/// Used for discoverability (e.g. WeCom webhook bound to loopback).
-pub fn set_instance_advisory(instance_id: &str, note: Option<String>) -> Result<(), String> {
-    let mut list = list_instances();
-    let Some(row) = list.iter_mut().find(|x| x.id == instance_id) else {
-        return Ok(());
-    };
-    row.last_error = note;
-    if row.has_credentials {
-        row.status = "configured".into();
-    }
-    write_instances(&list)?;
-    Ok(())
-}
-
 /// Legacy path kept for doctor/docs; Rust runtime does not require Node config.toml.
 #[allow(dead_code)]
 pub fn bridge_data_dir() -> PathBuf {
@@ -253,4 +270,87 @@ pub fn has_ready_instances() -> bool {
     list_instances()
         .iter()
         .any(|i| i.enabled && i.has_credentials)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn instance_json(id: &str, channel: &str) -> serde_json::Value {
+        json!({
+            "id": id,
+            "channel": channel,
+            "name": channel,
+            "enabled": true,
+            "hasCredentials": true,
+            "options": {},
+            "acl": { "allowFrom": "*" },
+            "projectScope": "all_trusted",
+            "presenter": "auto",
+            "status": "configured",
+            "lastError": null
+        })
+    }
+
+    fn seed_legacy_remote_dir(home: &std::path::Path) -> PathBuf {
+        let dir = home.join("remote");
+        fs::create_dir_all(&dir).unwrap();
+        let channels = json!({
+            "instances": [
+                instance_json("fs-1", "feishu"),
+                instance_json("tg-1", "telegram"),
+                instance_json("wx-1", "weixin"),
+            ]
+        });
+        fs::write(dir.join("channels.json"), channels.to_string()).unwrap();
+        let secrets = json!({
+            "fs-1": { "app_secret": "fs-secret" },
+            "tg-1": { "token": "tg-token" },
+            "wx-1": { "token": "wx-token" },
+        });
+        fs::write(dir.join("channel-secrets.json"), secrets.to_string()).unwrap();
+        dir
+    }
+
+    #[test]
+    fn load_prunes_removed_channel_instances_and_their_secrets() {
+        let home = crate::test_support::TestAppHome::new("rim-prune");
+        let dir = seed_legacy_remote_dir(home.path());
+
+        let ids: Vec<String> = list_instances().into_iter().map(|i| i.id).collect();
+        assert_eq!(ids, vec!["fs-1".to_string()]);
+
+        let persisted: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(dir.join("channels.json")).unwrap()).unwrap();
+        let channels: Vec<&str> = persisted["instances"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["channel"].as_str().unwrap())
+            .collect();
+        assert_eq!(channels, vec!["feishu"]);
+
+        let secrets: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(dir.join("channel-secrets.json")).unwrap())
+                .unwrap();
+        let secret_ids: Vec<&String> = secrets.as_object().unwrap().keys().collect();
+        assert_eq!(secret_ids, vec!["fs-1"]);
+        assert_eq!(get_secrets("fs-1").get("app_secret").unwrap(), "fs-secret");
+        assert!(get_secrets("tg-1").is_empty());
+    }
+
+    #[test]
+    fn auto_enable_ignores_removed_channels() {
+        let home = crate::test_support::TestAppHome::new("rim-autoenable");
+        let dir = home.path().join("remote");
+        fs::create_dir_all(&dir).unwrap();
+        let channels = json!({
+            "instances": [instance_json("tg-1", "telegram"), instance_json("dt-1", "dingtalk")]
+        });
+        fs::write(dir.join("channels.json"), channels.to_string()).unwrap();
+
+        assert!(!has_ready_instances());
+        assert!(!load_bridge_config().enabled);
+    }
 }

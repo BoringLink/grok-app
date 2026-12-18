@@ -57,14 +57,11 @@ pub async fn start_runtime(
     let mut instances = Vec::new();
 
     for dto in list {
-        let local_messages =
-            crate::remote_im::channels::imessage::runs_without_stored_secrets(&dto.channel);
-        if !dto.enabled || (!dto.has_credentials && !local_messages) {
+        if !dto.enabled || !dto.has_credentials || !channels::is_supported_channel(&dto.channel) {
             continue;
         }
         let secrets = config::get_secrets(&dto.id);
-        // iMessage has no bot token. The allow-from list is the gate.
-        if secrets.is_empty() && !local_messages {
+        if secrets.is_empty() {
             continue;
         }
         // Fail-closed ACL guard (§3.2): a channel without an explicit allow-from
@@ -104,9 +101,7 @@ pub async fn start_runtime(
     let outbound = OutboundRouter::new();
     let engine = Arc::new(Engine::new(outbound.clone(), allow_remote_yolo));
     for inst in &instances {
-        // Must inject _instance_id so weixin context_token / dingtalk webhooks resolve.
         let mut secrets = inst.secrets.clone();
-        secrets.insert("_instance_id".into(), inst.id.clone());
         // Non-secret bind fields (feishu app_id, domain) live in options — also mirror
         // string options into secrets so send helpers that only read secrets still work.
         if let Some(obj) = inst.options.as_object() {
@@ -155,8 +150,10 @@ pub async fn start_runtime(
 
     let mut connectors = Vec::new();
     for inst in instances {
-        let h = channels::spawn_instance(inst, msg_tx.clone(), cancel_rx.clone());
-        connectors.push(h);
+        match channels::spawn_instance(inst, msg_tx.clone(), cancel_rx.clone()) {
+            Ok(h) => connectors.push(h),
+            Err(e) => tracing::error!("remote_im: {e}"),
+        }
     }
     // Keep one sender so pump does not exit if a connector task ends/restarts.
     let keepalive_tx = msg_tx;

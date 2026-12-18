@@ -294,7 +294,7 @@ pub struct SessionMeta {
     /// `[a-z0-9_-]`. Metadata only — no sidebar badge in this slice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
-    /// Remote-control channel (`feishu`, `telegram`, …) that touched this chat.
+    /// Remote-control channel (`feishu` / `lark`; older chats may name retired channels).
     /// Attachment GC marks only sessions with this marker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_im: Option<String>,
