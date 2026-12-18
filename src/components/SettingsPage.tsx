@@ -83,11 +83,6 @@ import {
   type MsgRailSide,
 } from "@/lib/msgRailSidePref";
 import {
-  loadExportLogoPref,
-  readImageFileAsDataUrl,
-  saveExportLogoPref,
-} from "@/lib/exportLogoPref";
-import {
   applyComposerMinRows,
   loadComposerMinRows,
   saveComposerMinRows,
@@ -665,11 +660,6 @@ export function SettingsPage({
     applyMsgRailSide(next);
     dispatchMsgRailSideChange(next);
   }, []);
-  /** Share-card export logo — localStorage data URL (no AppSettings). */
-  const [exportLogo, setExportLogo] = useState<string | null>(() =>
-    loadExportLogoPref(),
-  );
-  const exportLogoInputRef = useRef<HTMLInputElement | null>(null);
   /** Sidebar session list density — localStorage only (no AppSettings). */
   const [sidebarDensity, setSidebarDensityState] = useState<SidebarDensity>(
     () => loadSidebarDensity(),
@@ -909,32 +899,6 @@ export function SettingsPage({
       setClearMemoryBusy(false);
     }
   }, [workspaceCwd, clearMemoryBusy, showSettingsToast, t]);
-
-  const onExportLogoFile = useCallback(
-    async (file: File | null) => {
-      if (!file) return;
-      try {
-        const dataUrl = await readImageFileAsDataUrl(file);
-        saveExportLogoPref(dataUrl);
-        setExportLogo(dataUrl);
-      } catch (e) {
-        const msg = String(e);
-        if (msg.includes("too-large")) {
-          showSettingsToast(t("settings.exportLogoTooLarge"), 4000);
-        } else {
-          showSettingsToast(t("settings.exportLogoInvalid"), 4000);
-        }
-      } finally {
-        if (exportLogoInputRef.current) exportLogoInputRef.current.value = "";
-      }
-    },
-    [showSettingsToast, t],
-  );
-  const onClearExportLogo = useCallback(() => {
-    saveExportLogoPref(null);
-    setExportLogo(null);
-    if (exportLogoInputRef.current) exportLogoInputRef.current.value = "";
-  }, []);
 
   const wallpaperErrorMessage = useCallback(
     (err: unknown): string => {
@@ -1745,10 +1709,6 @@ export function SettingsPage({
     onChatWidth,
     msgRailSide,
     onMsgRailSide,
-    exportLogo,
-    exportLogoInputRef,
-    onExportLogoFile,
-    onClearExportLogo,
     sidebarDensity,
     onSidebarDensity,
     codeWrapDefault,

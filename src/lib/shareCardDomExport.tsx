@@ -363,45 +363,11 @@ function ShareCardExportView({
         style={{
           display: "flex",
           alignItems: "center",
-          gap: 12,
           padding: "16px 20px",
           background: skin.footerBg,
           borderBottom: `1px solid ${skin.border}`,
         }}
       >
-        {model.logoDataUrl ? (
-          <img
-            src={model.logoDataUrl}
-            alt=""
-            width={34}
-            height={34}
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: skin.radiusSm,
-              objectFit: "cover",
-              flexShrink: 0,
-            }}
-          />
-        ) : (
-          <div
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: skin.radiusSm,
-              flexShrink: 0,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontWeight: 700,
-              fontSize: 16,
-              color: "#fff",
-              background: `linear-gradient(135deg, ${skin.logo0}, ${skin.logo1})`,
-            }}
-          >
-            G
-          </div>
-        )}
         <div style={{ minWidth: 0, flex: 1 }}>
           <div
             style={{

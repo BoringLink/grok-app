@@ -365,8 +365,6 @@ export type SettingsViewModel = SettingsPageProps & {
   composerSpellcheck: boolean;
   confirmExternalLinks: boolean;
   editors: DetectedEditor[];
-  exportLogo: string | null;
-  exportLogoInputRef: RefObject<HTMLInputElement | null>;
   formatSessionWhen: (iso: string, locale: string) => string;
   marquee: MarqueeBox | null;
   memoryBrowserEpoch: number;
@@ -383,10 +381,8 @@ export type SettingsViewModel = SettingsPageProps & {
   onChatDensity: (next: ChatDensity) => void;
   onChatFontScale: (next: ChatFontScale) => void;
   onChatWidth: (next: ChatWidth) => void;
-  onClearExportLogo: () => void;
   onCodeFontScale: (next: CodeFontScale) => void;
   onComposerMinRows: (next: ComposerMinRows) => void;
-  onExportLogoFile: (file: File | null) => Promise<void>;
   onMessageActionsVisibility: (next: MessageActionsVisibility) => void;
   onMsgRailSide: (next: MsgRailSide) => void;
   onNotifyQuietHours: (next: NotifyQuietHoursPref) => void;

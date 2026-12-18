@@ -35,7 +35,6 @@ describe("buildShareCardModel", () => {
     expect(model.messages[0]?.role).toBe("user");
     expect(model.messages[1]?.thought).toBeUndefined();
     expect(model.footerText).toBe(GROK_APP_SHARE_FOOTER);
-    expect(model.logoDataUrl).toBeNull();
   });
 
   it("includes thoughts when requested and truncates long bodies", () => {
@@ -71,24 +70,28 @@ describe("shareCardToHtml", () => {
     const model = buildShareCardModel({
       title: '<script>alert(1)</script>',
       messages: [{ role: "user", content: "a <b>b</b>" }],
-      logoDataUrl:
-        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
     });
     const html = shareCardToHtml(model);
     expect(html).toContain("Generated with Grok App");
     expect(html).toContain("&lt;script&gt;");
     expect(html).not.toContain("<script>alert");
-    expect(html).toContain('class="sc-logo"');
     expect(html).toContain("a &lt;b&gt;b&lt;/b&gt;");
   });
 
-  it("uses mark fallback without logo", () => {
+  it("header carries only title and meta", () => {
     const model = buildShareCardModel({
-      title: "No logo",
+      title: "Plain header",
+      projectName: "app",
       messages: [{ role: "assistant", content: "ok" }],
     });
     const html = shareCardToHtml(model);
-    expect(html).toContain("sc-logo--mark");
+    const header = html.slice(
+      html.indexOf('<header class="sc-header">'),
+      html.indexOf("</header>"),
+    );
+    expect(header).toContain('<h1 class="sc-title">Plain header</h1>');
+    expect(header).toContain('<p class="sc-meta">app · ');
+    expect(header).not.toContain("<img");
   });
 });
 

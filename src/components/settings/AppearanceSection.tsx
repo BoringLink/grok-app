@@ -87,8 +87,6 @@ export function AppearanceSection() {
     composerEditor = "legacy",
     onComposerEditor,
     confirmExternalLinks,
-    exportLogo,
-    exportLogoInputRef,
     goalOrchUiEnabled,
     messageActionsVisibility,
     messageTimeFormat,
@@ -101,14 +99,12 @@ export function AppearanceSection() {
     onMsgRailSide,
     onClearAllSessionMutes,
     onClearAllSessionUnread,
-    onClearExportLogo,
     onCodeFontScale,
     onUiFontFamily,
     onResetUiFont,
     onTerminalFontFamily,
     onTerminalFontSize,
     onResetTerminalFont,
-    onExportLogoFile,
     onGoalOrchUiEnabled,
     onMessageActionsVisibility,
     onMessageTimeFormat,
@@ -1517,9 +1513,8 @@ export function AppearanceSection() {
             </div>
           </div>
 
-          {/* Branding */}
-          <div className="settings-card" id="settings-anchor-exportLogo">
-            {onGoalOrchUiEnabled ? (
+          {onGoalOrchUiEnabled ? (
+            <div className="settings-card">
               <div
                 className={
                   "settings-row" + rowHighlight("settings-anchor-goalOrchUi")
@@ -1538,90 +1533,8 @@ export function AppearanceSection() {
                   ariaLabel={t("settings.goalOrchUi")}
                 />
               </div>
-            ) : null}
-            <div
-              className={
-                "settings-row settings-row--stack" +
-                rowHighlight("settings-anchor-exportLogo")
-              }
-            >
-              <div className="settings-row__text">
-                <SettingsLabelWithTip
-                  label={t("settings.exportLogo")}
-                  tip={t("settings.exportLogoDesc")}
-                />
-              </div>
-              <div
-                className="settings-export-logo"
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 12,
-                  flexWrap: "wrap",
-                  marginTop: 8,
-                }}
-              >
-                <div
-                  className="settings-export-logo__preview"
-                  aria-label={t("settings.exportLogoPreview")}
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 10,
-                    overflow: "hidden",
-                    background: "var(--bg-elevated, #18181b)",
-                    border: "1px solid var(--border, #27272a)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontWeight: 700,
-                    flexShrink: 0,
-                  }}
-                >
-                  {exportLogo ? (
-                    <img
-                      src={exportLogo}
-                      alt=""
-                      width={40}
-                      height={40}
-                      style={{
-                        width: "100%",
-                        height: "100%",
-                        objectFit: "cover",
-                      }}
-                    />
-                  ) : (
-                    <span aria-hidden>G</span>
-                  )}
-                </div>
-                <input
-                  ref={exportLogoInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                  hidden
-                  onChange={(e) => {
-                    const f = e.target.files?.[0] ?? null;
-                    void onExportLogoFile(f);
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn btn--ghost"
-                  onClick={() => exportLogoInputRef.current?.click()}
-                >
-                  {t("settings.exportLogoUpload")}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--ghost"
-                  disabled={!exportLogo}
-                  onClick={onClearExportLogo}
-                >
-                  {t("settings.exportLogoClear")}
-                </button>
-              </div>
             </div>
-          </div>
+          ) : null}
 
           {/* Session markers */}
           {onClearAllSessionMutes || onClearAllSessionUnread ? (
