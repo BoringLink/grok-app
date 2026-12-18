@@ -13,6 +13,26 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+### Changed
+- The Agent dashboard is removed. Use the sidebar agent kanban instead.
+- Remote IM now supports Feishu and Lark only. Saved configs for other channels are cleared.
+- The composer word count and the reply length footer are removed.
+- The Markdown composer is now the only input editor. The editor switch is gone.
+- Colour skins and skin packs are removed. Light, dark, and local wallpaper stay.
+- Find wallpapers is removed. Uploading your own wallpaper still works.
+- The brand logo swap and the share card logo are removed.
+- The duplicate Available models row is removed from General settings.
+
+**中文 · 变更**
+- 智能体仪表盘已移除，请使用侧栏的智能体看板。
+- 远程 IM 现仅支持飞书与 Lark，其他渠道的已存配置会被清除。
+- 输入框字数统计与回复长度统计已移除。
+- Markdown 输入框成为唯一的编辑器，编辑器切换已移除。
+- 配色皮肤与皮肤包已移除，浅色、深色主题与本地壁纸保留。
+- 「查找壁纸」已移除，仍可上传自己的壁纸。
+- 品牌标识替换与分享卡片标识已移除。
+- 通用设置中重复的「可用模型」一行已移除。
+
 ## [0.3.8] - 2026-12-18
 
 > **Highlight:** Composer dictation is removed, and chats now remember model and permission preferences.
