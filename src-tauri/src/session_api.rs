@@ -1438,14 +1438,6 @@ fn parse_create_body(body: &CreateSessionBody) -> Result<ParsedCreate, Box<TurnR
     })
 }
 
-const CREATE_PERMISSION_MODES: [&str; 5] = [
-    "default",
-    "auto",
-    "plan",
-    "acceptEdits",
-    "bypassPermissions",
-];
-
 /// `model` / `effort` / `permissionMode` / `providerId` shape checks. Values
 /// are stored as the chat's own settings, so unknown permission modes are
 /// refused instead of silently becoming `default`.
@@ -1472,10 +1464,14 @@ fn parse_create_prefs(body: &CreateSessionBody) -> Result<SessionPrefs, String> 
         other => other.map(str::to_string),
     };
     let permission_policy = match non_empty(body.permission_mode.as_deref()) {
-        Some(mode) if !CREATE_PERMISSION_MODES.contains(&mode) => {
+        Some(mode) if crate::permission::PermissionPolicy::from_canonical(mode).is_none() => {
+            let valid: Vec<&str> = crate::permission::PermissionPolicy::ALL
+                .iter()
+                .map(|p| p.as_str())
+                .collect();
             return Err(format!(
                 "permissionMode must be one of {}",
-                CREATE_PERMISSION_MODES.join(", ")
+                valid.join(", ")
             ));
         }
         other => other.map(str::to_string),
@@ -2925,6 +2921,23 @@ mod create_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn create_prefs_accept_only_canonical_permission_modes() {
+        let body = |mode: &str| CreateSessionBody {
+            permission_mode: Some(mode.into()),
+            ..Default::default()
+        };
+        for policy in crate::permission::PermissionPolicy::ALL {
+            let prefs = parse_create_prefs(&body(policy.as_str())).expect("canonical mode");
+            assert_eq!(prefs.permission_policy.as_deref(), Some(policy.as_str()));
+        }
+        let err = parse_create_prefs(&body("yolo")).expect_err("alias refused");
+        assert_eq!(
+            err,
+            "permissionMode must be one of default, auto, plan, acceptEdits, bypassPermissions"
+        );
+    }
 
     #[test]
     fn side_browser_tab_resolution_requires_explicit_or_active_tab() {
