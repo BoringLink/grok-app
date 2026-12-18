@@ -54,7 +54,7 @@ agent 为完成当前工作自行排定的条目（来自 ACP `plan` 更新）�
 _Avoid_：子任务、计划检查点、todo
 
 **计划（Plan）**：
-plan mode 产出的 Markdown 文件（通常不在工作区内，例如在 agent 会话目录或 `/tmp`），在右侧计划面板中按文件渲染。
+plan mode 产出的 Markdown 文件：agent 会话目录里的 `plan.md`（`$GROK_HOME/sessions/<编码后的 cwd>/<agent 会话 id>/plan.md`，不在工作区内）。Grok Build 不记录别的计划路径，宿主只读这一个位置，在右侧计划面板中按文件渲染。
 _Avoid_：步骤列表、任务
 
 **任务来源（Tracker Source）**：

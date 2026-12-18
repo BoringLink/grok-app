@@ -81,7 +81,9 @@ unfinished entries shows the card again; a fully finished plan shows nothing.
 
 **Plan panel renders the plan file:** the side Plan tab reads plan mode's
 `plan.md` through `session_plan_file_read(sessionId, knownFingerprint)` — the
-host resolves the path itself (agent session dir), refuses symlinks / non-files
+host resolves the path itself (agent session dir; Grok Build records no other
+plan path — `plan_mode.json` holds state only and ACP carries `planContent`, not
+a path), refuses symlinks / non-files
 / files over 4 MiB, and returns `noSession` / `missing` / `unreadable` / `ok`.
 There is no arbitrary-path read. The tab polls every 2 s while mounted and the
 window is visible (`usePlanFile`); an unchanged mtime+size fingerprint returns
