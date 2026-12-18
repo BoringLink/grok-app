@@ -81,6 +81,24 @@ App 启动后 Host 绑定 `127.0.0.1:0`，把 `{url, token, pid}` 写到：
 
 没有这条会话 → 404 `not_found`。
 
+### 项目任务（Agent 的 `tasks` MCP 用）
+
+同一个监听、同一个 token。路由在 `src-tauri/src/tasks/api.rs`，由每个会话注入的 `tasks` MCP（`scripts/tasks-mcp.mjs`，`src-tauri/src/tasks/mcp.rs`；env 只带 `GROK_APP_TASKS_ENDPOINT` 与 `GROK_APP_SESSION_ID`）驱动。每个请求带 `?session_id=`：Host 按会话索引行的 `projectId` 找到**项目根**的任务存储（worktree 会话也落到项目根），会话不存在或项目未信任 → 403 `forbidden`。写入的 actor 是该会话；每次提交的写入都发 `tasks://changed`，任务面板实时更新。
+
+| 方法 | 路径 | 工具 |
+|------|------|------|
+| GET | `/v1/tasks?status=a,b&ready_only=` | `task_list` |
+| POST | `/v1/tasks` | `task_create`（body：`title`, `priority?`, `status?`（不能是 done）, `parent?`, `blockedBy?`） |
+| GET | `/v1/tasks/next` | `task_next`（只读） |
+| GET | `/v1/tasks/{task}` | `task_get`（含 `children`、`unblocksOnDone`、最近 10 条历史） |
+| PATCH | `/v1/tasks/{task}` | `task_update`（body：`version`, `patch{title,status,priority,assignee:none\|me,parent,addBlockers,removeBlockers}`, `review?`, `started?`） |
+| DELETE | `/v1/tasks/{task}` | 无工具；永远 403 `forbidden`（Agent 只能取消，删除只走 UI） |
+| POST | `/v1/tasks/{task}/claim` · `/release` | `task_claim` · `task_release` |
+
+`{task}` 接受 `T-12` 或 id。错误体 `{ ok: false, code, message, … }`：`not_found` 404、`invalid_input` 400、`forbidden` 403、`version_conflict` / `already_claimed` / `not_ready` / `review_required` / `ready_unclaimed` 409。
+
+Done 门（只对 Agent）：`patch.status = done` 必须带 `review: "passed"`（否则 `review_required`）和 `started: string[]`（可为空，缺失为 `invalid_input`）。同一事务里，Host 算出「本任务完成后才变为就绪」的任务（被它阻塞、其余阻塞都已完成、本身未完成、未指派给人）；其中任何一个没有被活跃会话认领 → `ready_unclaimed`（带 `keys`），任务保持原样。通过后历史行记录 `review` 与 `started`，回包带 `newlyReady` 及其认领。
+
 ## CLI（不抢焦点）
 
 必须在 `tauri::Builder` **之前**拦截，避免 `single-instance` 把主窗口拉到前台。
