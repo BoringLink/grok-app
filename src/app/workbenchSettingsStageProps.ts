@@ -14,7 +14,7 @@ import type { CompactionModeId, CompactionDetailId } from "@/lib/compactionMode"
 import type { SettingsSectionId } from "@/components/SettingsPage";
 import type { AccountStatus, SavedAccount } from "@/lib/api/account";
 import type { AppDialog } from "@/lib/app/appDialogTypes";
-import type { ModelOption, PermissionModeId } from "@/lib/grokCatalog";
+import type { PermissionModeId } from "@/lib/grokCatalog";
 import type { ProcessLimitEvent } from "@/lib/processBudget";
 import type { ProviderBalanceCache } from "@/lib/providerBalanceFormat";
 import type { ResourceOpenTarget } from "@/components/resource-viewer/types";
@@ -66,7 +66,6 @@ export type WorkbenchSettingsStageProps = {
   askUserTimeoutSec: number;
   auditLedgerRetentionDays: number;
   autoWakeEnabled: boolean;
-  availableModels: ModelOption[];
   backgroundWaitPolicy: string;
   backgroundWaitTimeoutSec: number;
   cancelAccountLogin: () => Promise<void>;

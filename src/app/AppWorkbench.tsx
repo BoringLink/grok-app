@@ -11661,7 +11661,6 @@ export function AppWorkbench() {
         askUserTimeoutSec={askUserTimeoutSec}
         auditLedgerRetentionDays={auditLedgerRetentionDays}
         autoWakeEnabled={autoWakeEnabled}
-        availableModels={availableModels}
         backgroundWaitPolicy={backgroundWaitPolicy}
         backgroundWaitTimeoutSec={backgroundWaitTimeoutSec}
         cancelAccountLogin={cancelAccountLogin}

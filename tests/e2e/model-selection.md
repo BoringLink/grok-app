@@ -24,7 +24,7 @@ agent-desktop skills get platform
 3. Click `新建会话` in the same project. Open `模型`: the dialog row reads `模型 Grok 4.5` (workspace preference seeded new chat).
 4. In that new chat pick `Grok 4.7 Fast`. Assert the project row in `projects.json` has `modelId: "grok-4.7-build-fast"` and the saved chat from step 2 still has `modelId: "grok-4.5"`. Reopen the saved chat: `模型` shows `Grok 4.5` (session keeps its own selection). Click `新建会话`: `模型` shows `Grok 4.7 Fast` (workspace preference moved forward).
 5. Permission follows the same split. In a project draft open `访问` and pick `自动`: `projects.json` has `permissionPolicy: "auto"`, `settings.json` keeps `"default"`, and session rows stay `permissionPolicy: null`. Open the saved chat, pick `计划`: both the project row and `sessions_index.json` row for that chat become `"plan"`; `settings.json` stays `"default"`.
-6. Open Settings → `常规` → `对话偏好`. The removed `模型与权限记忆范围` row must be absent; `可用模型` is still present.
+6. Open Settings → `常规` → `对话偏好`. The removed `模型与权限记忆范围` and `可用模型` rows must be absent; the card starts with `输入框高度`.
 
 ## Cleanup
 

@@ -36,7 +36,7 @@ import type { MessageTimeFormat } from "@/lib/messageTimeFormatPref";
 import type { ComposerEditorId } from "@/lib/composerEditorPref";
 import type { ThemeSkinId, WallpaperClip, WallpaperFocus, WallpaperKind, WallpaperRecord } from "@/lib/themeSkin";
 import type { WallpaperFocusApplyResult } from "@/components/WallpaperFocusEditor";
-import type { ModelOption, PermissionModeId } from "@/lib/grokCatalog";
+import type { PermissionModeId } from "@/lib/grokCatalog";
 import type { AccountStatus } from "@/lib/api";
 import type { CostRollupProjectMeta, CostRollupSessionMeta } from "@/lib/costRollup";
 import type { ArchiveAgeSessionLike } from "@/lib/sessionArchiveAge";
@@ -125,7 +125,6 @@ export interface SettingsPageProps {
   onOpenCliSession?: (appSessionId: string) => void;
   policy: string;
   onPolicy: (v: PermissionModeId) => void;
-  availableModels?: ModelOption[];
   manualCliPath: string;
   onManualCliPath: (v: string) => void;
   onCliBlur: (v: string) => void;

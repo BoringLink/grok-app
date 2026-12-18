@@ -171,6 +171,17 @@ describe("settingsCatalog", () => {
     }
   });
 
+  it("routes model-list searches to provider models, not a composer row", () => {
+    expect(SETTINGS_ENTRIES.some((e) => e.id === "general.availableModels")).toBe(false);
+    const tZh = createT("zh");
+    const tEn = createT("en");
+    for (const query of ["available models", "可用模型"]) {
+      const ids = searchSettingsEntries(query, tZh, tEn).map((h) => h.entry.id);
+      expect(ids, `search for ${query}`).toContain("account.providers.models");
+      expect(ids.some((id) => id.startsWith("general."))).toBe(false);
+    }
+  });
+
   it("parseSettingsHash handles section and tab", () => {
     expect(parseSettingsHash("settings")).toEqual({
       section: "general",

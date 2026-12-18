@@ -51,7 +51,7 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
     activeAccountId, agentCatalog, agentProfilePath, agentsJson,
     allowUnverifiedCliInstall, allowedTools, applyGlobalSandboxProfile, applyPermissionPolicy, applySkinChoice,
     applyThemeChoice, applyThemeScheduleChoice, applyWallpaperAdjustChoice, applyWallpaperChoice, applyWallpaperMediaSize, applyWallpaperScrimChoice, applyWallpaperBlurChoice,
-    archivedGroups, askUserTimeoutSec, auditLedgerRetentionDays, autoWakeEnabled, availableModels, backgroundWaitPolicy,
+    archivedGroups, askUserTimeoutSec, auditLedgerRetentionDays, autoWakeEnabled, backgroundWaitPolicy,
     backgroundWaitTimeoutSec, cancelAccountLogin, cliAgentSkewRepairing, cliInfo, closeToTray, compactionDetail,
     compactionMode, composerEditor, confirmArchiveOlderThan, defaultOpenTarget, deleteSessionsConfirm, disableWebSearch, disallowedTools,
     effectiveProjectPath, experimentalMemory, goalOrchUiEnabled, handleClearAllSessionMutes, handleClearAllSessionUnread, importChatTranscript,
@@ -249,7 +249,6 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
           if (!isValidPermissionMode(v)) return;
           applyPermissionPolicy(v);
           }}
-          availableModels={availableModels}
           manualCliPath={manualCliPath}
           onManualCliPath={setManualCliPath}
           onCliBlur={(v) => {

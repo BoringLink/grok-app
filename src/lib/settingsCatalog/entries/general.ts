@@ -4,15 +4,6 @@ import type { SettingsEntry } from "../types";
 export const GENERAL_ENTRIES: readonly SettingsEntry[] = [
   // ── general / composer ──
   {
-    id: "general.availableModels",
-    section: "general",
-    tab: "composer",
-    anchorId: "settings-anchor-availableModels",
-    labelKey: "settings.availableModels",
-    descKeys: ["settings.availableModelsDesc"],
-    keywords: ["models", "model list", "模型", "模型列表", "模型清單", "可用模型"],
-  },
-  {
     id: "general.composerMinRows",
     section: "general",
     tab: "composer",

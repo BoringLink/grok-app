@@ -94,7 +94,6 @@ export function GeneralSection() {
     alwaysQuitWithoutAsking,
     askUserTimeoutSec,
     autoWakeEnabled,
-    availableModels = [],
     backgroundWaitPolicy,
     backgroundWaitTimeoutSec = 600,
     clearMemoryBusy,
@@ -234,39 +233,6 @@ export function GeneralSection() {
             {activeTab === "composer" && (
             <>
             <div className="settings-card" id="settings-anchor-composer">
-              <div
-                className={"settings-row settings-row--stack" + rowHighlight("settings-anchor-availableModels")}
-                id="settings-anchor-availableModels"
-              >
-                <div className="settings-row__text">
-                  <div className="settings-row__label">
-                    {t("settings.availableModels")}
-                  </div>
-                  <div className="settings-row__desc">
-                    {t("settings.availableModelsDesc")}
-                  </div>
-                </div>
-                <div className="settings-models-list" role="list">
-                  {availableModels.length === 0 ? (
-                    <span className="settings-row__desc">
-                      {t("settings.availableModelsEmpty")}
-                    </span>
-                  ) : (
-                    availableModels.map((m) => (
-                      <div
-                        key={m.id}
-                        className="settings-models-list__item"
-                        role="listitem"
-                      >
-                        <span className="settings-models-list__name">
-                          {m.label}
-                        </span>
-                        <span className="settings-models-list__id">{m.id}</span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
               <div
                 className={
                   "settings-row" +

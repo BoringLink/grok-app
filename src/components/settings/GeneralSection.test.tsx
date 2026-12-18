@@ -48,7 +48,6 @@ describe("GeneralSection composer", () => {
         composerSendKeyPref: "enter",
         composerEnterInsertsLive: false,
         setComposerEnterInsertsLive: vi.fn(),
-        availableModels: [],
       }),
     );
     expect(html).toContain("settings-anchor-composerEnterInsertsLive");
