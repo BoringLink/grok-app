@@ -11,7 +11,6 @@ import {
   IconCrop,
   IconHelp,
   IconRename,
-  IconSearch,
   IconUpload,
 } from "@/components/icons";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
@@ -40,7 +39,6 @@ import { MSG_RAIL_SIDES } from "@/lib/msgRailSidePref";
 import { SIDEBAR_DENSITIES } from "@/lib/sidebarDensity";
 import { WallpaperFocusEditor } from "@/components/WallpaperFocusEditor";
 import { WallpaperMediaLayer } from "@/components/WallpaperMediaLayer";
-import { WallpaperSourceModal } from "@/components/WallpaperSourceModal";
 import { saveToolStepsAutoCollapsePref } from "@/lib/toolStepsAutoCollapsePref";
 import { saveChatVirtualScrollPref } from "@/lib/chatVirtualScrollPref";
 import { saveFilePathCardBasenamePref } from "@/lib/filePathCardPref";
@@ -105,7 +103,6 @@ export function AppearanceSection() {
     onGoalOrchUiEnabled,
     onMessageActionsVisibility,
     onMessageTimeFormat,
-    onSection,
     onShowMessageTimestamps,
     onSidebarDensity,
     onSidebarShowRelativeTime,
@@ -122,7 +119,6 @@ export function AppearanceSection() {
     onWallpaperScrim,
     onWallpaperBlur,
     onZenMode,
-    openWallpaperSource,
     rowHighlight,
     sectionNav,
     sessionSearchRank,
@@ -140,7 +136,6 @@ export function AppearanceSection() {
     setTranscriptFilter,
     setWallpaperError,
     setWallpaperFocusOpen,
-    setWallpaperSourceOpen,
     showMessageTimestamps,
     sidebarDensity,
     sidebarShowRelativeTime,
@@ -164,8 +159,6 @@ export function AppearanceSection() {
     wallpaperMediaSize,
     wallpaperScrim = 100,
     wallpaperBlur = 100,
-    wallpaperSourceOpen,
-    wallpaperSourceTab,
     wallpaperUrl,
     welcomeMotionEnabled = true,
     zenMode,
@@ -568,15 +561,7 @@ export function AppearanceSection() {
                             }}
                           />
                         </div>
-                        <div
-                          id="settings-anchor-wallpaper-x-search-mode"
-                          className={
-                            "settings-wallpaper__actions" +
-                            rowHighlight(
-                              "settings-anchor-wallpaper-x-search-mode",
-                            )
-                          }
-                        >
+                        <div className="settings-wallpaper__actions">
                           <button
                             type="button"
                             className="btn btn--ghost btn--sm"
@@ -587,15 +572,6 @@ export function AppearanceSection() {
                             {wallpaperUrl
                               ? t("settings.wallpaperReplace")
                               : t("settings.wallpaperUpload")}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn--solid btn--sm"
-                            disabled={wallpaperBusy}
-                            onClick={() => openWallpaperSource("x")}
-                          >
-                            <IconSearch size={14} aria-hidden />
-                            {t("settings.wallpaperFind")}
                           </button>
                         </div>
                       </div>
@@ -725,17 +701,6 @@ export function AppearanceSection() {
                           {wallpaperError}
                         </p>
                       ) : null}
-                      <WallpaperSourceModal
-                        open={wallpaperSourceOpen}
-                        onClose={() => setWallpaperSourceOpen(false)}
-                        initialTab={wallpaperSourceTab}
-                        t={t}
-                        onPickFile={(file) => onWallpaperFile(file)}
-                        onRequestLogin={() => {
-                          setWallpaperSourceOpen(false);
-                          onSection("account");
-                        }}
-                      />
                       {wallpaperUrl &&
                       onWallpaperAdjust &&
                       !isColorWallpaper(wallpaperKind) ? (

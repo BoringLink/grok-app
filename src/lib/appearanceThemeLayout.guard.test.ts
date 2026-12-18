@@ -81,8 +81,9 @@ describe("appearance theme layout", () => {
     expect(wallpaperCss).toMatch(
       /\.settings-wallpaper__sliders\s*\{[^}]*flex:\s*1 0 100%;/s,
     );
-    expect(section.match(/openWallpaperSource\(/g)?.length).toBe(1);
-    expect(section).toContain('t("settings.wallpaperFind")');
+    expect(section).toContain('t("settings.wallpaperUpload")');
+    expect(section).not.toContain("WallpaperSourceModal");
+    expect(section).not.toContain("settings.wallpaperFind");
   });
 
   it("keeps appearance skin chips and preset cards flat (no bevel gradient)", () => {

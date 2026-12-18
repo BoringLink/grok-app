@@ -120,7 +120,7 @@ Spawn / 应用：`--reasoning-effort <raw id>`，该 id 必须已出现在模型
 
 - 纯 helper：`src/lib/backgroundWaitPolicy.ts`；Host：`acp_client::background_wait_spawn_flags*`。
 - **Soft-fail**：CLI &lt; 0.2.117 或版本不可解析时省略非默认 flag（避免 clap 拒识导致 AGENT_CRASHED）。
-- 生效路径：Remote IM headless、壁纸搜索 headless、ACP `agent stdio` 顶层（效果仍以 headless 语义为主；stdio 下 flag 可接受但主要无操作）。
+- 生效路径：Remote IM headless、ACP `agent stdio` 顶层（效果仍以 headless 语义为主；stdio 下 flag 可接受但主要无操作）。
 - 更改后 soft-respawn（`settings_spawn`）。设置：Settings → General → Agent。
 ## 部分流式事件（headless，CLI 0.2.117+）
 

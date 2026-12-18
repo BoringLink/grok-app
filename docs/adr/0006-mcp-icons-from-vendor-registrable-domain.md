@@ -60,4 +60,4 @@ GitHub 这类不同的 MCP 服务器。MCP Target 里已经有远程服务器的
 - 实测响应：`mcp.context7.com/favicon.ico` 404，`context7.com/favicon.ico` 200 PNG（2026-10-30）
 - 实测 `initialize`：`https://mcp.context7.com/mcp` 无需鉴权即返回
   `serverInfo.icons`（SVG + 512×512 PNG），宿主解析结果 `source=server`（2026-10-30）
-- 既有安全下载与页面解析：`src-tauri/src/skin_net.rs`、`src-tauri/src/wallpaper_web_page.rs`
+- 既有安全下载：`src-tauri/src/skin_net.rs`

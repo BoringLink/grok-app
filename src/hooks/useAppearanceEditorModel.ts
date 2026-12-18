@@ -133,7 +133,6 @@ import {
   saveSidebarShowRelativeTimePref,
   SIDEBAR_SHOW_RELATIVE_TIME_CHANGE_EVENT,
 } from "@/lib/sidebarShowRelativeTimePref";
-import type { WallpaperSourceTab } from "@/components/WallpaperSourceModal";
 import { useThemeShell } from "@/providers/ThemeShellContext";
 import type { SettingsModel } from "@/providers/SettingsModelContext";
 import { notifyAppearanceChanged } from "@/lib/appearanceLiveSync";
@@ -221,9 +220,6 @@ export function useAppearanceEditorModel(opts: {
   useEffect(() => subscribeAppearanceWriteBusy(setAppearanceWriteBusy), []);
   const [wallpaperError, setWallpaperError] = useState<string | null>(null);
   const [wallpaperFocusOpen, setWallpaperFocusOpen] = useState(false);
-  const [wallpaperSourceOpen, setWallpaperSourceOpen] = useState(false);
-  const [wallpaperSourceTab, setWallpaperSourceTab] =
-    useState<WallpaperSourceTab>("x");
 
   const [thinkingExpand, setThinkingExpand] = useState<ThinkingExpandPref>(() =>
     loadThinkingExpandPref(),
@@ -425,11 +421,6 @@ export function useAppearanceEditorModel(opts: {
     },
     [t],
   );
-  const openWallpaperSource = useCallback((tab: WallpaperSourceTab) => {
-    setWallpaperError(null);
-    setWallpaperSourceTab(tab);
-    setWallpaperSourceOpen(true);
-  }, []);
   const onWallpaperFile = useCallback(
     async (file: File | null | undefined) => {
       if (!file) return;
@@ -518,11 +509,7 @@ export function useAppearanceEditorModel(opts: {
     setWallpaperError,
     wallpaperFocusOpen,
     setWallpaperFocusOpen,
-    wallpaperSourceOpen,
-    setWallpaperSourceOpen,
-    wallpaperSourceTab,
     onWallpaperFile,
-    openWallpaperSource,
     showMessageTimestamps,
     onShowMessageTimestamps: (v: boolean) => {
       saveMessageTimestampsPref(v);

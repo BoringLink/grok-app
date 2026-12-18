@@ -6,8 +6,7 @@
 use crate::{
     cli_worktrees, code_intel, commands, desktop_notify, git_pr_hub, leader, lsp, mirror, os_theme,
     pet_quick, pet_window, pr_monitor, remote_im, serve, session_api, ssh_remote, system_fonts,
-    theme_editor_window, tray, updater, voice_host, wallpaper_grok_album,
-    wallpaper_remote_commands, window_min,
+    theme_editor_window, tray, updater, voice_host, window_min,
 };
 
 /// Single invoke handler consumed by `Builder::invoke_handler` in `run()`.
@@ -432,41 +431,6 @@ pub fn app_invoke_handler(
         remote_im::remote_im_save_instance,
         remote_im::remote_im_delete_instance,
         remote_im::remote_im_doctor,
-        // ── Wallpaper: remote provider search & media ──
-        wallpaper_remote_commands::wallpaper_remote_search,
-        wallpaper_remote_commands::wallpaper_remote_search_more,
-        wallpaper_remote_commands::wallpaper_remote_search_cancel,
-        wallpaper_remote_commands::wallpaper_remote_fetch_media,
-        wallpaper_remote_commands::wallpaper_remote_thumbnail,
-        wallpaper_remote_commands::wallpaper_remote_cancel_media_requests,
-        wallpaper_remote_commands::wallpaper_remote_cancel_all_media_requests,
-        // ── Wallpaper: X search, imagine & library ──
-        commands::wallpaper_x_search,
-        commands::wallpaper_x_search_cancel,
-        commands::wallpaper_x_search_more,
-        commands::wallpaper_fetch_media,
-        commands::wallpaper_imagine,
-        commands::wallpaper_image_to_video,
-        commands::wallpaper_image_to_video_cancel,
-        commands::wallpaper_image_edit,
-        commands::wallpaper_imagine_recover_catalog,
-        commands::wallpaper_imagine_pending_recoveries,
-        commands::wallpaper_import_image,
-        commands::wallpaper_library_list,
-        commands::wallpaper_library_page,
-        commands::wallpaper_library_remember,
-        commands::wallpaper_library_lookup,
-        commands::wallpaper_library_find_by_id,
-        commands::wallpaper_library_delete,
-        // ── Wallpaper: Grok album ──
-        wallpaper_grok_album::wallpaper_grok_album_open,
-        wallpaper_grok_album::wallpaper_grok_album_snapshot,
-        wallpaper_grok_album::wallpaper_grok_album_refresh,
-        wallpaper_grok_album::wallpaper_grok_album_load_more,
-        wallpaper_grok_album::wallpaper_grok_album_thumbnail,
-        wallpaper_grok_album::wallpaper_grok_album_cancel_requests,
-        wallpaper_grok_album::wallpaper_grok_album_cancel_all_requests,
-        wallpaper_grok_album::wallpaper_grok_album_fetch_media,
         // ── Appearance skins ──
         commands::skin_pick_open,
         commands::skin_pick_save,
@@ -497,13 +461,9 @@ pub fn app_invoke_handler(
         commands::skin_sources_set_enabled,
         commands::skin_import_take_pending,
         commands::skin_pack_fetch_url,
-        // ── Streaming probe, batch agents & X evidence ──
+        // ── Streaming probe & batch agents ──
         commands::streaming_messages_json_probe,
         commands::batch_agents_headless,
-        commands::x_evidence_search,
-        commands::x_evidence_list,
-        commands::x_evidence_get,
-        commands::x_quote_pack,
         commands::path_exists_many,
         // ── Terminal PTY ──
         commands::terminal_pty_spawn,

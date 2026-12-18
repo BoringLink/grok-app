@@ -72,12 +72,12 @@ fn socks5h_encodes_the_original_hostname() {
 
 #[test]
 fn socks5h_remote_dns_is_fail_closed_to_trusted_domains() {
-    assert!(validate_remote_dns_host("api.pexels.com").is_ok());
-    assert!(validate_remote_dns_host("images.pexels.com").is_ok());
+    assert!(validate_remote_dns_host("objects.githubusercontent.com").is_ok());
+    assert!(validate_remote_dns_host("api.pexels.com").is_err());
     assert!(validate_remote_dns_host("pbs.twimg.com").is_ok());
     assert!(validate_remote_dns_host("release-assets.githubusercontent.com").is_ok());
     assert!(validate_remote_dns_host("attacker.example").is_err());
-    assert!(validate_remote_dns_host("pexels.com.attacker.example").is_err());
+    assert!(validate_remote_dns_host("github.com.attacker.example").is_err());
     assert!(validate_remote_dns_host("attacker.github.io").is_err());
     assert!(validate_remote_dns_host("attacker.githubusercontent.com").is_err());
     assert!(validate_remote_dns_host("raw.githubusercontent.com").is_ok());
@@ -89,12 +89,12 @@ fn socks5h_remote_dns_is_fail_closed_to_trusted_domains() {
 #[test]
 fn address_dependent_no_proxy_disables_remote_dns_after_resolution() {
     assert!(remote_dns_allowed_for_connection(
-        "api.pexels.com",
+        "raw.githubusercontent.com",
         None,
         false
     ));
     assert!(!remote_dns_allowed_for_connection(
-        "api.pexels.com",
+        "raw.githubusercontent.com",
         None,
         true
     ));
@@ -102,7 +102,7 @@ fn address_dependent_no_proxy_disables_remote_dns_after_resolution() {
 
 #[test]
 fn remote_dns_preflight_respects_no_proxy_and_route_scheme() {
-    let url = Url::parse("https://api.pexels.com/v1/search").unwrap();
+    let url = Url::parse("https://raw.githubusercontent.com/o/r/main/skin.json").unwrap();
     let socks = RouteSnapshot {
         proxy_url: Some("socks5h://127.0.0.1:1080".into()),
         no_proxy: None,
@@ -113,7 +113,7 @@ fn remote_dns_preflight_respects_no_proxy_and_route_scheme() {
     };
     let bypassed = RouteSnapshot {
         proxy_url: socks.proxy_url.clone(),
-        no_proxy: Some("api.pexels.com".into()),
+        no_proxy: Some("raw.githubusercontent.com".into()),
     };
     let host = url.host_str().unwrap();
     let port = url.port_or_known_default().unwrap();
@@ -171,7 +171,10 @@ fn literal_targets_are_parsed_without_dns() {
         literal_socket_target("[2606:4700:4700::1111]", 443),
         Some("[2606:4700:4700::1111]:443".parse().unwrap())
     );
-    assert_eq!(literal_socket_target("api.pexels.com", 443), None);
+    assert_eq!(
+        literal_socket_target("raw.githubusercontent.com", 443),
+        None
+    );
 }
 
 #[test]

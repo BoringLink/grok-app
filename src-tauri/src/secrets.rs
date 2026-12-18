@@ -29,7 +29,8 @@ const KEYRING_SERVICE: &str = "com.grokapp.grok-app";
 
 const KEY_OFFICIAL: &str = "official_api_key";
 const KEY_RELAY: &str = "relay_api_key";
-const KEY_PEXELS: &str = "pexels_api_key";
+/// Retired wallpaper-provider credential; only ever deleted, never read.
+const RETIRED_KEY_PEXELS: &str = "pexels_api_key";
 
 /// Where sensitive fields were last successfully written (for diagnostics only).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,9 +154,7 @@ fn non_empty(s: &Option<String>) -> bool {
 
 /// True when the on-disk payload still holds plaintext API keys that should migrate.
 pub fn disk_has_plaintext_keys(disk: &SecretsFile) -> bool {
-    non_empty(&disk.official_api_key)
-        || non_empty(&disk.relay_api_key)
-        || non_empty(&disk.pexels_api_key)
+    non_empty(&disk.official_api_key) || non_empty(&disk.relay_api_key)
 }
 
 /// Whether UI / setup should treat an official key as configured.
@@ -169,22 +168,15 @@ pub fn has_relay_key_configured(disk: &SecretsFile) -> bool {
     non_empty(&disk.relay_api_key) || disk.keychain_has_relay
 }
 
-/// Whether a Pexels key is configured (disk plaintext or keychain flag).
-pub fn has_pexels_key_configured(disk: &SecretsFile) -> bool {
-    non_empty(&disk.pexels_api_key) || disk.keychain_has_pexels
-}
-
 /// Disk payload with sensitive key fields stripped (metadata + presence flags kept).
 pub fn strip_keys_for_disk(s: &SecretsFile) -> SecretsFile {
     SecretsFile {
         official_api_key: None,
         relay_api_key: None,
-        pexels_api_key: None,
         relay_base_url: s.relay_base_url.clone(),
         default_model: s.default_model.clone(),
         keychain_has_official: s.keychain_has_official,
         keychain_has_relay: s.keychain_has_relay,
-        keychain_has_pexels: s.keychain_has_pexels,
     }
 }
 
@@ -198,10 +190,6 @@ pub fn merge_secrets(disk: SecretsFile, from_keychain: SecretsFile) -> SecretsFi
         .relay_api_key
         .filter(|k| !k.is_empty())
         .or(disk.relay_api_key.filter(|k| !k.is_empty()));
-    let pexels = from_keychain
-        .pexels_api_key
-        .filter(|k| !k.is_empty())
-        .or(disk.pexels_api_key.filter(|k| !k.is_empty()));
     SecretsFile {
         // Presence flags: true if we have a value or disk said keychain holds it.
         keychain_has_official: non_empty(&official)
@@ -210,12 +198,8 @@ pub fn merge_secrets(disk: SecretsFile, from_keychain: SecretsFile) -> SecretsFi
         keychain_has_relay: non_empty(&relay)
             || disk.keychain_has_relay
             || from_keychain.keychain_has_relay,
-        keychain_has_pexels: non_empty(&pexels)
-            || disk.keychain_has_pexels
-            || from_keychain.keychain_has_pexels,
         official_api_key: official,
         relay_api_key: relay,
-        pexels_api_key: pexels,
         relay_base_url: disk.relay_base_url,
         default_model: disk.default_model,
     }
@@ -310,26 +294,6 @@ pub fn migrate_plaintext_keys_to_keychain(disk: &mut SecretsFile) -> usize {
         }
     }
 
-    if non_empty(&disk.pexels_api_key) {
-        let key = disk.pexels_api_key.as_deref().unwrap();
-        match keychain_set(KEY_PEXELS, key) {
-            Ok(()) => {
-                disk.pexels_api_key = None;
-                disk.keychain_has_pexels = true;
-                migrated += 1;
-            }
-            Err(e) => {
-                failed = true;
-                tracing::warn!(
-                    target: "grok_app::secrets",
-                    field = KEY_PEXELS,
-                    error = %e,
-                    "failed to migrate secret field to OS keychain; leaving on disk"
-                );
-            }
-        }
-    }
-
     if migrated > 0 {
         let path = secrets_file();
         if let Err(e) = write_disk_secrets(&path, disk) {
@@ -387,18 +351,11 @@ pub fn load_secrets() -> SecretsFile {
     } else {
         None
     };
-    let pexels = if disk.keychain_has_pexels || non_empty(&disk.pexels_api_key) {
-        keychain_get(KEY_PEXELS)
-    } else {
-        None
-    };
     let from_kc = SecretsFile {
         official_api_key: official,
         relay_api_key: relay,
-        pexels_api_key: pexels,
         keychain_has_official: disk.keychain_has_official,
         keychain_has_relay: disk.keychain_has_relay,
-        keychain_has_pexels: disk.keychain_has_pexels,
         relay_base_url: None,
         default_model: None,
     };
@@ -441,36 +398,21 @@ pub fn save_secrets(s: &SecretsFile) -> Result<(), String> {
                 disk.keychain_has_relay = false;
             }
         }
-        match &s.pexels_api_key {
-            Some(k) if !k.is_empty() => {
-                keychain_set(KEY_PEXELS, k)?;
-                disk.keychain_has_pexels = true;
-            }
-            _ => {
-                if s.keychain_has_pexels || non_empty(&s.pexels_api_key) {
-                    keychain_delete(KEY_PEXELS)?;
-                }
-                disk.keychain_has_pexels = false;
-            }
-        }
-
         write_disk_secrets(&path, &disk)?;
         let cached = SecretsFile {
             official_api_key: s.official_api_key.clone(),
             relay_api_key: s.relay_api_key.clone(),
-            pexels_api_key: s.pexels_api_key.clone(),
             relay_base_url: disk.relay_base_url.clone(),
             default_model: disk.default_model.clone(),
             keychain_has_official: disk.keychain_has_official,
             keychain_has_relay: disk.keychain_has_relay,
-            keychain_has_pexels: disk.keychain_has_pexels,
         };
         *SESSION_CACHE.lock() = Some(cached);
         Ok(())
     } else {
         // File mode: write full payload; drop any leftover keychain entries best-effort.
         let mut file = s.clone();
-        if file.keychain_has_official || file.keychain_has_relay || file.keychain_has_pexels {
+        if file.keychain_has_official || file.keychain_has_relay {
             // Pull values if caller only had flags (shouldn't happen after load).
             if !non_empty(&file.official_api_key) && file.keychain_has_official {
                 file.official_api_key = keychain_get(KEY_OFFICIAL);
@@ -478,18 +420,14 @@ pub fn save_secrets(s: &SecretsFile) -> Result<(), String> {
             if !non_empty(&file.relay_api_key) && file.keychain_has_relay {
                 file.relay_api_key = keychain_get(KEY_RELAY);
             }
-            if !non_empty(&file.pexels_api_key) && file.keychain_has_pexels {
-                file.pexels_api_key = keychain_get(KEY_PEXELS);
-            }
             if keychain_platform_ok() {
                 let _ = keychain_delete(KEY_OFFICIAL);
                 let _ = keychain_delete(KEY_RELAY);
-                let _ = keychain_delete(KEY_PEXELS);
+                let _ = keychain_delete(RETIRED_KEY_PEXELS);
             }
         }
         file.keychain_has_official = false;
         file.keychain_has_relay = false;
-        file.keychain_has_pexels = false;
         write_disk_secrets(&path, &file)?;
         *SESSION_CACHE.lock() = Some(file);
         Ok(())
@@ -534,14 +472,10 @@ pub fn apply_keychain_preference(enabled: bool) -> Result<(), String> {
         if disk.keychain_has_relay && !non_empty(&disk.relay_api_key) {
             disk.relay_api_key = keychain_get(KEY_RELAY);
         }
-        if disk.keychain_has_pexels && !non_empty(&disk.pexels_api_key) {
-            disk.pexels_api_key = keychain_get(KEY_PEXELS);
-        }
 
         let mut meta = strip_keys_for_disk(&disk);
         let mut official = disk.official_api_key.clone();
         let mut relay = disk.relay_api_key.clone();
-        let mut pexels = disk.pexels_api_key.clone();
 
         if non_empty(&official) {
             keychain_set(KEY_OFFICIAL, official.as_deref().unwrap())?;
@@ -551,21 +485,15 @@ pub fn apply_keychain_preference(enabled: bool) -> Result<(), String> {
             keychain_set(KEY_RELAY, relay.as_deref().unwrap())?;
             meta.keychain_has_relay = true;
         }
-        if non_empty(&pexels) {
-            keychain_set(KEY_PEXELS, pexels.as_deref().unwrap())?;
-            meta.keychain_has_pexels = true;
-        }
 
         write_disk_secrets(&path, &meta)?;
         *SESSION_CACHE.lock() = Some(SecretsFile {
             official_api_key: official.take(),
             relay_api_key: relay.take(),
-            pexels_api_key: pexels.take(),
             relay_base_url: meta.relay_base_url,
             default_model: meta.default_model,
             keychain_has_official: meta.keychain_has_official,
             keychain_has_relay: meta.keychain_has_relay,
-            keychain_has_pexels: meta.keychain_has_pexels,
         });
         tracing::info!(target: "grok_app::secrets", "API keys storage: OS keychain");
         Ok(())
@@ -581,18 +509,12 @@ pub fn apply_keychain_preference(enabled: bool) -> Result<(), String> {
                     disk.relay_api_key = Some(k);
                 }
             }
-            if disk.keychain_has_pexels || non_empty(&disk.pexels_api_key) {
-                if let Some(k) = keychain_get(KEY_PEXELS) {
-                    disk.pexels_api_key = Some(k);
-                }
-            }
             let _ = keychain_delete(KEY_OFFICIAL);
             let _ = keychain_delete(KEY_RELAY);
-            let _ = keychain_delete(KEY_PEXELS);
+            let _ = keychain_delete(RETIRED_KEY_PEXELS);
         }
         disk.keychain_has_official = false;
         disk.keychain_has_relay = false;
-        disk.keychain_has_pexels = false;
         write_disk_secrets(&path, &disk)?;
         *SESSION_CACHE.lock() = Some(disk);
         tracing::info!(target: "grok_app::secrets", "API keys storage: secrets.json");
@@ -604,7 +526,7 @@ pub fn apply_keychain_preference(enabled: bool) -> Result<(), String> {
 pub fn clear_keychain_secrets() {
     invalidate_session_cache();
     if keychain_platform_ok() {
-        for account in [KEY_OFFICIAL, KEY_RELAY, KEY_PEXELS] {
+        for account in [KEY_OFFICIAL, KEY_RELAY, RETIRED_KEY_PEXELS] {
             if let Err(e) = keychain_delete(account) {
                 tracing::warn!(
                     target: "grok_app::secrets",
@@ -620,10 +542,8 @@ pub fn clear_keychain_secrets() {
         let mut disk = read_disk_secrets(&path);
         disk.keychain_has_official = false;
         disk.keychain_has_relay = false;
-        disk.keychain_has_pexels = false;
         disk.official_api_key = None;
         disk.relay_api_key = None;
-        disk.pexels_api_key = None;
         let _ = write_disk_secrets(&path, &disk);
     }
     tracing::info!(
@@ -670,12 +590,6 @@ mod tests {
             ..Default::default()
         };
         assert!(disk_has_plaintext_keys(&only_relay));
-
-        let only_pexels = SecretsFile {
-            pexels_api_key: Some("pexels-test".into()),
-            ..Default::default()
-        };
-        assert!(disk_has_plaintext_keys(&only_pexels));
     }
 
     #[test]
@@ -683,12 +597,10 @@ mod tests {
         let disk = SecretsFile {
             keychain_has_official: true,
             keychain_has_relay: false,
-            keychain_has_pexels: true,
             ..Default::default()
         };
         assert!(has_official_key_configured(&disk));
         assert!(!has_relay_key_configured(&disk));
-        assert!(has_pexels_key_configured(&disk));
         assert!(!disk_has_plaintext_keys(&disk));
     }
 
@@ -697,17 +609,14 @@ mod tests {
         let s = SecretsFile {
             official_api_key: Some("sk-secret".into()),
             relay_api_key: Some("rk-secret".into()),
-            pexels_api_key: Some("pexels-secret".into()),
             relay_base_url: Some("https://relay.example".into()),
             default_model: Some("grok-4".into()),
             keychain_has_official: true,
             keychain_has_relay: true,
-            keychain_has_pexels: true,
         };
         let disk = strip_keys_for_disk(&s);
         assert!(disk.official_api_key.is_none());
         assert!(disk.relay_api_key.is_none());
-        assert!(disk.pexels_api_key.is_none());
         assert_eq!(
             disk.relay_base_url.as_deref(),
             Some("https://relay.example")
@@ -715,7 +624,6 @@ mod tests {
         assert_eq!(disk.default_model.as_deref(), Some("grok-4"));
         assert!(disk.keychain_has_official);
         assert!(disk.keychain_has_relay);
-        assert!(disk.keychain_has_pexels);
     }
 
     #[test]
@@ -723,28 +631,23 @@ mod tests {
         let disk = SecretsFile {
             official_api_key: Some("disk-old".into()),
             relay_api_key: None,
-            pexels_api_key: Some("disk-pexels".into()),
             relay_base_url: Some("https://example.com".into()),
             default_model: Some("m1".into()),
             keychain_has_official: false,
             keychain_has_relay: false,
-            keychain_has_pexels: false,
         };
         let kc = SecretsFile {
             official_api_key: Some("kc-new".into()),
             relay_api_key: Some("kc-relay".into()),
-            pexels_api_key: Some("kc-pexels".into()),
             ..Default::default()
         };
         let m = merge_secrets(disk, kc);
         assert_eq!(m.official_api_key.as_deref(), Some("kc-new"));
         assert_eq!(m.relay_api_key.as_deref(), Some("kc-relay"));
-        assert_eq!(m.pexels_api_key.as_deref(), Some("kc-pexels"));
         assert_eq!(m.relay_base_url.as_deref(), Some("https://example.com"));
         assert_eq!(m.default_model.as_deref(), Some("m1"));
         assert!(m.keychain_has_official);
         assert!(m.keychain_has_relay);
-        assert!(m.keychain_has_pexels);
     }
 
     #[test]
@@ -767,18 +670,15 @@ mod tests {
         let s = SecretsFile {
             official_api_key: Some("sk-should-not-serialize".into()),
             relay_api_key: Some("rk-nope".into()),
-            pexels_api_key: Some("pexels-nope".into()),
             relay_base_url: Some("https://relay.example".into()),
             default_model: Some("g".into()),
             keychain_has_official: true,
             keychain_has_relay: false,
-            keychain_has_pexels: true,
         };
         let disk = strip_keys_for_disk(&s);
         let json = serde_json::to_string(&disk).unwrap();
         assert!(!json.contains("sk-should-not-serialize"));
         assert!(!json.contains("rk-nope"));
-        assert!(!json.contains("pexels-nope"));
         assert!(json.contains("relay.example") || json.contains("relayBaseUrl"));
         assert!(json.contains("keychainHasOfficial") || json.contains("true"));
     }

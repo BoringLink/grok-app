@@ -277,22 +277,6 @@ mod voice_host;
 
 mod voice_tools;
 
-mod wallpaper_catalog;
-mod wallpaper_grok_album;
-mod wallpaper_imagine_video;
-mod wallpaper_library;
-mod wallpaper_media_metadata;
-mod wallpaper_provider_search;
-mod wallpaper_remote_commands;
-mod wallpaper_remote_media;
-mod wallpaper_remote_search;
-mod wallpaper_responses_client;
-mod wallpaper_source;
-mod wallpaper_web_page;
-mod wallpaper_web_search;
-mod wallpaper_x_responses;
-mod wallpaper_x_search;
-
 mod window_min;
 
 mod safe_https_client;
@@ -316,8 +300,6 @@ mod win_shell;
 mod win_webview_recovery;
 
 mod webview_recovery;
-
-mod x_evidence;
 
 use std::sync::Arc;
 

@@ -28,7 +28,7 @@ import {
 } from "@/lib/skinActivePreset";
 import { acquireAppearanceWrite } from "@/lib/appearanceWriteLock";
 import { applySkinPack } from "@/lib/applySkinPack";
-import { fileFromAbsolutePath } from "@/lib/wallpaperSource";
+import { fileFromAbsolutePath } from "@/lib/localMediaFile";
 import { prepareWallpaperFromFile } from "@/lib/themeSkin";
 import {
   onSkinPreviewCancel,

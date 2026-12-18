@@ -76,20 +76,6 @@ must rerender after `ensureMediaEndpoint()` settles so it does not keep a raw
 `file://` URL for the lifetime of the card. Image-only copy and zoom behavior
 must not be attached to video elements.
 
-Remote wallpaper cards open their already-validated thumbnail immediately and
-materialize the original only when that slide becomes current. Keep at most two
-original transfers active. If navigation outruns those slots, retain only the
-latest waiting slide; revisiting it may schedule it again after a slot opens.
-An original failure keeps the thumbnail visible, shows localized safe copy and
-retries only after an explicit user action.
-
-Closing the viewer, closing the source picker, changing source, starting a new
-search, refreshing Grok Saved, or observing a Grok Saved page/account revision
-invalidates queued and in-flight renderer results. A late original must neither
-reopen/replace the current gallery nor restore selection or local-path state
-from the previous source revision. Cancellation is still sent to the matching
-Host media bridge so renderer rejection is not the only boundary.
-
 ## Fallback
 
 `media://` custom protocol remains registered for cold-start races only. Steady-state UI should use HTTP URLs.
@@ -99,8 +85,8 @@ bounded raw-IPC pair `media_file_info` + `media_read_file_chunk`. This avoids a
 WebView2 local-network policy that can block page-script loopback `fetch()`
 before the request reaches the Host CORS handler. Raw IPC reads still require
 `path_scope`, return at most 8 MiB per chunk, and reject files over 200 MiB.
-Wallpaper preview remains on loopback HTTP; only “apply” uses the full-file IPC
-path.
+Previews remain on loopback HTTP; only full-file consumers such as skin-pack
+wallpaper apply use the IPC path.
 
 ## Security notes
 
@@ -166,5 +152,4 @@ including chunked bodies with no Content-Length. Before pixel decoding, the Host
 checks dimensions (at most 16,384 per edge), total pixels (50 million), and applies
 a 256 MiB decoder allocation limit. Valid images retain original dimensions in
 metadata and use the existing 480-pixel JPEG thumbnail shape. Local image decoding
-and cache behavior are unchanged. The bounded in-memory helper is reusable by
-remote wallpaper providers; no network source or new product control is added.
+and cache behavior are unchanged.

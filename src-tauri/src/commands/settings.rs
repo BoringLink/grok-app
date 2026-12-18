@@ -29,8 +29,6 @@ pub async fn settings_set(
 ) -> Result<AppSettings, String> {
     let prev = store::load_settings_async().await;
     let mut settings = settings;
-    settings.wallpaper_x_search_mode =
-        store::normalize_wallpaper_x_search_mode(&settings.wallpaper_x_search_mode).into();
     // Normalize denylist / allowlist so spawn / equality see stable lists.
     settings.disallowed_tools =
         crate::acp_client::normalize_disallowed_tools(&settings.disallowed_tools);
@@ -135,10 +133,6 @@ pub async fn settings_set(
         prev.schedules_launch_agent != settings.schedules_launch_agent;
 
     store::save_settings_async(&settings).await?;
-
-    if proxy_flip {
-        crate::wallpaper_grok_album::close_for_proxy_change(&app);
-    }
 
     if schedules_launch_agent_flip {
         let res = if settings.schedules_launch_agent {
@@ -548,7 +542,6 @@ pub async fn secrets_get_masked() -> Result<serde_json::Value, String> {
         "hasOfficialKey": crate::secrets::has_official_key_configured(&s),
         "hasRelayKey": has_provider_key
             || crate::secrets::has_relay_key_configured(&s),
-        "hasPexelsKey": crate::secrets::has_pexels_key_configured(&s),
         "relayBaseUrl": relay_base,
         "defaultModel": providers.default_model.or(s.default_model),
         "providerCount": providers.providers.len(),
@@ -568,7 +561,6 @@ pub async fn secrets_set(
     official_api_key: Option<String>,
     relay_base_url: Option<String>,
     relay_api_key: Option<String>,
-    pexels_api_key: Option<String>,
 ) -> Result<(), String> {
     let mut s = store::load_secrets();
     // Empty string clears the secret (needed when revoking API credentials).
@@ -580,13 +572,6 @@ pub async fn secrets_set(
     }
     if let Some(k) = relay_api_key {
         s.relay_api_key = if k.trim().is_empty() { None } else { Some(k) };
-    }
-    if let Some(k) = pexels_api_key {
-        s.pexels_api_key = if k.trim().is_empty() {
-            None
-        } else {
-            Some(k.trim().to_string())
-        };
     }
     store::save_secrets(&s)
 }

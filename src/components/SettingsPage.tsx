@@ -94,7 +94,6 @@ import {
   saveSidebarDensity,
   type SidebarDensity,
 } from "@/lib/sidebarDensity";
-import type { WallpaperSourceTab } from "@/components/WallpaperSourceModal";
 import { detectAppPlatform } from "@/lib/appPlatform";
 import {
   tauriDragRegion,
@@ -539,9 +538,6 @@ export function SettingsPage({
   useEffect(() => subscribeAppearanceWriteBusy(setAppearanceWriteBusy), []);
   const [wallpaperError, setWallpaperError] = useState<string | null>(null);
   const [wallpaperFocusOpen, setWallpaperFocusOpen] = useState(false);
-  const [wallpaperSourceOpen, setWallpaperSourceOpen] = useState(false);
-  const [wallpaperSourceTab, setWallpaperSourceTab] =
-    useState<WallpaperSourceTab>("x");
   /** Thinking block expand preference (localStorage; self-contained). */
   const [thinkingExpand, setThinkingExpand] = useState<ThinkingExpandPref>(
     () => loadThinkingExpandPref(),
@@ -910,12 +906,6 @@ export function SettingsPage({
     [t],
   );
 
-  const openWallpaperSource = useCallback((tab: WallpaperSourceTab) => {
-    setWallpaperError(null);
-    setWallpaperSourceTab(tab);
-    setWallpaperSourceOpen(true);
-  }, []);
-
   const onWallpaperFile = useCallback(
     async (file: File | null | undefined) => {
       if (!file || !onWallpaper) return;
@@ -927,8 +917,6 @@ export function SettingsPage({
         await onWallpaper(record);
       } catch (e) {
         setWallpaperError(wallpaperErrorMessage(e));
-        // Re-throw so WallpaperSourceModal can show the same error inline
-        // instead of closing as if apply succeeded.
         throw e;
       } finally {
         setWallpaperBusy(false);
@@ -1673,10 +1661,6 @@ export function SettingsPage({
     setWallpaperError,
     wallpaperFocusOpen,
     setWallpaperFocusOpen,
-    wallpaperSourceOpen,
-    setWallpaperSourceOpen,
-    wallpaperSourceTab,
-    setWallpaperSourceTab,
     thinkingExpand,
     setThinkingExpand,
     toolStepsAutoCollapse,
@@ -1738,7 +1722,6 @@ export function SettingsPage({
     onMessageActionsVisibility,
     themeScheduleHonesty,
     onWallpaperFile,
-    openWallpaperSource,
     wallpaperErrorMessage,
     archiveAgePreviews,
     archiveAgeAnyMatch,

@@ -6,7 +6,6 @@ import {
 } from "./host";
 
 export interface AppSettings {
-  wallpaperXSearchMode?: string;
   theme: string;
   locale: string;
   sessionDataMode: string;
@@ -352,7 +351,6 @@ export async function secretsGetMasked() {
   return invoke<{
     hasOfficialKey: boolean;
     hasRelayKey: boolean;
-    hasPexelsKey: boolean;
     relayBaseUrl: string | null;
   }>("secrets_get_masked");
 }
@@ -361,14 +359,12 @@ export async function secretsSet(body: {
   officialApiKey?: string;
   relayBaseUrl?: string;
   relayApiKey?: string;
-  pexelsApiKey?: string;
   defaultModel?: string;
 }) {
   return invoke("secrets_set", {
     officialApiKey: body.officialApiKey ?? null,
     relayBaseUrl: body.relayBaseUrl ?? null,
     relayApiKey: body.relayApiKey ?? null,
-    pexelsApiKey: body.pexelsApiKey ?? null,
     defaultModel: body.defaultModel ?? null,
   });
 }

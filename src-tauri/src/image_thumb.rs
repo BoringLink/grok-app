@@ -23,7 +23,7 @@ use crate::paths;
 /// Longest edge for chat card thumbs (display max 240px; 2× for Retina).
 const THUMB_MAX_EDGE: u32 = 480;
 
-/// Remote wallpaper bytes are untrusted and may encode extreme dimensions in
+/// Remote image bytes are untrusted and may encode extreme dimensions in
 /// a small response. Keep one decode bounded while still accepting 8K media.
 pub(crate) const UNTRUSTED_THUMB_MAX_DIMENSION: u32 = 16_384;
 pub(crate) const UNTRUSTED_THUMB_MAX_PIXELS: u64 = 50_000_000;
@@ -235,13 +235,13 @@ fn decode_untrusted_image_bytes_with_limits(
 }
 
 /// Decode trusted local image bytes and return a card-size JPEG.
-/// Remote wallpaper callers must use `thumbnail_jpeg_from_untrusted_bytes`.
+/// Remote image callers must use `thumbnail_jpeg_from_untrusted_bytes`.
 pub fn thumbnail_jpeg_from_bytes(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
     let img = decode_image_bytes(bytes)?;
     thumbnail_jpeg_from_image(img, bytes.len())
 }
 
-/// Decode untrusted remote wallpaper bytes with strict dimension and allocation
+/// Decode untrusted remote image bytes with strict dimension and allocation
 /// limits, then return the same in-memory card thumbnail shape as local media.
 pub fn thumbnail_jpeg_from_untrusted_bytes(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
     let img = decode_untrusted_image_bytes_with_limits(
@@ -353,8 +353,8 @@ fn require_remote_thumb_https_url(url: &str) -> Result<(), String> {
 
 /// Download remote image (https) once and cache a chat thumb.
 ///
-/// Uses the same hop check + [`crate::safe_https_client::SafeHttpsClient`] path as
-/// wallpaper remote media (DNS pin, private/metadata IP block, redirect re-check).
+/// Uses the skin-net hop check + [`crate::safe_https_client::SafeHttpsClient`]
+/// (DNS pin, private/metadata IP block, redirect re-check).
 pub async fn ensure_remote_image_thumb(url: &str) -> Result<ImageThumbResult, String> {
     let url = url.trim();
     require_remote_thumb_https_url(url)?;

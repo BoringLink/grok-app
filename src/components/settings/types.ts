@@ -25,7 +25,6 @@ import type { SidebarDensity } from "@/lib/sidebarDensity";
 import type { ThemeScheduleHonesty } from "@/lib/themeSchedule";
 import type { ThinkingExpandPref } from "@/lib/thinkingPref";
 import type { TranscriptFilterMode } from "@/lib/transcriptFilterPref";
-import type { WallpaperSourceKind } from "@/lib/wallpaperSource";
 import type {
   Dispatch,
   PointerEvent as ReactPointerEvent,
@@ -388,7 +387,6 @@ export type SettingsViewModel = SettingsPageProps & {
   onTerminalFontSize: (next: number) => void;
   onUiFontFamily: (next: string) => void;
   onWallpaperFile: (file: File | null | undefined) => Promise<void>;
-  openWallpaperSource: (tab: WallpaperSourceKind) => void;
   requestNotifyPermission: () => Promise<void>;
   selectionToolbar: boolean;
   sessionSearchRank: SessionSearchRankMode;
@@ -417,7 +415,6 @@ export type SettingsViewModel = SettingsPageProps & {
   setVoiceHotkeyEnabled: Dispatch<SetStateAction<boolean>>;
   setWallpaperError: Dispatch<SetStateAction<string | null>>;
   setWallpaperFocusOpen: Dispatch<SetStateAction<boolean>>;
-  setWallpaperSourceOpen: Dispatch<SetStateAction<boolean>>;
   sidebarDensity: SidebarDensity;
   stopAllSkipConfirm: boolean;
   terminalFontFamily: string;
@@ -439,8 +436,6 @@ export type SettingsViewModel = SettingsPageProps & {
   wallpaperError: string | null;
   wallpaperFocusOpen: boolean;
   wallpaperInputRef: RefObject<HTMLInputElement | null>;
-  wallpaperSourceOpen: boolean;
-  wallpaperSourceTab: WallpaperSourceKind;
   /** Catch-all for local state / setters section components consume. */
   [key: string]: unknown;
 };

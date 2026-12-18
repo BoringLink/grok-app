@@ -410,8 +410,6 @@ pub struct AppSettings {
     /// enough (soft-fail older builds).
     #[serde(default = "default_background_wait_policy")]
     pub background_wait_policy: String,
-    #[serde(default = "default_wallpaper_x_search_mode")]
-    pub wallpaper_x_search_mode: String,
     /// Seconds for `--background-wait-timeout` when policy is `timeout`.
     /// Clamped 1–3600; default 600 (CLI default when waiting).
     #[serde(default = "default_background_wait_timeout_sec")]
@@ -690,20 +688,6 @@ fn default_plan_enabled() -> bool {
     true
 }
 
-pub(crate) const WALLPAPER_X_SEARCH_MODE_RESPONSES_PREVIEW: &str = "responses_preview";
-
-pub(crate) fn normalize_wallpaper_x_search_mode(value: &str) -> &'static str {
-    if value == WALLPAPER_X_SEARCH_MODE_RESPONSES_PREVIEW {
-        WALLPAPER_X_SEARCH_MODE_RESPONSES_PREVIEW
-    } else {
-        "cli"
-    }
-}
-
-fn default_wallpaper_x_search_mode() -> String {
-    "cli".into()
-}
-
 fn default_background_wait_policy() -> String {
     "wait".into()
 }
@@ -828,7 +812,6 @@ impl Default for AppSettings {
             two_pass_compaction_enabled: false,
             max_agent_turns: None,
             background_wait_policy: default_background_wait_policy(),
-            wallpaper_x_search_mode: default_wallpaper_x_search_mode(),
             background_wait_timeout_sec: default_background_wait_timeout_sec(),
             include_partial_messages: false,
             disable_web_search: false,
@@ -900,9 +883,6 @@ impl Default for AppSettings {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretsFile {
-    /// Pexels wallpaper-library API credential, retained only in Host secrets.
-    #[serde(default)]
-    pub pexels_api_key: Option<String>,
     pub official_api_key: Option<String>,
     pub relay_base_url: Option<String>,
     pub relay_api_key: Option<String>,
@@ -913,8 +893,6 @@ pub struct SecretsFile {
     /// Relay API key lives in OS keychain (value not on disk).
     #[serde(default)]
     pub keychain_has_relay: bool,
-    #[serde(default)]
-    pub keychain_has_pexels: bool,
 }
 
 /// File/image card persisted with a chat message (user attach or agent image_gen).
@@ -4338,6 +4316,27 @@ mod tests {
             let json = serde_json::to_string(&s).expect("serialize");
             assert!(!json.contains("composerEditor"));
         }
+    }
+
+    #[test]
+    fn retired_wallpaper_finder_keys_load_and_are_dropped_on_save() {
+        let mut raw: serde_json::Value =
+            serde_json::from_str(legacy_settings_json()).expect("parse");
+        raw["wallpaperXSearchMode"] = serde_json::Value::String("responses_preview".into());
+        let s: AppSettings = serde_json::from_value(raw).expect("deserialize settings");
+        assert_eq!(s.theme, "dark");
+        let json = serde_json::to_string(&s).expect("serialize settings");
+        assert!(!json.contains("wallpaperXSearchMode"));
+
+        let secrets: SecretsFile = serde_json::from_str(
+            r#"{"officialApiKey":"sk-keep","pexelsApiKey":"px-legacy","keychainHasPexels":true,"keychainHasRelay":true}"#,
+        )
+        .expect("deserialize secrets");
+        assert_eq!(secrets.official_api_key.as_deref(), Some("sk-keep"));
+        assert!(secrets.keychain_has_relay);
+        let json = serde_json::to_string(&secrets).expect("serialize secrets");
+        assert!(!json.contains("px-legacy"));
+        assert!(!json.to_ascii_lowercase().contains("pexels"));
     }
 
     #[test]

@@ -50,11 +50,6 @@ const PROXY_REPLY_LIMIT: usize = 16 * 1024;
 // particular, arbitrary GitHub Pages and githubusercontent subdomains remain
 // locally resolved and pinned because their namespace is user-controlled.
 const REMOTE_DNS_TRUSTED_HOSTS: &[&str] = &[
-    "api.openverse.org",
-    "api.pexels.com",
-    "images.pexels.com",
-    "pexels.com",
-    "www.pexels.com",
     "pbs.twimg.com",
     "video.twimg.com",
     "ton.twimg.com",
