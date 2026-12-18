@@ -117,11 +117,30 @@ App 启动后 Host 绑定 `127.0.0.1:0`，把 `{url, token, pid}` 写到：
 | PATCH | `/v1/tasks/{task}` | `task_update`（body：`version`, `patch{title,status,priority,assignee:none\|me,parent,addBlockers,removeBlockers}`, `review?`, `started?`） |
 | DELETE | `/v1/tasks/{task}` | 无工具；永远 403 `forbidden`（Agent 只能取消，删除只走 UI） |
 | POST | `/v1/tasks/{task}/claim` · `/release` | `task_claim` · `task_release` |
+| POST | `/v1/tasks/{task}/land` | `task_land`（无 body） |
 | POST | `/v1/tasks/{task}/session` | `task_start_session`（无 body） |
 
-`{task}` 接受 `T-12` 或 id。错误体 `{ ok: false, code, message, … }`：`not_found` 404、`invalid_input` 400、`forbidden` 403、`version_conflict` / `already_claimed` / `not_ready` / `review_required` / `ready_unclaimed` / `no_git` 409、`retry_later` 503、`start_failed` 500。
+`{task}` 接受 `T-12` 或 id。错误体 `{ ok: false, code, message, … }`：`not_found` 404、`invalid_input` 400、`forbidden` 403、`version_conflict` / `already_claimed` / `not_ready` / `review_required` / `ready_unclaimed` / `no_git` / `main_dirty` / `base_moved` / `conflict` 409、`retry_later` 503、`start_failed` 500。
 
-预认领（pre-claim）：认领检查只认一个谓词（`tasks::store::blocker_released_for`）。阻塞项已完成（done / canceled）即放行；另外，Agent 认领时，阻塞项处于 `in_review` 且正被**调用方自己**认领，也算放行，这样它在把自己的任务标成 done 之前就能把下游任务认领好，过 Done 门。用户（UI）认领从不预认领。
+预认领（pre-claim）：认领检查只认一个谓词（`tasks::store::blocker_released_for`）。阻塞项已完成（done / canceled）即放行；另外，Agent 认领时，阻塞项处于 `in_review`、正被**调用方自己**认领、并且**已落地**（`landState = landed`），也算放行，这样它在把自己的任务标成 done 之前就能把下游任务认领好，过 Done 门。没有任务 worktree 的阻塞项（例如「分配给会话…」来的）没有分支可落地，`in_review` + 自己认领即可。用户（UI）认领从不预认领。
+
+`task_land`（`src-tauri/src/tasks/land.rs`）：调用方必须持有认领，任务在 `in_review`，并且 `task_worktrees` 里记着**调用方自己的**任务 worktree，否则 `already_claimed` / `forbidden` / `invalid_input`。同一项目的落地由一把异步锁串行，项目之间互不等待；git 期间不持有存储锁。拒绝：
+
+- `main_dirty`：主检出有已跟踪文件的未提交改动（未跟踪文件不算），消息列出文件；
+- `base_moved`：任务分支不包含基线分支当前的 HEAD。会话先把基线合进自己的分支、提交，再调一次；
+- `conflict`：其他 git 原因（附 git 的消息），包括基线分支被另一个非主 worktree 检出。
+
+否则只做快进：基线在主检出里检出 → 在主检出 `git merge --ff-only`（文件跟着更新）；哪里都没检出 → `git update-ref` 带旧值保护。从不 push、从不强制。成功后 `landState = landed`，历史一行 `landed`（`land: { commit, branch, base }`，actor 是会话），发 `tasks://changed`；任务仍是 `in_review`。回包：`{ ok, task, landedCommit, branch, baseBranch }`。
+
+完成后的清理（`src-tauri/src/tasks/finish.rs`，Agent 路由和 UI 改状态都会触发，在写入提交之后后台跑，不持存储锁，失败不回滚状态）：
+
+- **done 且已落地** → 等认领会话这一轮结束（轮询 `session_turn_busy`，0.5s 起翻倍到 15s，约一小时后放弃），再归档会话、安全回收 worktree 和分支（从不强制；基线已包含的任务分支会被删掉），释放认领，删 `task_worktrees` 记录，历史一行 `archived`，发 `tasks://changed` 与 `sessions://changed`；
+- **done 但没落地** → 什么都不动，任务面板显示 **Not landed**；
+- **canceled 且分支没有基线之外的提交** → 同「done 且已落地」；
+- **canceled 且有未落地提交** → 保留 worktree、分支、会话和认领，`cleanup = kept_worktree`，面板显示 **Worktree kept**（点一下打开会话）；
+- 归档或回收失败、或这一轮迟迟不结束 → 任务保持完成，`cleanup = failed`，原因写进历史（`cleanupDetail`），面板显示 **Cleanup failed**。
+
+任务重新打开（改回未完成状态）时清掉 `cleanup` 标记。
 
 `task_start_session` 一步完成，要么全成要么全不留：
 
@@ -129,7 +148,7 @@ App 启动后 Host 绑定 `127.0.0.1:0`，把 `{url, token, pid}` 写到：
 2. 从主检出当前分支（无分支时用 HEAD 提交）新建 worktree，分支 `t-<序号>-<标题 slug>`（≤48 字符，例：`t-12-add-login`），放置规则同 `createWorktree`；
 3. 新建绑定该 worktree 的会话，标题 `T-12 标题`，`source` 为 `task`；
 4. 以新会话认领任务，历史 actor 是调用方会话（UI 路径是用户），并在 `task_worktrees` 表记下 worktree、分支和基线分支（历史里一行 `branch`）；
-5. 以 origin `task_session` 发 App 语言的开场提示词（任务、已认领、worktree 分支与基线、用 tasks 工具、用 `task_land` 收尾）。
+5. 以 origin `task_session` 发 App 语言的开场提示词（任务、已认领、worktree 分支与基线、用 tasks 工具；收尾流程：in_review → Reviewer 子代理 → 把基线合进自己的分支 → `task_land` → 为新就绪任务 `task_start_session` → done，带 review 与 started）。
 
 任一步失败都倒序撤销（释放认领 → 删会话 → 安全删除 worktree），返回带 code 的错误；撤销本身没清干净时，残留写在 `message` 里。代理池满或 15s 内派不出第一轮 → `retry_later`；不是 git 仓库或还没有提交 → `no_git`。Agent 路径的新会话继承调用方会话的模型、effort 和权限模式；UI 路径用项目 / App 默认。成功体：`{ ok, task, sessionId, worktreePath, branch, baseBranch, turn: "started" | "queued" }`。
 
