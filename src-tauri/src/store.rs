@@ -14,33 +14,6 @@ use crate::paths::{
     settings_file,
 };
 
-/// Where composer model / effort / permission choices are remembered.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ComposerPrefsScope {
-    Global,
-    Project,
-    Session,
-}
-
-impl ComposerPrefsScope {
-    pub fn parse(s: &str) -> Self {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "project" => Self::Project,
-            "session" => Self::Session,
-            _ => Self::Global,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Global => "global",
-            Self::Project => "project",
-            Self::Session => "session",
-        }
-    }
-}
-
 /// Effective composer prefs resolved for the current context.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,10 +21,6 @@ pub struct ComposerPrefs {
     pub model_id: String,
     pub effort: String,
     pub permission_policy: String,
-    /// Scope that was used when resolving (after reading settings).
-    pub scope: String,
-    /// Which layer actually supplied the values (global | project | session).
-    pub source: String,
     /// `official` or a custom provider section id. Missing → official.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_id: Option<String>,
@@ -64,8 +33,6 @@ impl Default for ComposerPrefs {
             // Official product default effort stays Extra High on 4.7 / 4.6.
             effort: "xhigh".into(),
             permission_policy: "default".into(),
-            scope: "global".into(),
-            source: "global".into(),
             provider_id: None,
         }
     }
@@ -100,9 +67,11 @@ pub struct Project {
     /// Legacy flag from the temporary system:general project. Not used for new data.
     #[serde(default)]
     pub system: bool,
-    /// Per-project composer prefs (used when scope = project).
+    /// Workspace-scoped composer preference: model / provider / effort / permission.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -252,7 +221,7 @@ pub struct SessionMeta {
     /// Pinned chats float to the top of the sidebar (within their group).
     #[serde(default)]
     pub pinned: bool,
-    /// Per-session composer prefs (used when scope = session).
+    /// Per-session composer preferences: session overrides for model / provider / effort / permission.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -359,6 +328,9 @@ pub struct AppSettings {
     pub wsl_grok_home: Option<String>,
     pub permission_policy: String,
     pub model_id: Option<String>,
+    /// Default-workspace provider preference (`official` or a custom provider id).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_id: Option<String>,
     pub effort: Option<String>,
     pub onboarding_done: bool,
     pub setup_skipped: bool,
@@ -371,9 +343,6 @@ pub struct AppSettings {
     /// Default “open path” target: `finder` / `explorer` / editor id (`code`, `cursor`, …).
     #[serde(default = "default_open_target")]
     pub default_open_target: String,
-    /// Remember model / effort / mode / permission at global | project | session.
-    #[serde(default = "default_composer_prefs_scope")]
-    pub composer_prefs_scope: String,
     /// Composer editor id: `legacy` (built-in) or `tiptap` (Markdown). Unknown
     /// values load as `legacy`.
     #[serde(default = "default_composer_editor")]
@@ -687,10 +656,6 @@ pub struct AppSettings {
     pub audit_ledger_retention_days: u32,
 }
 
-fn default_composer_prefs_scope() -> String {
-    "global".into()
-}
-
 fn default_open_target() -> String {
     "finder".into()
 }
@@ -857,13 +822,13 @@ impl Default for AppSettings {
             wsl_grok_home: None,
             permission_policy: "default".into(),
             model_id: Some(DEFAULT_OFFICIAL_MODEL_ID.into()),
+            provider_id: None,
             effort: Some("xhigh".into()),
             onboarding_done: false,
             setup_skipped: false,
             setup_wizard_completed: false,
             auth_setup_deferred: false,
             default_open_target: default_open_target(),
-            composer_prefs_scope: default_composer_prefs_scope(),
             composer_editor: default_composer_editor(),
             acp_server_addr: None,
             max_concurrent_agents: default_max_concurrent_agents(),
@@ -1654,6 +1619,7 @@ pub fn add_project(path: String, trust: bool) -> Result<Project, String> {
         pinned: false,
         system: false,
         model_id: None,
+        provider_id: None,
         effort: None,
         permission_policy: None,
         sandbox_profile: None,
@@ -1717,6 +1683,7 @@ pub fn add_ssh_project(alias: &str, path: String, trust: bool) -> Result<Project
         pinned: false,
         system: false,
         model_id: None,
+        provider_id: None,
         effort: None,
         permission_policy: None,
         sandbox_profile: None,
@@ -3500,35 +3467,56 @@ fn global_prefs(settings: &AppSettings) -> (String, String, String) {
     )
 }
 
-/// Resolve effective composer prefs for the active project/session + configured scope.
+fn non_empty_pref(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+/// Resolve effective composer prefs for the active project/session.
 ///
-/// Model follows `composer_prefs_scope`. Permission and effort always cascade
-/// session → project → global (L10), and untrusted projects force Default.
+/// Workspace preferences (the project row, or AppSettings for the default
+/// workspace) seed new chats. A session's own model route, effort and
+/// permission override that workspace preference. Permission still cascades
+/// session → workspace → app default, and untrusted projects force Default.
 pub fn resolve_composer_prefs(project_id: Option<&str>, session_id: Option<&str>) -> ComposerPrefs {
     use crate::permission::effective_permission_policy;
 
     let settings = load_settings();
-    let scope = ComposerPrefsScope::parse(&settings.composer_prefs_scope);
     let (g_model, g_effort, g_policy) = global_prefs(&settings);
-
     let sess = session_id.and_then(|id| load_sessions_index().into_iter().find(|s| s.id == id));
-    // A chat that already chose a model keeps it across restart, whatever the
-    // memory scope says. Chats that never chose one still follow the scope.
-    let session_model = sess
-        .as_ref()
-        .and_then(|s| s.model_id.clone())
-        .filter(|x| !x.trim().is_empty());
-    let session_provider = sess
-        .as_ref()
-        .and_then(|s| s.provider_id.clone())
-        .filter(|x| !x.trim().is_empty());
     let proj = sess
         .as_ref()
         .and_then(|s| s.project_id.as_deref())
         .or(project_id)
         .and_then(|id| load_projects().into_iter().find(|p| p.id == id));
 
-    // Permission: always cascade (independent of model memory scope).
+    let workspace_has_route = proj.as_ref().is_some_and(|p| {
+        non_empty_pref(p.model_id.as_deref()).is_some()
+            || non_empty_pref(p.provider_id.as_deref()).is_some()
+    });
+    let workspace_model =
+        non_empty_pref(proj.as_ref().and_then(|p| p.model_id.as_deref())).unwrap_or(g_model);
+    // A project that chose a route keeps provider `None` as explicit official
+    // instead of borrowing the default workspace's custom provider.
+    let workspace_provider = if workspace_has_route {
+        non_empty_pref(proj.as_ref().and_then(|p| p.provider_id.as_deref()))
+    } else {
+        non_empty_pref(settings.provider_id.as_deref())
+    };
+
+    let session_model = non_empty_pref(sess.as_ref().and_then(|s| s.model_id.as_deref()));
+    let session_provider = non_empty_pref(sess.as_ref().and_then(|s| s.provider_id.as_deref()));
+    let (model_id, provider_id) = if let Some(model_id) = session_model {
+        // The session chose its own model; a missing provider means official.
+        (model_id, session_provider)
+    } else if let Some(provider_id) = session_provider {
+        (workspace_model, Some(provider_id))
+    } else {
+        (workspace_model, workspace_provider)
+    };
+
     let permission_policy = effective_permission_policy(
         &g_policy,
         proj.as_ref().map(|p| p.trusted),
@@ -3538,83 +3526,16 @@ pub fn resolve_composer_prefs(project_id: Option<&str>, session_id: Option<&str>
     .as_str()
     .to_string();
 
-    // Effort: always cascade session → project → global, like permission and
-    // unlike model. Reasoning effort is a per-chat decision — under the default
-    // global scope a single `settings.effort` served every chat, so raising
-    // effort in a new chat silently rewrote every older chat on that model.
-    // `settings.effort` now only seeds chats that never chose one.
-    let effort = sess
-        .as_ref()
-        .and_then(|s| s.effort.clone())
-        .filter(|x| !x.trim().is_empty())
-        .or_else(|| {
-            proj.as_ref()
-                .and_then(|p| p.effort.clone())
-                .filter(|x| !x.trim().is_empty())
-        })
+    let effort = non_empty_pref(sess.as_ref().and_then(|s| s.effort.as_deref()))
+        .or_else(|| non_empty_pref(proj.as_ref().and_then(|p| p.effort.as_deref())))
         .unwrap_or(g_effort);
 
-    let mut prefs = match scope {
-        ComposerPrefsScope::Global => ComposerPrefs {
-            model_id: g_model,
-            effort,
-            permission_policy,
-            scope: scope.as_str().into(),
-            source: "global".into(),
-            provider_id: None,
-        },
-        ComposerPrefsScope::Project => {
-            if let Some(p) = proj {
-                ComposerPrefs {
-                    model_id: p.model_id.filter(|s| !s.is_empty()).unwrap_or(g_model),
-                    effort,
-                    permission_policy,
-                    scope: scope.as_str().into(),
-                    source: "project".into(),
-                    provider_id: None,
-                }
-            } else {
-                ComposerPrefs {
-                    model_id: g_model,
-                    effort,
-                    permission_policy,
-                    scope: scope.as_str().into(),
-                    source: "global".into(),
-                    provider_id: None,
-                }
-            }
-        }
-        ComposerPrefsScope::Session => {
-            let p_model = proj
-                .as_ref()
-                .and_then(|p| p.model_id.clone())
-                .filter(|s| !s.is_empty())
-                .unwrap_or(g_model.clone());
-            if let Some(s) = sess {
-                ComposerPrefs {
-                    model_id: s.model_id.filter(|x| !x.is_empty()).unwrap_or(p_model),
-                    effort,
-                    permission_policy,
-                    scope: scope.as_str().into(),
-                    source: "session".into(),
-                    provider_id: None,
-                }
-            } else {
-                ComposerPrefs {
-                    model_id: p_model,
-                    effort,
-                    permission_policy,
-                    scope: scope.as_str().into(),
-                    source: if proj.is_some() { "project" } else { "global" }.into(),
-                    provider_id: None,
-                }
-            }
-        }
+    let mut prefs = ComposerPrefs {
+        model_id,
+        effort,
+        permission_policy,
+        provider_id,
     };
-    if let Some(m) = session_model {
-        prefs.model_id = m;
-    }
-    prefs.provider_id = session_provider;
     prefs.effort =
         clamp_effort_for_model(prefs.provider_id.as_deref(), &prefs.model_id, &prefs.effort);
     prefs
@@ -3633,18 +3554,44 @@ pub fn fallback_sessions_for_provider(
     if official_model_id.is_empty() {
         return Err("official model id empty".into());
     }
-    update_sessions_index(move |sessions| {
-        Ok(sessions
-            .iter_mut()
-            .filter(|session| session.provider_id.as_deref() == Some(provider_id.as_str()))
-            .map(|session| {
-                session.provider_id = Some("official".into());
-                session.model_id = Some(official_model_id.clone());
-                session.updated_at = Utc::now();
-                session.id.clone()
-            })
-            .collect())
-    })
+    let workspace_provider_id = provider_id.clone();
+    let workspace_model_id = official_model_id.clone();
+    let affected = update_sessions_index({
+        let provider_id = provider_id.clone();
+        let official_model_id = official_model_id.clone();
+        move |sessions| {
+            Ok(sessions
+                .iter_mut()
+                .filter(|session| session.provider_id.as_deref() == Some(provider_id.as_str()))
+                .map(|session| {
+                    session.provider_id = Some("official".into());
+                    session.model_id = Some(official_model_id.clone());
+                    session.updated_at = Utc::now();
+                    session.id.clone()
+                })
+                .collect())
+        }
+    })?;
+
+    let mut projects = load_projects();
+    let mut projects_changed = false;
+    for project in &mut projects {
+        if project.provider_id.as_deref() == Some(workspace_provider_id.as_str()) {
+            project.provider_id = Some("official".into());
+            project.model_id = Some(workspace_model_id.clone());
+            projects_changed = true;
+        }
+    }
+    if projects_changed {
+        save_projects(&projects)?;
+    }
+    let mut settings = load_settings();
+    if settings.provider_id.as_deref() == Some(workspace_provider_id.as_str()) {
+        settings.provider_id = Some("official".into());
+        settings.model_id = Some(workspace_model_id);
+        save_settings(&settings)?;
+    }
+    Ok(affected)
 }
 
 /// Persist a provider identity on an existing session row.
@@ -3665,52 +3612,104 @@ pub(crate) fn save_provider_on_session(
     })
 }
 
-/// Persist `model_id` on the session row.
-///
-/// Returns the value back when there is no row yet (a draft) so the caller
-/// can seed the global default. A real chat keeps the model it was given.
-fn save_model_on_session(
+/// Persist session-level overrides without touching another session.
+fn save_prefs_on_session(
     session_id: Option<&str>,
-    model_id: String,
-) -> Result<Option<String>, String> {
-    let Some(sid) = session_id.filter(|s| !s.is_empty()) else {
-        return Ok(Some(model_id));
+    model_id: Option<&str>,
+    provider_id: Option<&str>,
+    effort: Option<&str>,
+    permission_policy: Option<&str>,
+) -> Result<(), String> {
+    let Some(sid) = session_id.map(str::trim).filter(|id| !id.is_empty()) else {
+        return Ok(());
     };
+    if model_id.is_none()
+        && provider_id.is_none()
+        && effort.is_none()
+        && permission_policy.is_none()
+    {
+        return Ok(());
+    }
     let sid = sid.to_string();
+    let model_id = model_id.map(str::to_string);
+    let provider_id = provider_id.map(str::to_string);
+    let effort = effort.map(str::to_string);
+    let permission_policy = permission_policy.map(str::to_string);
     update_sessions_index(move |list| {
         let Some(sess) = list.iter_mut().find(|s| s.id == sid) else {
-            return Ok(Some(model_id));
+            return Ok(());
         };
-        sess.model_id = Some(model_id);
+        if let Some(value) = model_id {
+            sess.model_id = Some(value);
+        }
+        if let Some(value) = provider_id {
+            sess.provider_id = Some(value);
+        }
+        if let Some(value) = effort {
+            sess.effort = Some(value);
+        }
+        if let Some(value) = permission_policy {
+            sess.permission_policy = Some(value);
+        }
         sess.updated_at = Utc::now();
-        Ok(None)
+        Ok(())
     })
 }
 
-/// Persist `effort` on the session row.
+/// Persist the workspace preference used to seed new chats.
 ///
-/// Returns the value back when there is no row to write to (draft chat that has
-/// not been created yet, or an unknown id) so the caller can seed the global
-/// default instead of dropping the choice.
-fn save_effort_on_session(
-    session_id: Option<&str>,
-    effort: String,
-) -> Result<Option<String>, String> {
-    let Some(sid) = session_id.filter(|s| !s.is_empty()) else {
-        return Ok(Some(effort));
-    };
-    let sid = sid.to_string();
-    update_sessions_index(move |list| {
-        let Some(sess) = list.iter_mut().find(|s| s.id == sid) else {
-            return Ok(Some(effort));
-        };
-        sess.effort = Some(effort);
-        sess.updated_at = Utc::now();
-        Ok(None)
-    })
+/// A saved project owns its preference. Drafts, orphan chats and the default
+/// workspace share the AppSettings preference.
+fn save_workspace_prefs(
+    project_id: Option<&str>,
+    model_id: Option<&str>,
+    provider_id: Option<&str>,
+    effort: Option<&str>,
+    permission_policy: Option<&str>,
+) -> Result<(), String> {
+    if model_id.is_none()
+        && provider_id.is_none()
+        && effort.is_none()
+        && permission_policy.is_none()
+    {
+        return Ok(());
+    }
+    if let Some(pid) = project_id.map(str::trim).filter(|id| !id.is_empty()) {
+        let mut list = load_projects();
+        if let Some(project) = list.iter_mut().find(|project| project.id == pid) {
+            if let Some(value) = model_id {
+                project.model_id = Some(value.to_string());
+            }
+            if let Some(value) = provider_id {
+                project.provider_id = Some(value.to_string());
+            }
+            if let Some(value) = effort {
+                project.effort = Some(value.to_string());
+            }
+            if let Some(value) = permission_policy {
+                project.permission_policy = Some(value.to_string());
+            }
+            return save_projects(&list);
+        }
+    }
+    let mut settings = load_settings();
+    if let Some(value) = model_id {
+        settings.model_id = Some(value.to_string());
+    }
+    if let Some(value) = provider_id {
+        settings.provider_id = Some(value.to_string());
+    }
+    if let Some(value) = effort {
+        settings.effort = Some(value.to_string());
+    }
+    if let Some(value) = permission_policy {
+        settings.permission_policy = value.to_string();
+    }
+    save_settings(&settings)
 }
 
-/// Persist a partial composer prefs update at the configured scope.
+/// Persist a partial composer prefs update to the workspace preference and,
+/// when the target is an existing session, to that session's own selection.
 pub fn save_composer_prefs(
     project_id: Option<&str>,
     session_id: Option<&str>,
@@ -3724,130 +3723,32 @@ pub fn save_composer_prefs(
             .as_str()
             .to_string()
     });
-    if let Some(provider) = provider_id.clone() {
-        save_provider_on_session(session_id, provider)?;
-    }
-    let settings = load_settings();
-    let scope = ComposerPrefsScope::parse(&settings.composer_prefs_scope);
+    let model_id = non_empty_pref(model_id.as_deref());
+    let provider_id = non_empty_pref(provider_id.as_deref());
+    let effort = non_empty_pref(effort.as_deref());
+    let session_id = session_id.map(str::trim).filter(|id| !id.is_empty());
+    let session_project_id = session_id.and_then(|sid| {
+        load_sessions_index()
+            .into_iter()
+            .find(|session| session.id == sid)
+            .and_then(|session| session.project_id)
+    });
+    let target_project_id = non_empty_pref(project_id).or(session_project_id);
 
-    // Model and effort are remembered per chat. Under the global / project
-    // scope they must not land in settings, or one chat's pick rewrites every
-    // other chat. `settings.model_id` only seeds a chat that never chose.
-    // Session scope already writes the row further down.
-    let model_id = if matches!(scope, ComposerPrefsScope::Session) {
-        model_id
-    } else {
-        match model_id {
-            Some(v) => save_model_on_session(session_id, v)?,
-            None => None,
-        }
-    };
-    // Effort is remembered per chat (see `resolve_composer_prefs`). Under the
-    // global / project scope it must not land in `settings.effort`, or raising
-    // effort in one chat rewrites every other chat that never chose its own.
-    // Session scope already writes the row further down.
-    let effort = if matches!(scope, ComposerPrefsScope::Session) {
-        effort
-    } else {
-        match effort {
-            Some(v) => save_effort_on_session(session_id, v)?,
-            None => None,
-        }
-    };
-
-    match scope {
-        ComposerPrefsScope::Global => {
-            let mut s = settings;
-            if let Some(v) = model_id {
-                s.model_id = Some(v);
-            }
-            if let Some(v) = effort {
-                s.effort = Some(v);
-            }
-            if let Some(v) = permission_policy {
-                s.permission_policy = v;
-            }
-            save_settings(&s)?;
-        }
-        ComposerPrefsScope::Project => {
-            let pid = project_id.filter(|s| !s.is_empty());
-            if let Some(pid) = pid {
-                let mut list = load_projects();
-                if let Some(p) = list.iter_mut().find(|p| p.id == pid) {
-                    if let Some(v) = model_id.clone() {
-                        p.model_id = Some(v);
-                    }
-                    if let Some(v) = effort.clone() {
-                        p.effort = Some(v);
-                    }
-                    if let Some(v) = permission_policy.clone() {
-                        p.permission_policy = Some(v);
-                    }
-                    save_projects(&list)?;
-                }
-            }
-            // Always mirror to global so orphan UIs / new projects still have a default.
-            let mut s = load_settings();
-            if let Some(v) = model_id {
-                s.model_id = Some(v);
-            }
-            if let Some(v) = effort {
-                s.effort = Some(v);
-            }
-            if let Some(v) = permission_policy {
-                s.permission_policy = v;
-            }
-            save_settings(&s)?;
-        }
-        ComposerPrefsScope::Session => {
-            let sid = session_id.filter(|s| !s.is_empty());
-            if let Some(sid) = sid {
-                let sid = sid.to_string();
-                let row_updated = update_sessions_index(|list| {
-                    let Some(sess) = list.iter_mut().find(|s| s.id == sid) else {
-                        return Ok(false);
-                    };
-                    if let Some(v) = model_id.clone() {
-                        sess.model_id = Some(v);
-                    }
-                    if let Some(v) = effort.clone() {
-                        sess.effort = Some(v);
-                    }
-                    if let Some(v) = permission_policy.clone() {
-                        sess.permission_policy = Some(v);
-                    }
-                    sess.updated_at = Utc::now();
-                    Ok(true)
-                })?;
-                if !row_updated {
-                    // No session row yet — fall back to global so the chip still sticks.
-                    let mut s = load_settings();
-                    if let Some(v) = model_id {
-                        s.model_id = Some(v);
-                    }
-                    if let Some(v) = effort {
-                        s.effort = Some(v);
-                    }
-                    if let Some(v) = permission_policy {
-                        s.permission_policy = v;
-                    }
-                    save_settings(&s)?;
-                }
-            } else {
-                let mut s = load_settings();
-                if let Some(v) = model_id {
-                    s.model_id = Some(v);
-                }
-                if let Some(v) = effort {
-                    s.effort = Some(v);
-                }
-                if let Some(v) = permission_policy {
-                    s.permission_policy = v;
-                }
-                save_settings(&s)?;
-            }
-        }
-    }
+    save_workspace_prefs(
+        target_project_id.as_deref(),
+        model_id.as_deref(),
+        provider_id.as_deref(),
+        effort.as_deref(),
+        permission_policy.as_deref(),
+    )?;
+    save_prefs_on_session(
+        session_id,
+        model_id.as_deref(),
+        provider_id.as_deref(),
+        effort.as_deref(),
+        permission_policy.as_deref(),
+    )?;
 
     Ok(resolve_composer_prefs(project_id, session_id))
 }
@@ -5097,6 +4998,7 @@ mod tests {
             pinned: true,
             system: true,
             model_id: None,
+            provider_id: None,
             effort: None,
             permission_policy: None,
             sandbox_profile: None,
@@ -5179,6 +5081,7 @@ mod tests {
             pinned,
             system: false,
             model_id: None,
+            provider_id: None,
             effort: None,
             permission_policy: None,
             sandbox_profile: None,
@@ -5275,46 +5178,91 @@ mod tests {
     }
 
     #[test]
-    fn model_stays_per_session_under_global_scope() {
-        let _home = crate::test_support::TestAppHome::new("model-scope");
+    fn workspace_model_preference_seeds_new_sessions_and_sessions_keep_their_own() {
+        let _home = crate::test_support::TestAppHome::new("workspace-model-pref");
+        let workspace_dir =
+            std::env::temp_dir().join(format!("grok-app-workspace-pref-{}", Uuid::new_v4()));
+        fs::create_dir_all(&workspace_dir).expect("workspace dir");
+        let project =
+            add_project(workspace_dir.to_string_lossy().into_owned(), true).expect("project");
 
-        let a = create_session(None, Some("a".into()), false).expect("create a");
-        let b = create_session(None, Some("b".into()), false).expect("create b");
+        let a = create_session(Some(project.id.clone()), Some("a".into()), false).expect("a");
+        let b = create_session(Some(project.id.clone()), Some("b".into()), false).expect("b");
+        let fresh =
+            create_session(Some(project.id.clone()), Some("fresh".into()), false).expect("fresh");
+
+        save_composer_prefs(
+            Some(&project.id),
+            Some(&a.id),
+            Some("grok-4.6".into()),
+            Some("medium".into()),
+            None,
+            Some("official".into()),
+        )
+        .expect("a model");
+        let inherited = resolve_composer_prefs(Some(&project.id), Some(&fresh.id));
+        assert_eq!(inherited.model_id, "grok-4.6");
+        assert_eq!(inherited.provider_id.as_deref(), Some("official"));
+        assert_eq!(inherited.effort, "medium");
+        assert_eq!(
+            resolve_composer_prefs(Some(&project.id), Some(&b.id)).model_id,
+            "grok-4.6",
+            "an unchosen session inherits the workspace preference"
+        );
+
+        save_composer_prefs(
+            Some(&project.id),
+            Some(&b.id),
+            Some("grok-4.5".into()),
+            Some("high".into()),
+            None,
+            Some("official".into()),
+        )
+        .expect("b model");
+        let a_prefs = resolve_composer_prefs(Some(&project.id), Some(&a.id));
+        assert_eq!(a_prefs.model_id, "grok-4.6");
+        assert_eq!(a_prefs.effort, "medium");
+        let fresh_prefs = resolve_composer_prefs(Some(&project.id), Some(&fresh.id));
+        assert_eq!(fresh_prefs.model_id, "grok-4.5");
+        assert_eq!(fresh_prefs.effort, "high");
+        assert_eq!(
+            resolve_composer_prefs(Some(&project.id), None).model_id,
+            "grok-4.5",
+            "a new draft in the workspace uses the latest preference"
+        );
+        // Project picks do not leak into the default workspace.
+        assert_eq!(load_settings().model_id.as_deref(), Some("grok-4.7"));
+
+        let default_session =
+            create_session(None, Some("default".into()), false).expect("default session");
         save_composer_prefs(
             None,
-            Some(&a.id),
+            Some(&default_session.id),
             Some("deepseek-v4-flash".into()),
             None,
             None,
-            None,
+            Some("yunyi".into()),
         )
-        .expect("a model");
-        save_composer_prefs(None, Some(&b.id), Some("grok-4.7".into()), None, None, None)
-            .expect("b model");
-
+        .expect("default workspace model");
+        let fresh_default = resolve_composer_prefs(None, None);
+        assert_eq!(fresh_default.model_id, "deepseek-v4-flash");
+        assert_eq!(fresh_default.provider_id.as_deref(), Some("yunyi"));
         assert_eq!(
-            resolve_composer_prefs(None, Some(&a.id)).model_id,
-            "deepseek-v4-flash"
-        );
-        assert_eq!(
-            resolve_composer_prefs(None, Some(&b.id)).model_id,
-            "grok-4.7"
-        );
-        // Neither pick rewrote the seed used by a chat that never chose.
-        assert_eq!(load_settings().model_id.as_deref(), Some("grok-4.7"));
-        let fresh = create_session(None, Some("fresh".into()), false).expect("fresh");
-        assert_eq!(
-            resolve_composer_prefs(None, Some(&fresh.id)).model_id,
-            "grok-4.7"
+            resolve_composer_prefs(Some(&project.id), None).model_id,
+            "grok-4.5",
+            "the default workspace preference stays out of a project"
         );
 
         let _ = delete_session(&a.id);
         let _ = delete_session(&b.id);
         let _ = delete_session(&fresh.id);
+        let _ = delete_session(&default_session.id);
+        let _ = remove_project(&project.id);
+        let _ = fs::remove_dir_all(&workspace_dir);
     }
 
     #[test]
-    fn provider_stays_per_session_under_global_scope() {
+    fn provider_preference_cascades_from_workspace_and_respects_session_override() {
         let _home = crate::test_support::TestAppHome::new("provider-scope");
 
         let a = create_session(None, Some("a".into()), false).expect("create a");
@@ -5354,13 +5302,15 @@ mod tests {
             resolve_composer_prefs(None, Some(&a.id)).model_id,
             "deepseek-v4-flash"
         );
-        // A chat that never picked has no provider and therefore runs official.
+        // A chat that never picked inherits the workspace preference.
         let fresh = create_session(None, Some("fresh".into()), false).expect("fresh");
         assert_eq!(
-            resolve_composer_prefs(None, Some(&fresh.id)).provider_id,
-            None
+            resolve_composer_prefs(None, Some(&fresh.id))
+                .provider_id
+                .as_deref(),
+            Some("official")
         );
-        // A draft pick does not write a row and does not retarget an existing chat.
+        // A draft pick updates the workspace preference without retargeting existing chats.
         save_composer_prefs(
             None,
             None,
@@ -5375,6 +5325,13 @@ mod tests {
                 .provider_id
                 .as_deref(),
             Some("official")
+        );
+        assert_eq!(
+            resolve_composer_prefs(None, Some(&fresh.id))
+                .provider_id
+                .as_deref(),
+            Some("other"),
+            "a fresh chat inherits the draft's workspace preference"
         );
 
         let fallback_ids = fallback_sessions_for_provider("yunyi", "grok-4.7")
@@ -5391,6 +5348,57 @@ mod tests {
         let _ = delete_session(&a.id);
         let _ = delete_session(&b.id);
         let _ = delete_session(&fresh.id);
+    }
+
+    #[test]
+    fn provider_removal_clears_workspace_route_preferences() {
+        let _home = crate::test_support::TestAppHome::new("provider-workspace-fallback");
+        let workspace_dir =
+            std::env::temp_dir().join(format!("grok-app-provider-fallback-{}", Uuid::new_v4()));
+        fs::create_dir_all(&workspace_dir).expect("workspace dir");
+        let project =
+            add_project(workspace_dir.to_string_lossy().into_owned(), true).expect("project");
+
+        save_composer_prefs(
+            None,
+            None,
+            Some("deepseek-v4-flash".into()),
+            None,
+            None,
+            Some("yunyi".into()),
+        )
+        .expect("default workspace route");
+        save_composer_prefs(
+            Some(&project.id),
+            None,
+            Some("deepseek-v4-flash".into()),
+            None,
+            None,
+            Some("yunyi".into()),
+        )
+        .expect("project workspace route");
+        assert_eq!(
+            resolve_composer_prefs(None, None).provider_id.as_deref(),
+            Some("yunyi")
+        );
+        assert_eq!(
+            resolve_composer_prefs(Some(&project.id), None)
+                .provider_id
+                .as_deref(),
+            Some("yunyi")
+        );
+
+        fallback_sessions_for_provider("yunyi", "grok-4.7").expect("provider fallback");
+
+        let default_prefs = resolve_composer_prefs(None, None);
+        assert_eq!(default_prefs.provider_id.as_deref(), Some("official"));
+        assert_eq!(default_prefs.model_id, "grok-4.7");
+        let project_prefs = resolve_composer_prefs(Some(&project.id), None);
+        assert_eq!(project_prefs.provider_id.as_deref(), Some("official"));
+        assert_eq!(project_prefs.model_id, "grok-4.7");
+
+        let _ = remove_project(&project.id);
+        let _ = fs::remove_dir_all(&workspace_dir);
     }
 
     /// 写入 App agent-home 的自定义 provider 配置（每项一个 `[model.<id>]` 段）。
@@ -5412,11 +5420,16 @@ mod tests {
     /// 复刻重构前的会话行：有 model id，通常没有 provider id。
     fn legacy_session(model_id: &str, provider_id: Option<&str>) -> SessionMeta {
         let session = create_session(None, Some("Old chat".into()), false).expect("create");
-        save_model_on_session(Some(&session.id), model_id.into()).expect("store model");
-        if let Some(provider_id) = provider_id {
-            save_provider_on_session(Some(&session.id), provider_id.into())
-                .expect("store provider");
-        }
+        update_sessions_index(|list| {
+            let row = list
+                .iter_mut()
+                .find(|row| row.id == session.id)
+                .expect("session row");
+            row.model_id = Some(model_id.into());
+            row.provider_id = provider_id.map(str::to_string);
+            Ok(())
+        })
+        .expect("store legacy model");
         load_session_row(&session.id)
     }
 
@@ -5662,14 +5675,12 @@ mod tests {
     }
 
     #[test]
-    fn effort_stays_per_session_under_global_scope() {
-        // Effort is a per-chat decision even when model/mode memory is global:
-        // raising it in one chat used to rewrite `settings.effort` and therefore
-        // every other chat that had already picked its own.
-        let _home = crate::test_support::TestAppHome::new("effort-scope");
+    fn effort_preference_cascades_from_workspace_and_respects_session_override() {
+        let _home = crate::test_support::TestAppHome::new("effort-preference");
 
         let a = create_session(None, Some("a".into()), false).expect("create a");
         let b = create_session(None, Some("b".into()), false).expect("create b");
+        let fresh = create_session(None, Some("fresh".into()), false).expect("fresh");
         save_composer_prefs(None, Some(&a.id), None, Some("low".into()), None, None)
             .expect("a low");
         save_composer_prefs(None, Some(&b.id), None, Some("max".into()), None, None)
@@ -5677,11 +5688,47 @@ mod tests {
 
         assert_eq!(resolve_composer_prefs(None, Some(&a.id)).effort, "low");
         assert_eq!(resolve_composer_prefs(None, Some(&b.id)).effort, "max");
-        // The global seed for future chats is left untouched by a per-chat change.
-        assert_eq!(load_settings().effort.as_deref(), Some("xhigh"));
+        assert_eq!(
+            resolve_composer_prefs(None, Some(&fresh.id)).effort,
+            "max",
+            "a fresh chat inherits the workspace effort"
+        );
+        assert_eq!(load_settings().effort.as_deref(), Some("max"));
 
         let _ = delete_session(&a.id);
         let _ = delete_session(&b.id);
+        let _ = delete_session(&fresh.id);
+    }
+
+    #[test]
+    fn permission_preference_cascades_from_workspace_and_respects_session_override() {
+        let _home = crate::test_support::TestAppHome::new("permission-preference");
+
+        let a = create_session(None, Some("a".into()), false).expect("create a");
+        let b = create_session(None, Some("b".into()), false).expect("create b");
+        let fresh = create_session(None, Some("fresh".into()), false).expect("fresh");
+        save_composer_prefs(None, Some(&a.id), None, None, Some("auto".into()), None)
+            .expect("a auto");
+        save_composer_prefs(None, Some(&b.id), None, None, Some("plan".into()), None)
+            .expect("b plan");
+
+        assert_eq!(
+            resolve_composer_prefs(None, Some(&a.id)).permission_policy,
+            "auto"
+        );
+        assert_eq!(
+            resolve_composer_prefs(None, Some(&b.id)).permission_policy,
+            "plan"
+        );
+        assert_eq!(
+            resolve_composer_prefs(None, Some(&fresh.id)).permission_policy,
+            "plan"
+        );
+        assert_eq!(load_settings().permission_policy, "plan");
+
+        let _ = delete_session(&a.id);
+        let _ = delete_session(&b.id);
+        let _ = delete_session(&fresh.id);
     }
 
     #[test]

@@ -4,30 +4,6 @@ import type { SettingsEntry } from "../types";
 export const GENERAL_ENTRIES: readonly SettingsEntry[] = [
   // ── general / composer ──
   {
-    id: "general.prefsScope",
-    section: "general",
-    tab: "composer",
-    anchorId: "settings-anchor-prefsScope",
-    labelKey: "settings.prefsScope",
-    descKeys: [
-      "settings.prefsScopeDesc",
-      "settings.prefsScope.global",
-      "settings.prefsScope.project",
-      "settings.prefsScope.session",
-      "settings.section.composer",
-    ],
-    keywords: [
-      "composer",
-      "prefs",
-      "scope",
-      "偏好",
-      "偏好設定",
-      "作用域",
-      "预设范围",
-      "预设範圍",
-    ],
-  },
-  {
     id: "general.availableModels",
     section: "general",
     tab: "composer",

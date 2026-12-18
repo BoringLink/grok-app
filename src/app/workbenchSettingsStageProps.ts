@@ -14,7 +14,7 @@ import type { CompactionModeId, CompactionDetailId } from "@/lib/compactionMode"
 import type { SettingsSectionId } from "@/components/SettingsPage";
 import type { AccountStatus, SavedAccount } from "@/lib/api/account";
 import type { AppDialog } from "@/lib/app/appDialogTypes";
-import type { ModelOption, PermissionModeId, ComposerPrefsScope } from "@/lib/grokCatalog";
+import type { ModelOption, PermissionModeId } from "@/lib/grokCatalog";
 import type { ProcessLimitEvent } from "@/lib/processBudget";
 import type { ProviderBalanceCache } from "@/lib/providerBalanceFormat";
 import type { ResourceOpenTarget } from "@/components/resource-viewer/types";
@@ -117,7 +117,6 @@ export type WorkbenchSettingsStageProps = {
   policy: string;
   prHubHighlightPr: number | null;
   preferredAgent: string;
-  prefsScope: ComposerPrefsScope;
   projects: Project[];
   proxyMode: string;
   proxyNoProxy: string;
@@ -181,7 +180,6 @@ export type WorkbenchSettingsStageProps = {
   setPermissionTimeoutSec: Dispatch<SetStateAction<number>>;
   setPlanEnabled: Dispatch<SetStateAction<boolean>>;
   setPreferredAgent: Dispatch<SetStateAction<string>>;
-  setPrefsScope: Dispatch<SetStateAction<ComposerPrefsScope>>;
   setProviderBalanceCache: Dispatch<SetStateAction<ProviderBalanceCache | null>>;
   setProxyMode: Dispatch<SetStateAction<string>>;
   setProxyNoProxy: Dispatch<SetStateAction<string>>;

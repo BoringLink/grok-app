@@ -18,8 +18,6 @@ function prefs(permissionPolicy: string): ComposerPrefs {
     modelId: "m1",
     effort: "medium",
     permissionPolicy,
-    scope: "session",
-    source: "session",
   };
 }
 
@@ -27,6 +25,7 @@ function mountWrites(
   setPolicy = vi.fn(),
   sessionId: string | null = "session-a",
   projectId: string | null | undefined = "project-a",
+  onSaved?: (projectId: string | null, prefs: ComposerPrefs) => void,
 ) {
   const queueRef = { current: Promise.resolve() };
   const showToast = vi.fn();
@@ -39,6 +38,7 @@ function mountWrites(
       setPolicy,
       showToast,
       translate,
+      onSaved,
     }),
   );
   return { ...hook, queueRef, showToast, setPolicy };
@@ -62,9 +62,16 @@ describe("useComposerPrefWrites", () => {
   });
 
   it("uses the Host-effective permission returned by a successful save", async () => {
-    vi.mocked(api.composerPrefsSet).mockResolvedValue(prefs("default"));
+    const saved = prefs("default");
+    vi.mocked(api.composerPrefsSet).mockResolvedValue(saved);
     const setPolicy = vi.fn();
-    const { result, queueRef } = mountWrites(setPolicy);
+    const onSaved = vi.fn();
+    const { result, queueRef } = mountWrites(
+      setPolicy,
+      "session-a",
+      "project-a",
+      onSaved,
+    );
 
     act(() => result.current.persistPolicy("bypassPermissions"));
     await act(async () => queueRef.current);
@@ -73,6 +80,7 @@ describe("useComposerPrefWrites", () => {
       expect.objectContaining({ permissionPolicy: "bypassPermissions" }),
     );
     expect(setPolicy).toHaveBeenCalledWith("default");
+    expect(onSaved).toHaveBeenCalledWith("project-a", saved);
   });
 
   it("keeps permission unchanged and reports a failed write", async () => {

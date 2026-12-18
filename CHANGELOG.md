@@ -13,6 +13,12 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+### Fixed
+- New chats now inherit the model and permission preference of their workspace.
+
+**中文 · 修复**
+- 新会话会继承所在工作区上次选择的模型与权限；每条会话保留自己的选择。
+
 ## [0.3.7] - 2026-12-17
 
 > **Highlight:** Permissions use one five-option control, and worktree chats clean up reliably.

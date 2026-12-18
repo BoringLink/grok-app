@@ -13,7 +13,6 @@ type ResolveContext = {
   projectId: string | null;
   sessionId: string | null;
   forceOfficial: boolean;
-  prefsScope: string;
   models: ModelOption[];
 };
 
@@ -22,8 +21,6 @@ export function useComposerPrefsResolver(opts: {
   projectId: string | null | undefined;
   sessionId: string | null | undefined;
   forceOfficial: boolean;
-  /** 偏好作用域变化后，需重新解析当前会话的偏好。 */
-  prefsScope: string;
   models: ModelOption[];
   barrierRef: MutableRefObject<Promise<void>>;
   setAfterProviderList: (run: (() => void) | null) => void;
@@ -36,13 +33,11 @@ export function useComposerPrefsResolver(opts: {
       projectId: opts.projectId ?? null,
       sessionId: opts.sessionId ?? null,
       forceOfficial: opts.forceOfficial,
-      prefsScope: opts.prefsScope,
       models: opts.models,
     }),
     [
       opts.forceOfficial,
       opts.models,
-      opts.prefsScope,
       opts.projectId,
       opts.sessionId,
     ],

@@ -77,8 +77,6 @@ describe("useSessionConnect", () => {
           providerId: "custom-provider",
           effort: "medium",
           permissionPolicy: "ask",
-          scope: "session",
-          source: "session",
         };
       });
     const connect = vi

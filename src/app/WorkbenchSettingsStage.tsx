@@ -3,7 +3,6 @@
  * prefs hydrate in useAppSettingsPrefs. This file owns the SettingsPage
  * prop surface.
  */
-import { useRef } from "react";
 import { SettingsPage } from "@/components/SettingsPage";
 import { UiErrorBoundary } from "@/components/UiErrorBoundary";
 import { saveMessageTimestampsPref } from "@/lib/messageTimestampsPref";
@@ -36,8 +35,7 @@ import {
   parseLocalePreference,
   resolveLocalePreference,
 } from "@/i18n";
-import { isValidPermissionMode, isValidPrefsScope } from "@/lib/grokCatalog";
-import { queueComposerPreferenceApply } from "@/lib/composerPrefsBarrier";
+import { isValidPermissionMode } from "@/lib/grokCatalog";
 import { appDisplayVersion } from "@/lib/appDisplayVersion";
 import { mapProbeToCliInfo } from "@/lib/cliVersionStatus";
 import type { SessionRow } from "@/lib/app/sidebarModels";
@@ -48,7 +46,6 @@ import type { WorkbenchSettingsStageProps } from "@/app/workbenchSettingsStagePr
 
 /** 渲染设置页，并将设置范围状态绑定到成功写入后的值。 */
 export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
-  const prefsScopeWriteRef = useRef(Promise.resolve());
   const {
     account, accountBusy, accountHeatmapError, accountLoading, accountProbeError, acpServerAddr,
     activeAccountId, agentCatalog, agentProfilePath, agentsJson,
@@ -63,7 +60,7 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
     mutedSessionIds, navigateSettings, navigateWorkbench, noAskUser, notifyOnPermission, notifyOnTurnDone,
     notifySound, openAsidePane, openBatchAgents, openDoctor, openReliability, openSandboxWizardGuide,
     permissionTimeoutSec, phoneLayout, planEnabled, policy, prHubHighlightPr, preferredAgent,
-    prefsScope, projects, proxyMode, proxyNoProxy, proxyUrl, refreshAccount,
+    projects, proxyMode, proxyNoProxy, proxyUrl, refreshAccount,
     refreshLiveVoiceGate, refreshProviderRoute, refreshSessions, reopenLastSession, replaceProviderBrandLogo, restoreSessions,
     runAccountLogin, runAccountLogout, runAddAccount, runRemoveAccount, runSaveAccount, runSwitchAccount,
     sandboxProfile, savedAccounts, sessionDataMode, sessions, setAcpServerAddr,
@@ -73,7 +70,7 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
     setDisallowedTools, setExperimentalMemory, setGoalOrchUiEnabled, setIncludePartialMessages, setKeepTrayForSchedules, setLaunchAtLogin,
     setLocale, setLocalePreference, setManualCliPath, setMaxAgentTurns, setMaxConcurrentAgents, setMessageTimeFormat,
     setNoAskUser, setNotifyOnPermission, setNotifyOnTurnDone, setNotifySound, setPermissionTimeoutSec, setPlanEnabled,
-    setPreferredAgent, setPrefsScope, setProviderBalanceCache, setProxyMode, setProxyNoProxy, setProxyUrl,
+    setPreferredAgent, setProviderBalanceCache, setProxyMode, setProxyNoProxy, setProxyUrl,
     setReopenLastSession, setReplaceProviderBrandLogo, setResourceOpenTarget, setSessionDataMode, setSettingsFocusAnchor,
     setSetup, setShowMessageTimestamps, setShowProductTutorial, setShowReplyLength, setShowShortcuts, setSidebarShowRelativeTime,
     setSkillsReloadToken, setStoreApiKeysInKeychain, setStreamStallSeconds,
@@ -251,22 +248,6 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
           onPolicy={(v) => {
           if (!isValidPermissionMode(v)) return;
           applyPermissionPolicy(v);
-          }}
-          prefsScope={prefsScope}
-          onPrefsScope={(v) => {
-          if (!isValidPrefsScope(v)) return;
-          prefsScopeWriteRef.current = queueComposerPreferenceApply(
-            prefsScopeWriteRef.current,
-            async () => {
-              const settings = await api.settingsGet();
-              await api.settingsSet({ ...settings, composerPrefsScope: v });
-              setPrefsScope(v);
-            },
-            (error) => {
-              console.warn("composer prefs scope save failed", error);
-              showToast(tr("error.deck.generic.problem"), 4000);
-            },
-          );
           }}
           availableModels={availableModels}
           manualCliPath={manualCliPath}

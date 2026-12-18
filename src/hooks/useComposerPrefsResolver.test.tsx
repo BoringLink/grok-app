@@ -26,8 +26,6 @@ function prefs(modelId: string): ComposerPrefs {
     modelId,
     effort: "ultra",
     permissionPolicy: "ask",
-    scope: "session",
-    source: "session",
     providerId: "relay",
   };
 }
@@ -52,7 +50,6 @@ describe("useComposerPrefsResolver", () => {
           projectId: "project-a",
           sessionId,
           forceOfficial: false,
-          prefsScope: "session",
           models,
           barrierRef,
           setAfterProviderList,
@@ -104,7 +101,6 @@ describe("useComposerPrefsResolver", () => {
         projectId: "project-a",
         sessionId: "session-a",
         forceOfficial: false,
-        prefsScope: "session",
         models,
         barrierRef,
         setAfterProviderList,
@@ -148,7 +144,6 @@ describe("useComposerPrefsResolver", () => {
         projectId: "project-a",
         sessionId: "session-a",
         forceOfficial: false,
-        prefsScope: "session",
         models: stableModels,
         barrierRef,
         setAfterProviderList,

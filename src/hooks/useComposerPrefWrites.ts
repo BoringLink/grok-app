@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { MessageKey } from "@/i18n";
 import * as api from "@/lib/api";
+import type { ComposerPrefs } from "@/lib/api";
 import { queueComposerPreferenceApply } from "@/lib/composerPrefsBarrier";
 
 type Translate = (key: MessageKey) => string;
@@ -13,6 +14,7 @@ export function useComposerPrefWrites(opts: {
   queueRef: MutableRefObject<Promise<void>>;
   showToast: (message: string, ms?: number) => void;
   translate: Translate;
+  onSaved?: (projectId: string | null, prefs: ComposerPrefs) => void;
 }): {
   persistPolicy: (policy: string) => void;
 } {
@@ -20,7 +22,11 @@ export function useComposerPrefWrites(opts: {
     projectId: opts.projectId ?? null,
     sessionId: opts.sessionId ?? null,
   });
+  const onSavedRef = useRef(opts.onSaved);
   const generationRef = useRef(0);
+  useLayoutEffect(() => {
+    onSavedRef.current = opts.onSaved;
+  }, [opts.onSaved]);
   useLayoutEffect(() => {
     const projectId = opts.projectId ?? null;
     const sessionId = opts.sessionId ?? null;
@@ -62,6 +68,7 @@ export function useComposerPrefWrites(opts: {
           });
           persistedValue = prefs.permissionPolicy;
           saved = true;
+          onSavedRef.current?.(projectId, prefs);
         },
         (error) => {
           if (generationRef.current === generation) reportError(error);

@@ -179,8 +179,10 @@ pub async fn composer_prefs_set(
         live_session_for_apply.as_deref(),
     );
     let previous_prefs = store::resolve_composer_prefs(project_id.as_deref(), session_id.as_deref());
-    let (previous_provider, ssh, previous_session_model_is_stored) =
+    let (stored_provider, ssh, previous_session_model_is_stored) =
         session_provider_and_ssh(session_id.as_deref(), project_id.as_deref());
+    let previous_provider =
+        stored_provider.or_else(|| previous_prefs.provider_id.clone());
     let previous_route_provider = if ssh {
         Some(crate::providers::SESSION_PROVIDER_OFFICIAL)
     } else {

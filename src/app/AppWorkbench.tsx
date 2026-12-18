@@ -253,7 +253,6 @@ import {
   isValidEffort,
   isValidPermissionMode,
   isValidModelId,
-  isValidPrefsScope,
   pickDefaultEffort,
   pickDefaultModelId,
   resolveContextWindow,
@@ -1827,8 +1826,6 @@ export function AppWorkbench() {
     setSessionDataMode,
     defaultOpenTarget,
     setDefaultOpenTarget,
-    prefsScope,
-    setPrefsScope,
     acpServerAddr,
     setAcpServerAddr,
     proxyMode,
@@ -2043,6 +2040,12 @@ export function AppWorkbench() {
     queueRef: effortApplyRef,
     showToast: composerPrefToast,
     translate: composerPrefTranslate,
+    onSaved: (projectId, prefs) => {
+      if (!projectId) return;
+      const permissionPolicy = prefs.permissionPolicy;
+      setProjects((list) => list.map((p) => (p.id === projectId ? { ...p, permissionPolicy } : p)));
+      setActiveProject((p) => (p?.id === projectId ? { ...p, permissionPolicy } : p));
+    },
   });
   /** Live provider retry progress — store lives outside the shell (Thinking reads it). */
   const setRetryStatus = setProviderRetryStatus;
@@ -2374,7 +2377,6 @@ export function AppWorkbench() {
       setPolicy(
         normalizePermissionMode(prefs.permissionPolicy),
       );
-      if (isValidPrefsScope(prefs.scope)) setPrefsScope(prefs.scope);
       if (chipFor) {
         sessionProviderChip.applyPrefsRoute({
           routeProviderId: next.providerId,
@@ -2782,7 +2784,6 @@ export function AppWorkbench() {
     projectId: activeProject?.id,
     sessionId: session.sessionId,
     forceOfficial: !!activeProject?.sshAlias?.trim(),
-    prefsScope,
     models: availableModels,
     barrierRef: effortApplyRef,
     setAfterProviderList: sessionProviderChip.setAfterProviderList,
@@ -11711,7 +11712,6 @@ export function AppWorkbench() {
         policy={policy}
         prHubHighlightPr={prHubHighlightPr}
         preferredAgent={preferredAgent}
-        prefsScope={prefsScope}
         projects={projects}
         proxyMode={proxyMode}
         proxyNoProxy={proxyNoProxy}
@@ -11775,7 +11775,6 @@ export function AppWorkbench() {
         setPermissionTimeoutSec={setPermissionTimeoutSec}
         setPlanEnabled={setPlanEnabled}
         setPreferredAgent={setPreferredAgent}
-        setPrefsScope={setPrefsScope}
         setProviderBalanceCache={setProviderBalanceCache}
         setProxyMode={setProxyMode}
         setProxyNoProxy={setProxyNoProxy}

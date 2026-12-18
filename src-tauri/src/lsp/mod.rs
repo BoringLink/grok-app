@@ -1048,6 +1048,7 @@ mod tests {
             pinned: false,
             system: false,
             model_id: None,
+            provider_id: None,
             effort: None,
             permission_policy: None,
             sandbox_profile: None,

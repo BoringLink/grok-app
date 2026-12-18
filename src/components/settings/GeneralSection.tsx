@@ -46,11 +46,8 @@ import {
   describeTodoGateSettings,
   normalizeTodoGateMaxFires,
 } from "@/lib/todoGate";
-import {
-  COMPOSER_PREFS_SCOPES,
-  PERMISSION_MODES,
-} from "@/lib/grokCatalog";
-import type { ComposerPrefsScope, PermissionModeId } from "@/lib/grokCatalog";
+import { PERMISSION_MODES } from "@/lib/grokCatalog";
+import type { PermissionModeId } from "@/lib/grokCatalog";
 import {
   saveComposerSendKeyPref,
   type ComposerSendKeyPref,
@@ -163,7 +160,6 @@ export function GeneralSection() {
     onPlanEnabled,
     onPolicy,
     onPreferredAgent,
-    onPrefsScope,
     onReopenLastSession,
     onOpenSandboxWizard,
     onSandboxProfile,
@@ -186,7 +182,6 @@ export function GeneralSection() {
     projectPath,
     projectIsSshRemote = false,
     preferredAgent,
-    prefsScope = "global",
     reopenLastSession = true,
     requestNotifyPermission,
     testDesktopNotification,
@@ -239,37 +234,6 @@ export function GeneralSection() {
             {activeTab === "composer" && (
             <>
             <div className="settings-card" id="settings-anchor-composer">
-              {onPrefsScope && (
-                <div
-                  className={"settings-row settings-row--stack" + rowHighlight("settings-anchor-prefsScope")}
-                  id="settings-anchor-prefsScope"
-                >
-                  <div className="settings-row__text">
-                    <div className="settings-row__label">
-                      {t("settings.prefsScope")}
-                    </div>
-                    <div className="settings-row__desc">
-                      {t("settings.prefsScopeDesc")}
-                    </div>
-                  </div>
-                  <Select
-                    value={prefsScope}
-                    onChange={(v) => onPrefsScope(v as ComposerPrefsScope)}
-                    options={COMPOSER_PREFS_SCOPES.map((s) => ({
-                      value: s,
-                      label: t(
-                        (
-                          {
-                            global: "settings.prefsScope.global",
-                            project: "settings.prefsScope.project",
-                            session: "settings.prefsScope.session",
-                          } as const
-                        )[s],
-                      ),
-                    }))}
-                  />
-                </div>
-              )}
               <div
                 className={"settings-row settings-row--stack" + rowHighlight("settings-anchor-availableModels")}
                 id="settings-anchor-availableModels"
