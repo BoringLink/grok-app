@@ -5,20 +5,30 @@
 //! the canonical project path, so `/repo` and `/repo/` share one store.
 //!
 //! [`open_project`] is the single entry point for every caller: the Tauri
-//! commands below (actor = user) and any later host surface acting for a
-//! session. Writes are version-checked transactions ([`store`]); callers emit
-//! [`CHANGED_EVENT`] with [`ProjectTasks::changed`] after a committed write.
+//! commands below (actor = user) and the agent's loopback routes ([`api`],
+//! actor = the calling session). Writes are version-checked transactions
+//! ([`store`]); callers emit [`CHANGED_EVENT`] with [`ProjectTasks::changed`]
+//! after a committed write.
 //!
 //! Claims are judged against session liveness: [`install_liveness`] is called
 //! once at startup with the session manager's "agent process alive" query.
 //!
 //! Layout: [`types`] holds the wire types and errors, [`store`] the schema and
-//! writes, [`source`] the tracker-source mapping.
+//! writes, [`agent`] the agent operations and the Done gate, [`api`] the
+//! `/v1/tasks` routes, [`mcp`] the injected `tasks` MCP server, [`source`] the
+//! tracker-source mapping.
 
+pub mod agent;
+pub mod api;
+pub mod mcp;
 pub mod source;
 pub mod store;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_agent;
+#[cfg(test)]
+mod tests_api;
 #[cfg(test)]
 mod tests_relations;
 pub mod types;
@@ -41,7 +51,7 @@ pub const CHANGED_EVENT: &str = "tasks://changed";
 static STORES: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<TaskStore>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-type LivenessFn = dyn Fn(&str) -> bool + Send + Sync;
+pub type LivenessFn = dyn Fn(&str) -> bool + Send + Sync;
 
 static LIVENESS: RwLock<Option<Arc<LivenessFn>>> = RwLock::new(None);
 
@@ -93,6 +103,7 @@ pub struct ProjectTasks {
     pub key: String,
     pub project_path: String,
     store: Arc<Mutex<TaskStore>>,
+    live: Arc<LivenessFn>,
 }
 
 pub fn open_project(project_path: &str) -> Result<ProjectTasks, TaskError> {
@@ -115,10 +126,19 @@ pub fn open_project(project_path: &str) -> Result<ProjectTasks, TaskError> {
         key,
         project_path: canonical,
         store,
+        live: liveness(),
     })
 }
 
 impl ProjectTasks {
+    /// Replaces the process-wide liveness query for this handle (tests, and
+    /// hosts that judge claims some other way).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn with_liveness(mut self, live: Arc<LivenessFn>) -> Self {
+        self.live = live;
+        self
+    }
+
     fn lock(&self) -> Result<MutexGuard<'_, TaskStore>, TaskError> {
         self.store
             .lock()
@@ -127,7 +147,7 @@ impl ProjectTasks {
 
     pub fn list(&self) -> Result<TaskList, TaskError> {
         let mut tasks = self.lock()?.list()?;
-        let live = liveness();
+        let live = &self.live;
         store::annotate_stale(&mut tasks, &|id: &str| live(id));
         Ok(TaskList {
             project_key: self.key.clone(),
@@ -137,7 +157,9 @@ impl ProjectTasks {
     }
 
     pub fn create(&self, actor: &Actor, input: NewTask) -> Result<Task, TaskError> {
-        self.lock()?.create(actor, input).map(with_stale)
+        self.lock()?
+            .create(actor, input)
+            .map(|t| self.with_stale(t))
     }
 
     pub fn update(
@@ -149,7 +171,7 @@ impl ProjectTasks {
     ) -> Result<Task, TaskError> {
         self.lock()?
             .update(actor, id, expected_version, patch)
-            .map(with_stale)
+            .map(|t| self.with_stale(t))
     }
 
     /// Returns the ids of other tasks the delete touched (children, dependents).
@@ -171,7 +193,7 @@ impl ProjectTasks {
     ) -> Result<Task, TaskError> {
         self.lock()?
             .add_blocker(actor, id, expected_version, blocker_id)
-            .map(with_stale)
+            .map(|t| self.with_stale(t))
     }
 
     pub fn remove_blocker(
@@ -183,7 +205,7 @@ impl ProjectTasks {
     ) -> Result<Task, TaskError> {
         self.lock()?
             .remove_blocker(actor, id, expected_version, blocker_id)
-            .map(with_stale)
+            .map(|t| self.with_stale(t))
     }
 
     pub fn set_parent(
@@ -195,29 +217,81 @@ impl ProjectTasks {
     ) -> Result<Task, TaskError> {
         self.lock()?
             .set_parent(actor, id, expected_version, parent_id)
-            .map(with_stale)
-    }
-
-    /// Session-actor operation: see [`TaskStore::claim`].
-    #[allow(dead_code)] // first caller: the agent `tasks` tools
-    pub fn claim(&self, session_id: &str, id: &str) -> Result<Task, TaskError> {
-        let live = liveness();
-        self.lock()?.claim(session_id, id, &|s: &str| live(s))
+            .map(|t| self.with_stale(t))
     }
 
     pub fn release(&self, actor: &Actor, id: &str) -> Result<Task, TaskError> {
-        self.lock()?.release(actor, id).map(with_stale)
-    }
-
-    /// Session-actor operation: see [`TaskStore::next`].
-    #[allow(dead_code)] // first caller: the agent `tasks` tools
-    pub fn next(&self) -> Result<Option<Task>, TaskError> {
-        let live = liveness();
-        self.lock()?.next(&|s: &str| live(s))
+        self.lock()?.release(actor, id).map(|t| self.with_stale(t))
     }
 
     pub fn history(&self, id: &str) -> Result<Vec<HistoryEntry>, TaskError> {
         self.lock()?.history(id)
+    }
+
+    pub fn agent_list(
+        &self,
+        session_id: &str,
+        filter: &agent::AgentListFilter,
+    ) -> Result<Vec<agent::AgentTaskRow>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_list(session_id, filter, &|s: &str| live(s))
+    }
+
+    pub fn agent_get(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+    ) -> Result<agent::AgentTaskDetail, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_get(session_id, task_ref, &|s: &str| live(s))
+    }
+
+    pub fn agent_create(
+        &self,
+        session_id: &str,
+        input: agent::AgentNewTask,
+    ) -> Result<agent::AgentWrite<agent::AgentTaskRow>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_create(session_id, input, &|s: &str| live(s))
+    }
+
+    pub fn agent_update(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        update: agent::AgentUpdate,
+    ) -> Result<agent::AgentWrite<agent::AgentUpdateResult>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_update(session_id, task_ref, update, &|s: &str| live(s))
+    }
+
+    pub fn agent_claim(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+    ) -> Result<agent::AgentWrite<agent::AgentTaskRow>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_claim(session_id, task_ref, &|s: &str| live(s))
+    }
+
+    pub fn agent_release(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+    ) -> Result<agent::AgentWrite<agent::AgentTaskRow>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_release(session_id, task_ref, &|s: &str| live(s))
+    }
+
+    pub fn agent_next(&self, session_id: &str) -> Result<Option<agent::AgentTaskRow>, TaskError> {
+        let live = &self.live;
+        self.lock()?.agent_next(session_id, &|s: &str| live(s))
     }
 
     pub fn changed(&self, task_ids: Vec<String>) -> TasksChanged {
@@ -227,14 +301,14 @@ impl ProjectTasks {
             task_ids,
         }
     }
-}
 
-fn with_stale(task: Task) -> Task {
-    let live = liveness();
-    let mut one = [task];
-    store::annotate_stale(&mut one, &|id: &str| live(id));
-    let [task] = one;
-    task
+    fn with_stale(&self, task: Task) -> Task {
+        let live = &self.live;
+        let mut one = [task];
+        store::annotate_stale(&mut one, &|id: &str| live(id));
+        let [task] = one;
+        task
+    }
 }
 
 pub fn emit_changed(app: &AppHandle, change: &TasksChanged) {

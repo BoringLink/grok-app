@@ -281,6 +281,23 @@ pub enum TaskError {
     Storage {
         message: String,
     },
+    /// The caller may not do this (agents cannot delete; a session outside
+    /// the project or an unknown session).
+    Forbidden {
+        message: String,
+    },
+    /// Agent Done gate: `review: "passed"` is missing.
+    ReviewRequired {
+        id: String,
+        key: String,
+    },
+    /// Agent Done gate: finishing the task makes these tasks (`keys`) ready,
+    /// and no live session claims them.
+    ReadyUnclaimed {
+        id: String,
+        key: String,
+        keys: Vec<String>,
+    },
 }
 
 impl TaskError {
@@ -294,6 +311,15 @@ impl TaskError {
             Self::AlreadyClaimed { .. } => "already_claimed",
             Self::NotReady { .. } => "not_ready",
             Self::Storage { .. } => "storage",
+            Self::Forbidden { .. } => "forbidden",
+            Self::ReviewRequired { .. } => "review_required",
+            Self::ReadyUnclaimed { .. } => "ready_unclaimed",
+        }
+    }
+
+    pub(crate) fn forbidden(message: impl Into<String>) -> Self {
+        Self::Forbidden {
+            message: message.into(),
         }
     }
 
@@ -328,6 +354,17 @@ impl fmt::Display for TaskError {
             }
             Self::NotReady { id, message } => write!(f, "task {id} is not ready: {message}"),
             Self::Storage { message } => write!(f, "task storage error: {message}"),
+            Self::Forbidden { message } => write!(f, "forbidden: {message}"),
+            Self::ReviewRequired { key, .. } => write!(
+                f,
+                "{key} cannot be done without review: \"passed\"; run a Reviewer subagent first"
+            ),
+            Self::ReadyUnclaimed { key, keys, .. } => write!(
+                f,
+                "finishing {key} makes {} ready, but no live session claims them; \
+                 start or ensure a session claims each of them, then retry",
+                keys.join(", ")
+            ),
         }
     }
 }

@@ -820,7 +820,7 @@ fn random_token() -> String {
     hex::encode(bytes)
 }
 
-fn token_ok(headers: &HeaderMap, expected: &str) -> bool {
+pub(crate) fn token_ok(headers: &HeaderMap, expected: &str) -> bool {
     if let Some(v) = headers
         .get(header::AUTHORIZATION)
         .and_then(|h| h.to_str().ok())
@@ -2256,10 +2256,49 @@ async fn delete_pr_watch(
     Json(result).into_response()
 }
 
+// ── Project tasks (the Agent's handle on its project's task store) ─────────
+//
+// The routes live in `tasks::api`; this side answers which project a calling
+// session belongs to and announces committed writes to the UI.
+
+struct AppTasksHost {
+    app: AppHandle,
+}
+
+impl crate::tasks::api::TasksHost for AppTasksHost {
+    fn open_for_session(
+        &self,
+        session_id: &str,
+    ) -> Result<crate::tasks::ProjectTasks, crate::tasks::types::TaskError> {
+        crate::tasks::open_project(&session_task_project(session_id)?)
+    }
+
+    fn changed(&self, change: &crate::tasks::types::TasksChanged) {
+        crate::tasks::emit_changed(&self.app, change);
+    }
+}
+
+/// The project root whose task store `session_id`'s agent works in. A session
+/// opened on a linked worktree keeps its project's id, so it resolves to the
+/// project root, never to the worktree folder. Unknown sessions and sessions
+/// outside a trusted project are `forbidden`.
+fn session_task_project(session_id: &str) -> Result<String, crate::tasks::types::TaskError> {
+    use crate::tasks::types::TaskError;
+    let meta = store::load_sessions_index()
+        .into_iter()
+        .find(|s| s.id == session_id)
+        .ok_or_else(|| TaskError::forbidden(format!("unknown session {session_id}")))?;
+    let project_id = non_empty(meta.project_id.as_deref())
+        .ok_or_else(|| TaskError::forbidden("this session is not in a project"))?;
+    let project = resolve_trusted_project(Some(project_id), None).map_err(TaskError::forbidden)?;
+    Ok(project.path)
+}
+
 pub async fn start(app: AppHandle, mgr: Arc<SessionManager>) -> Result<SessionApiHandle, String> {
     let token = random_token();
     fanout_persisted_queue(&app);
     schedule_drain_ready_external_queues(app.clone(), Arc::clone(&mgr));
+    let app_for_tasks = app.clone();
     let state = HttpState {
         token: token.clone(),
         mgr,
@@ -2283,7 +2322,11 @@ pub async fn start(app: AppHandle, mgr: Arc<SessionManager>) -> Result<SessionAp
             post(post_browser_clear_cookies),
         )
         .route(BROWSER_DEVTOOLS_ROUTE, post(post_browser_devtools))
-        .with_state(state);
+        .with_state(state)
+        .merge(crate::tasks::api::router(
+            &token,
+            Arc::new(AppTasksHost { app: app_for_tasks }),
+        ));
 
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
@@ -3079,6 +3122,33 @@ mod tests {
         let dir = crate::paths::app_data_root().join(if trust { "proj-ok" } else { "proj-no" });
         std::fs::create_dir_all(&dir).unwrap();
         store::add_project(dir.to_string_lossy().to_string(), trust).unwrap()
+    }
+
+    #[test]
+    fn task_routes_resolve_a_worktree_session_to_its_project_root() {
+        let _home = crate::test_support::TestAppHome::new("session-api-tasks");
+        let project = trusted_project(true);
+        let meta = store::create_session(Some(project.id.clone()), None, false).unwrap();
+        let worktree = app_data_root().join("wt-linked");
+        std::fs::create_dir_all(&worktree).unwrap();
+        store::set_session_worktree(
+            &meta.id,
+            Some(worktree.to_string_lossy().to_string()),
+            Some("feat".into()),
+        )
+        .unwrap();
+        assert_eq!(session_task_project(&meta.id).unwrap(), project.path);
+
+        let untrusted = trusted_project(false);
+        let outsider = store::create_session(Some(untrusted.id.clone()), None, false).unwrap();
+        let loose = store::create_session(None, None, false).unwrap();
+        for sid in ["no-such-session", outsider.id.as_str(), loose.id.as_str()] {
+            assert_eq!(
+                session_task_project(sid).unwrap_err().code(),
+                "forbidden",
+                "{sid} must not reach a task store"
+            );
+        }
     }
 
     fn create_body(project: &store::Project, key: &str) -> CreateSessionBody {
