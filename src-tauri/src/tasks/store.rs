@@ -69,7 +69,8 @@ pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 const TASK_COLUMNS: &str = "id, seq, title, status, priority, assignee_kind, \
-     assignee_session_id, source, external_id, created_by, created_at, updated_at, version";
+     assignee_session_id, source, external_id, created_by, created_at, updated_at, version, \
+     parent_id, claim_session_id, claim_at";
 
 pub struct TaskStore {
     conn: Connection,
@@ -121,7 +122,9 @@ impl TaskStore {
             .conn
             .prepare(&format!("SELECT {TASK_COLUMNS} FROM tasks ORDER BY seq"))?;
         let rows = stmt.query_map([], read_task)?;
-        rows.map(|row| row?).collect()
+        let mut tasks = rows.map(|row| row?).collect::<Result<Vec<_>, _>>()?;
+        fill_blockers(&self.conn, &mut tasks, None)?;
+        Ok(tasks)
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
@@ -209,15 +212,33 @@ impl TaskStore {
             changes.push(change("assignee", json!(current.assignee), json!(assignee)));
             next.assignee = assignee;
         }
+        // Handing the task to anyone but the claimant ends the claim.
+        if let Some(claim) = &current.claim {
+            let claimant = Assignee::Session {
+                session_id: claim.session_id.clone(),
+            };
+            if next.assignee != claimant {
+                changes.push(change("claim", claim_json(claim), Value::Null));
+                next.claim = None;
+            }
+        }
         if changes.is_empty() {
             return Ok(current);
         }
 
         let now = now();
         let (assignee_kind, assignee_session) = assignee_columns(&next.assignee);
+        let (claim_session, claim_at) = match &next.claim {
+            Some(claim) => (
+                Some(claim.session_id.as_str()),
+                Some(claim.claimed_at.as_str()),
+            ),
+            None => (None, None),
+        };
         tx.execute(
             "UPDATE tasks SET title = ?2, status = ?3, priority = ?4, assignee_kind = ?5, \
-             assignee_session_id = ?6, updated_at = ?7, version = version + 1 WHERE id = ?1",
+             assignee_session_id = ?6, updated_at = ?7, claim_session_id = ?8, claim_at = ?9, \
+             version = version + 1 WHERE id = ?1",
             params![
                 id,
                 next.title,
@@ -226,6 +247,8 @@ impl TaskStore {
                 assignee_kind,
                 assignee_session,
                 now,
+                claim_session,
+                claim_at,
             ],
         )?;
         append_history(&tx, id, HistoryAction::Updated, actor, &changes, &now)?;
@@ -234,23 +257,313 @@ impl TaskStore {
         Ok(task)
     }
 
+    /// Deletes the task and detaches its children and dependents, each of
+    /// which gets a version bump and a history row. Returns those other ids.
     pub fn delete(
         &mut self,
         actor: &Actor,
         id: &str,
         expected_version: i64,
-    ) -> Result<(), TaskError> {
+    ) -> Result<Vec<String>, TaskError> {
         let tx = self.write_tx()?;
         let current = load_task(&tx, id)?;
         check_version(&current, expected_version)?;
+        let now = now();
+        let mut affected = Vec::new();
+        for child in ids_where(
+            &tx,
+            "SELECT id FROM tasks WHERE parent_id = ?1 ORDER BY seq",
+            id,
+        )? {
+            let changes = [change("parent", json!(current.key), Value::Null)];
+            bump(&tx, &child, &now)?;
+            append_history(&tx, &child, HistoryAction::Updated, actor, &changes, &now)?;
+            affected.push(child);
+        }
+        let dependents = ids_where(
+            &tx,
+            "SELECT b.task_id FROM task_blockers b JOIN tasks t ON t.id = b.task_id \
+             WHERE b.blocker_id = ?1 ORDER BY t.seq",
+            id,
+        )?;
+        for dependent in dependents {
+            let changes = [change("blocker", json!(current.key), Value::Null)];
+            bump(&tx, &dependent, &now)?;
+            append_history(
+                &tx,
+                &dependent,
+                HistoryAction::Updated,
+                actor,
+                &changes,
+                &now,
+            )?;
+            if !affected.contains(&dependent) {
+                affected.push(dependent);
+            }
+        }
+        // Foreign keys null the children's parent and drop blocker rows.
         tx.execute("DELETE FROM tasks WHERE id = ?1", params![id])?;
         let changes = vec![
             change("key", json!(current.key), Value::Null),
             change("title", json!(current.title), Value::Null),
         ];
-        append_history(&tx, id, HistoryAction::Deleted, actor, &changes, &now())?;
+        append_history(&tx, id, HistoryAction::Deleted, actor, &changes, &now)?;
         tx.commit()?;
-        Ok(())
+        Ok(affected)
+    }
+
+    /// Marks `id` as blocked by `blocker_id`. Both live in this project's
+    /// store; self-blocks and cycles are rejected. Adding an existing blocker
+    /// changes nothing.
+    pub fn add_blocker(
+        &mut self,
+        actor: &Actor,
+        id: &str,
+        expected_version: i64,
+        blocker_id: &str,
+    ) -> Result<Task, TaskError> {
+        let tx = self.write_tx()?;
+        let current = load_task(&tx, id)?;
+        check_version(&current, expected_version)?;
+        if blocker_id == id {
+            return Err(TaskError::invalid(format!(
+                "{} cannot block itself",
+                current.key
+            )));
+        }
+        let blocker_key = task_key(&tx, blocker_id)?;
+        if current.blocked_by.iter().any(|b| b == blocker_id) {
+            return Ok(current);
+        }
+        if depends_on(&tx, blocker_id, id)? {
+            return Err(TaskError::invalid(format!(
+                "{blocker_key} already waits on {}; blocking would create a cycle",
+                current.key
+            )));
+        }
+        let now = now();
+        tx.execute(
+            "INSERT INTO task_blockers (task_id, blocker_id, created_at) VALUES (?1, ?2, ?3)",
+            params![id, blocker_id, now],
+        )?;
+        bump(&tx, id, &now)?;
+        let changes = [change("blocker", Value::Null, json!(blocker_key))];
+        append_history(&tx, id, HistoryAction::Updated, actor, &changes, &now)?;
+        let task = load_task(&tx, id)?;
+        tx.commit()?;
+        Ok(task)
+    }
+
+    /// Removes one blocker relation; removing an absent one changes nothing.
+    pub fn remove_blocker(
+        &mut self,
+        actor: &Actor,
+        id: &str,
+        expected_version: i64,
+        blocker_id: &str,
+    ) -> Result<Task, TaskError> {
+        let tx = self.write_tx()?;
+        let current = load_task(&tx, id)?;
+        check_version(&current, expected_version)?;
+        if !current.blocked_by.iter().any(|b| b == blocker_id) {
+            return Ok(current);
+        }
+        let blocker_key = task_key(&tx, blocker_id)?;
+        let now = now();
+        tx.execute(
+            "DELETE FROM task_blockers WHERE task_id = ?1 AND blocker_id = ?2",
+            params![id, blocker_id],
+        )?;
+        bump(&tx, id, &now)?;
+        let changes = [change("blocker", json!(blocker_key), Value::Null)];
+        append_history(&tx, id, HistoryAction::Updated, actor, &changes, &now)?;
+        let task = load_task(&tx, id)?;
+        tx.commit()?;
+        Ok(task)
+    }
+
+    /// Sets or clears the parent. Parents are one level deep: the new parent
+    /// must not have a parent, and `id` must not have children.
+    pub fn set_parent(
+        &mut self,
+        actor: &Actor,
+        id: &str,
+        expected_version: i64,
+        parent_id: Option<&str>,
+    ) -> Result<Task, TaskError> {
+        let tx = self.write_tx()?;
+        let current = load_task(&tx, id)?;
+        check_version(&current, expected_version)?;
+        if current.parent_id.as_deref() == parent_id {
+            return Ok(current);
+        }
+        let to_key = match parent_id {
+            None => None,
+            Some(parent_id) => {
+                if parent_id == id {
+                    return Err(TaskError::invalid(format!(
+                        "{} cannot be its own parent",
+                        current.key
+                    )));
+                }
+                let parent = load_task(&tx, parent_id)?;
+                if parent.parent_id.is_some() {
+                    return Err(TaskError::invalid(format!(
+                        "{} is a child task; parents are one level deep",
+                        parent.key
+                    )));
+                }
+                let has_children: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM tasks WHERE parent_id = ?1)",
+                    params![id],
+                    |r| r.get(0),
+                )?;
+                if has_children {
+                    return Err(TaskError::invalid(format!(
+                        "{} has child tasks; parents are one level deep",
+                        current.key
+                    )));
+                }
+                Some(parent.key)
+            }
+        };
+        let from_key = current
+            .parent_id
+            .as_deref()
+            .map(|p| task_key(&tx, p))
+            .transpose()?;
+        let now = now();
+        tx.execute(
+            "UPDATE tasks SET parent_id = ?2, updated_at = ?3, version = version + 1 WHERE id = ?1",
+            params![id, parent_id, now],
+        )?;
+        let changes = [change("parent", json!(from_key), json!(to_key))];
+        append_history(&tx, id, HistoryAction::Updated, actor, &changes, &now)?;
+        let task = load_task(&tx, id)?;
+        tx.commit()?;
+        Ok(task)
+    }
+
+    /// Makes `session_id` the task's one executing session and assignee.
+    ///
+    /// The check and the write share one IMMEDIATE transaction, so of two
+    /// racing claims (any connection, any process) exactly one wins and the
+    /// other sees `already_claimed`. A claim whose session is not live per
+    /// `live` counts as absent and is taken over.
+    pub fn claim(
+        &mut self,
+        session_id: &str,
+        id: &str,
+        live: &dyn SessionLiveness,
+    ) -> Result<Task, TaskError> {
+        let session_id = session_id.trim();
+        if session_id.is_empty() {
+            return Err(TaskError::invalid("session id must not be empty"));
+        }
+        let tx = self.write_tx()?;
+        let current = load_task(&tx, id)?;
+        if let Some(claim) = &current.claim {
+            if claim.session_id == session_id {
+                return Ok(current);
+            }
+            if live.is_session_live(&claim.session_id) {
+                return Err(TaskError::AlreadyClaimed {
+                    id: id.into(),
+                    session_id: claim.session_id.clone(),
+                });
+            }
+        }
+        if !current.is_ready() {
+            return Err(TaskError::NotReady {
+                id: id.into(),
+                message: not_ready_reason(&current),
+            });
+        }
+
+        let now = now();
+        let assignee = Assignee::Session {
+            session_id: session_id.into(),
+        };
+        let written = tx.execute(
+            "UPDATE tasks SET claim_session_id = ?2, claim_at = ?3, assignee_kind = 'session', \
+             assignee_session_id = ?2, updated_at = ?3, version = version + 1 \
+             WHERE id = ?1 AND version = ?4",
+            params![id, session_id, now, current.version],
+        )?;
+        if written != 1 {
+            return Err(TaskError::storage(format!("claim of {id} lost its row")));
+        }
+        let mut changes = vec![change(
+            "claim",
+            current.claim.as_ref().map_or(Value::Null, claim_json),
+            json!({ "sessionId": session_id }),
+        )];
+        if current.assignee != assignee {
+            changes.push(change("assignee", json!(current.assignee), json!(assignee)));
+        }
+        let actor = Actor::Session {
+            session_id: session_id.into(),
+        };
+        append_history(&tx, id, HistoryAction::Claimed, &actor, &changes, &now)?;
+        let task = load_task(&tx, id)?;
+        tx.commit()?;
+        Ok(task)
+    }
+
+    /// Ends the claim. Only the claiming session or the user may release; a
+    /// session assignee equal to the claimant is cleared too. No claim → no write.
+    pub fn release(&mut self, actor: &Actor, id: &str) -> Result<Task, TaskError> {
+        let tx = self.write_tx()?;
+        let current = load_task(&tx, id)?;
+        let Some(claim) = current.claim.clone() else {
+            return Ok(current);
+        };
+        if let Actor::Session { session_id } = actor {
+            if *session_id != claim.session_id {
+                return Err(TaskError::AlreadyClaimed {
+                    id: id.into(),
+                    session_id: claim.session_id,
+                });
+            }
+        }
+        let claimant = Assignee::Session {
+            session_id: claim.session_id.clone(),
+        };
+        let mut changes = vec![change("claim", claim_json(&claim), Value::Null)];
+        let assignee = if current.assignee == claimant {
+            changes.push(change("assignee", json!(claimant), json!(Assignee::None)));
+            Assignee::None
+        } else {
+            current.assignee.clone()
+        };
+        let (assignee_kind, assignee_session) = assignee_columns(&assignee);
+        let now = now();
+        tx.execute(
+            "UPDATE tasks SET claim_session_id = NULL, claim_at = NULL, assignee_kind = ?2, \
+             assignee_session_id = ?3, updated_at = ?4, version = version + 1 WHERE id = ?1",
+            params![id, assignee_kind, assignee_session, now],
+        )?;
+        append_history(&tx, id, HistoryAction::Released, actor, &changes, &now)?;
+        let task = load_task(&tx, id)?;
+        tx.commit()?;
+        Ok(task)
+    }
+
+    /// The ready task a session should pick up next: unclaimed (or claimed by
+    /// a dead session), by priority — urgent first, no priority last — then
+    /// oldest first. Reads only; the caller claims it.
+    pub fn next(&self, live: &dyn SessionLiveness) -> Result<Option<Task>, TaskError> {
+        let mut tasks = self.list()?;
+        annotate_stale(&mut tasks, live);
+        Ok(tasks
+            .into_iter()
+            .filter(|t| t.is_ready() && t.claim.as_ref().is_none_or(|c| c.stale))
+            .min_by(|a, b| {
+                priority_rank(a.priority)
+                    .cmp(&priority_rank(b.priority))
+                    .then_with(|| a.created_at.cmp(&b.created_at))
+                    .then_with(|| a.seq.cmp(&b.seq))
+            }))
     }
 
     /// History rows of one task, oldest first. Survives the task's deletion.
@@ -381,14 +694,121 @@ fn append_history(
     Ok(())
 }
 
-fn load_task(conn: &Connection, id: &str) -> Result<Task, TaskError> {
-    conn.query_row(
-        &format!("SELECT {TASK_COLUMNS} FROM tasks WHERE id = ?1"),
-        params![id],
-        read_task,
-    )
+/// Sets each claim's `stale` flag from current session liveness.
+pub fn annotate_stale(tasks: &mut [Task], live: &dyn SessionLiveness) {
+    for claim in tasks.iter_mut().filter_map(|t| t.claim.as_mut()) {
+        claim.stale = !live.is_session_live(&claim.session_id);
+    }
+}
+
+/// Urgent (1) → low (4), then no priority (0).
+fn priority_rank(priority: u8) -> u8 {
+    if priority == 0 {
+        PRIORITY_MAX + 1
+    } else {
+        priority
+    }
+}
+
+fn not_ready_reason(task: &Task) -> String {
+    if task.status.is_finished() {
+        format!("{} is {}", task.key, task.status.as_str())
+    } else if task.assignee == Assignee::Human {
+        format!("{} is assigned to the user", task.key)
+    } else {
+        format!("{} has unfinished blockers", task.key)
+    }
+}
+
+fn claim_json(claim: &TaskClaim) -> Value {
+    json!({ "sessionId": claim.session_id })
+}
+
+/// A related-task write: new version and timestamp, no field change of its own.
+fn bump(conn: &Connection, id: &str, now: &str) -> Result<(), TaskError> {
+    conn.execute(
+        "UPDATE tasks SET updated_at = ?2, version = version + 1 WHERE id = ?1",
+        params![id, now],
+    )?;
+    Ok(())
+}
+
+fn ids_where(conn: &Connection, sql: &str, id: &str) -> Result<Vec<String>, TaskError> {
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map(params![id], |r| r.get::<_, String>(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+fn task_key(conn: &Connection, id: &str) -> Result<String, TaskError> {
+    conn.query_row("SELECT seq FROM tasks WHERE id = ?1", params![id], |r| {
+        r.get::<_, i64>(0)
+    })
     .optional()?
-    .unwrap_or_else(|| Err(TaskError::NotFound { id: id.into() }))
+    .map(|seq| format!("T-{seq}"))
+    .ok_or_else(|| TaskError::NotFound { id: id.into() })
+}
+
+/// Whether `from` waits on `target`, directly or through other blockers.
+fn depends_on(conn: &Connection, from: &str, target: &str) -> Result<bool, TaskError> {
+    Ok(conn.query_row(
+        "WITH RECURSIVE deps(id) AS ( \
+             SELECT blocker_id FROM task_blockers WHERE task_id = ?1 \
+             UNION \
+             SELECT b.blocker_id FROM task_blockers b JOIN deps d ON b.task_id = d.id \
+         ) SELECT EXISTS(SELECT 1 FROM deps WHERE id = ?2)",
+        params![from, target],
+        |r| r.get(0),
+    )?)
+}
+
+/// Fills `blocked_by` / `blocked` from `task_blockers`, for one task id or all.
+fn fill_blockers(
+    conn: &Connection,
+    tasks: &mut [Task],
+    only: Option<&str>,
+) -> Result<(), TaskError> {
+    let sql = "SELECT b.task_id, b.blocker_id, t.status FROM task_blockers b \
+               JOIN tasks t ON t.id = b.blocker_id \
+               WHERE ?1 IS NULL OR b.task_id = ?1 ORDER BY b.created_at, b.rowid";
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map(params![only], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+        ))
+    })?;
+    let index: std::collections::HashMap<String, usize> = tasks
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (t.id.clone(), i))
+        .collect();
+    for row in rows {
+        let (task_id, blocker_id, status) = row?;
+        let Some(&i) = index.get(&task_id) else {
+            continue;
+        };
+        let finished = TaskStatus::parse(&status).is_some_and(TaskStatus::is_finished);
+        let task = &mut tasks[i];
+        task.blocked |= !finished;
+        task.blocked_by.push(blocker_id);
+    }
+    Ok(())
+}
+
+fn load_task(conn: &Connection, id: &str) -> Result<Task, TaskError> {
+    let task = conn
+        .query_row(
+            &format!("SELECT {TASK_COLUMNS} FROM tasks WHERE id = ?1"),
+            params![id],
+            read_task,
+        )
+        .optional()?
+        .unwrap_or_else(|| Err(TaskError::NotFound { id: id.into() }))?;
+    let mut one = [task];
+    fill_blockers(conn, &mut one, Some(id))?;
+    let [task] = one;
+    Ok(task)
 }
 
 /// Row → task. Decoding failures of stored values surface as storage errors
@@ -400,6 +820,8 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
     let assignee_session: Option<String> = row.get(6)?;
     let source: String = row.get(7)?;
     let created_by: String = row.get(9)?;
+    let claim_session: Option<String> = row.get(14)?;
+    let claim_at: Option<String> = row.get(15)?;
     let decode = || -> Result<Task, TaskError> {
         Ok(Task {
             id: row.get(0)?,
@@ -422,6 +844,14 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
             created_at: row.get(10)?,
             updated_at: row.get(11)?,
             version: row.get(12)?,
+            parent_id: row.get(13)?,
+            blocked_by: Vec::new(),
+            blocked: false,
+            claim: claim_session.map(|session_id| TaskClaim {
+                session_id,
+                claimed_at: claim_at.unwrap_or_default(),
+                stale: false,
+            }),
         })
     };
     Ok(decode())

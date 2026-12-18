@@ -331,6 +331,13 @@ pub fn run() {
     win_shell::set_process_app_user_model_id(&context.config().identifier);
 
     let session_mgr = Arc::new(SessionManager::new());
+    {
+        let mgr = Arc::downgrade(&session_mgr);
+        tasks::install_liveness(move |session_id| {
+            mgr.upgrade()
+                .is_some_and(|mgr| mgr.session_process_alive(session_id))
+        });
+    }
 
     let mirror_host = Arc::new(MirrorHost::from_env());
 

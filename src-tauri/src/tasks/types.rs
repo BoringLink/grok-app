@@ -44,6 +44,11 @@ impl TaskStatus {
             _ => return None,
         })
     }
+
+    /// Done or canceled: no longer blocks anything and cannot be claimed.
+    pub fn is_finished(self) -> bool {
+        matches!(self, Self::Done | Self::Canceled)
+    }
 }
 
 /// Who a task is assigned to. Assignment is not a claim: a session claims a
@@ -109,6 +114,44 @@ pub struct Task {
     pub created_at: String,
     pub updated_at: String,
     pub version: i64,
+    /// One level only: a task with a parent has no children.
+    pub parent_id: Option<String>,
+    /// Ids of every blocker, finished or not, oldest relation first.
+    pub blocked_by: Vec<String>,
+    /// Derived: some blocker is neither done nor canceled.
+    pub blocked: bool,
+    pub claim: Option<TaskClaim>,
+}
+
+impl Task {
+    /// The ready rule (CONTEXT.md): unfinished, not assigned to a human, no
+    /// unfinished blocker. Whether the task is already claimed is separate.
+    pub fn is_ready(&self) -> bool {
+        !self.status.is_finished() && self.assignee != Assignee::Human && !self.blocked
+    }
+}
+
+/// A session's execution right over a task (ADR 0009).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskClaim {
+    pub session_id: String,
+    pub claimed_at: String,
+    /// The claiming session has no live agent process; anyone may take over.
+    /// Computed at read time, never stored.
+    pub stale: bool,
+}
+
+/// Whether an App session still has a live agent process. Injected so the
+/// claim rules stay testable without a session manager.
+pub trait SessionLiveness {
+    fn is_session_live(&self, session_id: &str) -> bool;
+}
+
+impl<F: Fn(&str) -> bool> SessionLiveness for F {
+    fn is_session_live(&self, session_id: &str) -> bool {
+        self(session_id)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -143,6 +186,8 @@ pub enum HistoryAction {
     Created,
     Updated,
     Deleted,
+    Claimed,
+    Released,
 }
 
 impl HistoryAction {
@@ -151,6 +196,8 @@ impl HistoryAction {
             Self::Created => "created",
             Self::Updated => "updated",
             Self::Deleted => "deleted",
+            Self::Claimed => "claimed",
+            Self::Released => "released",
         }
     }
 
@@ -159,6 +206,8 @@ impl HistoryAction {
             "created" => Self::Created,
             "updated" => Self::Updated,
             "deleted" => Self::Deleted,
+            "claimed" => Self::Claimed,
+            "released" => Self::Released,
             _ => return None,
         })
     }
@@ -217,6 +266,18 @@ pub enum TaskError {
     InvalidInput {
         message: String,
     },
+    /// Another live session holds the claim (or, on release, the caller is
+    /// not the claimant).
+    AlreadyClaimed {
+        id: String,
+        #[serde(rename = "sessionId")]
+        session_id: String,
+    },
+    /// Finished, assigned to a human, or blocked by unfinished tasks.
+    NotReady {
+        id: String,
+        message: String,
+    },
     Storage {
         message: String,
     },
@@ -230,6 +291,8 @@ impl TaskError {
             Self::NotFound { .. } => "not_found",
             Self::VersionConflict { .. } => "version_conflict",
             Self::InvalidInput { .. } => "invalid_input",
+            Self::AlreadyClaimed { .. } => "already_claimed",
+            Self::NotReady { .. } => "not_ready",
             Self::Storage { .. } => "storage",
         }
     }
@@ -260,6 +323,10 @@ impl fmt::Display for TaskError {
                 "task {id} changed: expected version {expected}, found {actual}"
             ),
             Self::InvalidInput { message } => write!(f, "invalid input: {message}"),
+            Self::AlreadyClaimed { id, session_id } => {
+                write!(f, "task {id} is claimed by session {session_id}")
+            }
+            Self::NotReady { id, message } => write!(f, "task {id} is not ready: {message}"),
             Self::Storage { message } => write!(f, "task storage error: {message}"),
         }
     }

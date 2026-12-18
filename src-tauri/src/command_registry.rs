@@ -104,6 +104,10 @@ pub fn app_invoke_handler(
         tasks::tasks_update,
         tasks::tasks_delete,
         tasks::tasks_history,
+        tasks::tasks_add_blocker,
+        tasks::tasks_remove_blocker,
+        tasks::tasks_set_parent,
+        tasks::tasks_release,
         // ── Session list/search & CLI session import ──
         commands::sessions_list,
         commands::sessions_search,

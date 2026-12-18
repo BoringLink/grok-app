@@ -9,6 +9,9 @@
 //! session. Writes are version-checked transactions ([`store`]); callers emit
 //! [`CHANGED_EVENT`] with [`ProjectTasks::changed`] after a committed write.
 //!
+//! Claims are judged against session liveness: [`install_liveness`] is called
+//! once at startup with the session manager's "agent process alive" query.
+//!
 //! Layout: [`types`] holds the wire types and errors, [`store`] the schema and
 //! writes, [`source`] the tracker-source mapping.
 
@@ -16,11 +19,13 @@ pub mod source;
 pub mod store;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_relations;
 pub mod types;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, RwLock};
 
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
@@ -35,6 +40,28 @@ pub const CHANGED_EVENT: &str = "tasks://changed";
 /// One connection per store file, shared by every caller in this process.
 static STORES: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<TaskStore>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+
+type LivenessFn = dyn Fn(&str) -> bool + Send + Sync;
+
+static LIVENESS: RwLock<Option<Arc<LivenessFn>>> = RwLock::new(None);
+
+/// Installs the process-wide "does this App session have a live agent
+/// process" query used to mark claims stale and allow takeover.
+pub fn install_liveness(is_live: impl Fn(&str) -> bool + Send + Sync + 'static) {
+    if let Ok(mut slot) = LIVENESS.write() {
+        *slot = Some(Arc::new(is_live));
+    }
+}
+
+/// Until a query is installed every session counts as live, so no claim is
+/// ever taken over on missing information.
+fn liveness() -> Arc<LivenessFn> {
+    LIVENESS
+        .read()
+        .ok()
+        .and_then(|slot| slot.clone())
+        .unwrap_or_else(|| Arc::new(|_: &str| true))
+}
 
 /// Store identity of a project: `(key, canonical path)`.
 pub fn project_key(project_path: &str) -> Result<(String, String), TaskError> {
@@ -99,15 +126,18 @@ impl ProjectTasks {
     }
 
     pub fn list(&self) -> Result<TaskList, TaskError> {
+        let mut tasks = self.lock()?.list()?;
+        let live = liveness();
+        store::annotate_stale(&mut tasks, &|id: &str| live(id));
         Ok(TaskList {
             project_key: self.key.clone(),
             project_path: self.project_path.clone(),
-            tasks: self.lock()?.list()?,
+            tasks,
         })
     }
 
     pub fn create(&self, actor: &Actor, input: NewTask) -> Result<Task, TaskError> {
-        self.lock()?.create(actor, input)
+        self.lock()?.create(actor, input).map(with_stale)
     }
 
     pub fn update(
@@ -117,11 +147,73 @@ impl ProjectTasks {
         expected_version: i64,
         patch: TaskPatch,
     ) -> Result<Task, TaskError> {
-        self.lock()?.update(actor, id, expected_version, patch)
+        self.lock()?
+            .update(actor, id, expected_version, patch)
+            .map(with_stale)
     }
 
-    pub fn delete(&self, actor: &Actor, id: &str, expected_version: i64) -> Result<(), TaskError> {
+    /// Returns the ids of other tasks the delete touched (children, dependents).
+    pub fn delete(
+        &self,
+        actor: &Actor,
+        id: &str,
+        expected_version: i64,
+    ) -> Result<Vec<String>, TaskError> {
         self.lock()?.delete(actor, id, expected_version)
+    }
+
+    pub fn add_blocker(
+        &self,
+        actor: &Actor,
+        id: &str,
+        expected_version: i64,
+        blocker_id: &str,
+    ) -> Result<Task, TaskError> {
+        self.lock()?
+            .add_blocker(actor, id, expected_version, blocker_id)
+            .map(with_stale)
+    }
+
+    pub fn remove_blocker(
+        &self,
+        actor: &Actor,
+        id: &str,
+        expected_version: i64,
+        blocker_id: &str,
+    ) -> Result<Task, TaskError> {
+        self.lock()?
+            .remove_blocker(actor, id, expected_version, blocker_id)
+            .map(with_stale)
+    }
+
+    pub fn set_parent(
+        &self,
+        actor: &Actor,
+        id: &str,
+        expected_version: i64,
+        parent_id: Option<&str>,
+    ) -> Result<Task, TaskError> {
+        self.lock()?
+            .set_parent(actor, id, expected_version, parent_id)
+            .map(with_stale)
+    }
+
+    /// Session-actor operation: see [`TaskStore::claim`].
+    #[allow(dead_code)] // first caller: the agent `tasks` tools
+    pub fn claim(&self, session_id: &str, id: &str) -> Result<Task, TaskError> {
+        let live = liveness();
+        self.lock()?.claim(session_id, id, &|s: &str| live(s))
+    }
+
+    pub fn release(&self, actor: &Actor, id: &str) -> Result<Task, TaskError> {
+        self.lock()?.release(actor, id).map(with_stale)
+    }
+
+    /// Session-actor operation: see [`TaskStore::next`].
+    #[allow(dead_code)] // first caller: the agent `tasks` tools
+    pub fn next(&self) -> Result<Option<Task>, TaskError> {
+        let live = liveness();
+        self.lock()?.next(&|s: &str| live(s))
     }
 
     pub fn history(&self, id: &str) -> Result<Vec<HistoryEntry>, TaskError> {
@@ -135,6 +227,14 @@ impl ProjectTasks {
             task_ids,
         }
     }
+}
+
+fn with_stale(task: Task) -> Task {
+    let live = liveness();
+    let mut one = [task];
+    store::annotate_stale(&mut one, &|id: &str| live(id));
+    let [task] = one;
+    task
 }
 
 pub fn emit_changed(app: &AppHandle, change: &TasksChanged) {
@@ -206,12 +306,90 @@ pub async fn tasks_delete(
 ) -> Result<(), TaskError> {
     let change = blocking(move || {
         let tasks = open_project(&project_path)?;
-        tasks.delete(&Actor::User, &id, expected_version)?;
-        Ok(tasks.changed(vec![id]))
+        let mut touched = tasks.delete(&Actor::User, &id, expected_version)?;
+        touched.insert(0, id);
+        Ok(tasks.changed(touched))
     })
     .await?;
     emit_changed(&app, &change);
     Ok(())
+}
+
+/// Runs one user write on a task and announces it unless nothing changed
+/// (the returned version still equals `expected_version`).
+async fn user_write(
+    app: AppHandle,
+    project_path: String,
+    expected_version: Option<i64>,
+    write: impl FnOnce(&ProjectTasks) -> Result<Task, TaskError> + Send + 'static,
+) -> Result<Task, TaskError> {
+    let (task, change) = blocking(move || {
+        let tasks = open_project(&project_path)?;
+        let task = write(&tasks)?;
+        let change =
+            (Some(task.version) != expected_version).then(|| tasks.changed(vec![task.id.clone()]));
+        Ok((task, change))
+    })
+    .await?;
+    if let Some(change) = change {
+        emit_changed(&app, &change);
+    }
+    Ok(task)
+}
+
+#[tauri::command]
+pub async fn tasks_add_blocker(
+    app: AppHandle,
+    project_path: String,
+    id: String,
+    expected_version: i64,
+    blocker_id: String,
+) -> Result<Task, TaskError> {
+    user_write(app, project_path, Some(expected_version), move |tasks| {
+        tasks.add_blocker(&Actor::User, &id, expected_version, &blocker_id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn tasks_remove_blocker(
+    app: AppHandle,
+    project_path: String,
+    id: String,
+    expected_version: i64,
+    blocker_id: String,
+) -> Result<Task, TaskError> {
+    user_write(app, project_path, Some(expected_version), move |tasks| {
+        tasks.remove_blocker(&Actor::User, &id, expected_version, &blocker_id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn tasks_set_parent(
+    app: AppHandle,
+    project_path: String,
+    id: String,
+    expected_version: i64,
+    parent_id: Option<String>,
+) -> Result<Task, TaskError> {
+    user_write(app, project_path, Some(expected_version), move |tasks| {
+        tasks.set_parent(&Actor::User, &id, expected_version, parent_id.as_deref())
+    })
+    .await
+}
+
+/// The user ends any claim, live or stale.
+#[tauri::command]
+pub async fn tasks_release(
+    app: AppHandle,
+    project_path: String,
+    id: String,
+) -> Result<Task, TaskError> {
+    user_write(app, project_path, None, move |tasks| {
+        tasks.release(&Actor::User, &id)
+    })
+    .await
 }
 
 #[tauri::command]
