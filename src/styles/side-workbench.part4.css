@@ -205,9 +205,27 @@
   background: var(--danger-muted, rgba(185, 28, 28, 0.08));
   font-weight: 600;
 }
-.sw-tasks__badge--stale {
+.sw-tasks__badge--stale,
+.sw-tasks__badge--not_landed,
+.sw-tasks__badge--kept_worktree {
   color: var(--warning, #b45309);
   background: var(--warning-muted, rgba(217, 119, 6, 0.1));
+}
+.sw-tasks__badge--landed {
+  color: var(--success, #15803d);
+  background: var(--success-muted, rgba(21, 128, 61, 0.1));
+}
+button.sw-tasks__badge {
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+button.sw-tasks__badge:hover {
+  filter: brightness(0.95);
+}
+button.sw-tasks__badge:focus-visible {
+  outline: 2px solid var(--accent, #2563eb);
+  outline-offset: 1px;
 }
 .sw-tasks__assignee--stale {
   color: var(--warning, #d97706);

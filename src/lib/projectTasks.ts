@@ -52,12 +52,27 @@ export type ProjectTask = {
   /** Host-derived: some blocker is neither done nor canceled. */
   blocked: boolean;
   claim: TaskClaim | null;
+  /** `landed` once `task_land` fast-forwarded the base branch to the task branch. */
+  landState: "landed" | null;
+  /** What finishing the task left behind for the user to look at. */
+  cleanup: "kept_worktree" | "failed" | null;
+  /** The task session's worktree branch, while one is recorded. */
+  worktree: TaskWorktreeBranch | null;
 };
 
 /** The session executing a task. `stale`: that session's agent process is gone. */
 export type TaskClaim = { sessionId: string; claimedAt: string; stale: boolean };
 
-export type TaskHistoryAction = "created" | "updated" | "deleted" | "claimed" | "released";
+export type TaskWorktreeBranch = { sessionId: string; branch: string; baseBranch: string };
+
+export type TaskHistoryAction =
+  | "created"
+  | "updated"
+  | "deleted"
+  | "claimed"
+  | "released"
+  | "landed"
+  | "archived";
 
 export type TaskFieldChange = { field: string; from: unknown; to: unknown };
 
@@ -368,6 +383,33 @@ function describeChange(change: TaskFieldChange, tr: Translate): string {
           : tr("projectTasks.history.started", { keys: keys.join(", ") });
       }
       break;
+    case "land":
+      if (to && typeof to === "object" && "commit" in to) {
+        const { commit, branch, base } = to as { commit: unknown; branch: unknown; base: unknown };
+        return tr("projectTasks.history.landed", {
+          branch: asText(branch),
+          base: asText(base),
+          commit: asText(commit).slice(0, 8),
+        });
+      }
+      break;
+    case "archive":
+      if (to && typeof to === "object" && "branch" in to) {
+        return tr("projectTasks.history.archived", {
+          id: claimSession(to),
+          branch: asText((to as { branch: unknown }).branch),
+        });
+      }
+      break;
+    case "cleanup":
+      if (to === "kept_worktree") return tr("projectTasks.history.cleanupKept");
+      if (to === "failed") return tr("projectTasks.history.cleanupFailed");
+      break;
+    case "cleanupDetail":
+      if (typeof to === "string" && to) {
+        return tr("projectTasks.history.cleanupDetail", { detail: to });
+      }
+      break;
   }
   return tr("projectTasks.history.fieldChanged", { field });
 }
@@ -398,6 +440,58 @@ export function canStartTaskSession(task: ProjectTask): boolean {
     !task.blocked &&
     (task.claim === null || task.claim.stale)
   );
+}
+
+export type TaskLandBadgeKind = "landed" | "not_landed" | "kept_worktree" | "cleanup_failed";
+
+export type TaskLandBadge = {
+  kind: TaskLandBadgeKind;
+  label: string;
+  title: string;
+  /** Kept or uncleaned worktrees link to the session that still holds them. */
+  sessionId: string | null;
+};
+
+/**
+ * Land and cleanup badges of `task`. *Not landed*: done while a task worktree
+ * is recorded but its branch never landed (nothing was cleaned up).
+ */
+export function taskLandBadges(task: ProjectTask, tr: Translate): TaskLandBadge[] {
+  const badges: TaskLandBadge[] = [];
+  if (task.landState === "landed") {
+    badges.push({
+      kind: "landed",
+      label: tr("projectTasks.badge.landed"),
+      title: tr("projectTasks.badge.landedHint"),
+      sessionId: null,
+    });
+  } else if (task.status === "done" && task.worktree) {
+    badges.push({
+      kind: "not_landed",
+      label: tr("projectTasks.badge.notLanded"),
+      title: tr("projectTasks.badge.notLandedHint", {
+        branch: task.worktree.branch,
+        base: task.worktree.baseBranch,
+      }),
+      sessionId: null,
+    });
+  }
+  if (task.cleanup === "kept_worktree") {
+    badges.push({
+      kind: "kept_worktree",
+      label: tr("projectTasks.badge.keptWorktree"),
+      title: tr("projectTasks.badge.keptWorktreeHint"),
+      sessionId: task.worktree?.sessionId ?? task.claim?.sessionId ?? null,
+    });
+  } else if (task.cleanup === "failed") {
+    badges.push({
+      kind: "cleanup_failed",
+      label: tr("projectTasks.badge.cleanupFailed"),
+      title: tr("projectTasks.badge.cleanupFailedHint"),
+      sessionId: task.worktree?.sessionId ?? null,
+    });
+  }
+  return badges;
 }
 
 /** Sidebar chip of one session: its task key and full title for the hover. */

@@ -14,6 +14,7 @@ import {
   taskAssigneeLabel,
   taskChildren,
   taskErrorCode,
+  taskLandBadges,
   taskPriorityLabelKey,
   taskStatusLabelKey,
   unfinishedBlockers,
@@ -39,6 +40,9 @@ function task(partial: Partial<ProjectTask> & Pick<ProjectTask, "seq">): Project
     blockedBy: [],
     blocked: false,
     claim: null,
+    landState: null,
+    cleanup: null,
+    worktree: null,
     ...partial,
   };
 }
@@ -188,6 +192,86 @@ describe("history text", () => {
     expect(lines).toEqual([
       'projectTasks.history.claimed:{"id":"0193f2aa"}',
       'projectTasks.history.branch:{"branch":"t-3-login","base":"main"}',
+    ]);
+  });
+
+  it("describes a land, an archive and the cleanup flags", () => {
+    const landed = describeTaskHistory(
+      entry({
+        action: "landed",
+        changes: [
+          {
+            field: "land",
+            from: null,
+            to: { commit: "0123456789abcdef", branch: "t-3-login", base: "main" },
+          },
+        ],
+      }),
+      tr,
+    );
+    expect(landed).toEqual([
+      'projectTasks.history.landed:{"branch":"t-3-login","base":"main","commit":"01234567"}',
+    ]);
+    const archived = describeTaskHistory(
+      entry({
+        action: "archived",
+        changes: [
+          { field: "claim", from: { sessionId: "0193f2aa-bbbb" }, to: null },
+          { field: "archive", from: null, to: { sessionId: "0193f2aa-bbbb", branch: "t-3-login" } },
+        ],
+      }),
+      tr,
+    );
+    expect(archived).toEqual([
+      'projectTasks.history.released:{"id":"0193f2aa"}',
+      'projectTasks.history.archived:{"id":"0193f2aa","branch":"t-3-login"}',
+    ]);
+    const failed = describeTaskHistory(
+      entry({
+        changes: [
+          { field: "cleanup", from: null, to: "failed" },
+          { field: "cleanupDetail", from: null, to: "worktree kept at /wt" },
+        ],
+      }),
+      tr,
+    );
+    expect(failed).toEqual([
+      "projectTasks.history.cleanupFailed",
+      'projectTasks.history.cleanupDetail:{"detail":"worktree kept at /wt"}',
+    ]);
+    expect(
+      describeTaskHistory(entry({ changes: [{ field: "cleanup", from: null, to: "kept_worktree" }] }), tr),
+    ).toEqual(["projectTasks.history.cleanupKept"]);
+  });
+});
+
+describe("land badges", () => {
+  const wt = { sessionId: "s-task", branch: "t-1-login", baseBranch: "main" };
+  const kinds = (t: ProjectTask) => taskLandBadges(t, tr).map((b) => b.kind);
+
+  it("marks landed tasks and done tasks whose branch never landed", () => {
+    expect(kinds(task({ seq: 1, status: "in_review", landState: "landed", worktree: wt }))).toEqual([
+      "landed",
+    ]);
+    expect(kinds(task({ seq: 2, status: "done", landState: "landed" }))).toEqual(["landed"]);
+    expect(kinds(task({ seq: 3, status: "done", worktree: wt }))).toEqual(["not_landed"]);
+    expect(kinds(task({ seq: 4, status: "in_review", worktree: wt }))).toEqual([]);
+    expect(kinds(task({ seq: 5, status: "done" }))).toEqual([]);
+  });
+
+  it("links a kept or uncleaned worktree to the session holding it", () => {
+    const kept = taskLandBadges(
+      task({ seq: 1, status: "canceled", cleanup: "kept_worktree", worktree: wt }),
+      tr,
+    );
+    expect(kept.map((b) => [b.kind, b.sessionId])).toEqual([["kept_worktree", "s-task"]]);
+    const failed = taskLandBadges(
+      task({ seq: 2, status: "done", landState: "landed", cleanup: "failed", worktree: wt }),
+      tr,
+    );
+    expect(failed.map((b) => [b.kind, b.sessionId])).toEqual([
+      ["landed", null],
+      ["cleanup_failed", "s-task"],
     ]);
   });
 });

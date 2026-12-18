@@ -70,6 +70,7 @@ import {
   type TaskStatus,
 } from "@/lib/projectTasks";
 import { TaskDetail, type TaskDetailMenu } from "./TaskDetail";
+import { TaskLandBadges } from "./TaskLandBadges";
 
 export type TasksTabProps = {
   locale: Locale | string;
@@ -648,6 +649,7 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
                         {tr("projectTasks.blocked")}
                       </span>
                     ) : null}
+                    <TaskLandBadges task={task} tr={tr} onOpenSession={openSession} />
                     <button
                       type="button"
                       className={`sw-tasks__icon-btn sw-tasks__priority sw-tasks__priority--p${task.priority}`}

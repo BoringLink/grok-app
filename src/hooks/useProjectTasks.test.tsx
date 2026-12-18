@@ -61,6 +61,9 @@ function task(seq: number, over: Partial<ProjectTask> = {}): ProjectTask {
     blockedBy: [],
     blocked: false,
     claim: null,
+    landState: null,
+    cleanup: null,
+    worktree: null,
     ...over,
   };
 }

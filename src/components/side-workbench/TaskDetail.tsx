@@ -25,6 +25,7 @@ import {
   type ProjectTask,
   type TaskHistoryEntry,
 } from "@/lib/projectTasks";
+import { TaskLandBadges } from "./TaskLandBadges";
 
 export type TaskDetailMenu = "status" | "priority" | "parent" | "blocker" | "assign";
 
@@ -164,6 +165,7 @@ export function TaskDetail({
         </button>
         <span className="sw-tasks__key">{task.key}</span>
         {task.blocked ? <span className="sw-tasks__badge">{tr("projectTasks.blocked")}</span> : null}
+        <TaskLandBadges task={task} tr={tr} onOpenSession={onOpenSession} />
       </div>
       <div className="sw-tasks__detail-title">{task.title}</div>
 

@@ -65,6 +65,9 @@ function task(seq: number, over: Partial<ProjectTask> = {}): ProjectTask {
     blockedBy: [],
     blocked: false,
     claim: null,
+    landState: null,
+    cleanup: null,
+    worktree: null,
     ...over,
   };
 }
@@ -198,6 +201,39 @@ describe("TasksTab", () => {
     expect(within(child).getByTestId("tasks-parent-chip").textContent).toContain("T-1");
     const parent = screen.getByText("Parent work").closest("li")!;
     expect(within(parent).queryByTestId("tasks-blocked-badge")).toBeNull();
+  });
+
+  it("badges land and cleanup states and opens the session of a kept worktree", async () => {
+    const wt = { sessionId: "s-kept", branch: "t-2-spike", baseBranch: "main" };
+    tasksList.mockResolvedValue(
+      listing([
+        task(1, { title: "Reviewed work", status: "in_review", landState: "landed" }),
+        task(2, { title: "Dropped spike", status: "canceled", cleanup: "kept_worktree", worktree: wt }),
+        task(3, {
+          title: "Unlanded work",
+          status: "done",
+          worktree: { ...wt, sessionId: "s-3", branch: "t-3-work" },
+        }),
+      ]),
+    );
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    const reviewed = (await screen.findByText("Reviewed work")).closest("li")!;
+    expect(within(reviewed).getByTestId("tasks-badge-landed").textContent).toBe("Landed");
+    fireEvent.click(screen.getByRole("button", { name: /^Done/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Canceled/ }));
+
+    const unlanded = screen.getByText("Unlanded work").closest("li")!;
+    const notLanded = within(unlanded).getByTestId("tasks-badge-not_landed");
+    expect(notLanded.textContent).toBe("Not landed");
+    expect(notLanded.getAttribute("title")).toContain("t-3-work");
+    const dropped = screen.getByText("Dropped spike").closest("li")!;
+    const kept = within(dropped).getByRole("button", { name: "Worktree kept" });
+    expect(kept.getAttribute("title")).toBe(
+      "Worktree kept — has unlanded commits. Click to open the session.",
+    );
+    fireEvent.click(kept);
+    expect(tasksOpenSession).toHaveBeenCalledWith("s-kept");
   });
 
   it("adds a blocker from the row menu picker", async () => {
