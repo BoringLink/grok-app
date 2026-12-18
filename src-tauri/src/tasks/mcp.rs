@@ -99,6 +99,7 @@ mod tests {
                 "task_update",
                 "task_claim",
                 "task_release",
+                "task_land",
                 "task_next",
                 "task_start_session",
             ]
@@ -117,6 +118,7 @@ mod tests {
             api::TASK_ROUTE,
             api::TASK_CLAIM_ROUTE,
             api::TASK_RELEASE_ROUTE,
+            api::TASK_LAND_ROUTE,
             api::TASK_SESSION_ROUTE,
         ] {
             assert!(
@@ -181,6 +183,7 @@ mod tests {
             blocked_by: Vec::new(),
             parent: None,
             claim: None,
+            land_state: None,
             version: 1,
         };
         let reply = serde_json::to_value(AgentUpdateResult {

@@ -121,6 +121,69 @@ pub struct Task {
     /// Derived: some blocker is neither done nor canceled.
     pub blocked: bool,
     pub claim: Option<TaskClaim>,
+    /// `landed` once `task_land` fast-forwarded the base branch to the task
+    /// branch.
+    pub land_state: Option<LandState>,
+    /// What finishing the task left behind for the user to look at.
+    pub cleanup: Option<CleanupState>,
+    /// The task session's worktree branch, while one is recorded.
+    pub worktree: Option<TaskBranch>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LandState {
+    Landed,
+}
+
+impl LandState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Landed => "landed",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        (raw == "landed").then_some(Self::Landed)
+    }
+}
+
+/// Flags set by the cleanup that runs after a task with a task worktree is
+/// finished; cleared when the task is reopened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CleanupState {
+    /// Canceled with commits the base branch does not have: worktree, branch,
+    /// claim and session stay.
+    KeptWorktree,
+    /// Archiving the session or collecting its worktree / branch failed.
+    Failed,
+}
+
+impl CleanupState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::KeptWorktree => "kept_worktree",
+            Self::Failed => "failed",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        Some(match raw {
+            "kept_worktree" => Self::KeptWorktree,
+            "failed" => Self::Failed,
+            _ => return None,
+        })
+    }
+}
+
+/// The recorded task worktree as the UI needs it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskBranch {
+    pub session_id: String,
+    pub branch: String,
+    pub base_branch: String,
 }
 
 impl Task {
@@ -188,6 +251,10 @@ pub enum HistoryAction {
     Deleted,
     Claimed,
     Released,
+    /// `task_land` fast-forwarded the base branch to the task branch.
+    Landed,
+    /// The task session was archived and its worktree collected.
+    Archived,
 }
 
 impl HistoryAction {
@@ -198,6 +265,8 @@ impl HistoryAction {
             Self::Deleted => "deleted",
             Self::Claimed => "claimed",
             Self::Released => "released",
+            Self::Landed => "landed",
+            Self::Archived => "archived",
         }
     }
 
@@ -208,6 +277,8 @@ impl HistoryAction {
             "deleted" => Self::Deleted,
             "claimed" => Self::Claimed,
             "released" => Self::Released,
+            "landed" => Self::Landed,
+            "archived" => Self::Archived,
             _ => return None,
         })
     }
@@ -313,6 +384,22 @@ pub enum TaskError {
     StartFailed {
         message: String,
     },
+    /// Land refused: the main checkout has uncommitted changes to tracked files.
+    MainDirty {
+        id: String,
+        message: String,
+    },
+    /// Land refused: the task branch does not contain the base branch's
+    /// current HEAD; merge the base branch again, then retry.
+    BaseMoved {
+        id: String,
+        message: String,
+    },
+    /// Land refused for any other git reason (git's message included).
+    Conflict {
+        id: String,
+        message: String,
+    },
 }
 
 impl TaskError {
@@ -332,6 +419,9 @@ impl TaskError {
             Self::NoGit { .. } => "no_git",
             Self::RetryLater { .. } => "retry_later",
             Self::StartFailed { .. } => "start_failed",
+            Self::MainDirty { .. } => "main_dirty",
+            Self::BaseMoved { .. } => "base_moved",
+            Self::Conflict { .. } => "conflict",
         }
     }
 
@@ -376,7 +466,6 @@ impl TaskError {
 /// landing knows which branch to fast-forward onto which base.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct TaskWorktree {
     pub task_id: String,
     pub session_id: String,
@@ -431,6 +520,9 @@ impl fmt::Display for TaskError {
             Self::NoGit { message } => write!(f, "no git repository: {message}"),
             Self::RetryLater { message } => write!(f, "retry later: {message}"),
             Self::StartFailed { message } => write!(f, "task session not started: {message}"),
+            Self::MainDirty { message, .. } => write!(f, "not landed (main_dirty): {message}"),
+            Self::BaseMoved { message, .. } => write!(f, "not landed (base_moved): {message}"),
+            Self::Conflict { message, .. } => write!(f, "not landed (conflict): {message}"),
         }
     }
 }

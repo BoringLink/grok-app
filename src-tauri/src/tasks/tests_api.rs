@@ -22,6 +22,7 @@ const OTHER: &str = "session-other";
 struct FakeHost {
     projects: HashMap<String, PathBuf>,
     changes: Mutex<Vec<TasksChanged>>,
+    finished: Mutex<Vec<(String, Actor)>>,
 }
 
 impl TasksHost for FakeHost {
@@ -51,6 +52,13 @@ impl TasksHost for FakeHost {
             Ok(json!({ "startedBy": session_id, "task": task_ref }))
         })
     }
+
+    fn finished(&self, _tasks: &ProjectTasks, task_id: &str, actor: &Actor) {
+        self.finished
+            .lock()
+            .unwrap()
+            .push((task_id.to_string(), actor.clone()));
+    }
 }
 
 struct Server {
@@ -72,6 +80,7 @@ impl Server {
             .into_iter()
             .collect(),
             changes: Mutex::new(Vec::new()),
+            finished: Mutex::new(Vec::new()),
         });
         let app = router(TOKEN, host.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -239,6 +248,25 @@ async fn routes_run_the_agent_workflow_and_announce_every_write() {
     assert_eq!(done["task"]["status"], "done");
     assert_eq!(done["newlyReady"], json!([]));
     assert_eq!(s.change_count(), 5);
+    assert_eq!(
+        *s.host.finished.lock().unwrap(),
+        vec![(
+            t1["id"].as_str().unwrap().to_string(),
+            Actor::Session {
+                session_id: ME.into()
+            }
+        )],
+        "done hands the task to the host's finish step"
+    );
+    let (code, err) = s
+        .call(Method::POST, "/v1/tasks/T-1/land", Some(ME), None)
+        .await;
+    assert_eq!((code, err["code"].as_str()), (400, Some("invalid_input")));
+    let (code, err) = s
+        .call(Method::POST, "/v1/tasks/T-1/land", Some(OTHER), None)
+        .await;
+    assert_eq!((code, err["code"].as_str()), (409, Some("already_claimed")));
+    assert_eq!(s.change_count(), 5, "refused lands announce nothing");
     let last = s.host.changes.lock().unwrap().last().unwrap().clone();
     assert_eq!(last.task_ids, vec![t1["id"].as_str().unwrap().to_string()]);
     assert_eq!(
@@ -389,6 +417,7 @@ async fn stdio_script_lists_and_calls_tools_against_the_routes() {
             "task_update",
             "task_claim",
             "task_release",
+            "task_land",
             "task_next",
             "task_start_session"
         ]

@@ -74,15 +74,22 @@ CREATE TABLE task_worktrees (
     created_at TEXT NOT NULL
 );
 "#,
+    r#"
+ALTER TABLE tasks ADD COLUMN cleanup TEXT;
+"#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
-const TASK_COLUMNS: &str = "id, seq, title, status, priority, assignee_kind, \
-     assignee_session_id, source, external_id, created_by, created_at, updated_at, version, \
-     parent_id, claim_session_id, claim_at";
+const TASK_COLUMNS: &str = "t.id, t.seq, t.title, t.status, t.priority, t.assignee_kind, \
+     t.assignee_session_id, t.source, t.external_id, t.created_by, t.created_at, t.updated_at, \
+     t.version, t.parent_id, t.claim_session_id, t.claim_at, t.land_state, t.cleanup, \
+     w.session_id, w.branch, w.base_branch";
+
+/// Tasks with their recorded task worktree, if any.
+const TASK_FROM: &str = "tasks t LEFT JOIN task_worktrees w ON w.task_id = t.id";
 
 pub struct TaskStore {
     conn: Connection,
@@ -146,9 +153,9 @@ impl TaskStore {
     }
 
     pub fn list(&self) -> Result<Vec<Task>, TaskError> {
-        let mut stmt = self
-            .conn
-            .prepare(&format!("SELECT {TASK_COLUMNS} FROM tasks ORDER BY seq"))?;
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {TASK_COLUMNS} FROM {TASK_FROM} ORDER BY t.seq"
+        ))?;
         let rows = stmt.query_map([], read_task)?;
         let mut tasks = rows.map(|row| row?).collect::<Result<Vec<_>, _>>()?;
         fill_blockers(&self.conn, &mut tasks, None)?;
@@ -508,7 +515,6 @@ impl TaskStore {
     }
 
     /// The worktree recorded when a task session was started for `id`.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn task_worktree(&self, id: &str) -> Result<Option<TaskWorktree>, TaskError> {
         Ok(self
             .conn
@@ -665,9 +671,12 @@ pub(super) fn update_with_record(
         ),
         None => (None, None),
     };
+    // A reopened task has nothing left over from finishing it.
+    let reopened = !next.status.is_finished();
     tx.execute(
         "UPDATE tasks SET title = ?2, status = ?3, priority = ?4, assignee_kind = ?5, \
          assignee_session_id = ?6, updated_at = ?7, claim_session_id = ?8, claim_at = ?9, \
+         cleanup = CASE WHEN ?10 THEN NULL ELSE cleanup END, \
          version = version + 1 WHERE id = ?1",
         params![
             id,
@@ -679,6 +688,7 @@ pub(super) fn update_with_record(
             now,
             claim_session,
             claim_at,
+            reopened,
         ],
     )?;
     append_history(tx, id, HistoryAction::Updated, actor, &changes, &now)?;
@@ -873,7 +883,7 @@ pub(super) fn ready_after(conn: &Connection, id: &str) -> Result<Vec<Task>, Task
     Ok(ready)
 }
 
-fn now() -> String {
+pub(super) fn now() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
@@ -933,7 +943,7 @@ fn normalize_assignee(assignee: Assignee) -> Result<Assignee, TaskError> {
     }
 }
 
-fn assignee_columns(assignee: &Assignee) -> (&'static str, Option<&str>) {
+pub(super) fn assignee_columns(assignee: &Assignee) -> (&'static str, Option<&str>) {
     match assignee {
         Assignee::None => ("none", None),
         Assignee::Human => ("human", None),
@@ -945,7 +955,7 @@ fn actor_json(actor: &Actor) -> Result<String, TaskError> {
     serde_json::to_string(actor).map_err(TaskError::storage)
 }
 
-fn append_history(
+pub(super) fn append_history(
     tx: &Transaction<'_>,
     task_id: &str,
     action: HistoryAction,
@@ -981,8 +991,11 @@ fn priority_rank(priority: u8) -> u8 {
 /// The pre-claim rule, in one place: whether `blocker` no longer holds its
 /// dependent back for a claim made on behalf of `preclaim_by`. A finished
 /// blocker never does. An unfinished one is released only for the session
-/// that claims it, and only once that session moved it to `in_review` — so a
-/// finishing agent can start the work its task unblocks before it closes it.
+/// that claims it, only once that session moved it to `in_review`, and —
+/// when it works in a task worktree — only once its branch is landed, so the
+/// dependent's worktree starts from a base that has the blocker's work. A
+/// finishing agent can thus start the work its task unblocks before it
+/// closes it.
 pub(super) fn blocker_released_for(blocker: &Task, preclaim_by: Option<&str>) -> bool {
     if blocker.status.is_finished() {
         return true;
@@ -995,6 +1008,7 @@ pub(super) fn blocker_released_for(blocker: &Task, preclaim_by: Option<&str>) ->
             .claim
             .as_ref()
             .is_some_and(|claim| claim.session_id == caller)
+        && (blocker.worktree.is_none() || blocker.land_state == Some(LandState::Landed))
 }
 
 /// Shared by claim and its dry run. `Ok(true)`: `claimant` already holds it.
@@ -1055,12 +1069,12 @@ fn not_ready_reason(task: &Task) -> String {
     }
 }
 
-fn claim_json(claim: &TaskClaim) -> Value {
+pub(super) fn claim_json(claim: &TaskClaim) -> Value {
     json!({ "sessionId": claim.session_id })
 }
 
 /// A related-task write: new version and timestamp, no field change of its own.
-fn bump(conn: &Connection, id: &str, now: &str) -> Result<(), TaskError> {
+pub(super) fn bump(conn: &Connection, id: &str, now: &str) -> Result<(), TaskError> {
     conn.execute(
         "UPDATE tasks SET updated_at = ?2, version = version + 1 WHERE id = ?1",
         params![id, now],
@@ -1134,7 +1148,7 @@ fn fill_blockers(
 pub(super) fn load_task(conn: &Connection, id: &str) -> Result<Task, TaskError> {
     let task = conn
         .query_row(
-            &format!("SELECT {TASK_COLUMNS} FROM tasks WHERE id = ?1"),
+            &format!("SELECT {TASK_COLUMNS} FROM {TASK_FROM} WHERE t.id = ?1"),
             params![id],
             read_task,
         )
@@ -1157,6 +1171,11 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
     let created_by: String = row.get(9)?;
     let claim_session: Option<String> = row.get(14)?;
     let claim_at: Option<String> = row.get(15)?;
+    let land_state: Option<String> = row.get(16)?;
+    let cleanup: Option<String> = row.get(17)?;
+    let worktree_session: Option<String> = row.get(18)?;
+    let worktree_branch: Option<String> = row.get(19)?;
+    let worktree_base: Option<String> = row.get(20)?;
     let decode = || -> Result<Task, TaskError> {
         Ok(Task {
             id: row.get(0)?,
@@ -1187,6 +1206,26 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
                 claimed_at: claim_at.unwrap_or_default(),
                 stale: false,
             }),
+            land_state: land_state
+                .map(|raw| {
+                    LandState::parse(&raw)
+                        .ok_or_else(|| TaskError::storage(format!("unknown land state {raw}")))
+                })
+                .transpose()?,
+            cleanup: cleanup
+                .map(|raw| {
+                    CleanupState::parse(&raw)
+                        .ok_or_else(|| TaskError::storage(format!("unknown cleanup state {raw}")))
+                })
+                .transpose()?,
+            worktree: match (worktree_session, worktree_branch, worktree_base) {
+                (Some(session_id), Some(branch), Some(base_branch)) => Some(TaskBranch {
+                    session_id,
+                    branch,
+                    base_branch,
+                }),
+                _ => None,
+            },
         })
     };
     Ok(decode())

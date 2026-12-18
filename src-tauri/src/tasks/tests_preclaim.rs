@@ -149,6 +149,43 @@ fn preclaim_needs_every_unfinished_blocker_to_qualify() {
 }
 
 #[test]
+fn preclaim_needs_a_blocker_with_a_task_worktree_to_be_landed() {
+    let mut store = TaskStore::open_in_memory().unwrap();
+    let blocker = add(&mut store, "Build the API");
+    let dependent = add(&mut store, "Use the API");
+    let wt = NewTaskWorktree {
+        worktree_path: "/repo-t-1-build-the-api".into(),
+        branch: "t-1-build-the-api".into(),
+        base_branch: "main".into(),
+    };
+    let request = ClaimRequest {
+        claimant: ME,
+        actor: &Actor::User,
+        preclaim_by: None,
+        worktree: Some(&wt),
+    };
+    store.claim_with(request, &blocker.id, &all_live).unwrap();
+    block(&mut store, &dependent.key, &blocker.key);
+    set_status(&mut store, ME, &blocker.key, TaskStatus::InReview);
+
+    assert_eq!(
+        store.agent_claim(ME, "T-2", &all_live).unwrap_err().code(),
+        "not_ready",
+        "an unlanded task branch does not release its dependents"
+    );
+
+    let recorded = store.task_worktree(&blocker.id).unwrap().unwrap();
+    let me = Actor::Session {
+        session_id: ME.into(),
+    };
+    store
+        .mark_landed(&me, &blocker.id, "abc123", &recorded)
+        .unwrap();
+    let row = store.agent_claim(ME, "T-2", &all_live).unwrap().value;
+    assert_eq!(row.claim.unwrap().session_id, ME);
+}
+
+#[test]
 fn user_claims_never_preclaim() {
     let mut store = TaskStore::open_in_memory().unwrap();
     let (_, dependent) = chain(&mut store, ME, TaskStatus::InReview);

@@ -2524,6 +2524,20 @@ impl crate::tasks::api::TasksHost for AppTasksHost {
             crate::task_sessions::start_for_agent(app, mgr, project, session_id, task_ref).await
         })
     }
+
+    fn finished(
+        &self,
+        tasks: &crate::tasks::ProjectTasks,
+        task_id: &str,
+        actor: &crate::tasks::types::Actor,
+    ) {
+        crate::task_sessions::spawn_finish(
+            &self.app,
+            tasks.clone(),
+            task_id.to_string(),
+            actor.clone(),
+        );
+    }
 }
 
 /// The project root whose task store `session_id`'s agent works in. A session

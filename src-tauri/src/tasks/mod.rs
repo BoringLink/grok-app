@@ -16,10 +16,13 @@
 //! Layout: [`types`] holds the wire types and errors, [`store`] the schema and
 //! writes, [`agent`] the agent operations and the Done gate, [`api`] the
 //! `/v1/tasks` routes, [`mcp`] the injected `tasks` MCP server, [`source`] the
-//! tracker-source mapping.
+//! tracker-source mapping, [`land`] the branch fast-forward behind
+//! `task_land` and [`finish`] the session cleanup after done / canceled.
 
 pub mod agent;
 pub mod api;
+pub mod finish;
+pub mod land;
 pub mod mcp;
 pub mod prompt_i18n;
 pub mod session_start;
@@ -31,6 +34,10 @@ mod tests;
 mod tests_agent;
 #[cfg(test)]
 mod tests_api;
+#[cfg(test)]
+mod tests_finish;
+#[cfg(test)]
+mod tests_land;
 #[cfg(test)]
 mod tests_preclaim;
 #[cfg(test)]
@@ -283,9 +290,53 @@ impl ProjectTasks {
 
     /// Where the task session for `id` works: path, branch and base branch
     /// (what landing fast-forwards onto what).
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn task_worktree(&self, id: &str) -> Result<Option<TaskWorktree>, TaskError> {
         self.lock()?.task_worktree(id)
+    }
+
+    pub fn land_target(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+    ) -> Result<(Task, TaskWorktree), TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .land_target(session_id, task_ref, &|s: &str| live(s))
+    }
+
+    pub fn mark_landed(
+        &self,
+        actor: &Actor,
+        id: &str,
+        commit: &str,
+        worktree: &TaskWorktree,
+    ) -> Result<Task, TaskError> {
+        self.lock()?
+            .mark_landed(actor, id, commit, worktree)
+            .map(|t| self.with_stale(t))
+    }
+
+    pub fn mark_cleanup(
+        &self,
+        actor: &Actor,
+        id: &str,
+        state: CleanupState,
+        detail: Option<&str>,
+    ) -> Result<Task, TaskError> {
+        self.lock()?
+            .mark_cleanup(actor, id, state, detail)
+            .map(|t| self.with_stale(t))
+    }
+
+    pub fn finish_archived(
+        &self,
+        actor: &Actor,
+        id: &str,
+        worktree: &TaskWorktree,
+    ) -> Result<Task, TaskError> {
+        self.lock()?
+            .finish_archived(actor, id, worktree)
+            .map(|t| self.with_stale(t))
     }
 
     /// Every claimed, unfinished task with its claiming session (stale ones
@@ -438,17 +489,21 @@ pub async fn tasks_update(
     expected_version: i64,
     patch: TaskPatch,
 ) -> Result<Task, TaskError> {
-    let (task, change) = blocking(move || {
+    let finishing = patch.status.is_some_and(TaskStatus::is_finished);
+    let (task, change, tasks) = blocking(move || {
         let tasks = open_project(&project_path)?;
         let task = tasks.update(&Actor::User, &id, expected_version, patch)?;
         // A patch that changes nothing commits nothing, so there is nothing to announce.
         let change =
             (task.version != expected_version).then(|| tasks.changed(vec![task.id.clone()]));
-        Ok((task, change))
+        Ok((task, change, tasks))
     })
     .await?;
     if let Some(change) = change {
         emit_changed(&app, &change);
+        if finishing {
+            crate::task_sessions::spawn_finish(&app, tasks, task.id.clone(), Actor::User);
+        }
     }
     Ok(task)
 }

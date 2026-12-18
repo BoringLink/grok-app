@@ -377,14 +377,15 @@ fn clear_worktree_meta_for_path(path: &str, projects: &[Project]) {
 ///
 /// Live agents of the affected sessions are dropped first so no process keeps
 /// writing into a checkout that is about to be removed. Never fails the
-/// caller: outcomes are reported through [`WORKTREE_COLLECT_EVENT`].
+/// caller: outcomes are reported through [`WORKTREE_COLLECT_EVENT`] and
+/// returned, one per emitted event.
 pub async fn collect_session_worktrees(
     app: &tauri::AppHandle,
     mgr: &Arc<SessionManager>,
     gone: Vec<SessionMeta>,
-) {
+) -> Vec<WorktreeCollectEvent> {
     if gone.is_empty() {
-        return;
+        return Vec::new();
     }
     // The side terminal belongs to the chat: stop its shell and wait for the
     // process to exit before the worktree in-use scan runs. Frontend tab
@@ -402,17 +403,15 @@ pub async fn collect_session_worktrees(
     let candidates = plan_worktree_collects(&sessions, &projects, &gone);
     if candidates.is_empty() {
         let ids: Vec<String> = gone.iter().map(|s| s.id.clone()).collect();
-        let _ = app.emit(
-            WORKTREE_COLLECT_EVENT,
-            WorktreeCollectEvent {
-                session_ids: ids,
-                path: None,
-                removed: false,
-                reason: Some("none".into()),
-                detail: None,
-            },
-        );
-        return;
+        let event = WorktreeCollectEvent {
+            session_ids: ids,
+            path: None,
+            removed: false,
+            reason: Some("none".into()),
+            detail: None,
+        };
+        let _ = app.emit(WORKTREE_COLLECT_EVENT, event.clone());
+        return vec![event];
     }
 
     // Stop agents before touching the filesystem.
@@ -437,7 +436,10 @@ pub async fn collect_session_worktrees(
     })
     .await;
 
-    let Ok(results) = results else { return };
+    let Ok(results) = results else {
+        return Vec::new();
+    };
+    let mut events = Vec::new();
     for (candidate, result) in results {
         let (removed, reason, detail) = match result {
             CollectResult::Removed => (true, None, None),
@@ -448,17 +450,17 @@ pub async fn collect_session_worktrees(
                 (false, Some("remove-failed".to_string()), Some(detail))
             }
         };
-        let _ = app.emit(
-            WORKTREE_COLLECT_EVENT,
-            WorktreeCollectEvent {
-                session_ids: candidate.session_ids,
-                path: Some(candidate.path),
-                removed,
-                reason,
-                detail,
-            },
-        );
+        let event = WorktreeCollectEvent {
+            session_ids: candidate.session_ids,
+            path: Some(candidate.path),
+            removed,
+            reason,
+            detail,
+        };
+        let _ = app.emit(WORKTREE_COLLECT_EVENT, event.clone());
+        events.push(event);
     }
+    events
 }
 
 #[cfg(test)]

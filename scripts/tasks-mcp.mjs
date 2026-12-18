@@ -28,6 +28,7 @@ const ROUTES = {
   task: "/v1/tasks/{task}",
   claim: "/v1/tasks/{task}/claim",
   release: "/v1/tasks/{task}/release",
+  land: "/v1/tasks/{task}/land",
   session: "/v1/tasks/{task}/session",
 };
 
@@ -38,8 +39,9 @@ const WORKFLOW =
   "Steps are your own plan for the current work: never create tasks for them. " +
   "Workflow: find work (task_next, or task_list with readyOnly), task_claim it before working, set in_progress. " +
   "When the work is finished set in_review and run a Reviewer subagent on your changes; fix what it finds. " +
-  "Then land the work if the host offers a land step for this task, then finish with task_update: status done, review \"passed\", and started. " +
-  "Before done, every task that becomes ready once this one is done (task_get → unblocksOnDone) must be claimed by a live session: call task_start_session for each newly ready task (it may run while your own task is in_review), and list them in started ([] when none). " +
+  "Then merge the base branch into your branch, commit, and task_land it (fast-forwards the base branch; never pushes). " +
+  "Once landed, call task_start_session for each task that becomes ready once this one is done (task_get → unblocksOnDone): every one must be claimed by a live session before done. " +
+  "Finish with task_update: status done, review \"passed\", and started (the keys you started, [] when none). Done archives your session and removes its worktree once your turn ends. " +
   "Agents cannot delete tasks; set canceled instead. Writes need the task's current version; on version_conflict re-read with task_get and retry.";
 
 function env(name) {
@@ -214,13 +216,21 @@ const TOOLS = [
     name: "task_claim",
     description:
       "Claim a ready task for this session before working on it: you become its one executing session and assignee. Fails with not_ready (blocked, finished, or assigned to the user) or already_claimed (another live session has it). A claim whose session is gone is taken over. " +
-      "A task whose only unfinished blockers are your own claimed tasks in in_review can be claimed too (pre-claim).",
+      "A task whose only unfinished blockers are your own claimed tasks in in_review that you already landed can be claimed too (pre-claim).",
     inputSchema: { type: "object", properties: { task: TASK_PROP }, required: ["task"] },
   },
   {
     name: "task_release",
     description:
       "Give up this session's claim on a task (for example when you stop working on it without finishing). Only your own claim can be released.",
+    inputSchema: { type: "object", properties: { task: TASK_PROP }, required: ["task"] },
+  },
+  {
+    name: "task_land",
+    description:
+      "Land your claimed in_review task: fast-forward its base branch to your task branch, in the main checkout when the base branch is checked out there. Never pushes, never forces; the task stays in_review and is marked landed. " +
+      "Before calling, merge the base branch into your branch and commit. " +
+      "Fails with main_dirty (the main checkout has uncommitted tracked changes; the user must commit or stash them), base_moved (the base branch has commits your branch lacks: merge it in, commit, retry) or conflict (the base branch cannot be fast-forwarded, e.g. it is checked out in another worktree).",
     inputSchema: { type: "object", properties: { task: TASK_PROP }, required: ["task"] },
   },
   {
@@ -233,7 +243,7 @@ const TOOLS = [
     name: "task_start_session",
     description:
       "Start a new session that works on a ready task: the host creates a git worktree on a new branch (from the main checkout's branch), opens a session there with your model, effort and permission mode, claims the task for it and sends it the task's opening prompt. All or nothing. " +
-      "Use it for every task that becomes ready when your task is done (pre-claim applies: your own in_review blockers count as released). " +
+      "Use it for every task that becomes ready when your task is done (pre-claim applies: your own landed in_review blockers count as released). " +
       "Fails with not_ready, already_claimed, no_git (the project is not a local git repository) or retry_later (no free agent process; nothing was left behind, try again later).",
     inputSchema: { type: "object", properties: { task: TASK_PROP }, required: ["task"] },
   },
@@ -284,6 +294,10 @@ async function runTool(name, args) {
 
   if (name === "task_release") {
     return pretty(await call("POST", route(ROUTES.release, taskArg(args))));
+  }
+
+  if (name === "task_land") {
+    return pretty(await call("POST", route(ROUTES.land, taskArg(args))));
   }
 
   if (name === "task_next") {

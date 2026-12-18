@@ -1,24 +1,26 @@
 //! Task sessions in the running app: the real [`StartSteps`] (git worktree,
 //! session index, agent turn) behind `task_start_session`, and the Tasks
 //! tab's commands — start, assign to an existing session, the session picker,
-//! the sidebar's task chips and "open this session".
+//! the sidebar's task chips and "open this session" — and the real
+//! [`FinishSteps`] that archive a finished task's session.
 
 use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::commands::BaseWorktree;
 use crate::session_api::{SessionPrefs, TurnResult, TurnStatus};
 use crate::session_manager::SessionManager;
 use crate::store;
+use crate::tasks::finish::{finish_task, leftovers, FinishSteps};
 use crate::tasks::session_start::{
     assign_task_session, start_task_session, AssignTarget, AssignedTaskSession, NewSession,
     SendOutcome, StartRequest, StartSteps, StartedTaskSession, TASK_SESSION_SOURCE,
 };
-use crate::tasks::types::{Actor, SessionTaskClaim, TaskError};
-use crate::tasks::{open_existing_project, open_project};
+use crate::tasks::types::{Actor, SessionTaskClaim, TaskError, TaskWorktree};
+use crate::tasks::{open_existing_project, open_project, ProjectTasks};
 
 /// Origin of the opening prompt: marks the turn as host-injected.
 const TASK_SESSION_ORIGIN: &str = "task_session";
@@ -267,6 +269,79 @@ pub async fn tasks_session_claims(
     })
     .await
     .map_err(TaskError::storage)?
+}
+
+/// The real cleanup steps: the session manager's turn state, the sidebar's
+/// archive and the archive's worktree collection.
+struct AppFinishSteps {
+    app: AppHandle,
+    mgr: Arc<SessionManager>,
+    project_path: String,
+}
+
+impl FinishSteps for AppFinishSteps {
+    fn turn_busy(&self, session_id: &str) -> bool {
+        self.mgr.session_turn_busy(session_id)
+    }
+
+    async fn sleep(&self, delay: std::time::Duration) {
+        tokio::time::sleep(delay).await;
+    }
+
+    async fn archive_session(
+        &self,
+        session_id: &str,
+        worktree: &TaskWorktree,
+    ) -> Result<(), String> {
+        let id = session_id.to_string();
+        let meta =
+            tauri::async_runtime::spawn_blocking(move || store::set_session_archived(&id, true))
+                .await
+                .map_err(|e| e.to_string())??;
+        crate::mirror::notify_sessions_changed(Some(&self.app), "archive", session_id);
+        let events =
+            crate::commands::collect_session_worktrees(&self.app, &self.mgr, vec![meta]).await;
+        let (project, wt) = (self.project_path.clone(), worktree.clone());
+        let left = tauri::async_runtime::spawn_blocking(move || leftovers(&project, &wt))
+            .await
+            .map_err(|e| e.to_string())?;
+        match left {
+            None => Ok(()),
+            Some(left) => {
+                let git = events
+                    .iter()
+                    .filter_map(|e| e.detail.as_deref().or(e.reason.as_deref()))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                Err(if git.is_empty() {
+                    left
+                } else {
+                    format!("{left}: {git}")
+                })
+            }
+        }
+    }
+
+    fn announce(&self, change: &crate::tasks::types::TasksChanged) {
+        crate::tasks::emit_changed(&self.app, change);
+    }
+}
+
+/// Runs the finish cleanup of `task_id` in the background (see
+/// [`crate::tasks::finish`]); a no-op when the app has no session manager.
+pub fn spawn_finish(app: &AppHandle, tasks: ProjectTasks, task_id: String, actor: Actor) {
+    let Some(mgr) = app.try_state::<Arc<SessionManager>>() else {
+        return;
+    };
+    let steps = Arc::new(AppFinishSteps {
+        app: app.clone(),
+        mgr: Arc::clone(&mgr),
+        project_path: tasks.project_path.clone(),
+    });
+    tauri::async_runtime::spawn(async move {
+        let outcome = finish_task(steps, tasks, task_id.clone(), actor).await;
+        tracing::info!("task {task_id} finish cleanup: {outcome:?}");
+    });
 }
 
 /// Opens the session's chat in the main window (Tasks tab → claim row).

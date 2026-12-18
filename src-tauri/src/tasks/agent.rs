@@ -123,6 +123,8 @@ pub struct AgentTaskRow {
     /// Parent key.
     pub parent: Option<String>,
     pub claim: Option<AgentClaim>,
+    /// `landed` once `task_land` fast-forwarded the base branch.
+    pub land_state: Option<LandState>,
     pub version: i64,
 }
 
@@ -159,11 +161,13 @@ pub struct AgentUpdateResult {
     pub newly_ready: Vec<AgentTaskRow>,
 }
 
-/// An agent write's reply plus the task ids it committed (empty: no write).
+/// An agent write's reply plus the task ids it committed (empty: no write)
+/// and those it moved to done or canceled (their finish cleanup is due).
 #[derive(Debug, Clone, PartialEq)]
 pub struct AgentWrite<T> {
     pub value: T,
     pub changed: Vec<String>,
+    pub finished: Vec<String>,
 }
 
 fn session_actor(session_id: &str) -> Actor {
@@ -211,6 +215,7 @@ fn row(task: &Task, keys: &HashMap<String, String>, me: &str) -> AgentTaskRow {
             mine: c.session_id == me,
             stale: c.stale,
         }),
+        land_state: task.land_state,
         version: task.version,
     }
 }
@@ -339,6 +344,7 @@ impl TaskStore {
         Ok(AgentWrite {
             value: row(&task, &keys, &me),
             changed: vec![task.id],
+            finished: Vec::new(),
         })
     }
 
@@ -469,12 +475,18 @@ impl TaskStore {
         } else {
             Vec::new()
         };
+        let finished = if task.status.is_finished() && task.status != current.status {
+            vec![task.id.clone()]
+        } else {
+            Vec::new()
+        };
         Ok(AgentWrite {
             value: AgentUpdateResult {
                 task: row(&task, &keys, &me),
                 newly_ready: newly_ready.iter().map(|t| row(t, &keys, &me)).collect(),
             },
             changed,
+            finished,
         })
     }
 
@@ -543,6 +555,7 @@ impl TaskStore {
         Ok(AgentWrite {
             value: row(&task, &keys, me),
             changed,
+            finished: Vec::new(),
         })
     }
 }

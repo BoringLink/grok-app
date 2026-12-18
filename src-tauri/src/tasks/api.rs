@@ -8,7 +8,9 @@
 //! `tasks://changed`, so the Tasks tab follows agent edits live.
 //!
 //! Errors are `{ ok: false, code, message, …fields }` with the store's typed
-//! `code`; agents cannot delete (`DELETE` answers `forbidden`).
+//! `code`; agents cannot delete (`DELETE` answers `forbidden`). A write that
+//! moves a task to done or canceled hands it to [`TasksHost::finished`] for
+//! the session cleanup ([`super::finish`]).
 
 use std::sync::Arc;
 
@@ -23,8 +25,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::agent::{AgentListFilter, AgentNewTask, AgentUpdate};
-use super::types::{TaskError, TaskStatus, TasksChanged};
+use super::agent::{AgentListFilter, AgentNewTask, AgentUpdate, AgentWrite};
+use super::types::{Actor, TaskError, TaskStatus, TasksChanged};
 use super::ProjectTasks;
 
 pub const TASKS_ROUTE: &str = "/v1/tasks";
@@ -33,6 +35,7 @@ pub const TASK_ROUTE: &str = "/v1/tasks/{task}";
 pub const TASK_CLAIM_ROUTE: &str = "/v1/tasks/{task}/claim";
 pub const TASK_RELEASE_ROUTE: &str = "/v1/tasks/{task}/release";
 pub const TASK_SESSION_ROUTE: &str = "/v1/tasks/{task}/session";
+pub const TASK_LAND_ROUTE: &str = "/v1/tasks/{task}/land";
 
 /// What the routes need from the running app.
 pub trait TasksHost: Send + Sync + 'static {
@@ -49,6 +52,9 @@ pub trait TasksHost: Send + Sync + 'static {
         session_id: String,
         task_ref: String,
     ) -> BoxFuture<'static, Result<Value, TaskError>>;
+    /// `task_id` just moved to done or canceled by `actor`: run the session
+    /// cleanup in the background (archive, collect, flags).
+    fn finished(&self, tasks: &ProjectTasks, task_id: &str, actor: &Actor);
 }
 
 #[derive(Clone)]
@@ -73,6 +79,7 @@ pub fn router(token: &str, host: Arc<dyn TasksHost>) -> Router {
         .route(TASK_CLAIM_ROUTE, post(claim_task))
         .route(TASK_RELEASE_ROUTE, post(release_task))
         .route(TASK_SESSION_ROUTE, post(start_task_session))
+        .route(TASK_LAND_ROUTE, post(land_task))
         .with_state(state)
 }
 
@@ -98,7 +105,10 @@ fn status_of(error: &TaskError) -> StatusCode {
         | TaskError::NotReady { .. }
         | TaskError::ReviewRequired { .. }
         | TaskError::ReadyUnclaimed { .. }
-        | TaskError::NoGit { .. } => StatusCode::CONFLICT,
+        | TaskError::NoGit { .. }
+        | TaskError::MainDirty { .. }
+        | TaskError::BaseMoved { .. }
+        | TaskError::Conflict { .. } => StatusCode::CONFLICT,
         TaskError::RetryLater { .. } => StatusCode::SERVICE_UNAVAILABLE,
         TaskError::StartFailed { .. } => StatusCode::INTERNAL_SERVER_ERROR,
     }
@@ -150,31 +160,40 @@ fn parse_statuses(raw: Option<&str>) -> Result<Vec<TaskStatus>, TaskError> {
         .collect()
 }
 
-/// One agent call: token, session, the session's store, the work, and the
-/// change event when the work committed something.
-async fn run<T: Serialize + Send + 'static>(
+fn session_param(session_id: Option<String>) -> Result<String, TaskError> {
+    session_id
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| TaskError::invalid("session_id is required"))
+}
+
+/// One agent call: token, session, the session's store and the work. The
+/// write's committed ids are announced; tasks it finished get their cleanup.
+async fn run_write<T: Serialize + Send + 'static>(
     state: ApiState,
     headers: &HeaderMap,
     session_id: Option<String>,
-    work: impl FnOnce(&ProjectTasks, &str) -> Result<(T, Vec<String>), TaskError> + Send + 'static,
+    work: impl FnOnce(&ProjectTasks, &str) -> Result<AgentWrite<T>, TaskError> + Send + 'static,
 ) -> Response {
     if !crate::session_api::token_ok(headers, &state.token) {
         return unauthorized();
     }
-    let Some(session_id) = session_id
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-    else {
-        return error_response(TaskError::invalid("session_id is required"));
+    let session_id = match session_param(session_id) {
+        Ok(session_id) => session_id,
+        Err(error) => return error_response(error),
     };
     let host = state.host.clone();
     let result = tokio::task::spawn_blocking(move || {
         let tasks = host.open_for_session(&session_id)?;
-        let (value, changed) = work(&tasks, &session_id)?;
-        if !changed.is_empty() {
-            host.changed(&tasks.changed(changed));
+        let write = work(&tasks, &session_id)?;
+        if !write.changed.is_empty() {
+            host.changed(&tasks.changed(write.changed));
         }
-        Ok(value)
+        let actor = Actor::Session { session_id };
+        for id in &write.finished {
+            host.finished(&tasks, id, &actor);
+        }
+        Ok(write.value)
     })
     .await
     .map_err(TaskError::storage)
@@ -183,6 +202,24 @@ async fn run<T: Serialize + Send + 'static>(
         Ok(value) => Json(value).into_response(),
         Err(error) => error_response(error),
     }
+}
+
+/// [`run_write`] for a read or a write that reports its ids itself.
+async fn run<T: Serialize + Send + 'static>(
+    state: ApiState,
+    headers: &HeaderMap,
+    session_id: Option<String>,
+    work: impl FnOnce(&ProjectTasks, &str) -> Result<(T, Vec<String>), TaskError> + Send + 'static,
+) -> Response {
+    run_write(state, headers, session_id, move |tasks, sid| {
+        let (value, changed) = work(tasks, sid)?;
+        Ok(AgentWrite {
+            value,
+            changed,
+            finished: Vec::new(),
+        })
+    })
+    .await
 }
 
 async fn list_tasks(
@@ -234,10 +271,9 @@ async fn create_task(
     Query(q): Query<SessionQuery>,
     body: Bytes,
 ) -> Response {
-    run(state, &headers, q.session_id, move |tasks, sid| {
+    run_write(state, &headers, q.session_id, move |tasks, sid| {
         let input: AgentNewTask = parse_body(&body)?;
-        let write = tasks.agent_create(sid, input)?;
-        Ok((write.value, write.changed))
+        tasks.agent_create(sid, input)
     })
     .await
 }
@@ -249,10 +285,9 @@ async fn update_task(
     Query(q): Query<SessionQuery>,
     body: Bytes,
 ) -> Response {
-    run(state, &headers, q.session_id, move |tasks, sid| {
+    run_write(state, &headers, q.session_id, move |tasks, sid| {
         let update: AgentUpdate = parse_body(&body)?;
-        let write = tasks.agent_update(sid, &task, update)?;
-        Ok((write.value, write.changed))
+        tasks.agent_update(sid, &task, update)
     })
     .await
 }
@@ -277,9 +312,8 @@ async fn claim_task(
     Path(task): Path<String>,
     Query(q): Query<SessionQuery>,
 ) -> Response {
-    run(state, &headers, q.session_id, move |tasks, sid| {
-        let write = tasks.agent_claim(sid, &task)?;
-        Ok((write.value, write.changed))
+    run_write(state, &headers, q.session_id, move |tasks, sid| {
+        tasks.agent_claim(sid, &task)
     })
     .await
 }
@@ -290,9 +324,8 @@ async fn release_task(
     Path(task): Path<String>,
     Query(q): Query<SessionQuery>,
 ) -> Response {
-    run(state, &headers, q.session_id, move |tasks, sid| {
-        let write = tasks.agent_release(sid, &task)?;
-        Ok((write.value, write.changed))
+    run_write(state, &headers, q.session_id, move |tasks, sid| {
+        tasks.agent_release(sid, &task)
     })
     .await
 }
@@ -308,15 +341,63 @@ async fn start_task_session(
     if !crate::session_api::token_ok(&headers, &state.token) {
         return unauthorized();
     }
-    let Some(session_id) = q
-        .session_id
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-    else {
-        return error_response(TaskError::invalid("session_id is required"));
+    let session_id = match session_param(q.session_id) {
+        Ok(session_id) => session_id,
+        Err(error) => return error_response(error),
     };
     match state.host.start_session(session_id, task).await {
         Ok(value) => Json(value).into_response(),
+        Err(error) => error_response(error),
+    }
+}
+
+/// `task_land`: fast-forward the base branch to the caller's task branch
+/// (see [`super::land`]). Reply: the task row, the landed commit, branch
+/// and base branch.
+async fn land_task(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(task): Path<String>,
+    Query(q): Query<SessionQuery>,
+) -> Response {
+    if !crate::session_api::token_ok(&headers, &state.token) {
+        return unauthorized();
+    }
+    let session_id = match session_param(q.session_id) {
+        Ok(session_id) => session_id,
+        Err(error) => return error_response(error),
+    };
+    let host = state.host.clone();
+    let sid = session_id.clone();
+    let tasks = match tokio::task::spawn_blocking(move || host.open_for_session(&sid))
+        .await
+        .map_err(TaskError::storage)
+        .and_then(|r| r)
+    {
+        Ok(tasks) => tasks,
+        Err(error) => return error_response(error),
+    };
+    let landed = match super::land::land_task(&tasks, &session_id, &task).await {
+        Ok(landed) => landed,
+        Err(error) => return error_response(error),
+    };
+    state
+        .host
+        .changed(&tasks.changed(vec![landed.task.id.clone()]));
+    let (t, sid, id) = (tasks.clone(), session_id, landed.task.id.clone());
+    let row = tokio::task::spawn_blocking(move || t.agent_get(&sid, &id).map(|d| d.row))
+        .await
+        .map_err(TaskError::storage)
+        .and_then(|r| r);
+    match row {
+        Ok(row) => Json(json!({
+            "ok": true,
+            "task": row,
+            "landedCommit": landed.commit,
+            "branch": landed.branch,
+            "baseBranch": landed.base_branch,
+        }))
+        .into_response(),
         Err(error) => error_response(error),
     }
 }
