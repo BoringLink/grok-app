@@ -178,6 +178,7 @@ const TOOLS = [
     name: "task_update",
     description:
       "Change a task at its current version. Patch fields: title, status, priority, assignee (none | me), parent (key, or null to clear), addBlockers, removeBlockers. " +
+      "A task assigned to the user (assignee human) keeps its assignee: changing it fails with not_ready. " +
       "Setting status to done is gated: pass review \"passed\" (after a Reviewer subagent approved the work) and started (keys of the tasks you started sessions for, [] when none). " +
       "Every task that becomes ready once this one is done must already be claimed by a live session, or the call fails with ready_unclaimed and the task stays as it was: start or ensure a session claims each listed task, then retry. " +
       "The reply lists newlyReady tasks with their claims. To drop a task, set canceled (agents cannot delete).",

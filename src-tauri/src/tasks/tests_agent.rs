@@ -328,6 +328,69 @@ fn dependents_still_blocked_elsewhere_or_human_assigned_do_not_count() {
 }
 
 #[test]
+fn human_assigned_task_keeps_its_assignee_and_cannot_be_claimed_by_agents() {
+    let mut store = TaskStore::open_in_memory().unwrap();
+    let task = add(&mut store, "Human's");
+    store
+        .update(
+            &Actor::User,
+            &task.id,
+            task.version,
+            TaskPatch {
+                assignee: Some(Assignee::Human),
+                ..TaskPatch::default()
+            },
+        )
+        .unwrap();
+    for assignee in [AgentAssignee::Me, AgentAssignee::None] {
+        let v = version_of(&store, &task.key);
+        let err = store
+            .agent_update(
+                ME,
+                &task.key,
+                AgentUpdate {
+                    version: v,
+                    patch: AgentPatch {
+                        title: Some("Renamed too".into()),
+                        assignee: Some(assignee),
+                        ..AgentPatch::default()
+                    },
+                    ..AgentUpdate::default()
+                },
+                &all_live,
+            )
+            .unwrap_err();
+        assert_eq!(err.code(), "not_ready");
+        let row = store.agent_get(ME, &task.key, &all_live).unwrap().row;
+        assert_eq!(row.assignee, "human");
+        assert_eq!(row.title, "Human's");
+        assert_eq!(row.version, v);
+    }
+    assert_eq!(
+        store
+            .agent_claim(ME, &task.key, &all_live)
+            .unwrap_err()
+            .code(),
+        "not_ready"
+    );
+
+    // Other fields stay editable, as for any task.
+    let v = version_of(&store, &task.key);
+    let row = store
+        .agent_update(
+            ME,
+            &task.key,
+            status_patch(v, TaskStatus::InProgress),
+            &all_live,
+        )
+        .unwrap()
+        .value
+        .task;
+    assert_eq!(row.status, TaskStatus::InProgress);
+    assert_eq!(row.assignee, "human");
+}
+
+#[test]
 fn done_on_a_task_claimed_by_another_live_session_is_refused() {
     let mut store = TaskStore::open_in_memory().unwrap();
     let task = add(&mut store, "Theirs");

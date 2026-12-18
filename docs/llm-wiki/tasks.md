@@ -71,6 +71,9 @@ oldest.
 - Only ready tasks can be claimed (`not_ready`, with the reason: finished,
   assigned to the user, or unfinished blockers) — except for **pre-claim**,
   below. Claiming a task you already hold changes nothing.
+- A task assigned to `human` is the user's to hand over: agents can neither
+  claim it nor change its assignee (`task_update` with `patch.assignee` →
+  `not_ready`, nothing written). Its other fields stay editable.
 - **Stale claim**: the claiming session has no live agent process (the session
   manager's liveness query, installed at startup). A stale claim counts as
   absent and is taken over by the next claim. Until the query is installed
@@ -261,7 +264,7 @@ body), `forbidden` (unknown session, or its project is not trusted),
 | `task_list` | rows; filter `status[]`, `readyOnly` | `invalid_input` (unknown status) |
 | `task_get` | row + `children`, `unblocksOnDone`, `createdAt`, `updatedAt`, newest 10 history rows | — |
 | `task_create` | `title`, `priority?`, `status?` (not done), `parent?`, `blockedBy?` in one transaction | `invalid_input` (title, priority, status done, nested parent) |
-| `task_update` | `version` + `patch{title,status,priority,assignee: none\|me,parent (null clears),addBlockers,removeBlockers}`, `review?`, `started?`; reply `{ task, newlyReady }` | `version_conflict`, `invalid_input`, `review_required`, `already_claimed`, `ready_unclaimed` |
+| `task_update` | `version` + `patch{title,status,priority,assignee: none\|me,parent (null clears),addBlockers,removeBlockers}`, `review?`, `started?`; reply `{ task, newlyReady }` | `version_conflict`, `invalid_input`, `not_ready` (assignee change on a task assigned to `human`), `review_required`, `already_claimed`, `ready_unclaimed` |
 | `task_claim` | claim for this session (pre-claim applies) | `not_ready`, `already_claimed` |
 | `task_release` | end this session's own claim | `already_claimed` (someone else's) |
 | `task_land` | fast-forward the base to the task branch | `forbidden`, `already_claimed`, `invalid_input`, `main_dirty`, `base_moved`, `conflict` |

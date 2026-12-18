@@ -376,6 +376,16 @@ impl TaskStore {
                 actual: current.version,
             });
         }
+        // Like a claim: a task assigned to the user is theirs to hand over.
+        if patch.assignee.is_some() && current.assignee == Assignee::Human {
+            return Err(TaskError::NotReady {
+                id,
+                message: format!(
+                    "{} is assigned to the user; only the user can reassign it",
+                    current.key
+                ),
+            });
+        }
         let finishing =
             patch.status == Some(TaskStatus::Done) && current.status != TaskStatus::Done;
         let mut record = Vec::new();
