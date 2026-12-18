@@ -438,7 +438,10 @@ async fn a_resumed_cleanup_that_fails_is_flagged_and_retried_on_the_next_run() {
     );
     let flagged = r.tasks.resolve(&task.id).unwrap();
     assert_eq!(flagged.cleanup, Some(CleanupState::Failed));
-    assert_eq!(resume_due(&r.tasks).unwrap(), [task.id.clone()]);
+    assert_eq!(
+        resume_due(&r.tasks).unwrap(),
+        std::slice::from_ref(&task.id)
+    );
 
     let fixed = Arc::new(Fake::default());
     let second = resume_cleanup(fixed.clone(), r.tasks.clone()).await;
