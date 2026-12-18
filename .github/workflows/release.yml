@@ -60,7 +60,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-latest
+          # macOS-ARM64 在 macos-15-intel 上交叉编译：macos-latest 的 arm64 runner
+          # 容量紧张，排队 15 分钟拿不到机器会被 GitHub 取消（v0.3.8 首次发版即如此）。
+          - platform: macos-15-intel
             args: "--target aarch64-apple-darwin"
             target: aarch64-apple-darwin
             build_alias: mac-arm
@@ -114,7 +116,7 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ startsWith(matrix.platform, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
