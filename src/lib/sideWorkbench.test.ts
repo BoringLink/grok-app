@@ -53,6 +53,7 @@ describe("sidePickerOptions", () => {
       "file",
       "browser",
       "terminal",
+      "tasks",
       "skills",
       "review",
     ]);
@@ -66,8 +67,10 @@ describe("sidePickerOptions", () => {
       "file",
       "browser",
       "terminal",
+      "tasks",
       "skills",
     ]);
+    expect(isPickerCreatableKind("tasks", { isGitProject: false })).toBe(true);
     expect(isPickerCreatableKind("review", { isGitProject: false })).toBe(
       false,
     );
@@ -202,6 +205,13 @@ describe("openSideTab / close / activate", () => {
     const sk2 = openSideTab(sk, "skills");
     expect(sk2.created).toBe(false);
     expect(sk2.tabs.filter((x) => x.kind === "skills")).toHaveLength(1);
+
+    const tk = openSideTab(sk2, "tasks");
+    expect(tk.created).toBe(true);
+    expect(tk.tabs.find((x) => x.kind === "tasks")?.name).toBe("side.tab.tasks");
+    const tk2 = openSideTab(tk, "tasks");
+    expect(tk2.created).toBe(false);
+    expect(tk2.tabs.filter((x) => x.kind === "tasks")).toHaveLength(1);
   });
 
   it("dedupes file by path and review to single instance", () => {

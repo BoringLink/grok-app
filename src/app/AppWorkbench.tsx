@@ -12444,12 +12444,7 @@ export function AppWorkbench() {
           asidePaint={asidePaint}
           beginAsideResize={beginAsideResize}
           effectiveProjectPath={effectiveProjectPath}
-          sshAlias={activeProject?.sshAlias ?? null}
-          projectName={
-            activeProject
-              ? projectDisplayName(activeProject, tr)
-              : tr("composer.noProject")
-          }
+          activeProject={activeProject}
           sideIsGitProject={sideIsGitProject}
           sideWorkbench={sideWorkbench}
           setSideWorkbench={setSideWorkbench}

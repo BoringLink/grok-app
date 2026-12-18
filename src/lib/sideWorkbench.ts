@@ -12,7 +12,13 @@ import { normalizeTerminalCwd } from "@/lib/sideTerminal";
 export const SIDE_TABS_MAX = 24;
 
 /** User-creatable kinds via empty state / `+` picker. */
-export type SidePickerKind = "file" | "browser" | "terminal" | "review" | "skills";
+export type SidePickerKind =
+  | "file"
+  | "browser"
+  | "terminal"
+  | "tasks"
+  | "review"
+  | "skills";
 
 /** All tab kinds including process-only plan. */
 export type SideTabKind = SidePickerKind | "plan" | "subagents";
@@ -48,6 +54,7 @@ export type SideTab =
     }
   | { id: string; kind: "review"; name: string }
   | { id: string; kind: "skills"; name: string }
+  | { id: string; kind: "tasks"; name: string }
   | { id: string; kind: "plan"; planRef?: string; name: string }
   | { id: string; kind: "subagents"; name: string };
 
@@ -232,6 +239,10 @@ const PICKER_BASE: SidePickerOption[] = [
     labelKey: "side.picker.terminal",
   },
   {
+    kind: "tasks",
+    labelKey: "side.picker.tasks",
+  },
+  {
     kind: "skills",
     labelKey: "side.picker.skills",
   },
@@ -278,6 +289,7 @@ export function isPickerCreatableKind(
     kind === "file" ||
     kind === "browser" ||
     kind === "terminal" ||
+    kind === "tasks" ||
     kind === "skills"
   );
 }
@@ -326,6 +338,7 @@ export const SIDE_TAB_DEFAULT_NAME_KEYS: Record<SideTabKind, string> = {
   terminal: "side.tab.terminal",
   review: "side.tab.review",
   skills: "side.tab.skills",
+  tasks: "side.tab.tasks",
   plan: "side.tab.plan",
   subagents: "side.tab.subagents",
 };
@@ -393,6 +406,8 @@ function buildTab(kind: SideTabKind, meta?: CreateSideTabMeta): SideTab {
       return { id, kind, name };
     case "skills":
       return { id, kind, name };
+    case "tasks":
+      return { id, kind, name };
     case "plan":
       return { id, kind, planRef: meta?.planRef, name };
     case "subagents":
@@ -404,7 +419,7 @@ function buildTab(kind: SideTabKind, meta?: CreateSideTabMeta): SideTab {
  * Create or focus a tab of the given kind.
  * - file: dedupe by path when path provided
  * - browser: dedupe by url when url provided
- * - review / plan / skills: single instance (focus existing)
+ * - review / plan / skills / tasks: single instance (focus existing)
  * - terminal: **always create a new tab** unless meta.id matches an existing
  *   tab (shortcut / picker = new shell; never focus-reuse another terminal)
  */
@@ -443,7 +458,14 @@ export function openSideTab(
         (t.url || "").trim().replace(/\/+$/, "") === u,
     );
   }
-  if (existingIdx < 0 && (kind === "review" || kind === "plan" || kind === "skills" || kind === "subagents")) {
+  if (
+    existingIdx < 0 &&
+    (kind === "review" ||
+      kind === "plan" ||
+      kind === "skills" ||
+      kind === "tasks" ||
+      kind === "subagents")
+  ) {
     existingIdx = tabs.findIndex((t) => t.kind === kind);
   }
   // Picker「文件」: reuse a placeholder, or focus an already-open file tab.

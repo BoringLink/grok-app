@@ -1,28 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AgentTask, TaskTreeNode } from "./sessionTasks";
-import {
-  AGENTS_RAIL_SIDE_MODE,
-  countAgentsRailRunning,
-  resolveAgentsRailEmptyState,
-  shouldShowAgentsRailBadge,
-} from "./agentsRail";
-
-function task(
-  partial: Partial<AgentTask> & Pick<AgentTask, "id" | "status">,
-): AgentTask {
-  return {
-    name: partial.name ?? partial.id,
-    kind: partial.kind ?? "tool",
-    longRunning: partial.longRunning ?? false,
-    ...partial,
-  };
-}
-
-describe("AGENTS_RAIL_SIDE_MODE", () => {
-  it("exports agents side mode id", () => {
-    expect(AGENTS_RAIL_SIDE_MODE).toBe("agents");
-  });
-});
+import { resolveAgentsRailEmptyState } from "./agentsRail";
 
 describe("resolveAgentsRailEmptyState", () => {
   it("returns null when tasks are visible", () => {
@@ -95,55 +72,5 @@ describe("resolveAgentsRailEmptyState", () => {
         sessionBusy: true,
       })?.kind,
     ).toBe("filter_empty");
-  });
-});
-
-describe("countAgentsRailRunning", () => {
-  it("counts flat running tasks", () => {
-    const tasks = [
-      task({ id: "a", status: "running" }),
-      task({ id: "b", status: "completed" }),
-      task({ id: "c", status: "running" }),
-    ];
-    expect(countAgentsRailRunning(tasks)).toBe(2);
-  });
-
-  it("counts nested tree nodes", () => {
-    const tree: TaskTreeNode[] = [
-      {
-        task: task({ id: "spawn", status: "running", longRunning: true }),
-        children: [
-          {
-            task: task({ id: "child1", status: "running" }),
-            children: [],
-          },
-          {
-            task: task({ id: "child2", status: "completed" }),
-            children: [],
-          },
-        ],
-      },
-      {
-        task: task({ id: "done", status: "failed" }),
-        children: [],
-      },
-    ];
-    expect(countAgentsRailRunning(tree)).toBe(2);
-  });
-
-  it("returns 0 for empty / null", () => {
-    expect(countAgentsRailRunning([])).toBe(0);
-    expect(countAgentsRailRunning(null)).toBe(0);
-    expect(countAgentsRailRunning(undefined)).toBe(0);
-  });
-});
-
-describe("shouldShowAgentsRailBadge", () => {
-  it("is true only when runningCount > 0", () => {
-    expect(shouldShowAgentsRailBadge(0)).toBe(false);
-    expect(shouldShowAgentsRailBadge(-1)).toBe(false);
-    expect(shouldShowAgentsRailBadge(NaN)).toBe(false);
-    expect(shouldShowAgentsRailBadge(1)).toBe(true);
-    expect(shouldShowAgentsRailBadge(3)).toBe(true);
   });
 });

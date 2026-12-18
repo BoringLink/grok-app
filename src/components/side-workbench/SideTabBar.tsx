@@ -21,6 +21,7 @@ import {
   IconFileDiff,
   IconFloatComposer,
   IconFolder,
+  IconListCheck,
   IconPanelRight,
   IconPlan,
   IconPlus,
@@ -100,6 +101,8 @@ function tabIcon(tab: SideTab): ReactNode {
       return <IconWorld size={14} />;
     case "terminal":
       return <IconTerminal size={14} />;
+    case "tasks":
+      return <IconListCheck size={14} />;
     case "skills":
       return <IconSkills size={14} />;
     case "review":

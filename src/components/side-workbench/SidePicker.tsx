@@ -14,6 +14,7 @@ import { createT, type Locale } from "@/i18n";
 import {
   IconFileDiff,
   IconFolder,
+  IconListCheck,
   IconSkills,
   IconTerminal,
   IconWorld,
@@ -49,6 +50,8 @@ function kindIcon(kind: SidePickerKind) {
       return <IconWorld size={16} />;
     case "terminal":
       return <IconTerminal size={16} />;
+    case "tasks":
+      return <IconListCheck size={16} />;
     case "skills":
       return <IconSkills size={16} />;
     case "review":

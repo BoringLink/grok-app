@@ -38,6 +38,7 @@ import { FilesWorkspace } from "./FilesWorkspace";
 import { PlanTab, type PlanTabChrome } from "./PlanTab";
 import { ReviewTab } from "./ReviewTab";
 import { SkillsTab } from "./SkillsTab";
+import { TasksTab } from "./TasksTab";
 import { SidePicker } from "./SidePicker";
 import { SideTabBar } from "./SideTabBar";
 import { SideTabBody } from "./SideTabBody";
@@ -49,6 +50,8 @@ export type SideWorkbenchProps = {
   locale: Locale | string;
   sessionId?: string | null;
   projectPath?: string | null;
+  /** Project root for the Tasks tab; `projectPath` may be a chat worktree. */
+  taskProjectPath?: string | null;
   sshAlias?: string | null;
   projectName?: string | null;
   isGitProject?: boolean;
@@ -111,6 +114,7 @@ export function SideWorkbench({
   locale,
   sessionId = null,
   projectPath = null,
+  taskProjectPath = null,
   sshAlias = null,
   projectName = null,
   isGitProject = false,
@@ -581,6 +585,14 @@ export function SideWorkbench({
                 onRequestPlanChanges={onRequestPlanChanges}
                 onDismissPlan={onDismissPlan}
                 onOpenPlanHistory={onOpenPlanHistory}
+              />
+            ) : null}
+
+            {active.kind === "tasks" ? (
+              <TasksTab
+                locale={locale}
+                projectPath={taskProjectPath}
+                remote={!!sshAlias}
               />
             ) : null}
 

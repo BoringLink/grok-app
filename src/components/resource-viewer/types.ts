@@ -9,7 +9,6 @@ import type { SessionFileChange } from "@/lib/sessionChanges";
 import type { TasksBindCwdResult } from "@/lib/tasksPanelPro";
 import type { AsideLayoutHint } from "@/lib/layout";
 import type { BatchDiffPlan } from "@/lib/diffAccept";
-import { AGENTS_RAIL_SIDE_MODE } from "@/lib/agentsRail";
 import type { FsReadResult } from "@/lib/api";
 
 /** Request from chat (or elsewhere) to open a path/URL in this pane. */
@@ -118,7 +117,7 @@ export interface ResourceViewerProps {
   onTreeVisibleChange?: (visible: boolean) => void;
 }
 
-export type SideMode = "files" | "changes" | "plan" | typeof AGENTS_RAIL_SIDE_MODE;
+export type SideMode = "files" | "changes" | "plan" | "tasks";
 
 export type DiffLayout = "unified" | "split";
 
@@ -202,6 +201,3 @@ export type BatchProgressState = {
   current: number;
   total: number;
 } | null;
-
-// re-export for consumers that imported AGENTS mode via SideMode
-export { AGENTS_RAIL_SIDE_MODE };
