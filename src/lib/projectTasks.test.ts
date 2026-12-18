@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+import {
+  TASK_STATUSES,
+  groupTasksByStatus,
+  isTasksChangeForProject,
+  taskAssigneeLabel,
+  taskErrorCode,
+  taskPriorityLabelKey,
+  taskStatusLabelKey,
+  type ProjectTask,
+} from "./projectTasks";
+
+function task(partial: Partial<ProjectTask> & Pick<ProjectTask, "seq">): ProjectTask {
+  return {
+    id: `id-${partial.seq}`,
+    key: `T-${partial.seq}`,
+    title: `Task ${partial.seq}`,
+    status: "todo",
+    priority: 0,
+    assignee: { kind: "none" },
+    source: "local",
+    externalId: null,
+    createdBy: { kind: "user" },
+    createdAt: "2026-12-19T00:00:00.000Z",
+    updatedAt: "2026-12-19T00:00:00.000Z",
+    version: 1,
+    ...partial,
+  };
+}
+
+describe("groupTasksByStatus", () => {
+  it("returns all six statuses in workflow order, empty ones included", () => {
+    const groups = groupTasksByStatus([]);
+    expect(groups.map((g) => g.status)).toEqual([
+      "backlog",
+      "todo",
+      "in_progress",
+      "in_review",
+      "done",
+      "canceled",
+    ]);
+    expect(groups.every((g) => g.tasks.length === 0)).toBe(true);
+  });
+
+  it("puts each task under its status", () => {
+    const groups = groupTasksByStatus([
+      task({ seq: 1, status: "done" }),
+      task({ seq: 2, status: "backlog" }),
+      task({ seq: 3, status: "done" }),
+    ]);
+    const byStatus = Object.fromEntries(
+      groups.map((g) => [g.status, g.tasks.map((t) => t.key)]),
+    );
+    expect(byStatus.done).toEqual(["T-1", "T-3"]);
+    expect(byStatus.backlog).toEqual(["T-2"]);
+    expect(byStatus.todo).toEqual([]);
+  });
+
+  it("orders urgent first, no-priority last, then by key number", () => {
+    const groups = groupTasksByStatus([
+      task({ seq: 1, priority: 0 }),
+      task({ seq: 2, priority: 4 }),
+      task({ seq: 3, priority: 1 }),
+      task({ seq: 4, priority: 2 }),
+      task({ seq: 5, priority: 1 }),
+      task({ seq: 6, priority: 3 }),
+    ]);
+    const todo = groups.find((g) => g.status === "todo")!;
+    expect(todo.tasks.map((t) => t.key)).toEqual([
+      "T-3",
+      "T-5",
+      "T-4",
+      "T-6",
+      "T-2",
+      "T-1",
+    ]);
+  });
+});
+
+describe("labels", () => {
+  it("maps every status and priority to an i18n key", () => {
+    expect(TASK_STATUSES.map(taskStatusLabelKey)).toEqual([
+      "projectTasks.status.backlog",
+      "projectTasks.status.todo",
+      "projectTasks.status.inProgress",
+      "projectTasks.status.inReview",
+      "projectTasks.status.done",
+      "projectTasks.status.canceled",
+    ]);
+    expect([0, 1, 2, 3, 4].map(taskPriorityLabelKey)).toEqual([
+      "projectTasks.priority.none",
+      "projectTasks.priority.urgent",
+      "projectTasks.priority.high",
+      "projectTasks.priority.medium",
+      "projectTasks.priority.low",
+    ]);
+  });
+
+  it("labels assignees, shortening session ids", () => {
+    const tr = (key: string, vars?: Record<string, string>) =>
+      vars ? `${key}:${JSON.stringify(vars)}` : key;
+    expect(taskAssigneeLabel({ kind: "none" }, tr)).toBe("projectTasks.assignee.none");
+    expect(taskAssigneeLabel({ kind: "human" }, tr)).toBe("projectTasks.assignee.human");
+    expect(
+      taskAssigneeLabel({ kind: "session", sessionId: "0193f2aa-bbbb-cccc" }, tr),
+    ).toBe('projectTasks.assignee.session:{"id":"0193f2aa"}');
+  });
+});
+
+describe("isTasksChangeForProject", () => {
+  it("matches on the store key, not the path spelling", () => {
+    const event = { projectKey: "p-1", projectPath: "/repo", taskIds: ["a"] };
+    expect(isTasksChangeForProject(event, "p-1")).toBe(true);
+    expect(isTasksChangeForProject(event, "p-2")).toBe(false);
+    expect(isTasksChangeForProject(event, null)).toBe(false);
+  });
+});
+
+describe("taskErrorCode", () => {
+  it("reads the host error code", () => {
+    expect(
+      taskErrorCode({ code: "version_conflict", id: "a", expected: 1, actual: 2 }),
+    ).toBe("version_conflict");
+    expect(taskErrorCode({ code: "not_found", id: "a" })).toBe("not_found");
+  });
+
+  it("treats anything else as unknown", () => {
+    expect(taskErrorCode(new Error("boom"))).toBe("unknown");
+    expect(taskErrorCode("Tauri required: tasks_list")).toBe("unknown");
+    expect(taskErrorCode({ code: "weird" })).toBe("unknown");
+  });
+});
