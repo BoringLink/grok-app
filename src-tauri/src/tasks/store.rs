@@ -16,7 +16,8 @@ use super::types::*;
 
 /// Ordered schema steps; `PRAGMA user_version` records how many have run.
 /// Append new steps, never edit a shipped one.
-const MIGRATIONS: &[&str] = &[r#"
+const MIGRATIONS: &[&str] = &[
+    r#"
 CREATE TABLE meta (
     key TEXT PRIMARY KEY NOT NULL,
     value NOT NULL
@@ -62,7 +63,18 @@ CREATE TABLE task_history (
     at TEXT NOT NULL
 );
 CREATE INDEX task_history_task ON task_history(task_id, id);
-"#];
+"#,
+    r#"
+CREATE TABLE task_worktrees (
+    task_id TEXT PRIMARY KEY NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL,
+    worktree_path TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    base_branch TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+"#,
+];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
@@ -74,6 +86,22 @@ const TASK_COLUMNS: &str = "id, seq, title, status, priority, assignee_kind, \
 
 pub struct TaskStore {
     conn: Connection,
+}
+
+/// Options of one claim; see [`TaskStore::claim_with`].
+pub struct ClaimRequest<'a> {
+    pub claimant: &'a str,
+    pub actor: &'a Actor,
+    pub preclaim_by: Option<&'a str>,
+    pub worktree: Option<&'a NewTaskWorktree>,
+}
+
+/// The worktree half of a task session start, stored with its claim.
+#[derive(Debug, Clone)]
+pub struct NewTaskWorktree {
+    pub worktree_path: String,
+    pub branch: String,
+    pub base_branch: String,
 }
 
 impl TaskStore {
@@ -258,34 +286,46 @@ impl TaskStore {
     /// racing claims (any connection, any process) exactly one wins and the
     /// other sees `already_claimed`. A claim whose session is not live per
     /// `live` counts as absent and is taken over.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn claim(
         &mut self,
         session_id: &str,
         id: &str,
         live: &dyn SessionLiveness,
     ) -> Result<Task, TaskError> {
-        let session_id = session_id.trim();
+        let actor = Actor::Session {
+            session_id: session_id.trim().into(),
+        };
+        self.claim_with(
+            ClaimRequest {
+                claimant: session_id,
+                actor: &actor,
+                preclaim_by: None,
+                worktree: None,
+            },
+            id,
+            live,
+        )
+    }
+
+    /// [`Self::claim`] with the full set of options: who is recorded as
+    /// acting, the session whose in-review blockers count as released (see
+    /// [`blocker_released_for`]), and the worktree a task session was started
+    /// in, recorded in the same transaction.
+    pub fn claim_with(
+        &mut self,
+        req: ClaimRequest<'_>,
+        id: &str,
+        live: &dyn SessionLiveness,
+    ) -> Result<Task, TaskError> {
+        let session_id = req.claimant.trim();
         if session_id.is_empty() {
             return Err(TaskError::invalid("session id must not be empty"));
         }
         let tx = self.write_tx()?;
         let current = load_task(&tx, id)?;
-        if let Some(claim) = &current.claim {
-            if claim.session_id == session_id {
-                return Ok(current);
-            }
-            if live.is_session_live(&claim.session_id) {
-                return Err(TaskError::AlreadyClaimed {
-                    id: id.into(),
-                    session_id: claim.session_id.clone(),
-                });
-            }
-        }
-        if !current.is_ready() {
-            return Err(TaskError::NotReady {
-                id: id.into(),
-                message: not_ready_reason(&current),
-            });
+        if check_claimable(&tx, &current, session_id, req.preclaim_by, live)? {
+            return Ok(current);
         }
 
         let now = now();
@@ -309,24 +349,81 @@ impl TaskStore {
         if current.assignee != assignee {
             changes.push(change("assignee", json!(current.assignee), json!(assignee)));
         }
-        let actor = Actor::Session {
-            session_id: session_id.into(),
-        };
-        append_history(&tx, id, HistoryAction::Claimed, &actor, &changes, &now)?;
+        tx.execute("DELETE FROM task_worktrees WHERE task_id = ?1", params![id])?;
+        if let Some(wt) = req.worktree {
+            tx.execute(
+                "INSERT INTO task_worktrees (task_id, session_id, worktree_path, branch, \
+                 base_branch, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    id,
+                    session_id,
+                    wt.worktree_path,
+                    wt.branch,
+                    wt.base_branch,
+                    now
+                ],
+            )?;
+            changes.push(change(
+                "branch",
+                Value::Null,
+                json!({ "branch": wt.branch, "base": wt.base_branch }),
+            ));
+        }
+        append_history(&tx, id, HistoryAction::Claimed, req.actor, &changes, &now)?;
         let task = load_task(&tx, id)?;
         tx.commit()?;
         Ok(task)
     }
 
+    /// The claim checks without writing: what [`Self::claim_with`] would say
+    /// for `claimant` right now. A task session start runs this before it
+    /// creates anything, so the common refusals leave nothing to roll back.
+    pub fn check_claim(
+        &self,
+        claimant: &str,
+        preclaim_by: Option<&str>,
+        id: &str,
+        live: &dyn SessionLiveness,
+    ) -> Result<Task, TaskError> {
+        let current = load_task(&self.conn, id)?;
+        check_claimable(&self.conn, &current, claimant, preclaim_by, live)?;
+        Ok(current)
+    }
+
     /// Ends the claim. Only the claiming session or the user may release; a
     /// session assignee equal to the claimant is cleared too. No claim → no write.
     pub fn release(&mut self, actor: &Actor, id: &str) -> Result<Task, TaskError> {
+        self.release_if(actor, id, None)
+    }
+
+    /// Undoes a task session start: releases the claim only while `claimant`
+    /// still holds it (a later claimant is left alone) and forgets the
+    /// recorded worktree. Recorded as the starting actor.
+    pub fn release_start(
+        &mut self,
+        actor: &Actor,
+        id: &str,
+        claimant: &str,
+    ) -> Result<Task, TaskError> {
+        self.release_if(actor, id, Some(claimant))
+    }
+
+    fn release_if(
+        &mut self,
+        actor: &Actor,
+        id: &str,
+        only_claimant: Option<&str>,
+    ) -> Result<Task, TaskError> {
         let tx = self.write_tx()?;
         let current = load_task(&tx, id)?;
         let Some(claim) = current.claim.clone() else {
             return Ok(current);
         };
-        if let Actor::Session { session_id } = actor {
+        if let Some(only) = only_claimant {
+            if claim.session_id != only {
+                return Ok(current);
+            }
+        } else if let Actor::Session { session_id } = actor {
             if *session_id != claim.session_id {
                 return Err(TaskError::AlreadyClaimed {
                     id: id.into(),
@@ -334,6 +431,10 @@ impl TaskStore {
                 });
             }
         }
+        tx.execute(
+            "DELETE FROM task_worktrees WHERE task_id = ?1 AND session_id = ?2",
+            params![id, claim.session_id],
+        )?;
         let claimant = Assignee::Session {
             session_id: claim.session_id.clone(),
         };
@@ -404,6 +505,29 @@ impl TaskStore {
             })
         })
         .collect()
+    }
+
+    /// The worktree recorded when a task session was started for `id`.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn task_worktree(&self, id: &str) -> Result<Option<TaskWorktree>, TaskError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT task_id, session_id, worktree_path, branch, base_branch, created_at \
+                 FROM task_worktrees WHERE task_id = ?1",
+                params![id],
+                |r| {
+                    Ok(TaskWorktree {
+                        task_id: r.get(0)?,
+                        session_id: r.get(1)?,
+                        worktree_path: r.get(2)?,
+                        branch: r.get(3)?,
+                        base_branch: r.get(4)?,
+                        created_at: r.get(5)?,
+                    })
+                },
+            )
+            .optional()?)
     }
 
     pub(super) fn write_tx(&mut self) -> Result<Transaction<'_>, TaskError> {
@@ -852,6 +976,73 @@ fn priority_rank(priority: u8) -> u8 {
     } else {
         priority
     }
+}
+
+/// The pre-claim rule, in one place: whether `blocker` no longer holds its
+/// dependent back for a claim made on behalf of `preclaim_by`. A finished
+/// blocker never does. An unfinished one is released only for the session
+/// that claims it, and only once that session moved it to `in_review` — so a
+/// finishing agent can start the work its task unblocks before it closes it.
+pub(super) fn blocker_released_for(blocker: &Task, preclaim_by: Option<&str>) -> bool {
+    if blocker.status.is_finished() {
+        return true;
+    }
+    let Some(caller) = preclaim_by else {
+        return false;
+    };
+    blocker.status == TaskStatus::InReview
+        && blocker
+            .claim
+            .as_ref()
+            .is_some_and(|claim| claim.session_id == caller)
+}
+
+/// Shared by claim and its dry run. `Ok(true)`: `claimant` already holds it.
+fn check_claimable(
+    conn: &Connection,
+    current: &Task,
+    claimant: &str,
+    preclaim_by: Option<&str>,
+    live: &dyn SessionLiveness,
+) -> Result<bool, TaskError> {
+    if let Some(claim) = &current.claim {
+        if claim.session_id == claimant {
+            return Ok(true);
+        }
+        if live.is_session_live(&claim.session_id) {
+            return Err(TaskError::AlreadyClaimed {
+                id: current.id.clone(),
+                session_id: claim.session_id.clone(),
+            });
+        }
+    }
+    if !claimable_ready(conn, current, preclaim_by)? {
+        return Err(TaskError::NotReady {
+            id: current.id.clone(),
+            message: not_ready_reason(current),
+        });
+    }
+    Ok(false)
+}
+
+/// [`Task::is_ready`], with blockers judged by [`blocker_released_for`].
+fn claimable_ready(
+    conn: &Connection,
+    task: &Task,
+    preclaim_by: Option<&str>,
+) -> Result<bool, TaskError> {
+    if task.is_ready() {
+        return Ok(true);
+    }
+    if task.status.is_finished() || task.assignee == Assignee::Human || preclaim_by.is_none() {
+        return Ok(false);
+    }
+    for blocker in &task.blocked_by {
+        if !blocker_released_for(&load_task(conn, blocker)?, preclaim_by) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn not_ready_reason(task: &Task) -> String {

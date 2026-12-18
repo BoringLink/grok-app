@@ -21,6 +21,8 @@
 pub mod agent;
 pub mod api;
 pub mod mcp;
+pub mod prompt_i18n;
+pub mod session_start;
 pub mod source;
 pub mod store;
 #[cfg(test)]
@@ -30,7 +32,11 @@ mod tests_agent;
 #[cfg(test)]
 mod tests_api;
 #[cfg(test)]
+mod tests_preclaim;
+#[cfg(test)]
 mod tests_relations;
+#[cfg(test)]
+mod tests_session_start;
 pub mod types;
 
 use std::collections::HashMap;
@@ -99,6 +105,7 @@ fn store_dir() -> PathBuf {
 }
 
 /// A project's task store, bound to its identity.
+#[derive(Clone)]
 pub struct ProjectTasks {
     pub key: String,
     pub project_path: String,
@@ -128,6 +135,16 @@ pub fn open_project(project_path: &str) -> Result<ProjectTasks, TaskError> {
         store,
         live: liveness(),
     })
+}
+
+/// [`open_project`] for a project that already has a task store; `None`
+/// when it never had a task, so read-only callers create no files.
+pub fn open_existing_project(project_path: &str) -> Result<Option<ProjectTasks>, TaskError> {
+    let (key, _) = project_key(project_path)?;
+    if !store_dir().join(format!("{key}.sqlite")).is_file() {
+        return Ok(None);
+    }
+    open_project(project_path).map(Some)
 }
 
 impl ProjectTasks {
@@ -226,6 +243,71 @@ impl ProjectTasks {
 
     pub fn history(&self, id: &str) -> Result<Vec<HistoryEntry>, TaskError> {
         self.lock()?.history(id)
+    }
+
+    /// A task key (`T-12`) or id → the task, with stale claims marked.
+    pub fn resolve(&self, task_ref: &str) -> Result<Task, TaskError> {
+        let store = self.lock()?;
+        let id = store::resolve_ref(store.conn(), task_ref)?;
+        store::load_task(store.conn(), &id).map(|t| self.with_stale(t))
+    }
+
+    pub fn check_claim(
+        &self,
+        claimant: &str,
+        preclaim_by: Option<&str>,
+        id: &str,
+    ) -> Result<Task, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .check_claim(claimant, preclaim_by, id, &|s: &str| live(s))
+    }
+
+    pub fn claim_with(&self, req: store::ClaimRequest<'_>, id: &str) -> Result<Task, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .claim_with(req, id, &|s: &str| live(s))
+            .map(|t| self.with_stale(t))
+    }
+
+    pub fn release_start(
+        &self,
+        actor: &Actor,
+        id: &str,
+        claimant: &str,
+    ) -> Result<Task, TaskError> {
+        self.lock()?
+            .release_start(actor, id, claimant)
+            .map(|t| self.with_stale(t))
+    }
+
+    /// Where the task session for `id` works: path, branch and base branch
+    /// (what landing fast-forwards onto what).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn task_worktree(&self, id: &str) -> Result<Option<TaskWorktree>, TaskError> {
+        self.lock()?.task_worktree(id)
+    }
+
+    /// Every claimed, unfinished task with its claiming session (stale ones
+    /// included: the session still worked on it).
+    pub fn session_claims(&self) -> Result<Vec<SessionTaskClaim>, TaskError> {
+        Ok(self
+            .lock()?
+            .list()?
+            .into_iter()
+            .filter(|t| !t.status.is_finished())
+            .filter_map(|t| {
+                let claim = t.claim?;
+                Some(SessionTaskClaim {
+                    project_path: self.project_path.clone(),
+                    session_id: claim.session_id,
+                    task_id: t.id,
+                    key: t.key,
+                    title: t.title,
+                    status: t.status,
+                })
+            })
+            .collect())
     }
 
     pub fn agent_list(

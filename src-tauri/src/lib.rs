@@ -242,6 +242,8 @@ mod supergrok_quota;
 
 mod support_bundle;
 
+mod task_sessions;
+
 mod tasks;
 
 mod tool_heartbeat;

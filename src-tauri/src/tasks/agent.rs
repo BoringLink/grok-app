@@ -487,7 +487,16 @@ impl TaskStore {
         let me = check_session(session_id)?.to_string();
         let id = store::resolve_ref(self.conn(), task_ref)?;
         let before = store::load_task(self.conn(), &id)?.version;
-        let claimed = self.claim(&me, &id, live)?;
+        let claimed = self.claim_with(
+            store::ClaimRequest {
+                claimant: &me,
+                actor: &session_actor(&me),
+                preclaim_by: Some(&me),
+                worktree: None,
+            },
+            &id,
+            live,
+        )?;
         self.agent_written(&me, claimed, before, live)
     }
 

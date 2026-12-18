@@ -18,6 +18,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use futures_util::future::BoxFuture;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -31,6 +32,7 @@ pub const TASKS_NEXT_ROUTE: &str = "/v1/tasks/next";
 pub const TASK_ROUTE: &str = "/v1/tasks/{task}";
 pub const TASK_CLAIM_ROUTE: &str = "/v1/tasks/{task}/claim";
 pub const TASK_RELEASE_ROUTE: &str = "/v1/tasks/{task}/release";
+pub const TASK_SESSION_ROUTE: &str = "/v1/tasks/{task}/session";
 
 /// What the routes need from the running app.
 pub trait TasksHost: Send + Sync + 'static {
@@ -39,6 +41,14 @@ pub trait TasksHost: Send + Sync + 'static {
     fn open_for_session(&self, session_id: &str) -> Result<ProjectTasks, TaskError>;
     /// Announce a committed write.
     fn changed(&self, change: &TasksChanged);
+    /// Start a task session for `task_ref` on behalf of the calling session
+    /// (worktree + session + claim + opening prompt, all or nothing) and
+    /// announce the change itself.
+    fn start_session(
+        &self,
+        session_id: String,
+        task_ref: String,
+    ) -> BoxFuture<'static, Result<Value, TaskError>>;
 }
 
 #[derive(Clone)]
@@ -62,6 +72,7 @@ pub fn router(token: &str, host: Arc<dyn TasksHost>) -> Router {
         )
         .route(TASK_CLAIM_ROUTE, post(claim_task))
         .route(TASK_RELEASE_ROUTE, post(release_task))
+        .route(TASK_SESSION_ROUTE, post(start_task_session))
         .with_state(state)
 }
 
@@ -86,8 +97,16 @@ fn status_of(error: &TaskError) -> StatusCode {
         | TaskError::AlreadyClaimed { .. }
         | TaskError::NotReady { .. }
         | TaskError::ReviewRequired { .. }
-        | TaskError::ReadyUnclaimed { .. } => StatusCode::CONFLICT,
+        | TaskError::ReadyUnclaimed { .. }
+        | TaskError::NoGit { .. } => StatusCode::CONFLICT,
+        TaskError::RetryLater { .. } => StatusCode::SERVICE_UNAVAILABLE,
+        TaskError::StartFailed { .. } => StatusCode::INTERNAL_SERVER_ERROR,
     }
+}
+
+#[cfg(test)]
+pub(super) fn status_code_of(error: &TaskError) -> u16 {
+    status_of(error).as_u16()
 }
 
 fn error_response(error: TaskError) -> Response {
@@ -276,4 +295,28 @@ async fn release_task(
         Ok((write.value, write.changed))
     })
     .await
+}
+
+/// `task_start_session`: the new session inherits the caller's model, effort
+/// and permission mode, and the caller is recorded as the one who started it.
+async fn start_task_session(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(task): Path<String>,
+    Query(q): Query<SessionQuery>,
+) -> Response {
+    if !crate::session_api::token_ok(&headers, &state.token) {
+        return unauthorized();
+    }
+    let Some(session_id) = q
+        .session_id
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    else {
+        return error_response(TaskError::invalid("session_id is required"));
+    };
+    match state.host.start_session(session_id, task).await {
+        Ok(value) => Json(value).into_response(),
+        Err(error) => error_response(error),
+    }
 }

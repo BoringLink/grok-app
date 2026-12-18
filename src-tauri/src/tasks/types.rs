@@ -298,6 +298,21 @@ pub enum TaskError {
         key: String,
         keys: Vec<String>,
     },
+    /// Starting a task session needs a local git repository (the project is
+    /// not one, or it is an SSH remote). Tasks themselves still work.
+    NoGit {
+        message: String,
+    },
+    /// No agent process slot, or the first turn did not start in time; the
+    /// start was rolled back and can be retried.
+    RetryLater {
+        message: String,
+    },
+    /// A task session step (worktree, session record, first turn) failed;
+    /// everything done before it was rolled back.
+    StartFailed {
+        message: String,
+    },
 }
 
 impl TaskError {
@@ -314,6 +329,9 @@ impl TaskError {
             Self::Forbidden { .. } => "forbidden",
             Self::ReviewRequired { .. } => "review_required",
             Self::ReadyUnclaimed { .. } => "ready_unclaimed",
+            Self::NoGit { .. } => "no_git",
+            Self::RetryLater { .. } => "retry_later",
+            Self::StartFailed { .. } => "start_failed",
         }
     }
 
@@ -334,6 +352,51 @@ impl TaskError {
             message: message.to_string(),
         }
     }
+
+    pub(crate) fn no_git(message: impl Into<String>) -> Self {
+        Self::NoGit {
+            message: message.into(),
+        }
+    }
+
+    pub(crate) fn retry_later(message: impl Into<String>) -> Self {
+        Self::RetryLater {
+            message: message.into(),
+        }
+    }
+
+    pub(crate) fn start_failed(message: impl Into<String>) -> Self {
+        Self::StartFailed {
+            message: message.into(),
+        }
+    }
+}
+
+/// The worktree a task session was started in, recorded with its claim so
+/// landing knows which branch to fast-forward onto which base.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(not(test), allow(dead_code))]
+pub struct TaskWorktree {
+    pub task_id: String,
+    pub session_id: String,
+    pub worktree_path: String,
+    pub branch: String,
+    /// The main checkout's branch (or commit) the task branch started from.
+    pub base_branch: String,
+    pub created_at: String,
+}
+
+/// One claim as the sidebar shows it: which task a session executes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionTaskClaim {
+    pub project_path: String,
+    pub session_id: String,
+    pub task_id: String,
+    pub key: String,
+    pub title: String,
+    pub status: TaskStatus,
 }
 
 impl fmt::Display for TaskError {
@@ -365,6 +428,9 @@ impl fmt::Display for TaskError {
                  start or ensure a session claims each of them, then retry",
                 keys.join(", ")
             ),
+            Self::NoGit { message } => write!(f, "no git repository: {message}"),
+            Self::RetryLater { message } => write!(f, "retry later: {message}"),
+            Self::StartFailed { message } => write!(f, "task session not started: {message}"),
         }
     }
 }

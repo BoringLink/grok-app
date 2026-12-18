@@ -100,6 +100,7 @@ mod tests {
                 "task_claim",
                 "task_release",
                 "task_next",
+                "task_start_session",
             ]
         );
         assert!(
@@ -116,6 +117,7 @@ mod tests {
             api::TASK_ROUTE,
             api::TASK_CLAIM_ROUTE,
             api::TASK_RELEASE_ROUTE,
+            api::TASK_SESSION_ROUTE,
         ] {
             assert!(
                 TASKS_MCP_SCRIPT.contains(&format!("\"{route}\"")),

@@ -36,6 +36,21 @@ impl TasksHost for FakeHost {
     fn changed(&self, change: &TasksChanged) {
         self.changes.lock().unwrap().push(change.clone());
     }
+
+    /// The route only forwards; the start itself is covered in
+    /// `tests_session_start`. `T-404` stands in for a non-git project.
+    fn start_session(
+        &self,
+        session_id: String,
+        task_ref: String,
+    ) -> futures_util::future::BoxFuture<'static, Result<Value, TaskError>> {
+        Box::pin(async move {
+            if task_ref == "T-404" {
+                return Err(TaskError::no_git("not a git repository"));
+            }
+            Ok(json!({ "startedBy": session_id, "task": task_ref }))
+        })
+    }
 }
 
 struct Server {
@@ -347,6 +362,8 @@ async fn stdio_script_lists_and_calls_tools_against_the_routes() {
         ),
         tool_call(7, "task_list", json!({ "status": ["done"] })),
         tool_call(8, "task_next", json!({})),
+        tool_call(9, "task_start_session", json!({ "task": "T-7" })),
+        tool_call(10, "task_start_session", json!({ "task": "T-404" })),
     ];
     let home_path = home.path().to_path_buf();
     let replies = tokio::task::spawn_blocking(move || run_script(&home_path, &url, &requests))
@@ -372,7 +389,8 @@ async fn stdio_script_lists_and_calls_tools_against_the_routes() {
             "task_update",
             "task_claim",
             "task_release",
-            "task_next"
+            "task_next",
+            "task_start_session"
         ]
     );
     let (is_error, text) = tool_text(&replies[2]);
@@ -387,7 +405,62 @@ async fn stdio_script_lists_and_calls_tools_against_the_routes() {
     assert!(!is_error && text.contains("From the script"), "{text}");
     let (_, text) = tool_text(&replies[7]);
     assert_eq!(text, "No ready, unclaimed task.");
+    let (is_error, text) = tool_text(&replies[8]);
+    assert!(
+        !is_error && text.contains("\"startedBy\": \"session-me\""),
+        "{text}"
+    );
+    assert!(text.contains("\"task\": \"T-7\""), "{text}");
+    let (is_error, text) = tool_text(&replies[9]);
+    assert!(is_error && text.starts_with("no_git:"), "{text}");
     assert_eq!(s.change_count(), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn session_route_forwards_the_caller_and_maps_start_errors() {
+    let home = TestAppHome::new("tasks-api-session");
+    let s = Server::start(&home).await;
+
+    let (code, body) = s
+        .call(Method::POST, "/v1/tasks/T-3/session", Some(OTHER), None)
+        .await;
+    assert_eq!(code, 200);
+    assert_eq!(body, json!({ "startedBy": OTHER, "task": "T-3" }));
+
+    let (code, err) = s
+        .call(Method::POST, "/v1/tasks/T-404/session", Some(ME), None)
+        .await;
+    assert_eq!((code, err["code"].as_str()), (409, Some("no_git")));
+    assert_eq!(err["message"], "not a git repository");
+
+    let (code, err) = s
+        .call(Method::POST, "/v1/tasks/T-3/session", None, None)
+        .await;
+    assert_eq!((code, err["code"].as_str()), (400, Some("invalid_input")));
+    let res = s
+        .client
+        .post(format!("{}/v1/tasks/T-3/session?session_id={ME}", s.url))
+        .header("x-grok-token", "wrong")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status().as_u16(), 401);
+}
+
+#[test]
+fn start_errors_carry_their_codes_and_statuses() {
+    let cases = [
+        (TaskError::no_git("x"), "no_git", 409),
+        (TaskError::retry_later("x"), "retry_later", 503),
+        (TaskError::start_failed("x"), "start_failed", 500),
+    ];
+    for (error, code, status) in cases {
+        assert_eq!(error.code(), code);
+        let value = serde_json::to_value(&error).unwrap();
+        assert_eq!(value["code"], code);
+        assert_eq!(value["message"], "x");
+        assert_eq!(super::api::status_code_of(&error), status);
+    }
 }
 
 /// Runs the embedded script as the agent would; one reply per request.

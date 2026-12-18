@@ -28,6 +28,7 @@ const ROUTES = {
   task: "/v1/tasks/{task}",
   claim: "/v1/tasks/{task}/claim",
   release: "/v1/tasks/{task}/release",
+  session: "/v1/tasks/{task}/session",
 };
 
 const STATUSES = ["backlog", "todo", "in_progress", "in_review", "done", "canceled"];
@@ -38,7 +39,7 @@ const WORKFLOW =
   "Workflow: find work (task_next, or task_list with readyOnly), task_claim it before working, set in_progress. " +
   "When the work is finished set in_review and run a Reviewer subagent on your changes; fix what it finds. " +
   "Then land the work if the host offers a land step for this task, then finish with task_update: status done, review \"passed\", and started. " +
-  "Before done, every task that becomes ready once this one is done (task_get → unblocksOnDone) must be claimed by a live session: start or ensure a session claims each newly ready task, and list them in started ([] when none). " +
+  "Before done, every task that becomes ready once this one is done (task_get → unblocksOnDone) must be claimed by a live session: call task_start_session for each newly ready task (it may run while your own task is in_review), and list them in started ([] when none). " +
   "Agents cannot delete tasks; set canceled instead. Writes need the task's current version; on version_conflict re-read with task_get and retry.";
 
 function env(name) {
@@ -212,7 +213,8 @@ const TOOLS = [
   {
     name: "task_claim",
     description:
-      "Claim a ready task for this session before working on it: you become its one executing session and assignee. Fails with not_ready (blocked, finished, or assigned to the user) or already_claimed (another live session has it). A claim whose session is gone is taken over.",
+      "Claim a ready task for this session before working on it: you become its one executing session and assignee. Fails with not_ready (blocked, finished, or assigned to the user) or already_claimed (another live session has it). A claim whose session is gone is taken over. " +
+      "A task whose only unfinished blockers are your own claimed tasks in in_review can be claimed too (pre-claim).",
     inputSchema: { type: "object", properties: { task: TASK_PROP }, required: ["task"] },
   },
   {
@@ -226,6 +228,14 @@ const TOOLS = [
     description:
       "The ready task to pick up next: unclaimed (or claimed by a gone session), most urgent first, then oldest. Read only — claim it with task_claim.",
     inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "task_start_session",
+    description:
+      "Start a new session that works on a ready task: the host creates a git worktree on a new branch (from the main checkout's branch), opens a session there with your model, effort and permission mode, claims the task for it and sends it the task's opening prompt. All or nothing. " +
+      "Use it for every task that becomes ready when your task is done (pre-claim applies: your own in_review blockers count as released). " +
+      "Fails with not_ready, already_claimed, no_git (the project is not a local git repository) or retry_later (no free agent process; nothing was left behind, try again later).",
+    inputSchema: { type: "object", properties: { task: TASK_PROP }, required: ["task"] },
   },
 ];
 
@@ -279,6 +289,10 @@ async function runTool(name, args) {
   if (name === "task_next") {
     const result = await call("GET", ROUTES.next);
     return result?.task ? pretty(result.task) : "No ready, unclaimed task.";
+  }
+
+  if (name === "task_start_session") {
+    return pretty(await call("POST", route(ROUTES.session, taskArg(args))));
   }
 
   throw new Error(`unknown tool: ${name}`);
