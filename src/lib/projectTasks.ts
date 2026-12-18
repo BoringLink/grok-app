@@ -147,20 +147,11 @@ export type SessionTaskClaim = {
   status: TaskStatus;
 };
 
-export type TaskErrorCode =
-  | "not_found"
-  | "version_conflict"
-  | "invalid_input"
-  | "already_claimed"
-  | "not_ready"
-  | "storage"
-  | "forbidden"
-  | "no_git"
-  | "retry_later"
-  | "start_failed"
-  | "unknown";
-
-const KNOWN_ERROR_CODES: ReadonlySet<string> = new Set([
+/**
+ * Host `TaskError` codes the Tasks tab can receive. The agent-only codes (Done
+ * gate, land) are left out; a Rust guard test keeps this list in step.
+ */
+export const TASK_ERROR_CODES = [
   "not_found",
   "version_conflict",
   "invalid_input",
@@ -171,7 +162,11 @@ const KNOWN_ERROR_CODES: ReadonlySet<string> = new Set([
   "no_git",
   "retry_later",
   "start_failed",
-]);
+] as const;
+
+export type TaskErrorCode = (typeof TASK_ERROR_CODES)[number] | "unknown";
+
+const KNOWN_ERROR_CODES: ReadonlySet<string> = new Set(TASK_ERROR_CODES);
 
 export type TaskStatusGroup = { status: TaskStatus; tasks: ProjectTask[] };
 

@@ -534,3 +534,121 @@ impl From<rusqlite::Error> for TaskError {
         Self::storage(error)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn every_error_code() -> Vec<&'static str> {
+        // A new variant breaks this match; add a sample of it below too.
+        fn _listed(error: &TaskError) {
+            match error {
+                TaskError::NotFound { .. }
+                | TaskError::VersionConflict { .. }
+                | TaskError::InvalidInput { .. }
+                | TaskError::AlreadyClaimed { .. }
+                | TaskError::NotReady { .. }
+                | TaskError::Storage { .. }
+                | TaskError::Forbidden { .. }
+                | TaskError::ReviewRequired { .. }
+                | TaskError::ReadyUnclaimed { .. }
+                | TaskError::NoGit { .. }
+                | TaskError::RetryLater { .. }
+                | TaskError::StartFailed { .. }
+                | TaskError::MainDirty { .. }
+                | TaskError::BaseMoved { .. }
+                | TaskError::Conflict { .. } => {}
+            }
+        }
+        let id = || "a".to_string();
+        let m = || "m".to_string();
+        [
+            TaskError::NotFound { id: id() },
+            TaskError::VersionConflict {
+                id: id(),
+                expected: 1,
+                actual: 2,
+            },
+            TaskError::InvalidInput { message: m() },
+            TaskError::AlreadyClaimed {
+                id: id(),
+                session_id: id(),
+            },
+            TaskError::NotReady {
+                id: id(),
+                message: m(),
+            },
+            TaskError::Storage { message: m() },
+            TaskError::Forbidden { message: m() },
+            TaskError::ReviewRequired {
+                id: id(),
+                key: id(),
+            },
+            TaskError::ReadyUnclaimed {
+                id: id(),
+                key: id(),
+                keys: Vec::new(),
+            },
+            TaskError::NoGit { message: m() },
+            TaskError::RetryLater { message: m() },
+            TaskError::StartFailed { message: m() },
+            TaskError::MainDirty {
+                id: id(),
+                message: m(),
+            },
+            TaskError::BaseMoved {
+                id: id(),
+                message: m(),
+            },
+            TaskError::Conflict {
+                id: id(),
+                message: m(),
+            },
+        ]
+        .iter()
+        .map(|error| {
+            let tag = serde_json::to_value(error).unwrap()["code"].clone();
+            assert_eq!(tag, error.code(), "serde tag and code() disagree");
+            error.code()
+        })
+        .collect()
+    }
+
+    /// `TASK_ERROR_CODES` in `src/lib/projectTasks.ts`.
+    fn ts_error_codes() -> Vec<&'static str> {
+        const TS: &str = include_str!("../../../src/lib/projectTasks.ts");
+        TS.split_once("export const TASK_ERROR_CODES = [")
+            .and_then(|(_, tail)| tail.split_once("] as const;"))
+            .expect("projectTasks.ts declares TASK_ERROR_CODES")
+            .0
+            .split(',')
+            .map(|item| item.trim().trim_matches('"'))
+            .filter(|item| !item.is_empty())
+            .collect()
+    }
+
+    #[test]
+    fn ts_error_codes_are_the_host_codes_minus_agent_only_ones() {
+        let rust = every_error_code();
+        let ts = ts_error_codes();
+        for code in &ts {
+            assert!(rust.contains(code), "TS lists unknown host code {code}");
+        }
+        let agent_only: Vec<_> = rust
+            .iter()
+            .filter(|code| !ts.contains(code))
+            .copied()
+            .collect();
+        assert_eq!(
+            agent_only,
+            [
+                "review_required",
+                "ready_unclaimed",
+                "main_dirty",
+                "base_moved",
+                "conflict"
+            ],
+            "a new host code must be added to TASK_ERROR_CODES (and the Tasks tab) or listed here"
+        );
+    }
+}
