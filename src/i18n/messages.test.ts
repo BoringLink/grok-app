@@ -132,8 +132,6 @@ describe("i18n catalog", () => {
     // without using those characters, so it is not flagged. Language
     // names and Volcano product titles are deliberately Chinese.
     const exclude = new Set<MessageKey>([
-      "settings.sttLanguage.zhCN",
-      "settings.sttLanguage.zhTW",
       "settings.terminalFontPreview",
     ]);
     // Simplified forms that are not Japanese shinjitai / not Hangul-adjacent Han.

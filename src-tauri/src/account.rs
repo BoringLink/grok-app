@@ -679,7 +679,7 @@ pub fn read_access_token_from_path(path: &std::path::Path) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Access token for xAI APIs (speech STT, etc.). Never log the return value.
+/// Access token for xAI APIs (quota, etc.). Never log the return value.
 pub fn speech_access_token() -> Option<String> {
     read_access_token()
 }

@@ -48,7 +48,6 @@ const tStub = (key: string) => {
     "shortcuts.help": "Keyboard shortcuts",
     "shortcuts.doctor": "Doctor",
     "shortcuts.liveVoice": "Live voice",
-    "shortcuts.voice": "Dictation",
     "shortcuts.quit": "Quit (press twice)",
     "shortcuts.zoomIn": "Zoom in",
     "shortcuts.zoomOut": "Zoom out",
@@ -416,13 +415,12 @@ describe("matchGlobalShortcut", () => {
     ).toBeNull();
   });
 
-  it("does not claim send / stop / dictation / sidebar j/k (special-cased elsewhere)", () => {
+  it("does not claim send / stop / sidebar j/k (special-cased elsewhere)", () => {
     const special = new Set([
       "send",
       "newline",
       "steer",
       "stop",
-      "dictation",
       "sidebarSessionNav",
       "recentSessionMru",
       "quit",

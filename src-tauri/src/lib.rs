@@ -275,8 +275,6 @@ mod voice_auth;
 
 mod voice_host;
 
-mod voice_stt;
-
 mod voice_tools;
 
 mod wallpaper_catalog;

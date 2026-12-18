@@ -55,26 +55,6 @@ fn stem_name(file_name: &str) -> String {
         .to_string()
 }
 
-// from PR #89
-
-/// Whether official speech (STT) auth is available for Composer dictation.
-#[tauri::command]
-pub async fn voice_status() -> Result<crate::voice_stt::VoiceStatusDto, String> {
-    Ok(crate::voice_stt::voice_status())
-}
-
-// from PR #89
-
-/// Transcribe base64 audio via xAI STT (official token / API key only).
-#[tauri::command]
-pub async fn voice_transcribe(
-    audio_base64: String,
-    filename: Option<String>,
-    mime: Option<String>,
-    locale: Option<String>,
-) -> Result<crate::voice_stt::VoiceTranscribeResult, String> {
-    Ok(crate::voice_stt::voice_transcribe(audio_base64, filename, mime, locale).await)
-}
 // from PR #74
 
 /// Case-insensitive path equality after normalization (pure; unit-tested).

@@ -1,4 +1,4 @@
-/** Mic capture + PCM helpers for live voice and dictation. */
+/** Mic capture + PCM helpers for Live Voice. */
 
 /** Convert Float32 mono samples to 16-bit little-endian PCM. */
 export function floatTo16BitPCM(input: Float32Array): ArrayBuffer {
@@ -19,11 +19,6 @@ export function arrayBufferToBase64(buf: ArrayBuffer): string {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   }
   return btoa(binary);
-}
-
-export async function blobToBase64(blob: Blob): Promise<string> {
-  const buf = await blob.arrayBuffer();
-  return arrayBufferToBase64(buf);
 }
 
 /**

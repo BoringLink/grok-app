@@ -123,7 +123,6 @@ export const koCore = {
   "shortcuts.send": "메시지 보내기",
   "shortcuts.steer": "진행 중 조향",
   "shortcuts.help": "단축키 보기",
-  "shortcuts.voice": "음성 입력 전환",
   "shortcuts.quit": "종료 (두 번 누르기)",
   "shortcuts.zoomIn": "확대",
   "shortcuts.zoomOut": "축소",

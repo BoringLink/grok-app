@@ -85,9 +85,6 @@ html[data-pet-quick="1"] body {
   flex: 1; resize: none; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; min-height: 54px;
 }
 .pq-prompt__tools { display: flex; flex-direction: column; gap: 2px; }
-.pq-mic--recording { color: #ef4444; background: rgb(239 68 68 / 0.14); animation: pq-pulse 1s ease-in-out infinite; }
-.pq-voice { font-size: 11.5px; color: var(--pq-muted); margin-top: -4px; padding-left: 4px; }
-.pq-voice--error { color: #f87171; }
 .pq-send { display: flex; align-items: center; gap: 6px; }
 .pq-target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--pq-muted); font-size: 12px; }
 .pq-btn {
@@ -140,5 +137,5 @@ html[data-pet-quick="1"] body {
 @media (prefers-reduced-motion: reduce) {
   .pq, .pq-reveal, .pq-row-wrap { animation: none; }
   .pq-mag { transform: none; transition: none; }
-  .pet-quick__badge--busy, .pq-dot--busy, .pq-mic--recording { animation: none; }
+  .pet-quick__badge--busy, .pq-dot--busy { animation: none; }
 }

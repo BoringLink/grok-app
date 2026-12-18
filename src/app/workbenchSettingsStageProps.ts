@@ -125,7 +125,7 @@ export type WorkbenchSettingsStageProps = {
   refreshAccount: (refreshOpts?: { refreshBilling?: boolean | undefined; quiet?: boolean | undefined; includeLocalUsage?: boolean | undefined; isCurrent?: (() => boolean) | undefined; } | undefined) => Promise<void>;
   refreshProviderRoute: () => Promise<void>;
   refreshSessions: () => Promise<void>;
-  refreshVoiceGate: () => Promise<void>;
+  refreshLiveVoiceGate: () => Promise<void>;
   reopenLastSession: boolean;
   replaceProviderBrandLogo: boolean;
   welcomeMotionEnabled: boolean;
@@ -201,11 +201,6 @@ export type WorkbenchSettingsStageProps = {
   setSkillsReloadToken: Dispatch<SetStateAction<number>>;
   setStoreApiKeysInKeychain: Dispatch<SetStateAction<boolean>>;
   setStreamStallSeconds: Dispatch<SetStateAction<number>>;
-  setSttCustomBaseUrl: Dispatch<SetStateAction<string>>;
-  setSttCustomLanguage: Dispatch<SetStateAction<string>>;
-  setSttCustomModel: Dispatch<SetStateAction<string>>;
-  setSttEngine: Dispatch<SetStateAction<string>>;
-  setSttZhScript: Dispatch<SetStateAction<string>>;
   setSubagentWorktreeSnapshotEnabled: Dispatch<SetStateAction<boolean>>;
   setSubagentsEnabled: Dispatch<SetStateAction<boolean>>;
   setToast: Dispatch<SetStateAction<string | null>>;
@@ -214,7 +209,6 @@ export type WorkbenchSettingsStageProps = {
   setTrayBusyBadge: Dispatch<SetStateAction<boolean>>;
   setTwoPassCompactionEnabled: Dispatch<SetStateAction<boolean>>;
   setUseLeader: Dispatch<SetStateAction<boolean>>;
-  setVoiceDictationAutoSend: Dispatch<SetStateAction<boolean>>;
   setVoiceId: Dispatch<SetStateAction<string>>;
   setVoiceKeepAgentsOnEnd: Dispatch<SetStateAction<boolean>>;
   setWinTaskbarOverlay: Dispatch<SetStateAction<boolean>>;
@@ -232,11 +226,6 @@ export type WorkbenchSettingsStageProps = {
   skin: ThemeSkinId;
   storeApiKeysInKeychain: boolean;
   streamStallSeconds: number;
-  sttCustomBaseUrl: string;
-  sttCustomLanguage: string;
-  sttCustomModel: string;
-  sttEngine: string;
-  sttZhScript: string;
   subagentWorktreeSnapshotEnabled: boolean;
   subagentsEnabled: boolean;
   submitAccountLoginCode: (code: string) => Promise<void>;
@@ -251,7 +240,6 @@ export type WorkbenchSettingsStageProps = {
   twoPassCompactionEnabled: boolean;
   unreadSessionIds: Set<string>;
   useLeader: boolean;
-  voiceDictationAutoSend: boolean;
   voiceId: string;
   voiceKeepAgentsOnEnd: boolean;
   wallpaperRecord: WallpaperRecord | null;

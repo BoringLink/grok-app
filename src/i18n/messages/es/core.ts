@@ -123,7 +123,6 @@ export const esCore = {
   "shortcuts.send": "Enviar mensaje",
   "shortcuts.steer": "Guiar a mitad de turno",
   "shortcuts.help": "Mostrar atajos",
-  "shortcuts.voice": "Alternar dictado por voz",
   "shortcuts.quit": "Salir (pulsar dos veces)",
   "shortcuts.zoomIn": "Acercar",
   "shortcuts.zoomOut": "Alejar",

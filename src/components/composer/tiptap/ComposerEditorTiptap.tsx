@@ -48,7 +48,6 @@ import {
 import {
   docPosForEditorTextOffset,
   editorTextBeforePos,
-  editorTextOffsetForDocPos,
   locateSlashRangeInMarkdown,
   markdownOffsetForDocPos,
   normalizeSerializedMarkdown,
@@ -155,27 +154,6 @@ export function serializeDom(el: HTMLElement): string {
     throw new Error("composer editor is not mounted");
   }
   return normalizedMarkdown(editor);
-}
-
-/**
- * Caret offset in the stored Markdown draft (voice dictation).
- * Editor-text length drops `**` and other marks, so it cannot index the draft.
- */
-export function getComposerCaretOffset(
-  el: HTMLElement | null | undefined,
-): number | null {
-  const editor = el ? editorsByDom.get(el) : undefined;
-  if (!editor || editor.isDestroyed) return null;
-  const { from } = editor.state.selection;
-  try {
-    return markdownOffsetForDocPos(editor.state.doc, from, (node) => {
-      const raw = serializeMarkdownNode(editor, node);
-      if (raw == null) throw new Error("markdown serializer missing");
-      return raw;
-    });
-  } catch {
-    return editorTextOffsetForDocPos(editor.state.doc, from);
-  }
 }
 
 /**

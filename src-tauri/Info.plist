@@ -5,7 +5,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Grok may access the camera when a session lists media devices or a page requests video capture.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Grok needs the microphone for voice dictation and live voice sessions with agent delegation.</string>
+	<string>Grok needs the microphone for live voice sessions with agent delegation.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

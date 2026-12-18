@@ -5,7 +5,7 @@
  * - `legacy`：上游内置编辑器（`src/components/ComposerEditor.tsx`），默认档，逐字节未改；
  * - `tiptap`：我们迁移的 Markdown 编辑器（`./tiptap/`），可选，实验性。
  *
- * 消费方（挂载薄岛、send / dictation 钩子、workbench）只依赖本模块。按 DOM 元素
+ * 消费方（挂载薄岛、send 钩子、workbench）只依赖本模块。按 DOM 元素
  * 寻址的 API 用「这个 DOM 是否由 TipTap 托管」路由；模块级的光标请求按当前档位
  * 路由（同一时刻只有一套编辑器挂载）。
  */
@@ -59,15 +59,6 @@ export function serializeDom(el: HTMLElement): string {
   return owns(el) || composerEditorKind() === "tiptap"
     ? tiptap.serializeDom(el)
     : legacy.serializeDom(el);
-}
-
-/** 光标在「编辑器文本空间」的偏移（听写用）。 */
-export function getComposerCaretOffset(
-  el: HTMLElement | null | undefined,
-): number | null {
-  return owns(el)
-    ? tiptap.getComposerCaretOffset(el)
-    : legacy.getComposerCaretOffset(el);
 }
 
 /** 输入框高度自适应（两套各自实现，行为对齐）。 */

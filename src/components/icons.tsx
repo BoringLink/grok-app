@@ -82,7 +82,6 @@ import {
   IconMarkdown as TbMarkdown,
   IconMenu2 as TbMenu2,
   IconMessage as TbMessage,
-  IconMicrophone as TbMicrophone,
   IconHeadphones as TbHeadphones,
   IconMinus as TbMinus,
   IconMoon as TbMoon,
@@ -292,7 +291,6 @@ export const IconArrowUp = wrap(TbArrowUp);
 /** Circle arrow up — sidebar / About app update affordance. */
 export const IconCircleArrowUp = wrap(TbCircleArrowUp);
 export const IconQueue = wrap(TbStack2);
-export const IconMic = wrap(TbMicrophone);
 export const IconLiveVoice = wrap(TbHeadphones);
 export const IconPanel = wrap(TbLayoutSidebar);
 /** Hamburger / phone session drawer toggle. */

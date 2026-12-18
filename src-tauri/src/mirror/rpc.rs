@@ -147,48 +147,6 @@ pub async fn dispatch(
             Ok(serde_json::to_value(prefs).map_err(|e| RpcError::host(e.to_string()))?)
         }
 
-        // ── Composer voice dictation (phone STT) ─────────────────────────────
-        // Minimal disclosure: `voice.status` returns only a boolean availability
-        // (+ opaque reason/authSource class), never any secret material.
-        "voice.status" => {
-            let status = crate::voice_stt::voice_status();
-            Ok(serde_json::to_value(status).map_err(|e| RpcError::host(e.to_string()))?)
-        }
-        // Stateless STT: decode base64 audio on the host and POST to xAI STT.
-        // The same call the desktop `voice_transcribe` command uses, unchanged.
-        "voice.transcribe" => {
-            // audioBase64 is required and must be a raw base64 string (no data: URL).
-            let audio_base64 = params
-                .get("audioBase64")
-                .or_else(|| params.get("audio_base64"))
-                .and_then(|v| v.as_str())
-                .map(|s| s.trim())
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| RpcError::bad_params("audioBase64 required"))?;
-            // Hygiene cap far above real dictation size (~24 MB of base64 text,
-            // i.e. ~18 MB of audio). Rejects abusive frames before we decode.
-            // The mirror WS frame cap (axum 64 MiB default) is the outer bound.
-            const MAX_AUDIO_BASE64_BYTES: usize = 24 * 1024 * 1024;
-            if audio_base64.len() > MAX_AUDIO_BASE64_BYTES {
-                return Err(RpcError::bad_params(format!(
-                    "audioBase64 too large: {} bytes (max {})",
-                    audio_base64.len(),
-                    MAX_AUDIO_BASE64_BYTES
-                )));
-            }
-            let filename = param_string(&params, &["filename"]);
-            let mime = param_string(&params, &["mime"]);
-            let locale = param_string(&params, &["locale"]);
-            let result = crate::voice_stt::voice_transcribe(
-                audio_base64.to_string(),
-                filename,
-                mime,
-                locale,
-            )
-            .await;
-            Ok(serde_json::to_value(result).map_err(|e| RpcError::host(e.to_string()))?)
-        }
-
         // ── Focus / connect (Slice 4) ─────────────────────────────────────
         "session.connect" => {
             let app = app.ok_or_else(RpcError::no_ctx)?.clone();

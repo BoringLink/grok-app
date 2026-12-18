@@ -48,13 +48,7 @@ export function useAppSettingsPrefs() {
   const [twoPassCompactionEnabled, setTwoPassCompactionEnabled] =
     useState(false);
   const [voiceId, setVoiceId] = useState("eve");
-  const [voiceDictationAutoSend, setVoiceDictationAutoSend] = useState(false);
   const [voiceKeepAgentsOnEnd, setVoiceKeepAgentsOnEnd] = useState(true);
-  const [sttEngine, setSttEngine] = useState("official");
-  const [sttCustomBaseUrl, setSttCustomBaseUrl] = useState("");
-  const [sttCustomModel, setSttCustomModel] = useState("");
-  const [sttCustomLanguage, setSttCustomLanguage] = useState("");
-  const [sttZhScript, setSttZhScript] = useState("auto");
   const [allowUnverifiedCliInstall, setAllowUnverifiedCliInstall] =
     useState(false);
   const [lastCliChecksumVerified, setLastCliChecksumVerified] = useState<
@@ -121,13 +115,7 @@ export function useAppSettingsPrefs() {
     setExperimentalMemory(p.experimentalMemory);
     setTwoPassCompactionEnabled(p.twoPassCompactionEnabled);
     setVoiceId(p.voiceId);
-    setVoiceDictationAutoSend(p.voiceDictationAutoSend);
     setVoiceKeepAgentsOnEnd(p.voiceKeepAgentsOnEnd);
-    setSttEngine(p.sttEngine);
-    setSttCustomBaseUrl(p.sttCustomBaseUrl);
-    setSttCustomModel(p.sttCustomModel);
-    setSttCustomLanguage(p.sttCustomLanguage);
-    setSttZhScript(p.sttZhScript);
     setAllowUnverifiedCliInstall(p.allowUnverifiedCliInstall);
     setLastCliChecksumVerified(p.lastCliChecksumVerified);
     setSubagentsEnabled(p.subagentsEnabled);
@@ -208,20 +196,8 @@ export function useAppSettingsPrefs() {
     setTwoPassCompactionEnabled,
     voiceId,
     setVoiceId,
-    voiceDictationAutoSend,
-    setVoiceDictationAutoSend,
     voiceKeepAgentsOnEnd,
     setVoiceKeepAgentsOnEnd,
-    sttEngine,
-    setSttEngine,
-    sttCustomBaseUrl,
-    setSttCustomBaseUrl,
-    sttCustomModel,
-    setSttCustomModel,
-    sttCustomLanguage,
-    setSttCustomLanguage,
-    sttZhScript,
-    setSttZhScript,
     allowUnverifiedCliInstall,
     setAllowUnverifiedCliInstall,
     lastCliChecksumVerified,

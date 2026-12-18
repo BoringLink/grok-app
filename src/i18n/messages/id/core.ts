@@ -123,7 +123,6 @@ export const idCore = {
   "shortcuts.send": "Kirim pesan",
   "shortcuts.steer": "Steer di tengah giliran",
   "shortcuts.help": "Tampilkan pintasan",
-  "shortcuts.voice": "Alihkan dikte suara",
   "shortcuts.quit": "Keluar (tekan dua kali)",
   "shortcuts.zoomIn": "Perbesar",
   "shortcuts.zoomOut": "Perkecil",

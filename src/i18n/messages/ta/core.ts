@@ -123,7 +123,6 @@ export const taCore = {
   "shortcuts.send": "செய்தியை அனுப்பு",
   "shortcuts.steer": "நடு திருப்பத்தில் வழிநடத்து",
   "shortcuts.help": "குறுக்குவழிகளைக் காட்டு",
-  "shortcuts.voice": "குரல் உள்ளீட்டை மாற்று",
   "shortcuts.quit": "வெளியேறு (இருமுறை அழுத்தவும்)",
   "shortcuts.zoomIn": "பெரிதாக்கு",
   "shortcuts.zoomOut": "சிறிதாக்கு",

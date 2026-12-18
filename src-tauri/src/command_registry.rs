@@ -71,9 +71,6 @@ pub fn app_invoke_handler(
         updater::is_updater_plugin_enabled,
         updater::updater_status,
         updater::prepare_for_app_update,
-        // ── Voice (status & transcribe) ──
-        commands::voice_status,
-        commands::voice_transcribe,
         // ── Projects & workspaces ──
         commands::projects_list,
         commands::general_workspace_path,
@@ -422,7 +419,6 @@ pub fn app_invoke_handler(
         voice_host::voice_stop,
         voice_host::voice_push_pcm,
         voice_host::voice_invoke_tool,
-        voice_host::voice_dictation_transcribe,
         // ── Remote IM bridge ──
         remote_im::remote_im_bridge_status,
         remote_im::remote_im_bridge_start,

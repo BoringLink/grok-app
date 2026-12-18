@@ -14,6 +14,7 @@ import {
   isPermissionPending,
   isSoftMicFailure,
   isToolLoopBusy,
+  liveVoiceAvailabilityFromAuth,
   liveVoiceErrorMessageKey,
   mergeTranscriptLine,
   nextAwaitingResponse,
@@ -151,6 +152,32 @@ describe("deriveVoiceDelegatePhase", () => {
         state: { active: true, listening: false, speaking: false },
       }),
     ).toBe("thinking");
+  });
+});
+
+describe("liveVoiceAvailabilityFromAuth", () => {
+  it("is available with official login or official API key", () => {
+    expect(
+      liveVoiceAvailabilityFromAuth({
+        signedInOfficial: true,
+        hasOfficialApiKey: false,
+      }),
+    ).toEqual({ available: true, reason: null });
+    expect(
+      liveVoiceAvailabilityFromAuth({
+        signedInOfficial: false,
+        hasOfficialApiKey: true,
+      }),
+    ).toEqual({ available: true, reason: null });
+  });
+
+  it("is unavailable without official credentials", () => {
+    expect(
+      liveVoiceAvailabilityFromAuth({
+        signedInOfficial: false,
+        hasOfficialApiKey: false,
+      }),
+    ).toEqual({ available: false, reason: "not_available" });
   });
 });
 

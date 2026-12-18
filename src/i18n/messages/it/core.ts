@@ -123,7 +123,6 @@ export const itCore = {
   "shortcuts.send": "Invia messaggio",
   "shortcuts.steer": "Guida a metà turno",
   "shortcuts.help": "Mostra scorciatoie",
-  "shortcuts.voice": "Attiva/disattiva dettatura",
   "shortcuts.quit": "Esci (premi due volte)",
   "shortcuts.zoomIn": "Ingrandisci",
   "shortcuts.zoomOut": "Riduci",

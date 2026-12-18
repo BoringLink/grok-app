@@ -62,7 +62,6 @@ export type ShortcutId =
   | "zoomReset"
   | "doctor"
   | "liveVoice"
-  | "dictation"
   | "promptHistory"
   | "typeToFocus";
 
@@ -81,7 +80,7 @@ export type ShortcutRow = {
 
 /**
  * Stable catalog id order — same as SHORTCUTS.
- * Includes display-only rows (send, newline, steer, stop, dictation, quit,
+ * Includes display-only rows (send, newline, steer, stop, quit,
  * sidebarSessionNav, recentSessionMru, zoom*, promptHistory, typeToFocus)
  * that are not matched by {@link matchGlobalShortcut}.
  */
@@ -110,7 +109,6 @@ export const SHORTCUT_IDS: readonly ShortcutId[] = [
   "zoomReset",
   "doctor",
   "liveVoice",
-  "dictation",
   "promptHistory",
   "typeToFocus",
 ];
@@ -261,7 +259,7 @@ export const SHORTCUTS: ShortcutRow[] = [
   },
   {
     // Ctrl+Tab on every OS (Cmd+Tab is the macOS app switcher). App handles
-    // it like dictation — ctrl-only, not the remappable mod matcher.
+    // it ctrl-only, not the remappable mod matcher.
     id: "recentSessionMru",
     labelKey: "shortcuts.recentSessionMru",
     group: "navigation",
@@ -326,15 +324,6 @@ export const SHORTCUTS: ShortcutRow[] = [
     win: "Ctrl Shift V",
   },
   {
-    // Global Ctrl+Space (not Cmd+Space — Spotlight on macOS). See isVoiceToggleKey.
-    id: "dictation",
-    labelKey: "shortcuts.voice",
-    group: "input",
-    scope: "global",
-    mac: "Ctrl Space",
-    win: "Ctrl Space",
-  },
-  {
     // Composer-local: ↑/↓ on empty draft or while browsing prompt history.
     id: "promptHistory",
     labelKey: "shortcuts.promptHistory",
@@ -363,9 +352,8 @@ export function shortcutScope(id: ShortcutId): ShortcutScope {
 /**
  * Catalog ids handled by {@link matchGlobalShortcut} (mod-based App capture handler).
  * Not included: `send` / `newline` / `steer` (composer-local), `stop` (Esc
- * special-cased in App for order vs voice cancel / overlays), `dictation`
- * (Ctrl+Space via `isVoiceToggleKey` — must not use meta, and runs before the
- * mod branch), `sidebarSessionNav` (plain j/k when focus is in the sidebar
+ * special-cased in App for order vs overlays), `sidebarSessionNav`
+ * (plain j/k when focus is in the sidebar
  * session list), `recentSessionMru` (Ctrl+Tab / Ctrl+Shift+Tab, ctrl-only),
  * `closeSideTab` (⌘W / Ctrl+W handled in SideWorkbench — only
  * steals when tabs are open), `quit` (Ctrl+Q twice via `useDoublePressQuit`),
@@ -426,8 +414,8 @@ function resolveVoiceHotkeyEnabled(explicit?: boolean): boolean {
 /**
  * Match mod-based global shortcuts that App handles in the capture-phase keydown.
  *
- * Esc-stop and Ctrl+Space dictation stay special-cased in App (handler order /
- * non-mod-or-ctrl-only semantics). See comment on {@link GLOBAL_MOD_SHORTCUT_IDS}.
+ * Esc-stop stays special-cased in App (handler order / non-mod semantics).
+ * See comment on {@link GLOBAL_MOD_SHORTCUT_IDS}.
  *
  * Effective chords come from catalog defaults + optional user remaps
  * ({@link loadShortcutRemaps}). Pass `remaps` explicitly in tests; runtime

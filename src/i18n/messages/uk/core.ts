@@ -123,7 +123,6 @@ export const ukCore = {
   "shortcuts.send": "Надіслати повідомлення",
   "shortcuts.steer": "Скоригувати хід",
   "shortcuts.help": "Показати скорочення",
-  "shortcuts.voice": "Перемкнути голосове введення",
   "shortcuts.quit": "Вийти (натиснути двічі)",
   "shortcuts.zoomIn": "Збільшити",
   "shortcuts.zoomOut": "Зменшити",

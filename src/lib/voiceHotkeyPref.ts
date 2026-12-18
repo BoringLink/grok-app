@@ -2,8 +2,8 @@
  * Preference: enable the Live Voice keyboard shortcut (catalog `liveVoice`).
  *
  * localStorage-only — does not touch Host AppSettings.
- * Default: on. Composer button, slash `/live-voice`, and menus stay available
- * when the hotkey is disabled. Dictation (Ctrl+Space) is unrelated.
+ * Default: on. Slash `/live-voice` and menus stay available when the hotkey
+ * is disabled.
  */
 
 export const VOICE_HOTKEY_STORAGE_KEY = "grok.voiceHotkeyEnabled";

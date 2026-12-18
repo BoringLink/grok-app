@@ -274,6 +274,17 @@ export function liveVoiceErrorMessageKey(
   return `voice.err.${cls}`;
 }
 
+/** Live Voice needs official Grok login or an official xAI API key. */
+export function liveVoiceAvailabilityFromAuth(opts: {
+  signedInOfficial: boolean;
+  hasOfficialApiKey: boolean;
+}): { available: boolean; reason: VoiceLiveErrorClass | null } {
+  if (opts.signedInOfficial || opts.hasOfficialApiKey) {
+    return { available: true, reason: null };
+  }
+  return { available: false, reason: "not_available" };
+}
+
 export function initialToolLoopState(): VoiceToolLoopState {
   return {
     status: "idle",

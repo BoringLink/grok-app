@@ -831,30 +831,6 @@ html[data-composer-min-rows="8"] .composer__input {
   container-name: composer;
 }
 
-.composer__voice.composer__voice--live {
-  color: var(--danger, #e55);
-  animation: composer-voice-pulse 1.1s ease-in-out infinite;
-}
-
-.composer__voice.composer__voice--busy {
-  opacity: 0.65;
-}
-
-/* Auth / provider gate soft-unavailable — still clickable for toast honesty. */
-.composer__voice.composer__voice--unavailable {
-  opacity: 0.45;
-}
-
-@keyframes composer-voice-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.55;
-  }
-}
-
 /* Flat chips (project etc.) — no capsule border, hover wash only */
 .chip {
   display: inline-flex;

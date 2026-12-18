@@ -24,7 +24,7 @@ skill / plugin chip，没有列表、代码块与行内文件引用；上游近�
    供上游作者对照，也保证默认行为零变化。
 2. **Markdown 实现独立**：组件、扩展、原子节点、事务插入、检测与几何模块全部落在
    `src/components/composer/tiptap/`，并落到 `src/components/composer/index.tsx` 分发器后面。
-3. **唯一入口**：`src/components/composer/index.tsx` 是分发器 —— 消费方（薄岛、send / dictation 钩子、
+3. **唯一入口**：`src/components/composer/index.tsx` 是分发器 —— 消费方（薄岛、send 钩子、
    workbench）只依赖它。按 DOM 归属路由（元素由 Markdown 档编辑器托管就走新实现，否则走内置），
    模块级的光标请求按当前档位路由。
 4. **开关**：`AppSettings.composerEditor`（`legacy` 默认 / `tiptap`），设置 → 界面，「输入框编辑器」，
@@ -64,7 +64,7 @@ skill / plugin chip，没有列表、代码块与行内文件引用；上游近�
   - 挂载薄岛 `src/components/ComposerDraftEditor.tsx`（+27/−3）：改从分发器取组件，加渲染前的引用降级。
   - 透传：`src/app/WorkbenchComposerShell.tsx`（+17/−1，`onAtQueryChange` 与 memo 过的
     `onDemoteRefs`）、`src/app/WorkbenchComposerColumn.tsx`（+2）。
-  - import 改指分发器：`src/hooks/useComposerSend.ts`、`src/hooks/useVoiceDictation.ts`（各 +1/−1）。
+  - import 改指分发器：`src/hooks/useComposerSend.ts`（+1/−1）。
   - 聊天侧渲染行内引用（气泡 chip 与「重新编辑」回填）：`src/components/lobe-chat/MarkdownChat.tsx`、
     `ThreadUserBody.tsx`、`InlineUserEdit.tsx`，配套把气泡文案表下沉到 `src/lib/filePathCardPref.ts`
     供两处共用 —— 这段**属于本 Feature 的一部分**（引用在气泡里要渲染成 chip，否则输入框里是

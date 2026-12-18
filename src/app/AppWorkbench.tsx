@@ -517,7 +517,6 @@ import {
   type ProjectColorToken,
 } from "@/lib/projectColor";
 import { appendPluginDir } from "@/lib/sessionPluginDirs";
-import { isVoiceToggleKey } from "@/lib/voiceDictation";
 import {
   buildComposerPlusEntries,
   createVideoMatchesQuery,
@@ -696,7 +695,7 @@ import { useAppSettingsPrefs } from "@/hooks/useAppSettingsPrefs";
 import { useSearchPalette } from "@/hooks/useSearchPalette";
 import { useCompactDialog } from "@/hooks/useCompactDialog";
 import { useQueueEditDialog } from "@/hooks/useQueueEditDialog";
-import { useVoiceDictation } from "@/hooks/useVoiceDictation";
+import { useLiveVoice } from "@/hooks/useLiveVoice";
 import { useComposerKeyDown } from "@/hooks/useComposerKeyDown";
 import { useComposerSend } from "@/hooks/useComposerSend";
 import { useComposerEndPad } from "@/hooks/useComposerEndPad";
@@ -1104,10 +1103,10 @@ export function AppWorkbench() {
   const [archiveAgeConfirm, setArchiveAgeConfirm] =
     useState<ArchiveAgePlan<SessionRow> | null>(null);
   const [archiveAgeBusy, setArchiveAgeBusy] = useState(false);
-  /** Filled after useVoiceDictation; shortcuts read this at keydown time. */
-  const voiceStealsEscapeRef = useRef(false);
-  const voiceNotifyRef = useRef<(msg: string, ms?: number) => void>(() => {});
-  const voiceSignedInRef = useRef(false);
+  const liveVoiceNotifyRef = useRef<(msg: string, ms?: number) => void>(
+    () => {},
+  );
+  const liveVoiceSignedInRef = useRef(false);
   const [goalMode, setGoalMode] = useState(false);
   /** Per-session (or draft) JSON Schema for structured output. */
   const [sessionJsonSchema, setSessionJsonSchema] = useState<string | null>(
@@ -1326,7 +1325,7 @@ export function AppWorkbench() {
 
   // ContextMenu handles outside click + Escape for sidebar menus.
 
-  // Global shortcuts: search, find-in-chat, help, doctor, copy last reply, toggle sidebar, new chat, settings, voice, Esc-stop.
+  // Global shortcuts: search, find-in-chat, help, doctor, copy last reply, toggle sidebar, new chat, settings, Live Voice, Esc-stop.
   // Handlers go through refs so we don't re-bind every render.
   const shortcutHandlersRef = useRef({
     newChat: () => {},
@@ -1339,8 +1338,6 @@ export function AppWorkbench() {
     toggleRightPane: () => {},
     /** Open / focus a Side Workbench tab from the empty-state picker chords. */
     openSidePicker: (_kind: SidePickerKind) => {},
-    toggleVoice: () => {},
-    cancelVoice: () => {},
     startLiveVoice: () => {},
     stopGeneration: () => {},
     /** Open a sidebar session by id (j/k nav + tray). */
@@ -1403,17 +1400,9 @@ export function AppWorkbench() {
       if (e.isComposing) return;
       // Settings is capturing a new binding — do not run global actions.
       if (isShortcutRecordingActive()) return;
-      // Esc cancels in-progress dictation (steal before other Esc handlers).
-      if (e.key === "Escape" && voiceStealsEscapeRef.current) {
-        e.preventDefault();
-        e.stopPropagation();
-        shortcutHandlersRef.current.cancelVoice();
-        return;
-      }
       // Esc: leave Settings, else stop the active turn (catalog: shortcuts.stop).
       if (e.key === "Escape") {
         const gate = escapeStopLiveRef.current;
-        const voiceSteals = voiceStealsEscapeRef.current;
         // Lightbox is a child of this listener; capture would otherwise stop the turn.
         if (isImageViewerLayerOpen()) {
           e.preventDefault();
@@ -1430,7 +1419,6 @@ export function AppWorkbench() {
         if (
           shouldEscapeCloseSettings({
             ...gate,
-            voiceStealsEscape: voiceSteals,
             nestedLayerOpen,
           })
         ) {
@@ -1439,28 +1427,15 @@ export function AppWorkbench() {
           shortcutHandlersRef.current.closeSettings();
           return;
         }
-        if (
-          shouldEscapeStopGeneration({
-            ...gate,
-            voiceStealsEscape: voiceSteals,
-          })
-        ) {
+        if (shouldEscapeStopGeneration(gate)) {
           e.preventDefault();
           e.stopPropagation();
           shortcutHandlersRef.current.stopGeneration();
           return;
         }
       }
-      // Ctrl+Space toggles voice (not Cmd+Space — Spotlight on macOS).
-      // Stays outside matchGlobalShortcut (ctrl-only; order before mod branch).
-      if (isVoiceToggleKey(e)) {
-        e.preventDefault();
-        e.stopPropagation();
-        shortcutHandlersRef.current.toggleVoice();
-        return;
-      }
       // Mod-based catalog actions — single registry in lib/shortcuts.ts.
-      // Esc-stop stays special-cased above (order vs voice cancel / overlays).
+      // Esc-stop stays special-cased above (order vs overlays).
       const target = e.target as HTMLElement | null;
       const typing = isTypingTarget(target);
       // Sidebar j/k and ArrowUp/Down: next/prev chat when focus is inside the
@@ -1498,7 +1473,7 @@ export function AppWorkbench() {
           }
         }
       }
-      // Catalog mod chords — defaults + user remaps (keep Esc / Ctrl+Space special-cased above).
+      // Catalog mod chords — defaults + user remaps (keep Esc special-cased above).
       const matched = matchGlobalShortcut(
         {
           key: e.key.toLowerCase(),
@@ -1894,20 +1869,8 @@ export function AppWorkbench() {
     setTwoPassCompactionEnabled,
     voiceId,
     setVoiceId,
-    voiceDictationAutoSend,
-    setVoiceDictationAutoSend,
     voiceKeepAgentsOnEnd,
     setVoiceKeepAgentsOnEnd,
-    sttEngine,
-    setSttEngine,
-    sttCustomBaseUrl,
-    setSttCustomBaseUrl,
-    sttCustomModel,
-    setSttCustomModel,
-    sttCustomLanguage,
-    setSttCustomLanguage,
-    sttZhScript,
-    setSttZhScript,
     allowUnverifiedCliInstall,
     setAllowUnverifiedCliInstall,
     lastCliChecksumVerified,
@@ -1968,37 +1931,18 @@ export function AppWorkbench() {
     skip: skipSandboxWizard,
     finishApply: finishSandboxWizardApply,
   } = useSandboxWizard({ sandboxProfile });
-  const voiceDictationAutoSendRef = useRef(false);
   const sendRef = useRef<(() => Promise<void>) | null>(null);
   const {
-    voice,
     liveVoiceOpen,
     setLiveVoiceOpen,
-    voiceGate,
-    cancelVoice,
-    toggleVoice,
+    liveVoiceGate,
     startLiveVoice,
-    voiceStealsEscape: voiceStealsEscapeNow,
-    refreshVoiceGate,
-  } = useVoiceDictation({
+    refreshLiveVoiceGate,
+  } = useLiveVoice({
     tr,
-    localeRef,
-    composerInputRef,
-    sendRef,
-    voiceDictationAutoSendRef,
-    setDraft,
-    sessionState: session.state,
-    dictationTarget: {
-      sessionId: viewingSessionIdRef.current ?? session.sessionId,
-      projectKey: projectDraftKey(activeProject?.id ?? null),
-    },
-    refreshSessions,
-    sttEngine,
-    sttCustomBaseUrl,
-    signedInRef: voiceSignedInRef,
-    notifyRef: voiceNotifyRef,
+    signedInRef: liveVoiceSignedInRef,
+    notifyRef: liveVoiceNotifyRef,
   });
-  voiceStealsEscapeRef.current = voiceStealsEscapeNow;
     const didRestoreLastRef = useRef(false);
   const [tasksPanelOpen, setTasksPanelOpen] = useState(false);
   const [agentDashboardOpen, setAgentDashboardOpen] = useState(false);
@@ -2218,10 +2162,10 @@ export function AppWorkbench() {
     manualCliPath,
     accountSettingsOpen: settingsOpen && settingsSection === "account",
   });
-  voiceSignedInRef.current = !!account?.profile?.signedIn;
+  liveVoiceSignedInRef.current = !!account?.profile?.signedIn;
   useEffect(() => {
-    void refreshVoiceGate();
-  }, [account?.profile?.signedIn, refreshVoiceGate]);
+    void refreshLiveVoiceGate();
+  }, [account?.profile?.signedIn, refreshLiveVoiceGate]);
   const platform = useMemo(() => detectAppPlatform(), []);
   const settingsShortcutHint = useMemo(
     () =>
@@ -5518,8 +5462,6 @@ export function AppWorkbench() {
     setRecentPromptHistory,
     setAppDialog,
   });
-  voiceDictationAutoSendRef.current = voiceDictationAutoSend;
-
 
   const queuePreviewLabels = useMemo(
     () => ({
@@ -6560,7 +6502,7 @@ export function AppWorkbench() {
     }, ms);
   }, []);
 
-  voiceNotifyRef.current = showToast;
+  liveVoiceNotifyRef.current = showToast;
   showToastRef.current = showToast;
 
   const promptCreateSpace = useCallback(
@@ -9051,11 +8993,6 @@ export function AppWorkbench() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- prefetch on route switch only
   }, [activeCustomProvider?.id, activeCustomProvider?.baseUrl]);
 
-  // Re-evaluate composer mic when switching official ↔ custom provider.
-  useEffect(() => {
-    void refreshVoiceGate();
-  }, [customRouteActive, refreshVoiceGate]);
-
   const {
     options: effortOptions,
     pending: effortOptionsPending,
@@ -10245,12 +10182,6 @@ export function AppWorkbench() {
     },
     openSidePicker: (kind: SidePickerKind) => {
       openPicker(kind);
-    },
-    toggleVoice: () => {
-      toggleVoice();
-    },
-    cancelVoice: () => {
-      cancelVoice();
     },
     startLiveVoice: () => {
       startLiveVoice();
@@ -11788,7 +11719,7 @@ export function AppWorkbench() {
         refreshAccount={refreshAccount}
         refreshProviderRoute={refreshProviderRoute}
         refreshSessions={refreshSessions}
-        refreshVoiceGate={refreshVoiceGate}
+        refreshLiveVoiceGate={refreshLiveVoiceGate}
         reopenLastSession={reopenLastSession}
         replaceProviderBrandLogo={replaceProviderBrandLogo}
         welcomeMotionEnabled={welcomeMotionEnabled}
@@ -11864,11 +11795,6 @@ export function AppWorkbench() {
         setSkillsReloadToken={setSkillsReloadToken}
         setStoreApiKeysInKeychain={setStoreApiKeysInKeychain}
         setStreamStallSeconds={setStreamStallSeconds}
-        setSttCustomBaseUrl={setSttCustomBaseUrl}
-        setSttCustomLanguage={setSttCustomLanguage}
-        setSttCustomModel={setSttCustomModel}
-        setSttEngine={setSttEngine}
-        setSttZhScript={setSttZhScript}
         setSubagentWorktreeSnapshotEnabled={setSubagentWorktreeSnapshotEnabled}
         setSubagentsEnabled={setSubagentsEnabled}
         setToast={setToast}
@@ -11877,7 +11803,6 @@ export function AppWorkbench() {
         setTrayBusyBadge={setTrayBusyBadge}
         setTwoPassCompactionEnabled={setTwoPassCompactionEnabled}
         setUseLeader={setUseLeader}
-        setVoiceDictationAutoSend={setVoiceDictationAutoSend}
         setVoiceId={setVoiceId}
         setVoiceKeepAgentsOnEnd={setVoiceKeepAgentsOnEnd}
         setWinTaskbarOverlay={setWinTaskbarOverlay}
@@ -11895,11 +11820,6 @@ export function AppWorkbench() {
         skin={skin}
         storeApiKeysInKeychain={storeApiKeysInKeychain}
         streamStallSeconds={streamStallSeconds}
-        sttCustomBaseUrl={sttCustomBaseUrl}
-        sttCustomLanguage={sttCustomLanguage}
-        sttCustomModel={sttCustomModel}
-        sttEngine={sttEngine}
-        sttZhScript={sttZhScript}
         subagentWorktreeSnapshotEnabled={subagentWorktreeSnapshotEnabled}
         subagentsEnabled={subagentsEnabled}
         submitAccountLoginCode={submitAccountLoginCode}
@@ -11914,7 +11834,6 @@ export function AppWorkbench() {
         twoPassCompactionEnabled={twoPassCompactionEnabled}
         unreadSessionIds={unreadSessionIds}
         useLeader={useLeader}
-        voiceDictationAutoSend={voiceDictationAutoSend}
         voiceId={voiceId}
         voiceKeepAgentsOnEnd={voiceKeepAgentsOnEnd}
         wallpaperRecord={wallpaperRecord}
@@ -12440,7 +12359,6 @@ export function AppWorkbench() {
             layout={layout}
             liveAt={liveAt}
             liveSlash={liveSlash}
-            liveVoiceOpen={liveVoiceOpen}
             locale={locale}
             modelId={modelId}
             onComposerContextMenu={onComposerContextMenu}
@@ -12536,10 +12454,6 @@ export function AppWorkbench() {
             stop={stop}
             switchToWorktree={switchToWorktree}
             switchToBranch={switchToBranch}
-            toggleVoice={toggleVoice}
-            voice={voice}
-            voiceDictationAutoSend={voiceDictationAutoSend}
-            voiceGate={voiceGate}
             welcomeBrandKind={welcomeBrandKind}
             welcomeProviderBrandNode={welcomeProviderBrandNode}
             welcomeSession={welcomeSession}
@@ -12805,7 +12719,7 @@ export function AppWorkbench() {
         voiceId={voiceId}
         voiceKeepAgentsOnEnd={voiceKeepAgentsOnEnd}
         voiceHasActiveSession={Boolean(session.sessionId)}
-        voiceHasAuth={voiceGate.available}
+        voiceHasAuth={liveVoiceGate.available}
         voiceSessions={sessions.map((s) => ({
           id: s.id,
           title: s.title || tr("session.untitled"),
