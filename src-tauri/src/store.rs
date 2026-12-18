@@ -294,7 +294,7 @@ pub struct SessionMeta {
     /// `[a-z0-9_-]`. Metadata only — no sidebar badge in this slice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
-    /// Remote-control channel (`feishu`, `telegram`, …) that touched this chat.
+    /// Remote-control channel (`feishu` / `lark`; older chats may name retired channels).
     /// Attachment GC marks only sessions with this marker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_im: Option<String>,
@@ -343,10 +343,6 @@ pub struct AppSettings {
     /// Default “open path” target: `finder` / `explorer` / editor id (`code`, `cursor`, …).
     #[serde(default = "default_open_target")]
     pub default_open_target: String,
-    /// Composer editor id: `legacy` (built-in) or `tiptap` (Markdown). Unknown
-    /// values load as `legacy`.
-    #[serde(default = "default_composer_editor")]
-    pub composer_editor: String,
     /// **API mode.** When set (`host:port`), sessions connect to a remote ACP
     /// server over TCP instead of spawning the local `grok agent stdio` — the
     /// agent can run in WSL, a container, or on another host. Empty/unset uses
@@ -414,8 +410,6 @@ pub struct AppSettings {
     /// enough (soft-fail older builds).
     #[serde(default = "default_background_wait_policy")]
     pub background_wait_policy: String,
-    #[serde(default = "default_wallpaper_x_search_mode")]
-    pub wallpaper_x_search_mode: String,
     /// Seconds for `--background-wait-timeout` when policy is `timeout`.
     /// Clamped 1–3600; default 600 (CLI default when waiting).
     #[serde(default = "default_background_wait_timeout_sec")]
@@ -694,20 +688,6 @@ fn default_plan_enabled() -> bool {
     true
 }
 
-pub(crate) const WALLPAPER_X_SEARCH_MODE_RESPONSES_PREVIEW: &str = "responses_preview";
-
-pub(crate) fn normalize_wallpaper_x_search_mode(value: &str) -> &'static str {
-    if value == WALLPAPER_X_SEARCH_MODE_RESPONSES_PREVIEW {
-        WALLPAPER_X_SEARCH_MODE_RESPONSES_PREVIEW
-    } else {
-        "cli"
-    }
-}
-
-fn default_wallpaper_x_search_mode() -> String {
-    "cli".into()
-}
-
 fn default_background_wait_policy() -> String {
     "wait".into()
 }
@@ -792,19 +772,6 @@ fn default_session_data_mode() -> String {
     "shared".into()
 }
 
-fn default_composer_editor() -> String {
-    "legacy".into()
-}
-
-/// Persist only the two composer editor ids. Anything else is the built-in editor.
-pub fn normalize_composer_editor(raw: &str) -> &'static str {
-    if raw.trim() == "tiptap" {
-        "tiptap"
-    } else {
-        "legacy"
-    }
-}
-
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -829,7 +796,6 @@ impl Default for AppSettings {
             setup_wizard_completed: false,
             auth_setup_deferred: false,
             default_open_target: default_open_target(),
-            composer_editor: default_composer_editor(),
             acp_server_addr: None,
             max_concurrent_agents: default_max_concurrent_agents(),
             // Fresh installs already start on the current default.
@@ -846,7 +812,6 @@ impl Default for AppSettings {
             two_pass_compaction_enabled: false,
             max_agent_turns: None,
             background_wait_policy: default_background_wait_policy(),
-            wallpaper_x_search_mode: default_wallpaper_x_search_mode(),
             background_wait_timeout_sec: default_background_wait_timeout_sec(),
             include_partial_messages: false,
             disable_web_search: false,
@@ -918,9 +883,6 @@ impl Default for AppSettings {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretsFile {
-    /// Pexels wallpaper-library API credential, retained only in Host secrets.
-    #[serde(default)]
-    pub pexels_api_key: Option<String>,
     pub official_api_key: Option<String>,
     pub relay_base_url: Option<String>,
     pub relay_api_key: Option<String>,
@@ -931,8 +893,6 @@ pub struct SecretsFile {
     /// Relay API key lives in OS keychain (value not on disk).
     #[serde(default)]
     pub keychain_has_relay: bool,
-    #[serde(default)]
-    pub keychain_has_pexels: bool,
 }
 
 /// File/image card persisted with a chat message (user attach or agent image_gen).
@@ -4346,21 +4306,37 @@ mod tests {
     }
 
     #[test]
-    fn composer_editor_defaults_legacy_and_round_trips() {
-        let missing: AppSettings =
-            serde_json::from_str(legacy_settings_json()).expect("deserialize");
-        assert_eq!(missing.composer_editor, "legacy");
-        assert_eq!(normalize_composer_editor("tiptap"), "tiptap");
-        assert_eq!(normalize_composer_editor("nope"), "legacy");
+    fn retired_composer_editor_key_loads_and_is_dropped_on_save() {
+        for value in ["legacy", "tiptap"] {
+            let mut raw: serde_json::Value =
+                serde_json::from_str(legacy_settings_json()).expect("parse");
+            raw["composerEditor"] = serde_json::Value::String(value.into());
+            let s: AppSettings = serde_json::from_value(raw).expect("deserialize");
+            assert_eq!(s.theme, "dark");
+            let json = serde_json::to_string(&s).expect("serialize");
+            assert!(!json.contains("composerEditor"));
+        }
+    }
 
-        let s = AppSettings {
-            composer_editor: "tiptap".into(),
-            ..AppSettings::default()
-        };
-        let json = serde_json::to_string(&s).expect("serialize");
-        assert!(json.contains("\"composerEditor\":\"tiptap\""));
-        let back: AppSettings = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back.composer_editor, "tiptap");
+    #[test]
+    fn retired_wallpaper_finder_keys_load_and_are_dropped_on_save() {
+        let mut raw: serde_json::Value =
+            serde_json::from_str(legacy_settings_json()).expect("parse");
+        raw["wallpaperXSearchMode"] = serde_json::Value::String("responses_preview".into());
+        let s: AppSettings = serde_json::from_value(raw).expect("deserialize settings");
+        assert_eq!(s.theme, "dark");
+        let json = serde_json::to_string(&s).expect("serialize settings");
+        assert!(!json.contains("wallpaperXSearchMode"));
+
+        let secrets: SecretsFile = serde_json::from_str(
+            r#"{"officialApiKey":"sk-keep","pexelsApiKey":"px-legacy","keychainHasPexels":true,"keychainHasRelay":true}"#,
+        )
+        .expect("deserialize secrets");
+        assert_eq!(secrets.official_api_key.as_deref(), Some("sk-keep"));
+        assert!(secrets.keychain_has_relay);
+        let json = serde_json::to_string(&secrets).expect("serialize secrets");
+        assert!(!json.contains("px-legacy"));
+        assert!(!json.to_ascii_lowercase().contains("pexels"));
     }
 
     #[test]

@@ -145,6 +145,7 @@ export const ACCOUNT_ENTRIES: readonly SettingsEntry[] = [
       "reasoning ladder",
       "模型",
       "模型列表",
+      "可用模型",
       "上下文窗口",
       "推理档位",
       "推理檔位",

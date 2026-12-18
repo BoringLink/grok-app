@@ -495,7 +495,6 @@ export const ukWorkspace = {
   "side.browser.pickerHint": "Натисніть елемент на сторінці, щоб дослідити його",
   "side.browser.elementAdd": "Додати до поля введення",
   "side.browser.elementAddedChip": "Мітку елемента додано до поля введення",
-  "side.browser.elementAddedText": "Опис елемента додано як звичайний текст",
   "side.terminal.title": "Термінал",
   "side.terminal.hostOnly": "Термінал потребує настільного застосунку.",
   "side.terminal.sessionEnded": "Сесію завершено (код {code}).",

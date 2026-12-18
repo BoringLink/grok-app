@@ -75,8 +75,6 @@ export const koChat = {
   "chat.selectionToolbar": "선택",
   "message.edit": "편집",
   "message.exportMd": "MD보내기",
-  "message.replyLength": "{words}단어 · {chars}자",
-  "message.replyLengthAria": "응답 길이: {words}단어, {chars}자",
   "message.editOnlyLast": "가장 최근 사용자 메시지만 편집할 수 있습니다",
   "message.editBusy": "편집하기 전에 현재 턴이 끝날 때까지 기다리세요",
   "message.editCancel": "취소",

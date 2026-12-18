@@ -21,10 +21,6 @@ import {
   COMPOSER_SPELLCHECK_CHANGED_EVENT,
 } from "@/lib/composerSpellcheck";
 import {
-  loadComposerDraftStatsPref,
-  COMPOSER_DRAFT_STATS_CHANGED_EVENT,
-} from "@/lib/draftStats";
-import {
   GOAL_ORCH_UI_CHANGE_EVENT,
   loadGoalOrchUiEnabled,
   type GoalOrchEvent,
@@ -33,10 +29,6 @@ import {
   loadMessageTimestampsPref,
   MESSAGE_TIMESTAMPS_CHANGE_EVENT,
 } from "@/lib/messageTimestampsPref";
-import {
-  loadShowReplyLengthPref,
-  SHOW_REPLY_LENGTH_CHANGE_EVENT,
-} from "@/lib/messageLength";
 import {
   loadMessageTimeFormatPref,
   MESSAGE_TIME_FORMAT_CHANGE_EVENT,
@@ -50,10 +42,6 @@ import {
   loadPermissionTimeoutSec,
   PERMISSION_TIMEOUT_CHANGE_EVENT,
 } from "@/lib/permissionTimeout";
-import {
-  loadReplaceProviderBrandLogoPref,
-  REPLACE_PROVIDER_BRAND_LOGO_CHANGE_EVENT,
-} from "@/lib/replaceProviderBrandLogoPref";
 import {
   loadSidebarDensity,
   SIDEBAR_DENSITY_EVENT,
@@ -129,12 +117,6 @@ export function useWorkbenchDisplayPrefs() {
   const [showMessageTimestamps, setShowMessageTimestamps] = useState(() =>
     loadMessageTimestampsPref(localStorage),
   );
-  const [showReplyLength, setShowReplyLength] = useState(() =>
-    loadShowReplyLengthPref(localStorage),
-  );
-  const [replaceProviderBrandLogo, setReplaceProviderBrandLogo] = useState(
-    () => loadReplaceProviderBrandLogoPref(localStorage),
-  );
   const [welcomeMotionEnabled, setWelcomeMotionEnabled] = useState(() =>
     loadWelcomeMotionPref(localStorage),
   );
@@ -168,9 +150,6 @@ export function useWorkbenchDisplayPrefs() {
   const [composerEnterInsertsLive, setComposerEnterInsertsLive] = useState(
     () => loadComposerEnterInsertsLive(),
   );
-  const [showComposerDraftStats, setShowComposerDraftStats] = useState(() =>
-    loadComposerDraftStatsPref(),
-  );
   const [composerSpellcheck, setComposerSpellcheck] = useState(() =>
     loadComposerSpellcheck(),
   );
@@ -188,16 +167,6 @@ export function useWorkbenchDisplayPrefs() {
     MESSAGE_TIMESTAMPS_CHANGE_EVENT,
     () => loadMessageTimestampsPref(localStorage),
     setShowMessageTimestamps,
-  );
-  useBooleanPrefSync(
-    SHOW_REPLY_LENGTH_CHANGE_EVENT,
-    () => loadShowReplyLengthPref(localStorage),
-    setShowReplyLength,
-  );
-  useBooleanPrefSync(
-    REPLACE_PROVIDER_BRAND_LOGO_CHANGE_EVENT,
-    () => loadReplaceProviderBrandLogoPref(localStorage),
-    setReplaceProviderBrandLogo,
   );
   useBooleanPrefSync(
     WELCOME_MOTION_CHANGE_EVENT,
@@ -248,9 +217,6 @@ export function useWorkbenchDisplayPrefs() {
   useReloadPrefSync(COMPOSER_ENTER_INSERTS_LIVE_CHANGED_EVENT, () =>
     setComposerEnterInsertsLive(loadComposerEnterInsertsLive()),
   );
-  useReloadPrefSync(COMPOSER_DRAFT_STATS_CHANGED_EVENT, () =>
-    setShowComposerDraftStats(loadComposerDraftStatsPref()),
-  );
   useReloadPrefSync(COMPOSER_SPELLCHECK_CHANGED_EVENT, () =>
     setComposerSpellcheck(loadComposerSpellcheck()),
   );
@@ -297,10 +263,6 @@ export function useWorkbenchDisplayPrefs() {
   return {
     showMessageTimestamps,
     setShowMessageTimestamps,
-    showReplyLength,
-    setShowReplyLength,
-    replaceProviderBrandLogo,
-    setReplaceProviderBrandLogo,
     welcomeMotionEnabled,
     setWelcomeMotionEnabled,
     outputMotionEnabled,
@@ -325,8 +287,6 @@ export function useWorkbenchDisplayPrefs() {
     setComposerSendKeyPref,
     composerEnterInsertsLive,
     setComposerEnterInsertsLive,
-    showComposerDraftStats,
-    setShowComposerDraftStats,
     composerSpellcheck,
     setComposerSpellcheck,
     sidebarDensity,

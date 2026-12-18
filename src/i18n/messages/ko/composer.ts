@@ -56,8 +56,6 @@ export const koComposer = {
   "attach.preview.broken": "미리보기를 사용할 수 없습니다 — 파일이 없거나 읽을 수 없을 수 있습니다.",
   "attach.preview.missing": "디스크에서 파일을 찾을 수 없습니다.",
   "attach.preview.pending": "미리보기 불러오는 중…",
-  "composer.draftStats": "{chars}자",
-  "composer.draftStatsAria": "초안 길이: {chars}자",
   "composer.quotes": "인용된 발췌",
   "composer.quoteCount": "메모 {n}개",
   "composer.quoteRemove": "인용 제거",

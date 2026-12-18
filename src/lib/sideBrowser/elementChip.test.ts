@@ -1,17 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BrowserElementDescriptor } from "./types";
 
-const state = vi.hoisted(() => ({ draft: "", kind: "tiptap" }));
-vi.mock("@/components/composer/editorPref", () => ({
-  composerEditorKind: () => state.kind,
-}));
+const state = vi.hoisted(() => ({ draft: "" }));
 vi.mock("@/lib/composerDraftStore", () => ({
   getDraft: () => state.draft,
   setDraft: (value: string) => { state.draft = value; },
 }));
 
 import {
-  browserElementAgentText,
   browserElementToken,
   insertBrowserElementChip,
   parseBrowserElementToken,
@@ -33,7 +29,6 @@ const descriptor: BrowserElementDescriptor = {
 
 afterEach(() => {
   state.draft = "";
-  state.kind = "tiptap";
   vi.clearAllMocks();
 });
 
@@ -47,15 +42,10 @@ describe("browser element composer chip", () => {
     expect(parseBrowserElementToken(JSON.stringify({ ...descriptor, v: 2 }))).toBeNull();
   });
 
-  it("inserts a stored atom token for TipTap and readable text for legacy", () => {
+  it("inserts a stored atom token", () => {
     state.draft = "before ";
-    expect(insertBrowserElementChip(descriptor)).toEqual({ inserted: "chip" });
+    insertBrowserElementChip(descriptor);
     expect(state.draft).toBe(`before ${browserElementToken(descriptor)} `);
-
-    state.draft = "before ";
-    state.kind = "legacy";
-    expect(insertBrowserElementChip(descriptor)).toEqual({ inserted: "text" });
-    expect(state.draft).toBe(`before ${browserElementAgentText(descriptor)} `);
   });
 
   it("keeps literal %5D / %25 in the payload intact (no double unescape)", () => {

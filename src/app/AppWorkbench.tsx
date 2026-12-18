@@ -17,7 +17,7 @@ import { usePetCompanion } from "@/hooks/usePetCompanion";
 import { useAutomationRunNow } from "@/hooks/useAutomationRunNow";
 import { useFloatingMenu } from "@/lib/floatingMenu";
 import { restoreSessionGate } from "@/lib/sessionGateRestore";
-import { DEFAULT_WALLPAPER_FOCUS } from "@/lib/themeSkin";
+import { DEFAULT_WALLPAPER_FOCUS } from "@/lib/wallpaper";
 import {
   setStreamPerfActive,
   shouldSyncStreamPerfDataset,
@@ -35,10 +35,9 @@ import { loadStopAllSkipConfirmPref } from "@/lib/stopAllSkipConfirmPref";
 
 import {
   planStopAllBusySessions,
-  stopAllDialogKeys,
+  STOP_ALL_DIALOG_KEYS,
   stopAllEmptyMessageKey,
   stopAllResultToast,
-  type StopAllSurface,
 } from "@/lib/stopAllHonesty";
 import {
   detectAppPlatform,
@@ -352,7 +351,6 @@ import { useAttachChat } from "@/hooks/useAttachChat";
 import { mapStoredMessagesToChat } from "@/lib/mapStoredMessages";
 import {
   rankAtFileHits,
-  removeAtTokenFromDraft,
   toAtFileHits,
 } from "@/lib/atFileQuery";
 import {
@@ -758,14 +756,12 @@ export function AppWorkbench() {
     theme,
     themePreference,
     themeSchedule,
-    skin,
     wallpaperRecord,
     wallpaperUrl,
     wallpaperScrim,
     wallpaperBlur,
     applyThemeChoice,
     applyThemeScheduleChoice,
-    applySkinChoice,
     applyWallpaperChoice: applyWallpaperChoiceBase,
     applyWallpaperAdjustChoice,
     applyWallpaperMediaSize,
@@ -775,10 +771,6 @@ export function AppWorkbench() {
   const {
     showMessageTimestamps,
     setShowMessageTimestamps,
-    showReplyLength,
-    setShowReplyLength,
-    replaceProviderBrandLogo,
-    setReplaceProviderBrandLogo,
     welcomeMotionEnabled,
     setWelcomeMotionEnabled,
     outputMotionEnabled,
@@ -801,7 +793,6 @@ export function AppWorkbench() {
     setWinTaskbarOverlay,
     composerSendKeyPref,
     composerEnterInsertsLive,
-    showComposerDraftStats,
     composerSpellcheck,
     sidebarDensity,
     permissionTimeoutSec,
@@ -1880,9 +1871,7 @@ export function AppWorkbench() {
     workflowsEnabled,
     setWorkflowsEnabled,
     planEnabled,
-    composerEditor,
     setPlanEnabled,
-    setComposerEditor,
     todoGateEnabled,
     setTodoGateEnabled,
     todoGateMaxFiresPerPrompt,
@@ -1942,12 +1931,11 @@ export function AppWorkbench() {
   });
     const didRestoreLastRef = useRef(false);
   const [tasksPanelOpen, setTasksPanelOpen] = useState(false);
-  const [agentDashboardOpen, setAgentDashboardOpen] = useState(false);
   const [taskBoardOpen, setTaskBoardOpen] = useState(false);
   const [taskBoardIncludeArchived, setTaskBoardIncludeArchived] =
     useState(false);
   const [batchAgentsOpen, setBatchAgentsOpen] = useState(false);
-  /** Ops hub (palette open-ops) — routes to tasks / dashboard / board / batch. */
+  /** Ops hub (palette open-ops) — routes to tasks / board / batch. */
   const [opsEntryOpen, setOpsEntryOpen] = useState(false);
   const {
     gitWorktrees,
@@ -2012,7 +2000,6 @@ export function AppWorkbench() {
     hostRef: sessionConnectHostRef,
     liveMapEnabled:
       showReliability ||
-      agentDashboardOpen ||
       taskBoardOpen ||
       opsEntryOpen ||
       streamStall != null ||
@@ -6279,9 +6266,7 @@ export function AppWorkbench() {
   const applyAtFile = useApplyAtFile({
     liveAtRef,
     clearAtState: closeAtMenu,
-    removeAtTokenFromDraft,
     editorRef: composerInputRef,
-    setDraft,
     setAttachments,
     focus: requestComposerFocus,
   });
@@ -6659,7 +6644,7 @@ export function AppWorkbench() {
     forceCloseSessionNoteModal();
   }, [sessionNoteTarget, forceCloseSessionNoteModal]);
 
-  /** Confirm then stop the given session ids (dashboard / multi-select / stop-all). */
+  /** Confirm then stop the given session ids (stop-all). */
   const stopBusySessionsByIds = useCallback(
     (
       idsIn: string[],
@@ -6745,14 +6730,13 @@ export function AppWorkbench() {
   );
 
   /**
-   * Global Stop-all (Tasks / dashboard): every stoppable busy **session**
+   * Global Stop-all (Tasks panel): every stoppable busy **session**
    * app-wide via Host sessionStop. Distinct from:
    * - composer / Escape Stop → current chat only
    * - per-tool kill → not available over ACP
-   * Surface selects confirm copy; action scope is always app busy sessions.
    */
   const stopAllBusySessions = useCallback(
-    (surface: StopAllSurface = "tasks") => {
+    () => {
       const rows = stoppableActivitySessions(
         collectActivitySessions({
           liveMap: liveMapRef.current,
@@ -6771,13 +6755,12 @@ export function AppWorkbench() {
         showToast(tr(stopAllEmptyMessageKey() as MessageKey), 2400);
         return;
       }
-      const keys = stopAllDialogKeys(surface);
       stopBusySessionsByIds(plan.sessionIds, {
-        title: tr(keys.titleKey as MessageKey),
-        message: tr(keys.messageKey as MessageKey, {
+        title: tr(STOP_ALL_DIALOG_KEYS.titleKey),
+        message: tr(STOP_ALL_DIALOG_KEYS.messageKey, {
           n: String(plan.count),
         }),
-        confirmLabel: tr(keys.confirmKey as MessageKey),
+        confirmLabel: tr(STOP_ALL_DIALOG_KEYS.confirmKey),
       });
     },
     [
@@ -9672,9 +9655,6 @@ export function AppWorkbench() {
           }
           setTasksPanelOpen(true);
           break;
-        case "dashboard":
-          setAgentDashboardOpen(true);
-          break;
         case "task_board":
           setTaskBoardOpen(true);
           break;
@@ -9918,7 +9898,7 @@ export function AppWorkbench() {
         navigateAutomations();
         break;
       case "open-ops":
-        // Ops hub: pick tasks / dashboard / board / batch (not a silent dashboard alias).
+        // Ops hub: pick tasks / board / batch.
         closeSettings();
         setOpsEntryOpen(true);
         if (
@@ -9932,16 +9912,6 @@ export function AppWorkbench() {
         closeSettings();
         setMainPane("chat");
         setTasksPanelOpen(true);
-        if (
-          typeof window !== "undefined" &&
-          window.location.hash.includes("settings")
-        ) {
-          window.location.hash = "#/workbench";
-        }
-        break;
-      case "open-agent-dashboard":
-        closeSettings();
-        setAgentDashboardOpen(true);
         if (
           typeof window !== "undefined" &&
           window.location.hash.includes("settings")
@@ -11365,7 +11335,6 @@ export function AppWorkbench() {
         worktreeChrome.gc.open ||
         worktreeChrome.ship.open ||
         projectRulesTarget ||
-        agentDashboardOpen ||
         taskBoardOpen ||
         batchAgentsOpen ||
         opsEntryOpen,
@@ -11649,7 +11618,6 @@ export function AppWorkbench() {
         allowedTools={allowedTools}
         applyGlobalSandboxProfile={applyGlobalSandboxProfile}
         applyPermissionPolicy={applyPermissionPolicy}
-        applySkinChoice={applySkinChoice}
         applyThemeChoice={applyThemeChoice}
         applyThemeScheduleChoice={applyThemeScheduleChoice}
         applyWallpaperAdjustChoice={applyWallpaperAdjustChoice}
@@ -11661,7 +11629,6 @@ export function AppWorkbench() {
         askUserTimeoutSec={askUserTimeoutSec}
         auditLedgerRetentionDays={auditLedgerRetentionDays}
         autoWakeEnabled={autoWakeEnabled}
-        availableModels={availableModels}
         backgroundWaitPolicy={backgroundWaitPolicy}
         backgroundWaitTimeoutSec={backgroundWaitTimeoutSec}
         cancelAccountLogin={cancelAccountLogin}
@@ -11670,7 +11637,6 @@ export function AppWorkbench() {
         closeToTray={closeToTray}
         compactionDetail={compact.compactionDetail}
         compactionMode={compact.compactionMode}
-        composerEditor={composerEditor}
         confirmArchiveOlderThan={confirmArchiveOlderThan}
         defaultOpenTarget={defaultOpenTarget}
         deleteSessionsConfirm={deleteSessionsConfirm}
@@ -11721,7 +11687,6 @@ export function AppWorkbench() {
         refreshSessions={refreshSessions}
         refreshLiveVoiceGate={refreshLiveVoiceGate}
         reopenLastSession={reopenLastSession}
-        replaceProviderBrandLogo={replaceProviderBrandLogo}
         welcomeMotionEnabled={welcomeMotionEnabled}
         setWelcomeMotionEnabled={setWelcomeMotionEnabled}
         outputMotionEnabled={outputMotionEnabled}
@@ -11753,7 +11718,6 @@ export function AppWorkbench() {
         setCloseToTray={setCloseToTray}
         setCompactionDetail={compact.setCompactionDetail}
         setCompactionMode={compact.setCompactionMode}
-        setComposerEditor={setComposerEditor}
         setDefaultOpenTarget={setDefaultOpenTarget}
         setDisableWebSearch={setDisableWebSearch}
         setDisallowedTools={setDisallowedTools}
@@ -11780,7 +11744,6 @@ export function AppWorkbench() {
         setProxyNoProxy={setProxyNoProxy}
         setProxyUrl={setProxyUrl}
         setReopenLastSession={setReopenLastSession}
-        setReplaceProviderBrandLogo={setReplaceProviderBrandLogo}
         setResourceOpenTarget={setResourceOpenTarget}
         setSession={setSession}
         setSessionDataMode={setSessionDataMode}
@@ -11788,7 +11751,6 @@ export function AppWorkbench() {
         setSetup={setSetup}
         setShowMessageTimestamps={setShowMessageTimestamps}
         setShowProductTutorial={setShowProductTutorial}
-        setShowReplyLength={setShowReplyLength}
         setShowShortcuts={setShowShortcuts}
         setSidebarShowRelativeTime={setSidebarShowRelativeTime}
         setSkillsReloadToken={setSkillsReloadToken}
@@ -11813,10 +11775,8 @@ export function AppWorkbench() {
         settingsSection={settingsSection}
         settingsTab={settingsTab}
         showMessageTimestamps={showMessageTimestamps}
-        showReplyLength={showReplyLength}
         showToast={showToast}
         sidebarShowRelativeTime={sidebarShowRelativeTime}
-        skin={skin}
         storeApiKeysInKeychain={storeApiKeysInKeychain}
         streamStallSeconds={streamStallSeconds}
         subagentWorktreeSnapshotEnabled={subagentWorktreeSnapshotEnabled}
@@ -11911,7 +11871,6 @@ export function AppWorkbench() {
           beginSidebarResize={beginSidebarResize}
           dragRegion={dragRegion}
           titlebarMax={titlebarMax}
-          replaceProviderBrandLogo={replaceProviderBrandLogo}
           customRouteActive={customRouteActive}
           activeCustomProvider={activeCustomProvider}
           mainPane={mainPane}
@@ -12240,7 +12199,6 @@ export function AppWorkbench() {
             sessionJsonSchema={sessionJsonSchema}
             sessionTranscriptStore={sessionTranscriptStore}
             sessions={sessions}
-            setAgentDashboardOpen={setAgentDashboardOpen}
             setErrorDetailOpen={setErrorDetailOpen}
             setGoalMode={setGoalMode}
             setLiveMap={setLiveMap}
@@ -12250,7 +12208,6 @@ export function AppWorkbench() {
             shouldDisableReconnectBecauseConnecting={shouldDisableReconnectBecauseConnecting}
             showChatFind={showChatFind}
             showMessageTimestamps={showMessageTimestamps}
-            showReplyLength={showReplyLength}
             showToast={showToast}
             stop={stop}
             stopAllBusySessions={stopAllBusySessions}
@@ -12439,7 +12396,6 @@ export function AppWorkbench() {
             setShowUsageLimitModal={setShowUsageLimitModal}
             setSlashActiveIndex={setSlashActiveIndex}
             setSlashKindFilter={setSlashKindFilter}
-            showComposerDraftStats={showComposerDraftStats}
             showToast={showToast}
             sideDockActive={sideDockActive}
             sideWorkbench={sideWorkbench}
@@ -12769,8 +12725,6 @@ export function AppWorkbench() {
 
       <WorkbenchSessionModals
         account={account}
-        agentDashboardOpen={agentDashboardOpen}
-        agentDashboardRows={agentDashboardRows}
         batchAgentsOpen={batchAgentsOpen}
         clearSessionMaxTurnsModal={clearSessionMaxTurnsModal}
         clearSessionRulesModal={clearSessionRulesModal}
@@ -12805,7 +12759,6 @@ export function AppWorkbench() {
         messages={messages}
         modelId={modelId}
         navigateSettings={navigateSettings}
-        openBatchAgents={openBatchAgents}
         openOpsDestination={openOpsDestination}
         openPlanHistorySession={openPlanHistorySession}
         openSession={openSession}
@@ -12864,7 +12817,6 @@ export function AppWorkbench() {
         sessionSysPromptTarget={sessionSysPromptTarget}
         sessionTaskBoard={sessionTaskBoard}
         sessions={sessions}
-        setAgentDashboardOpen={setAgentDashboardOpen}
         setBatchAgentsOpen={setBatchAgentsOpen}
         setForkCliSession={setForkCliSession}
         setForkConfirm={setForkConfirm}
@@ -12906,8 +12858,6 @@ export function AppWorkbench() {
         showToast={showToast}
         showTraces={showTraces}
         showUsageLimitModal={showUsageLimitModal}
-        stopAllBusySessions={stopAllBusySessions}
-        stopBusySessionsByIds={stopBusySessionsByIds}
         taskBoardIncludeArchived={taskBoardIncludeArchived}
         taskBoardOpen={taskBoardOpen}
         tr={tr}

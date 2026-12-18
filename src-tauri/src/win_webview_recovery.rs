@@ -333,10 +333,6 @@ fn dispatch_rebuild(
             crate::theme_editor_window::open_theme_editor_window(app.clone()),
         );
     }
-    if label == crate::wallpaper_grok_album::WINDOW_LABEL {
-        let title = snap.map(|snap| snap.title.as_str()).unwrap_or("Grok");
-        return crate::wallpaper_grok_album::reopen_after_webview_crash(app, title);
-    }
     if label == "main" {
         return rebuild_main(app, snap);
     }

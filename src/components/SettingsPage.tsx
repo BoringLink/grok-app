@@ -37,7 +37,7 @@ import {
 import {
   WallpaperPrepareError,
   prepareWallpaperFromFile,
-} from "@/lib/themeSkin";
+} from "@/lib/wallpaper";
 import {
   applyChatFontScale,
   loadChatFontScale,
@@ -83,11 +83,6 @@ import {
   type MsgRailSide,
 } from "@/lib/msgRailSidePref";
 import {
-  loadExportLogoPref,
-  readImageFileAsDataUrl,
-  saveExportLogoPref,
-} from "@/lib/exportLogoPref";
-import {
   applyComposerMinRows,
   loadComposerMinRows,
   saveComposerMinRows,
@@ -99,7 +94,6 @@ import {
   saveSidebarDensity,
   type SidebarDensity,
 } from "@/lib/sidebarDensity";
-import type { WallpaperSourceTab } from "@/components/WallpaperSourceModal";
 import { detectAppPlatform } from "@/lib/appPlatform";
 import {
   tauriDragRegion,
@@ -112,9 +106,6 @@ import {
 import { loadComposerEnterInsertsLive } from "@/lib/composerEnterInsertsLive";
 import { formatShortcutHint } from "@/lib/shortcuts";
 import { SHORTCUT_REMAP_CHANGED_EVENT } from "@/lib/shortcutRemap";
-import {
-  loadComposerDraftStatsPref,
-} from "@/lib/draftStats";
 import {
   loadComposerSpellcheck,
 } from "@/lib/composerSpellcheck";
@@ -265,12 +256,6 @@ export function SettingsPage({
   onThemeSchedule,
   showMessageTimestamps = true,
   onShowMessageTimestamps,
-  composerEditor = "legacy",
-  onComposerEditor,
-  showReplyLength = false,
-  onShowReplyLength,
-  replaceProviderBrandLogo = false,
-  onReplaceProviderBrandLogo,
   welcomeMotionEnabled = true,
   onWelcomeMotionEnabled,
   outputMotionEnabled = true,
@@ -287,8 +272,6 @@ export function SettingsPage({
   onClearAllSessionUnread,
   zenMode = false,
   onZenMode,
-  skin = "default",
-  onSkin,
   wallpaperUrl = null,
   wallpaperKind = null,
   wallpaperFocus = null,
@@ -307,7 +290,6 @@ export function SettingsPage({
   onOpenCliSession,
   policy,
   onPolicy,
-  availableModels = [],
   manualCliPath,
   onManualCliPath,
   onCliBlur,
@@ -502,10 +484,6 @@ export function SettingsPage({
   const [composerSpellcheck, setComposerSpellcheck] = useState(() =>
     loadComposerSpellcheck(),
   );
-  /** Show muted char/word count on non-empty drafts — localStorage only. */
-  const [composerDraftStats, setComposerDraftStats] = useState(() =>
-    loadComposerDraftStatsPref(),
-  );
   /** Pending scroll target after search jump / deep link. */
   const [pendingAnchor, setPendingAnchor] = useState<string | null>(null);
   const [highlightAnchor, setHighlightAnchor] = useState<string | null>(null);
@@ -558,9 +536,6 @@ export function SettingsPage({
   useEffect(() => subscribeAppearanceWriteBusy(setAppearanceWriteBusy), []);
   const [wallpaperError, setWallpaperError] = useState<string | null>(null);
   const [wallpaperFocusOpen, setWallpaperFocusOpen] = useState(false);
-  const [wallpaperSourceOpen, setWallpaperSourceOpen] = useState(false);
-  const [wallpaperSourceTab, setWallpaperSourceTab] =
-    useState<WallpaperSourceTab>("x");
   /** Thinking block expand preference (localStorage; self-contained). */
   const [thinkingExpand, setThinkingExpand] = useState<ThinkingExpandPref>(
     () => loadThinkingExpandPref(),
@@ -677,11 +652,6 @@ export function SettingsPage({
     applyMsgRailSide(next);
     dispatchMsgRailSideChange(next);
   }, []);
-  /** Share-card export logo — localStorage data URL (no AppSettings). */
-  const [exportLogo, setExportLogo] = useState<string | null>(() =>
-    loadExportLogoPref(),
-  );
-  const exportLogoInputRef = useRef<HTMLInputElement | null>(null);
   /** Sidebar session list density — localStorage only (no AppSettings). */
   const [sidebarDensity, setSidebarDensityState] = useState<SidebarDensity>(
     () => loadSidebarDensity(),
@@ -922,32 +892,6 @@ export function SettingsPage({
     }
   }, [workspaceCwd, clearMemoryBusy, showSettingsToast, t]);
 
-  const onExportLogoFile = useCallback(
-    async (file: File | null) => {
-      if (!file) return;
-      try {
-        const dataUrl = await readImageFileAsDataUrl(file);
-        saveExportLogoPref(dataUrl);
-        setExportLogo(dataUrl);
-      } catch (e) {
-        const msg = String(e);
-        if (msg.includes("too-large")) {
-          showSettingsToast(t("settings.exportLogoTooLarge"), 4000);
-        } else {
-          showSettingsToast(t("settings.exportLogoInvalid"), 4000);
-        }
-      } finally {
-        if (exportLogoInputRef.current) exportLogoInputRef.current.value = "";
-      }
-    },
-    [showSettingsToast, t],
-  );
-  const onClearExportLogo = useCallback(() => {
-    saveExportLogoPref(null);
-    setExportLogo(null);
-    if (exportLogoInputRef.current) exportLogoInputRef.current.value = "";
-  }, []);
-
   const wallpaperErrorMessage = useCallback(
     (err: unknown): string => {
       if (err instanceof WallpaperPrepareError) {
@@ -960,12 +904,6 @@ export function SettingsPage({
     [t],
   );
 
-  const openWallpaperSource = useCallback((tab: WallpaperSourceTab) => {
-    setWallpaperError(null);
-    setWallpaperSourceTab(tab);
-    setWallpaperSourceOpen(true);
-  }, []);
-
   const onWallpaperFile = useCallback(
     async (file: File | null | undefined) => {
       if (!file || !onWallpaper) return;
@@ -977,8 +915,6 @@ export function SettingsPage({
         await onWallpaper(record);
       } catch (e) {
         setWallpaperError(wallpaperErrorMessage(e));
-        // Re-throw so WallpaperSourceModal can show the same error inline
-        // instead of closing as if apply succeeded.
         throw e;
       } finally {
         setWallpaperBusy(false);
@@ -1486,12 +1422,6 @@ export function SettingsPage({
     onThemeSchedule,
     showMessageTimestamps,
     onShowMessageTimestamps,
-    composerEditor,
-    onComposerEditor,
-    showReplyLength,
-    onShowReplyLength,
-    replaceProviderBrandLogo,
-    onReplaceProviderBrandLogo,
     welcomeMotionEnabled,
     onWelcomeMotionEnabled,
     outputMotionEnabled,
@@ -1508,8 +1438,6 @@ export function SettingsPage({
     onClearAllSessionUnread,
     zenMode,
     onZenMode,
-    skin,
-    onSkin,
     wallpaperUrl,
     wallpaperKind,
     wallpaperFocus,
@@ -1528,7 +1456,6 @@ export function SettingsPage({
     onOpenCliSession,
     policy,
     onPolicy,
-    availableModels,
     manualCliPath,
     onManualCliPath,
     onCliBlur,
@@ -1712,8 +1639,6 @@ export function SettingsPage({
     setComposerEnterInsertsLive,
     composerSpellcheck,
     setComposerSpellcheck,
-    composerDraftStats,
-    setComposerDraftStats,
     editors,
     clearMemoryOpen,
     setClearMemoryOpen,
@@ -1732,10 +1657,6 @@ export function SettingsPage({
     setWallpaperError,
     wallpaperFocusOpen,
     setWallpaperFocusOpen,
-    wallpaperSourceOpen,
-    setWallpaperSourceOpen,
-    wallpaperSourceTab,
-    setWallpaperSourceTab,
     thinkingExpand,
     setThinkingExpand,
     toolStepsAutoCollapse,
@@ -1764,10 +1685,6 @@ export function SettingsPage({
     onChatWidth,
     msgRailSide,
     onMsgRailSide,
-    exportLogo,
-    exportLogoInputRef,
-    onExportLogoFile,
-    onClearExportLogo,
     sidebarDensity,
     onSidebarDensity,
     codeWrapDefault,
@@ -1801,7 +1718,6 @@ export function SettingsPage({
     onMessageActionsVisibility,
     themeScheduleHonesty,
     onWallpaperFile,
-    openWallpaperSource,
     wallpaperErrorMessage,
     archiveAgePreviews,
     archiveAgeAnyMatch,

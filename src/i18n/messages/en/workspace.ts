@@ -497,7 +497,6 @@ export const enWorkspace = {
   "side.browser.pickerHint": "Click an element on the page to inspect it",
   "side.browser.elementAdd": "Add to input",
   "side.browser.elementAddedChip": "Element chip added to the input",
-  "side.browser.elementAddedText": "Element description added as plain text",
   "side.terminal.title": "Terminal",
   "side.terminal.hostOnly": "Terminal requires the desktop app.",
   "side.terminal.sessionEnded": "Session ended (code {code}).",

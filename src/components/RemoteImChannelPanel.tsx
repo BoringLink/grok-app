@@ -14,7 +14,6 @@ import type {
   TrustedProject,
 } from "@/lib/remoteIm";
 import {
-  lineCloudflaredSnippet,
   applySaveInstance,
   advancedPanelFields,
   channelHasDeepHealth,
@@ -22,24 +21,13 @@ import {
   credentialsRefFor,
   defaultAcl,
   getChannelSchema,
-  isPresenterLocked,
-  isDiscordBotTokenFormat,
-  isMatrixAccessTokenFormat,
-  isMatrixHomeserverUrl,
-  isMatrixUserIdFormat,
-  isRetiredChannel,
   isSecretControl,
-  isSlackAppTokenFormat,
-  isSlackBotTokenFormat,
-  isTelegramBotTokenFormat,
-  isTelegramProxyUrl,
+  normalizePresenter,
   parseIdSecretPair,
   primaryBindFields,
   remoteImSecretsPut,
-  resolvePresenterForChannel,
   secretFormValue,
   secretPlaceholderWhenStored,
-  showsPublicUrlCallout,
   toggleSecretReveal,
   validateBindFields,
 } from "@/lib/remoteIm";
@@ -57,7 +45,7 @@ import {
   RimStatusDot,
   RimSwitch,
 } from "@/components/remoteIm/RimControls";
-import { IconAlertTriangle, IconDoctor, IconPlus } from "@/components/icons";
+import { IconDoctor, IconPlus } from "@/components/icons";
 import { Select } from "@/components/Select";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { useLocalQrCode } from "@/hooks/useLocalQrCode";
@@ -85,91 +73,6 @@ export interface RemoteImChannelPanelProps {
 }
 
 type BindTab = "scan" | "paste";
-
-/**
- * Soft-fail bind shape for overseas channels before vault write.
- * Returns an i18n MessageKey, or null when format is OK / not applicable.
- * Empty secret fields are ignored (vault reuse path).
- */
-function overseasBindFormatError(
-  channelId: RemoteChannelId,
-  secrets: Record<string, string>,
-  values: Record<string, unknown>,
-): MessageKey | null {
-  const sec = (k: string) => (secrets[k] ?? "").trim();
-  const opt = (k: string) => {
-    const v = values[k];
-    if (v == null) return "";
-    return String(v).trim();
-  };
-
-  if (channelId === "telegram") {
-    const token = sec("token") || sec("bot_token");
-    if (token && !isTelegramBotTokenFormat(token)) {
-      return "settings.remoteIm.telegram.err.tokenFormat";
-    }
-    const proxy = opt("proxy");
-    if (proxy && !isTelegramProxyUrl(proxy)) {
-      return "settings.remoteIm.telegram.err.proxy";
-    }
-    return null;
-  }
-
-  if (channelId === "slack") {
-    const bot = sec("bot_token") || sec("token");
-    const app = sec("app_token") || sec("app_level_token");
-    if (bot && !isSlackBotTokenFormat(bot)) {
-      return "settings.remoteIm.slack.err.botTokenFormat";
-    }
-    if (app && !isSlackAppTokenFormat(app)) {
-      return "settings.remoteIm.slack.err.appTokenFormat";
-    }
-    return null;
-  }
-
-  if (channelId === "discord") {
-    const token = sec("token") || sec("bot_token");
-    if (token && !isDiscordBotTokenFormat(token)) {
-      return "settings.remoteIm.discord.err.tokenFormat";
-    }
-    return null;
-  }
-
-  if (channelId === "matrix") {
-    const hs = opt("homeserver");
-    if (hs && !isMatrixHomeserverUrl(hs)) {
-      return "settings.remoteIm.matrix.err.homeserver";
-    }
-    const tok = sec("access_token") || sec("token");
-    if (tok && !isMatrixAccessTokenFormat(tok)) {
-      return "settings.remoteIm.matrix.err.tokenFormat";
-    }
-    const uid = opt("user_id");
-    if (uid && !isMatrixUserIdFormat(uid)) {
-      return "settings.remoteIm.matrix.err.userId";
-    }
-    const proxy = opt("proxy");
-    if (proxy) {
-      // Reuse telegram proxy URL rules (http(s)/socks5(h))
-      if (!isTelegramProxyUrl(proxy)) {
-        return "settings.remoteIm.matrix.err.proxy";
-      }
-    }
-    return null;
-  }
-
-  return null;
-}
-
-/** Coerce bind form `port` for LINE cloudflared helper (values is Record unknown). */
-function lineWebhookPortArg(
-  values: Record<string, unknown>,
-  secrets: Record<string, string>,
-): string | number | null {
-  const raw = values.port ?? secrets.port;
-  if (typeof raw === "string" || typeof raw === "number") return raw;
-  return null;
-}
 
 export function RemoteImChannelPanel({
   locale,
@@ -214,7 +117,7 @@ export function RemoteImChannelPanel({
       : [],
   );
   const [presenter, setPresenter] = useState<PresenterMode>(
-    resolvePresenterForChannel(channelId, instance.presenter),
+    normalizePresenter(instance.presenter),
   );
   const [name, setName] = useState(instance.name);
   const [formError, setFormError] = useState<string | null>(null);
@@ -247,7 +150,7 @@ export function RemoteImChannelPanel({
         ? instance.projectScope.allow
         : [],
     );
-    setPresenter(resolvePresenterForChannel(channelId, instance.presenter));
+    setPresenter(normalizePresenter(instance.presenter));
     setName(instance.name);
     setFormError(null);
     setTestResult(null);
@@ -274,7 +177,7 @@ export function RemoteImChannelPanel({
       keepSecretsVisible?: boolean;
     }): Promise<boolean> => {
       const sch = getChannelSchema(channelId);
-      if (!sch || isRetiredChannel(sch) || !sch.implemented) return false;
+      if (!sch) return false;
 
       setFormError(null);
       const nextValues = { ...values, ...override?.values };
@@ -292,7 +195,6 @@ export function RemoteImChannelPanel({
       const v = validateBindFields(sch, merged, {
         hasCredentials: instance.hasCredentials,
         secretKeysFilled: filled,
-        // Mode switch (WeCom ws↔webhook) must re-enter newly required secrets
         savedValues: instance.options,
       });
       if (!v.ok) {
@@ -301,14 +203,6 @@ export function RemoteImChannelPanel({
             fields: v.missing.join(", "),
           }),
         );
-        return false;
-      }
-
-      // Overseas channels: soft-fail obvious paste/shape errors before vault write.
-      // Never claims live transport — only format honesty for Save & connect.
-      const formatErr = overseasBindFormatError(channelId, nextSecrets, nextValues);
-      if (formatErr) {
-        setFormError(t(formatErr));
         return false;
       }
 
@@ -334,9 +228,7 @@ export function RemoteImChannelPanel({
       }
 
       const hasNewSecrets = Object.keys(secretPayload).length > 0;
-      const localMessages = channelId === "imessage";
-      const hasCredentials =
-        instance.hasCredentials || hasNewSecrets || localMessages;
+      const hasCredentials = instance.hasCredentials || hasNewSecrets;
       if (!hasCredentials) {
         setFormError(t("settings.remoteIm.err.needSecrets"));
         return false;
@@ -373,8 +265,7 @@ export function RemoteImChannelPanel({
           !!options.share_session_in_channel || acl.shareSessionInChannel,
       };
 
-      // Weixin §6.9: force text-menu presenter even if UI state drifted to auto
-      const presenterToSave = resolvePresenterForChannel(channelId, presenter);
+      const presenterToSave = normalizePresenter(presenter);
       const saved = applySaveInstance({
         channel: channelId,
         instanceId: instance.id,
@@ -433,26 +324,14 @@ export function RemoteImChannelPanel({
       const r = await remoteImScanPoll(channelId, scanDeviceCode);
       if (cancelled || !r) return;
       if (r.status === "completed" && r.appId && r.appSecret) {
-        // Feishu: app_id + app_secret; Weixin ilink: account_id + token (secret)
-        const isWeixin =
-          channelId === "weixin" || r.platform === "weixin";
-        const fillValues = isWeixin
-          ? {
-              account_id: r.appId,
-              ...(r.ownerOpenId
-                ? { allow_from: r.ownerOpenId }
-                : {}),
-            }
-          : {
-              app_id: r.appId,
-              domain:
-                r.platform === "lark"
-                  ? "open.larksuite.com"
-                  : "open.feishu.cn",
-            };
-        const fillSecrets: Record<string, string> = isWeixin
-          ? { token: r.appSecret }
-          : { app_secret: r.appSecret };
+        const fillValues = {
+          app_id: r.appId,
+          domain:
+            r.platform === "lark" ? "open.larksuite.com" : "open.feishu.cn",
+        };
+        const fillSecrets: Record<string, string> = {
+          app_secret: r.appSecret,
+        };
         setValues((prev) => ({ ...prev, ...fillValues }));
         setSecrets((prev) => ({ ...prev, ...fillSecrets }));
         setBindTab("paste");
@@ -470,21 +349,6 @@ export function RemoteImChannelPanel({
         return;
       }
       if (r.status === "scanned" || r.status === "scaned") {
-        return;
-      }
-      // Weixin (and any channel): server-side QR refresh → keep waiting with new URI/key
-      if (
-        (r.status === "wait" || r.status === "pending") &&
-        (r.verificationUri || r.deviceCode)
-      ) {
-        if (r.verificationUri) setScanUri(r.verificationUri);
-        if (r.deviceCode) setScanDeviceCode(r.deviceCode);
-        return;
-      }
-      // Terminal expired only when not a server-side refresh
-      if (r.status === "expired" && r.error === "qr_refreshed") {
-        if (r.verificationUri) setScanUri(r.verificationUri);
-        if (r.deviceCode) setScanDeviceCode(r.deviceCode);
         return;
       }
       if (
@@ -515,7 +379,6 @@ export function RemoteImChannelPanel({
       bridgeRunning,
       bridgeLinked,
       secretKeysFilled: filled,
-      // Live form options (e.g. WeCom connect_mode) for honest soft status
       draftOptions: values,
     });
   }, [instance, bridgeRunning, bridgeLinked, secrets, values, channelId]);
@@ -524,121 +387,6 @@ export function RemoteImChannelPanel({
     return (
       <div className="rim-panel__empty">
         {t("settings.remoteIm.unknownChannel")}
-      </div>
-    );
-  }
-
-  // Soft-retired (WPS xiezuo / agentspace): honest banner, no setup pack, allow cleanup
-  if (isRetiredChannel(schema) || schema.retired || schema.unsupported) {
-    const hasLegacy =
-      instance.hasCredentials ||
-      instances.some((i) => i.channel === channelId);
-    return (
-      <div
-        className="rim-retired"
-        data-channel={channelId}
-        data-retired="1"
-      >
-        <header className="rim-panel__header">
-          <div>
-            <h2 className="rim-panel__title">{t(schema.nameKey)}</h2>
-            <p className="rim-panel__lead">{t(schema.connectionKey)}</p>
-          </div>
-          <RimBadge>{t("settings.remoteIm.retired")}</RimBadge>
-        </header>
-        <div
-          className="rim-callout rim-callout--warn"
-          role="status"
-          data-rim-retired-banner="1"
-        >
-          <div className="rim-callout__title">
-            {t("settings.remoteIm.retiredTitle")}
-          </div>
-          <p className="rim-callout__body" style={{ margin: "0.35rem 0 0" }}>
-            {t("settings.remoteIm.retiredBody")}
-          </p>
-          <p className="settings-row__hint" style={{ margin: "0.35rem 0 0" }}>
-            {t("settings.remoteIm.retiredHint")}
-          </p>
-        </div>
-        {hasLegacy ? (
-          <div className="settings-card">
-            <div className="settings-row settings-row--stack">
-              <div className="settings-row__label">
-                {t("settings.remoteIm.instance")}
-              </div>
-              <div className="settings-row__desc">
-                {name || instance.name || instance.id}
-                {instance.hasCredentials
-                  ? ` · ${t("settings.remoteIm.retired.hasCredentials")}`
-                  : ""}
-              </div>
-            </div>
-            <div className="settings-row settings-row--stack">
-              <div className="settings-row__label">
-                {t("settings.remoteIm.danger")}
-              </div>
-              <div className="settings-row__desc">
-                {t("settings.remoteIm.danger.desc")}
-              </div>
-              <button
-                type="button"
-                className="btn btn--danger btn--sm"
-                disabled={!!busy}
-                onClick={() => onRequestDelete(instance.id)}
-              >
-                {t("settings.remoteIm.danger.delete")}
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="settings-card rim-disabled-form" aria-disabled>
-            <p className="settings-page__lead" style={{ margin: 0 }}>
-              {t("settings.remoteIm.retiredNoInstance")}
-            </p>
-            <div className="settings-row">
-              <button type="button" className="btn btn--primary" disabled>
-                {t("settings.remoteIm.saveConnect")}
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  if (!schema.implemented) {
-    return (
-      <div className="rim-coming-soon" data-channel={channelId}>
-        <header className="rim-panel__header">
-          <div>
-            <h2 className="rim-panel__title">{t(schema.nameKey)}</h2>
-            <p className="rim-panel__lead">{t(schema.connectionKey)}</p>
-          </div>
-          <RimBadge>{t("settings.remoteIm.comingSoon")}</RimBadge>
-        </header>
-        <div className="rim-callout">
-          <p>{t("settings.remoteIm.comingSoonBody")}</p>
-          <p className="settings-row__hint">
-            {t("settings.remoteIm.comingSoonHint")}
-          </p>
-        </div>
-        <div className="settings-card rim-disabled-form" aria-disabled>
-          {schema.fields
-            .filter((f) => f.section === "bind")
-            .slice(0, 3)
-            .map((f) => (
-              <div key={f.key} className="settings-row settings-row--stack">
-                <div className="settings-row__label">{t(f.labelKey)}</div>
-                <input className="settings-input" disabled />
-              </div>
-            ))}
-          <div className="settings-row">
-            <button type="button" className="btn btn--primary" disabled>
-              {t("settings.remoteIm.saveConnect")}
-            </button>
-          </div>
-        </div>
       </div>
     );
   }
@@ -683,19 +431,7 @@ export function RemoteImChannelPanel({
     setScanUri(null);
     setScanDeviceCode(null);
     try {
-      const scanOpts: Record<string, string> = {};
-      if (channelId === "weixin") {
-        if (typeof values.base_url === "string" && values.base_url.trim()) {
-          scanOpts.base_url = values.base_url.trim();
-        }
-        if (typeof values.route_tag === "string" && values.route_tag.trim()) {
-          scanOpts.route_tag = values.route_tag.trim();
-        }
-      }
-      const begin = await remoteImScanBegin(
-        channelId,
-        Object.keys(scanOpts).length ? scanOpts : undefined,
-      );
+      const begin = await remoteImScanBegin(channelId);
       if (!begin) {
         setScanError(t("settings.remoteIm.scan.needHost"));
         setScanPhase("idle");
@@ -1007,84 +743,20 @@ export function RemoteImChannelPanel({
 
       {/* Bind */}
       <h3 className="settings-page__h2">{t("settings.remoteIm.bind")}</h3>
-      {channelId === "wecom" ? (
-        <div className="rim-callout" data-wecom-guide="1">
-          <div className="rim-callout__title">
-            {t("settings.remoteIm.wecom.guide.title")}
-          </div>
-          <ol className="rim-guide-steps">
-            <li>{t("settings.remoteIm.wecom.guide.step1")}</li>
-            <li>{t("settings.remoteIm.wecom.guide.step2")}</li>
-            <li>{t("settings.remoteIm.wecom.guide.step3")}</li>
-          </ol>
-          <p className="settings-row__hint">
-            {t("settings.remoteIm.wecom.guide.softFail")}
-          </p>
+      <div className="rim-callout" data-feishu-guide="1" data-validate="validateFeishuConfig">
+        <div className="rim-callout__title">
+          {t("settings.remoteIm.feishu.guide.title")}
         </div>
-      ) : null}
-{channelId === "dingtalk" ? (
-        <div className="rim-callout" data-dingtalk-guide="1">
-          <div className="rim-callout__title">
-            {t("settings.remoteIm.dingtalk.guide.title")}
-          </div>
-          <ol className="rim-guide-steps">
-            <li>{t("settings.remoteIm.dingtalk.guide.step1")}</li>
-            <li>{t("settings.remoteIm.dingtalk.guide.step2")}</li>
-            <li>{t("settings.remoteIm.dingtalk.guide.step3")}</li>
-            <li>{t("settings.remoteIm.dingtalk.guide.step4")}</li>
-          </ol>
-          <p className="settings-row__hint">
-            {t("settings.remoteIm.dingtalk.guide.softFail")}
-          </p>
-        </div>
-      ) : null}
-      {channelId === "weixin" ? (
-        <div className="rim-callout" data-weixin-guide="1">
-          <div className="rim-callout__title">
-            {t("settings.remoteIm.weixin.guide.title")}
-          </div>
-          <ol className="rim-guide-steps">
-            <li>{t("settings.remoteIm.weixin.guide.step1")}</li>
-            <li>{t("settings.remoteIm.weixin.guide.step2")}</li>
-            <li>{t("settings.remoteIm.weixin.guide.step3")}</li>
-            <li>{t("settings.remoteIm.weixin.guide.step4")}</li>
-          </ol>
-          <p className="settings-row__hint">
-            {t("settings.remoteIm.weixin.guide.softFail")}
-          </p>
-        </div>
-      ) : null}
-{channelId === "telegram" ? (
-        <div className="rim-callout" data-telegram-guide="1">
-          <div className="rim-callout__title">
-            {t("settings.remoteIm.telegram.guide.title")}
-          </div>
-          <ol className="rim-guide-steps">
-            <li>{t("settings.remoteIm.telegram.guide.step1")}</li>
-            <li>{t("settings.remoteIm.telegram.guide.step2")}</li>
-            <li>{t("settings.remoteIm.telegram.guide.step3")}</li>
-          </ol>
-          <p className="settings-row__hint">
-            {t("settings.remoteIm.telegram.guide.softFail")}
-          </p>
-        </div>
-      ) : null}
-{channelId === "feishu" || channelId === "lark" ? (
-        <div className="rim-callout" data-feishu-guide="1" data-validate="validateFeishuConfig">
-          <div className="rim-callout__title">
-            {t("settings.remoteIm.feishu.guide.title")}
-          </div>
-          <ol className="rim-guide-steps">
-            <li>{t("settings.remoteIm.feishu.guide.step1")}</li>
-            <li>{t("settings.remoteIm.feishu.guide.step2")}</li>
-            <li>{t("settings.remoteIm.feishu.guide.step3")}</li>
-            <li>{t("settings.remoteIm.feishu.guide.step4")}</li>
-          </ol>
-          <p className="settings-row__hint">
-            {t("settings.remoteIm.feishu.guide.softFail")}
-          </p>
-        </div>
-      ) : null}
+        <ol className="rim-guide-steps">
+          <li>{t("settings.remoteIm.feishu.guide.step1")}</li>
+          <li>{t("settings.remoteIm.feishu.guide.step2")}</li>
+          <li>{t("settings.remoteIm.feishu.guide.step3")}</li>
+          <li>{t("settings.remoteIm.feishu.guide.step4")}</li>
+        </ol>
+        <p className="settings-row__hint">
+          {t("settings.remoteIm.feishu.guide.softFail")}
+        </p>
+      </div>
       <div className="settings-card">
         {schema.scanSupport ? (
           <div className="settings-row settings-row--stack">
@@ -1132,20 +804,12 @@ export function RemoteImChannelPanel({
                 <span>
                   {scanPhase === "done"
                     ? t("settings.remoteIm.scan.done")
-                    : t(
-                        channelId === "weixin"
-                          ? "settings.remoteIm.weixin.scan.placeholder"
-                          : "settings.remoteIm.scan.placeholder",
-                      )}
+                    : t("settings.remoteIm.scan.placeholder")}
                 </span>
               )}
             </div>
             <div className="settings-row__hint">
-              {t(
-                channelId === "weixin"
-                  ? "settings.remoteIm.weixin.scan.hint"
-                  : "settings.remoteIm.scan.hint",
-              )}
+              {t("settings.remoteIm.scan.hint")}
             </div>
             {scanError ? (
               <div className="rim-callout rim-callout--error">{scanError}</div>
@@ -1180,72 +844,41 @@ export function RemoteImChannelPanel({
           </div>
         ) : (
           <>
-            {(channelId === "feishu" || channelId === "lark") && (
-              <div className="settings-row settings-row--stack">
-                <div className="settings-row__text">
-                  <div className="settings-row__label">
-                    {t("settings.remoteIm.pairPaste")}
-                  </div>
-                  <div className="settings-row__desc">
-                    {t("settings.remoteIm.pairPasteDesc")}
-                  </div>
+            <div className="settings-row settings-row--stack">
+              <div className="settings-row__text">
+                <div className="settings-row__label">
+                  {t("settings.remoteIm.pairPaste")}
                 </div>
-                <div className="rim-pair-paste">
-                  <RimSecretField
-                    value={pairPaste}
-                    revealed={pairPasteRevealed}
-                    onToggleReveal={() =>
-                      setPairPasteRevealed((v) => !v)
-                    }
-                    onChange={setPairPaste}
-                    ariaLabel={t("settings.remoteIm.pairPaste")}
-                    showLabel={t("settings.remoteIm.showSecret")}
-                    hideLabel={t("settings.remoteIm.hideSecret")}
-                    placeholder={t("settings.remoteIm.pairPastePlaceholder")}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn--ghost btn--sm"
-                    onClick={handlePairPaste}
-                  >
-                    {t("settings.remoteIm.pairPasteApply")}
-                  </button>
+                <div className="settings-row__desc">
+                  {t("settings.remoteIm.pairPasteDesc")}
                 </div>
               </div>
-            )}
+              <div className="rim-pair-paste">
+                <RimSecretField
+                  value={pairPaste}
+                  revealed={pairPasteRevealed}
+                  onToggleReveal={() =>
+                    setPairPasteRevealed((v) => !v)
+                  }
+                  onChange={setPairPaste}
+                  ariaLabel={t("settings.remoteIm.pairPaste")}
+                  showLabel={t("settings.remoteIm.showSecret")}
+                  hideLabel={t("settings.remoteIm.hideSecret")}
+                  placeholder={t("settings.remoteIm.pairPastePlaceholder")}
+                />
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={handlePairPaste}
+                >
+                  {t("settings.remoteIm.pairPasteApply")}
+                </button>
+              </div>
+            </div>
             {bindFields.map(renderField)}
           </>
         )}
 
-        {showsPublicUrlCallout(schema, values) ? (
-          <div
-            className="rim-callout rim-callout--warn"
-            data-public-url-callout="1"
-          >
-            <div className="rim-callout__title">
-              <IconAlertTriangle size={14} />
-              {t("settings.remoteIm.publicUrl.title")}
-            </div>
-            <p>{t("settings.remoteIm.publicUrl.body")}</p>
-            <code className="rim-callout__code">
-              {`cloudflared tunnel --url http://127.0.0.1:${
-                String(values.port ?? secrets.port ?? "").trim() || "8081"
-              }`}
-            </code>
-          </div>
-        ) : null}
-
-        {channelId === "discord" ? (
-          <div className="rim-callout">
-            <p>{t("settings.remoteIm.discord.intentHint")}</p>
-          </div>
-        ) : null}
-
-        {channelId === "qq" ? (
-          <div className="rim-callout rim-callout--warn">
-            <p>{t("settings.remoteIm.qq.riskHint")}</p>
-          </div>
-        ) : null}
       </div>
 
       {/* Minimal ACL on main path */}
@@ -1390,226 +1023,21 @@ export function RemoteImChannelPanel({
               <div className="settings-row__label">
                 {t("settings.remoteIm.field.presenter")}
               </div>
-              {isPresenterLocked(channelId) ? (
-                <div
-                  className="settings-row__desc"
-                  data-weixin-presenter-locked="1"
-                >
-                  {t("settings.remoteIm.weixin.presenterHint")}
-                </div>
-              ) : null}
-          {channelId === "qqbot" ? (
-          <div
-            className="rim-callout"
-            data-qqbot-intents="1"
-          >
-            <div className="rim-callout__title">
-              {t("settings.remoteIm.qqbot.intentsTitle")}
-            </div>
-            <p>{t("settings.remoteIm.qqbot.intentsHint")}</p>
-          </div>
-        ) : null}
-          {channelId === "qqbot" ? (
-        <div className="rim-callout" data-qqbot-guide="1">
-          <div className="rim-callout__title">
-            {t("settings.remoteIm.qqbot.guide.title")}
-          </div>
-          <ol className="rim-guide-steps">
-            <li>{t("settings.remoteIm.qqbot.guide.step1")}</li>
-            <li>{t("settings.remoteIm.qqbot.guide.step2")}</li>
-            <li>{t("settings.remoteIm.qqbot.guide.step3")}</li>
-            <li>{t("settings.remoteIm.qqbot.guide.step4")}</li>
-          </ol>
-          <p className="settings-row__hint">
-            {t("settings.remoteIm.qqbot.guide.softFail")}
-          </p>
-        </div>
-      ) : null}
-          {channelId === "weibo" ? (
-        <div
-          className="rim-callout"
-          data-weibo-guide="1"
-          data-validate="validateWeiboConfig"
-        >
-          <div className="rim-callout__title">
-            {t("settings.remoteIm.weibo.guide.title")}
-          </div>
-          <ol className="rim-guide-steps">
-            <li>{t("settings.remoteIm.weibo.guide.step1")}</li>
-            <li>{t("settings.remoteIm.weibo.guide.step2")}</li>
-            <li>{t("settings.remoteIm.weibo.guide.step3")}</li>
-            <li>{t("settings.remoteIm.weibo.guide.step4")}</li>
-          </ol>
-          <p className="settings-row__hint">
-            {t("settings.remoteIm.weibo.guide.softFail")}
-          </p>
-        </div>
-      ) : null}
-          {channelId === "matrix" ? (
-        <div className="rim-callout" data-matrix-guide="1">
-          <div className="rim-callout__title">
-            {t("settings.remoteIm.matrix.guide.title")}
-          </div>
-          <ol className="rim-guide-steps">
-            <li>{t("settings.remoteIm.matrix.guide.step1")}</li>
-            <li>{t("settings.remoteIm.matrix.guide.step2")}</li>
-            <li>{t("settings.remoteIm.matrix.guide.step3")}</li>
-            <li>{t("settings.remoteIm.matrix.guide.step4")}</li>
-          </ol>
-          <p className="settings-row__hint">
-            {t("settings.remoteIm.matrix.guide.softFail")}
-          </p>
-        </div>
-      ) : null}
-          {channelId === "qq" ? (
-          <div
-            className="rim-callout rim-callout--warn"
-            data-qq-risk="1"
-          >
-            <div className="rim-callout__title">
-              <IconAlertTriangle size={14} />
-              {t("settings.remoteIm.qq.riskTitle")}
-            </div>
-            <p>{t("settings.remoteIm.qq.riskHint")}</p>
-          </div>
-        ) : null}
-          {channelId === "qq" ? (
-        <div className="rim-callout" data-qq-guide="1">
-          <div className="rim-callout__title">
-            {t("settings.remoteIm.qq.guide.title")}
-          </div>
-          <ol className="rim-guide-steps">
-            <li>{t("settings.remoteIm.qq.guide.step1")}</li>
-            <li>{t("settings.remoteIm.qq.guide.step2")}</li>
-            <li>{t("settings.remoteIm.qq.guide.step3")}</li>
-            <li>{t("settings.remoteIm.qq.guide.step4")}</li>
-          </ol>
-          <p className="settings-row__hint">
-            {t("settings.remoteIm.qq.guide.softFail")}
-          </p>
-        </div>
-      ) : null}
-          {channelId === "slack" ? (
-        <div className="rim-callout" data-slack-guide="1">
-          <div className="rim-callout__title">
-            {t("settings.remoteIm.slack.guide.title")}
-          </div>
-          <ol className="rim-guide-steps">
-            <li>{t("settings.remoteIm.slack.guide.step1")}</li>
-            <li>{t("settings.remoteIm.slack.guide.step2")}</li>
-            <li>{t("settings.remoteIm.slack.guide.step3")}</li>
-            <li>{t("settings.remoteIm.slack.guide.step4")}</li>
-            <li>{t("settings.remoteIm.slack.guide.step5")}</li>
-          </ol>
-          <p className="settings-row__hint">
-            {t("settings.remoteIm.slack.guide.softFail")}
-          </p>
-        </div>
-      ) : null}
-          {channelId === "line" ? (
-              <p className="settings-row__hint">
-                {t("settings.remoteIm.line.publicUrl.helper")}
-              </p>
-            ) : null}
-          {channelId === "line" ? (
-              <div className="rim-btn-row" style={{ marginTop: 8 }}>
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  onClick={() => {
-                    const snippet = lineCloudflaredSnippet(
-                      lineWebhookPortArg(values, secrets),
-                    );
-                    void navigator.clipboard?.writeText(snippet).catch(() => {
-                      /* clipboard optional — snippet still visible */
-                    });
-                  }}
-                >
-                  {t("settings.remoteIm.line.publicUrl.copy")}
-                </button>
-              </div>
-            ) : null}
-          {channelId === "line"
-                ? lineCloudflaredSnippet(lineWebhookPortArg(values, secrets))
-                : `cloudflared tunnel --url http://127.0.0.1:${
-                    String(values.port ?? secrets.port ?? "").trim() || "8081"
-                  }`}
-          {channelId === "line" ? (
-        <div className="rim-callout" data-line-guide="1">
-          <div className="rim-callout__title">
-            {t("settings.remoteIm.line.guide.title")}
-          </div>
-          <ol className="rim-guide-steps">
-            <li>{t("settings.remoteIm.line.guide.step1")}</li>
-            <li>{t("settings.remoteIm.line.guide.step2")}</li>
-            <li>{t("settings.remoteIm.line.guide.step3")}</li>
-            <li>{t("settings.remoteIm.line.guide.step4")}</li>
-          </ol>
-          <p className="settings-row__hint">
-            {t("settings.remoteIm.line.guide.softFail")}
-          </p>
-        </div>
-      ) : null}
-          {channelId === "discord" ? (
-          <div
-            className="rim-callout rim-callout--warn"
-            data-discord-intent="1"
-          >
-            <div className="rim-callout__title">
-              <IconAlertTriangle size={14} />
-              {t("settings.remoteIm.discord.intentTitle")}
-            </div>
-            <p>{t("settings.remoteIm.discord.intentHint")}</p>
-          </div>
-        ) : null}
-          {channelId === "discord" ? (
-        <div className="rim-callout" data-discord-guide="1">
-          <div className="rim-callout__title">
-            {t("settings.remoteIm.discord.guide.title")}
-          </div>
-          <ol className="rim-guide-steps">
-            <li>{t("settings.remoteIm.discord.guide.step1")}</li>
-            <li>{t("settings.remoteIm.discord.guide.step2")}</li>
-            <li>{t("settings.remoteIm.discord.guide.step3")}</li>
-            <li>{t("settings.remoteIm.discord.guide.step4")}</li>
-          </ol>
-          <p className="settings-row__hint">
-            {t("settings.remoteIm.discord.guide.softFail")}
-          </p>
-        </div>
-      ) : null}
               <Select
                 className="rim-select"
-                value={
-                  isPresenterLocked(channelId) ? "text_only" : presenter
-                }
+                value={presenter}
                 aria-label={t("settings.remoteIm.field.presenter")}
-                onChange={(v) => {
-                  if (isPresenterLocked(channelId)) {
-                    setPresenter("text_only");
-                    return;
-                  }
-                  setPresenter(v as PresenterMode);
-                }}
-                options={
-                  isPresenterLocked(channelId)
-                    ? [
-                        {
-                          value: "text_only",
-                          label: t("settings.remoteIm.presenter.textOnly"),
-                        },
-                      ]
-                    : [
-                        {
-                          value: "auto",
-                          label: t("settings.remoteIm.presenter.auto"),
-                        },
-                        {
-                          value: "text_only",
-                          label: t("settings.remoteIm.presenter.textOnly"),
-                        },
-                      ]
-                }
+                onChange={(v) => setPresenter(v as PresenterMode)}
+                options={[
+                  {
+                    value: "auto",
+                    label: t("settings.remoteIm.presenter.auto"),
+                  },
+                  {
+                    value: "text_only",
+                    label: t("settings.remoteIm.presenter.textOnly"),
+                  },
+                ]}
               />
             </div>
           </div>

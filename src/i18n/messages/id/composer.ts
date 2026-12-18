@@ -56,8 +56,6 @@ export const idComposer = {
   "attach.preview.broken": "Pratinjau tidak tersedia — berkas mungkin hilang atau tidak dapat dibaca.",
   "attach.preview.missing": "Berkas tidak ditemukan di disk.",
   "attach.preview.pending": "Memuat pratinjau…",
-  "composer.draftStats": "{chars} karakter",
-  "composer.draftStatsAria": "Panjang draf: {chars} karakter",
   "composer.quotes": "Kutipan",
   "composer.quoteCount": "{n} catatan",
   "composer.quoteRemove": "Hapus kutipan",

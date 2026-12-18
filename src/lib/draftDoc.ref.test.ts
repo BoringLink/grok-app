@@ -289,9 +289,9 @@ describe("parseStoredContentWithRefs 的协议校验（验收 C11）", () => {
   });
 });
 
-describe("基版本 API 与上游旧编辑器的契约", () => {
+describe("基版本 API 的契约", () => {
   it("`parseStoredContent`（上游签名）把引用段降级为纯文本，不产出 ref 段", () => {
-    // 上游那份 composer 编辑器遍历段落时假定 `seg.text` 一定存在，
+    // 基版本的消费方遍历段落时假定 `seg.text` 一定存在，
     // 因此基版本必须把引用降级，ref 段只经 `*WithRefs` 系列出现。
     // 基版本签名返回 DraftSegment[]；显式升宽到 AnyDraftSegment[] 才能断言「不含 ref 段」。
     const segs: AnyDraftSegment[] = parseStoredContent("在 [[file:/repo/a.ts]] 里");

@@ -220,12 +220,11 @@ All strings via `src/i18n/messages.ts` (`account.*` keys). See [i18n.md](./i18n.
 - Doctor / export still go through existing redact paths.
 
 
-### Pexels credential storage
+### Retired wallpaper-provider credential
 
-The Host secrets API accepts an optional `pexelsApiKey`: omitted leaves the
-existing value untouched, a blank string clears it, and a nonblank string is
-trimmed before storage. `secrets_get_masked` exposes `hasPexelsKey` only. The key
-follows the existing OS keychain/plaintext fallback policy, participates in
-migration and cache merging, and is stripped from the disk payload when the
-keychain is used. This is storage groundwork for the separate wallpaper provider
-integration; it does not add a source picker or perform a Pexels request.
+`secrets.json` written by older builds may still carry `pexelsApiKey` /
+`keychainHasPexels`. Both are ignored on load and dropped on the next secrets
+save. The retired `pexels_api_key` keychain entry is never read; it is deleted
+best-effort only on paths that already touch the keychain (switching key storage
+back to `secrets.json`, a file-mode save that clears keychain leftovers, clear /
+reset of app secrets).

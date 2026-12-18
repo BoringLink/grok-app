@@ -56,8 +56,6 @@ export const enComposer = {
   "attach.preview.broken": "Preview unavailable — file may be missing or unreadable.",
   "attach.preview.missing": "File not found on disk.",
   "attach.preview.pending": "Loading preview…",
-  "composer.draftStats": "{chars} chars",
-  "composer.draftStatsAria": "Draft length: {chars} characters",
   "composer.quotes": "Quoted excerpts",
   "composer.quoteCount": "{n} notes",
   "composer.quoteRemove": "Remove quote",

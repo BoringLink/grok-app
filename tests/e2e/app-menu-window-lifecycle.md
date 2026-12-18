@@ -16,7 +16,7 @@ agent-desktop status          # accessibility 必须 granted；本流程不需�
 ```
 
 - **Stage Manager 要关**（`defaults read com.apple.WindowManager GloballyEnabled` 应为 `0`）。开着时失去焦点的窗口会被挪进侧边条并缩成小窗，`list-windows` 会给出负坐标的几十像素 bounds，断言全部失真，`focus-window` 还可能 TIMEOUT。
-- **`closeToTray` 必须为 `true`**（默认值）。注意 dev 与正式版共用数据目录 `~/Library/Application Support/com.grokapp.grok-app/`，`settings.json`、语言、皮肤预设都是同一份——为了跑流程改设置会改到用户正式版。
+- **`closeToTray` 必须为 `true`**（默认值）。注意 dev 与正式版共用数据目录 `~/Library/Application Support/com.grokapp.grok-app/`，`settings.json` 与语言设置都是同一份——为了跑流程改设置会改到用户正式版。
 - 菜单文本跟随系统语言：本文同时给出中文（`关闭`）与英文（`Close`）标签；About 项标签是系统标签加上可执行名。
 - 不要在正在生成回复的会话上执行第 3 步（关闭会先关侧边 tab）。
 

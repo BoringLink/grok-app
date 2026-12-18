@@ -277,34 +277,10 @@ mod voice_host;
 
 mod voice_tools;
 
-mod wallpaper_catalog;
-mod wallpaper_grok_album;
-mod wallpaper_imagine_video;
-mod wallpaper_library;
-mod wallpaper_media_metadata;
-mod wallpaper_provider_search;
-mod wallpaper_remote_commands;
-mod wallpaper_remote_media;
-mod wallpaper_remote_search;
-mod wallpaper_responses_client;
-mod wallpaper_source;
-mod wallpaper_web_page;
-mod wallpaper_web_search;
-mod wallpaper_x_responses;
-mod wallpaper_x_search;
-
 mod window_min;
 
 mod safe_https_client;
-mod skin_catalog;
-mod skin_deeplink;
-mod skin_disk;
-mod skin_image_bake;
-mod skin_net;
-mod skin_pack;
-mod skin_presets;
-mod skin_staging;
-mod skin_video_bake;
+mod safe_https_fetch;
 
 #[cfg(target_os = "macos")]
 mod mac_ime_fn_bridge;
@@ -316,8 +292,6 @@ mod win_shell;
 mod win_webview_recovery;
 
 mod webview_recovery;
-
-mod x_evidence;
 
 use std::sync::Arc;
 
@@ -335,7 +309,6 @@ pub fn run() {
 
     let _ = paths::ensure_app_dirs();
     crate::thinking_display::load_persisted();
-    crate::skin_staging::gc_expired_staging();
 
     logging::init();
 
@@ -364,8 +337,6 @@ pub fn run() {
     let remote_im_state = Arc::new(remote_im::RemoteImState {
         inner: tokio::sync::Mutex::new(remote_im::BridgeRuntime::default()),
     });
-
-    let pending_skin = Arc::new(skin_deeplink::PendingSlot::default());
 
     // Attach `tauri-plugin-updater` only when release CI injected GROK_UPDATER_*
 
@@ -420,13 +391,9 @@ pub fn run() {
                 return;
             }
 
-            let kind = skin_deeplink::ingest_argv_into(app, &argv);
-            if kind != skin_deeplink::ArgvIngest::FireDue {
-                // Same restore path as tray Open — taskbar + shell styles included.
-                tray::show_main_window(app);
-            }
+            // Same restore path as tray Open — taskbar + shell styles included.
+            tray::show_main_window(app);
         }))
-        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         // Always register process so release builds can relaunch after install.
         .plugin(tauri_plugin_process::init())
@@ -490,8 +457,6 @@ pub fn run() {
         .manage(voice_host)
 
         .manage(remote_im_state)
-
-        .manage(pending_skin)
 
         // Range-capable media streaming (video/audio/pdf) — never loads multi‑GB into RAM.
 
@@ -970,37 +935,6 @@ pub fn run() {
             // Windows: AppsUseLightTheme → frontend (WebView2 matchMedia stays frozen).
             os_theme::watch(app.handle());
 
-            // Cold-start argv: grok:// or *.grokskin → pending. Never steal fire-due.
-            if !automation_runner::wants_fire_due_schedules() {
-                let args: Vec<String> = std::env::args().collect();
-                skin_deeplink::ingest_argv_into(app.handle(), &args);
-            }
-
-            // Plugin URL + Apple Event must honor fire-due the same as argv:
-            // no pending, no emit, no window focus.
-            if !automation_runner::wants_fire_due_schedules() {
-                use tauri_plugin_deep_link::DeepLinkExt;
-                let handle = app.handle().clone();
-                match app.deep_link().get_current() {
-                    Ok(Some(urls)) => {
-                        for u in urls {
-                            skin_deeplink::ingest_uri_string(&handle, u.as_str());
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(e) => tracing::debug!(target: "skin_deeplink", "get_current: {e}"),
-                }
-                let handle = app.handle().clone();
-                app.deep_link().on_open_url(move |event| {
-                    if automation_runner::wants_fire_due_schedules() {
-                        return;
-                    }
-                    for u in event.urls() {
-                        skin_deeplink::ingest_uri_string(&handle, u.as_str());
-                    }
-                });
-            }
-
             // macOS: pin notification delivery to com.grokapp.desktop and request
             // UNUserNotificationCenter auth so Grok appears in System Settings.
             desktop_notify::request_permission_on_startup();
@@ -1055,11 +989,10 @@ pub fn run() {
 
             }
 
-            // Remote IM: restore Feishu/Weixin connectors after App restart so
+            // Remote IM: restore Feishu/Lark connectors after App restart so
             // already-bound channels keep receiving messages without a manual Start.
             // Defer a short beat so the main window can paint / frontend hydrate first
-            // (Weixin long-poll + Feishu WS connect can log for a long time otherwise
-            // and looks like a hang on the last "ilink long-poll starting" line).
+            // (the WS connect can log for a long time otherwise and looks like a hang).
             {
                 use tauri::Manager;
 
@@ -1172,14 +1105,6 @@ pub fn run() {
 
             #[cfg(target_os = "macos")]
             {
-                if let tauri::RunEvent::Opened { urls } = &event {
-                    if !automation_runner::wants_fire_due_schedules() {
-                        for url in urls {
-                            skin_deeplink::ingest_opened_url(app, url);
-                        }
-                        tray::show_main_window(app);
-                    }
-                }
                 if let tauri::RunEvent::Reopen { .. } = event {
                     tray::show_main_window(app);
                 }

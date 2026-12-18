@@ -110,7 +110,6 @@ function props(
       onDoubleClick: () => undefined,
       onMouseDown: () => undefined,
     },
-    replaceProviderBrandLogo: false,
     customRouteActive: false,
     activeCustomProvider: null,
     mainPane: "chat",
@@ -218,6 +217,7 @@ it("shows DeepSeek balance beside the name when the custom route is active", () 
     document.querySelector(".sidebar__footer-remain")?.textContent,
   ).toBe("9.55 CNY");
   expect(screen.getByText("DeepSeek")).toBeTruthy();
+  expect(document.querySelector(".nav-new__brand")?.textContent).toBe("Grok");
 });
 
 it("puts the full SuperGrok quota card at the top of the open user menu", () => {

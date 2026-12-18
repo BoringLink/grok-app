@@ -495,7 +495,6 @@ export const deWorkspace = {
   "side.browser.pickerHint": "Klicke auf ein Element auf der Seite, um es zu untersuchen",
   "side.browser.elementAdd": "Zur Eingabe hinzufügen",
   "side.browser.elementAddedChip": "Elementmarkierung zur Eingabe hinzugefügt",
-  "side.browser.elementAddedText": "Elementbeschreibung als Klartext hinzugefügt",
   "side.terminal.title": "Terminal",
   "side.terminal.hostOnly": "Terminal benötigt die Desktop-App.",
   "side.terminal.sessionEnded": "Sitzung beendet (Code {code}).",

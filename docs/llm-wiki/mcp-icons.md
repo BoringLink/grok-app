@@ -27,7 +27,7 @@ Related: [media-delivery.md](./media-delivery.md)（本地/远程图片展示）
   URL 完全一致（协议/主机/端口/路径）时附带，防止 IPC 调用方借服务器名把凭据送到别的主机。
   该请求的目标就是服务器自己的 Target（含查询串），不是第三方。
 - 只接受 `https`；拒绝 userinfo 与私网 DNS 解析；单次响应 ≤ 512 KiB、总超时 8 秒。
-  下载与跳转必须走 `skin_net` 的安全客户端，不要新建裸 `reqwest` 客户端。
+  下载与跳转必须走 `safe_https_fetch` 的安全客户端，不要新建裸 `reqwest` 客户端。
 - `post_json` 不跟随重定向：3xx 直接判为阻断，避免把 `Authorization` 重发到未校验的主机。
 - 前端只接受 `data:image/png;base64,` 与 `data:image/svg+xml;base64,`；宿主把其他内联位图
   重编码成 PNG。

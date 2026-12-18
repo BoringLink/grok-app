@@ -23,7 +23,6 @@ import type { ResourceOpenTarget } from "@/components/resource-viewer/types";
 import type { MessageTimeFormat } from "@/lib/messageTimeFormatPref";
 import type { SessionPlanState } from "@/lib/planSession";
 import type { GoalOrchSessionIndicator } from "@/lib/goalOrchView";
-import type { StopAllSurface } from "@/lib/stopAllHonesty";
 import type { StopLatchState } from "@/lib/stopLatch";
 import type { UiBusyGate } from "@/lib/sessionPhase";
 import type { SessionLiveMap } from "@/lib/sessionLiveStore";
@@ -127,7 +126,6 @@ export type WorkbenchChatStageProps = {
   sessionJsonSchema: string | null;
   sessionTranscriptStore: TStore;
   sessions: SessionRow[];
-  setAgentDashboardOpen: Dispatch<SetStateAction<boolean>>;
   setErrorDetailOpen: Dispatch<SetStateAction<boolean>>;
   setGoalMode: Dispatch<SetStateAction<boolean>>;
   setLiveMap: (
@@ -139,10 +137,9 @@ export type WorkbenchChatStageProps = {
   shouldDisableReconnectBecauseConnecting: (connecting: boolean) => boolean;
   showChatFind: boolean;
   showMessageTimestamps: boolean;
-  showReplyLength: boolean;
   showToast: (msg: string, ms?: number) => void;
   stop: (sessionId?: string | null) => Promise<boolean>;
-  stopAllBusySessions: (surface?: StopAllSurface) => void;
+  stopAllBusySessions: () => void;
   stopGate: UiBusyGate;
   stopLatch: StopLatchState;
   streamA11yNote: string;
@@ -196,8 +193,8 @@ export function WorkbenchChatStage(p: WorkbenchChatStageProps) {
     onThreadOpenModifiedPath, onThreadOpenResource, onThreadOpenSessionChanges, onThreadRemoveEditAttachment, openExternalLinkFromChat, openPlanInResource,
     openReliability, openRequestPlanChanges, openSession, plan, projects, regenerateLastAssistant,
     requestClearLocalGoalOrchTimeline, retryAgentConnect, runErrorBannerAction, session, sessionChanges, sessionJsonSchema, sessionTranscriptStore,
-    sessions, setAgentDashboardOpen, setErrorDetailOpen, setGoalMode, setLiveMap, setShowChatFind,
-    setStreamStall, setTasksPanelOpen, shouldDisableReconnectBecauseConnecting, showChatFind, showMessageTimestamps, showReplyLength,
+    sessions, setErrorDetailOpen, setGoalMode, setLiveMap, setShowChatFind,
+    setStreamStall, setTasksPanelOpen, shouldDisableReconnectBecauseConnecting, showChatFind, showMessageTimestamps,
     showToast, stop, stopAllBusySessions, stopGate, stopLatch, streamA11yNote,
     streamStall, structuredOutputLabels, structuredOutputUsage, subagentWorktreeSnapshotEnabled, submitEditLastUser, switchToWorktree,
     tasksPanelOpen, tr, turnStartedAt, viewingSessionIdRef, welcomeSession, worktreeEntryForPath,
@@ -382,8 +379,7 @@ export function WorkbenchChatStage(p: WorkbenchChatStageProps) {
                   throw e;
                 }
               }}
-              onStopAllSessions={() => stopAllBusySessions("tasks")}
-              onOpenDashboard={() => setAgentDashboardOpen(true)}
+              onStopAllSessions={stopAllBusySessions}
               activeCwd={activeProject?.path ?? null}
               onOpenCwd={async (cwd): Promise<TasksBindCwdResult> => {
                 const path = (cwd || "").trim();
@@ -569,7 +565,6 @@ export function WorkbenchChatStage(p: WorkbenchChatStageProps) {
             attachLabels={attachLabels}
             showTimestamps={showMessageTimestamps}
             messageTimeFormat={messageTimeFormat}
-            showReplyLength={showReplyLength}
             structuredOutputActive={!!sessionJsonSchema}
             structuredOutputSchema={sessionJsonSchema}
             structuredOutputUsage={structuredOutputUsage}

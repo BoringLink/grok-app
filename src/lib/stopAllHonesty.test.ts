@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   planStopAllBusySessions,
-  stopAllButtonLabelKey,
-  stopAllButtonTitleKey,
-  stopAllDialogKeys,
+  STOP_ALL_BUTTON_LABEL_KEY,
+  STOP_ALL_BUTTON_TITLE_KEY,
+  STOP_ALL_DIALOG_KEYS,
   stopAllEmptyMessageKey,
   stopAllResultToast,
   stopAllScopeKind,
@@ -50,27 +50,15 @@ describe("planStopAllBusySessions", () => {
   });
 });
 
-describe("stopAllDialogKeys / button keys", () => {
-  it("tasks surface uses tasks.activity.* keys", () => {
-    expect(stopAllDialogKeys("tasks")).toEqual({
+describe("STOP_ALL_DIALOG_KEYS / button keys", () => {
+  it("uses tasks.activity.* keys", () => {
+    expect(STOP_ALL_DIALOG_KEYS).toEqual({
       titleKey: "tasks.activity.stopAllTitle",
       messageKey: "tasks.activity.stopAllConfirm",
       confirmKey: "tasks.activity.stopAll",
     });
-    expect(stopAllButtonLabelKey("tasks")).toBe("tasks.activity.stopAll");
-    expect(stopAllButtonTitleKey("tasks")).toBe(
-      "tasks.activity.stopAllTitle",
-    );
-  });
-
-  it("dashboard surface uses dashboard.* keys (app-wide wording)", () => {
-    expect(stopAllDialogKeys("dashboard")).toEqual({
-      titleKey: "dashboard.stopAllTitle",
-      messageKey: "dashboard.stopAllConfirm",
-      confirmKey: "dashboard.stopAll",
-    });
-    expect(stopAllButtonLabelKey("dashboard")).toBe("dashboard.stopAll");
-    expect(stopAllButtonTitleKey("dashboard")).toBe("dashboard.stopAllTitle");
+    expect(STOP_ALL_BUTTON_LABEL_KEY).toBe("tasks.activity.stopAll");
+    expect(STOP_ALL_BUTTON_TITLE_KEY).toBe("tasks.activity.stopAllTitle");
   });
 });
 

@@ -286,20 +286,6 @@
   min-width: 8px;
 }
 
-/* Muted draft char/word count (Settings → Composer; non-empty only). */
-.composer__draft-stats {
-  font-size: 11px;
-  line-height: 1;
-  color: var(--text-tertiary);
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum";
-  white-space: nowrap;
-  flex-shrink: 0;
-  padding: 0 6px;
-  user-select: none;
-  pointer-events: none;
-}
-
 /* Clear draft — quieter than plus/send so it does not compete with primary actions. */
 .composer__clear-draft {
   width: 28px;
@@ -680,7 +666,7 @@
   white-space: nowrap;
 }
 
-/* Primary CTA — theme accent (follows light/dark + color skins). */
+/* Primary CTA — theme accent (follows light/dark). */
 .btn--primary {
   background: var(--accent);
   color: var(--accent-fg, #fff);

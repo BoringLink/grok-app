@@ -495,7 +495,6 @@ export const frWorkspace = {
   "side.browser.pickerHint": "Cliquez sur un élément de la page pour l’inspecter",
   "side.browser.elementAdd": "Ajouter à la saisie",
   "side.browser.elementAddedChip": "Étiquette de l’élément ajoutée à la saisie",
-  "side.browser.elementAddedText": "Description de l’élément ajoutée en texte brut",
   "side.terminal.title": "Terminal",
   "side.terminal.hostOnly": "Le terminal nécessite l’application de bureau.",
   "side.terminal.sessionEnded": "Session terminée (code {code}).",

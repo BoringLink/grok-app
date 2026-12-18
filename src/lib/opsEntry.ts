@@ -3,7 +3,6 @@
  *
  * Surfaces already on main:
  * - Tasks panel (per-chat tools)
- * - Agent dashboard (fleet)
  * - Session task board
  * - Batch agents (dispatch)
  *
@@ -13,14 +12,12 @@
 /** Stable destination ids for the Ops hub. */
 export type OpsEntryDestinationId =
   | "tasks"
-  | "dashboard"
   | "task_board"
   | "batch_agents";
 
 /** Ordered catalog (hub rows + routing). */
 export const OPS_ENTRY_DESTINATIONS: readonly OpsEntryDestinationId[] = [
   "tasks",
-  "dashboard",
   "task_board",
   "batch_agents",
 ] as const;
@@ -29,7 +26,6 @@ export const OPS_ENTRY_DESTINATIONS: readonly OpsEntryDestinationId[] = [
 export type OpsPaletteActionId =
   | "open-ops"
   | "open-tasks"
-  | "open-agent-dashboard"
   | "open-task-board"
   | "open-batch-agents";
 
@@ -43,8 +39,6 @@ export function opsEntryPaletteActionId(
   switch (id) {
     case "tasks":
       return "open-tasks";
-    case "dashboard":
-      return "open-agent-dashboard";
     case "task_board":
       return "open-task-board";
     case "batch_agents":
@@ -59,8 +53,6 @@ export function opsEntryIdFromPaletteAction(
   switch (actionId) {
     case "open-tasks":
       return "tasks";
-    case "open-agent-dashboard":
-      return "dashboard";
     case "open-task-board":
       return "task_board";
     case "open-batch-agents":
@@ -83,14 +75,11 @@ export function opsEntryLabelKey(
   id: OpsEntryDestinationId,
 ):
   | "ops.dest.tasks"
-  | "ops.dest.dashboard"
   | "ops.dest.taskBoard"
   | "ops.dest.batchAgents" {
   switch (id) {
     case "tasks":
       return "ops.dest.tasks";
-    case "dashboard":
-      return "ops.dest.dashboard";
     case "task_board":
       return "ops.dest.taskBoard";
     case "batch_agents":
@@ -103,14 +92,11 @@ export function opsEntryHintKey(
   id: OpsEntryDestinationId,
 ):
   | "ops.dest.tasksHint"
-  | "ops.dest.dashboardHint"
   | "ops.dest.taskBoardHint"
   | "ops.dest.batchAgentsHint" {
   switch (id) {
     case "tasks":
       return "ops.dest.tasksHint";
-    case "dashboard":
-      return "ops.dest.dashboardHint";
     case "task_board":
       return "ops.dest.taskBoardHint";
     case "batch_agents":
@@ -122,7 +108,7 @@ export function opsEntryHintKey(
 export type OpsEntryCounts = {
   /** Sessions that are busy / permission / connecting. */
   busySessionCount: number;
-  /** Total sessions considered by the board/dashboard (non-negative). */
+  /** Total sessions considered by the board (non-negative). */
   sessionCount: number;
   /** Current chat is open (tasks panel needs a session id). */
   hasActiveSession: boolean;
@@ -136,8 +122,6 @@ export type OpsEntryMetaKind =
   | "tasks_ready"
   | "tasks_idle"
   | "tasks_running"
-  | "dashboard_idle"
-  | "dashboard_busy"
   | "board_empty"
   | "board_ready"
   | "batch_ready";
@@ -150,8 +134,6 @@ export type OpsEntryMeta = {
     | "ops.meta.tasksReady"
     | "ops.meta.tasksIdle"
     | "ops.meta.tasksRunning"
-    | "ops.meta.dashboardIdle"
-    | "ops.meta.dashboardBusy"
     | "ops.meta.boardEmpty"
     | "ops.meta.boardReady"
     | "ops.meta.batchReady";
@@ -173,7 +155,6 @@ export function resolveOpsEntryMeta(
   id: OpsEntryDestinationId,
   counts: OpsEntryCounts,
 ): OpsEntryMeta {
-  const busy = nonNeg(counts.busySessionCount);
   const sessions = nonNeg(counts.sessionCount);
   const running = nonNeg(counts.tasksRunningCount);
 
@@ -205,21 +186,6 @@ export function resolveOpsEntryMeta(
       return {
         kind: "tasks_idle",
         labelKey: "ops.meta.tasksIdle",
-        empty: true,
-      };
-    }
-    case "dashboard": {
-      if (busy > 0) {
-        return {
-          kind: "dashboard_busy",
-          labelKey: "ops.meta.dashboardBusy",
-          vars: { n: busy },
-          empty: false,
-        };
-      }
-      return {
-        kind: "dashboard_idle",
-        labelKey: "ops.meta.dashboardIdle",
         empty: true,
       };
     }

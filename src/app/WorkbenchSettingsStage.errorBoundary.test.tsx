@@ -51,7 +51,6 @@ function stageProps(overrides: Record<string, unknown> = {}) {
       archivedGroups: [],
       projects: [],
       sessions: [],
-      availableModels: [],
       savedAccounts: [],
       wallpaperRecord: { width: 0, height: 0 },
       cliInfo: { path: "" },

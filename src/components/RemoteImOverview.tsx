@@ -858,9 +858,6 @@ export function RemoteImOverview({
               <code>/stop</code> — {t("settings.remoteIm.cmd.stop")}
             </li>
           </ul>
-          <div className="settings-row__desc" style={{ marginTop: 8 }}>
-            {t("settings.remoteIm.bridge.telegramNativeCommands")}
-          </div>
         </div>
       </div>
 

@@ -1,92 +1,35 @@
-//! AC4: every catalog channel has real protocol + scanSupport aligned with Host.
+//! AC4: Host catalog + scan support aligned with the Settings channel list.
 
 #[cfg(test)]
 mod tests {
     use crate::remote_im::channels::{self, CATALOG_CHANNELS};
-    use crate::remote_im::weixin_reg;
+    use crate::remote_im::feishu_reg;
 
-    /// Host scan support (must match GUI scanSupport true set).
-    fn host_scan_channels() -> &'static [&'static str] {
-        weixin_reg::scan_supported_channels()
+    /// Mirrors frontend `REQUIRED_CHANNEL_IDS` and `scanSupport: true` in `channelSchemaCatalog.ts`.
+    const GUI_CHANNELS: &[&str] = &["feishu", "lark"];
+
+    #[test]
+    fn catalog_matches_settings_channel_list() {
+        assert_eq!(CATALOG_CHANNELS, GUI_CHANNELS);
     }
-
-    /// Frontend scanSupport: true only for these (mirrors channelSchemas.ts).
-    const GUI_SCAN_TRUE: &[&str] = &["feishu", "lark", "weixin"];
 
     #[test]
     fn scan_support_gui_matches_host() {
-        for ch in GUI_SCAN_TRUE {
+        for ch in GUI_CHANNELS {
             assert!(
-                weixin_reg::channel_supports_scan(ch) || matches!(*ch, "feishu" | "lark"),
-                "GUI scanSupport true but Host rejects {ch}"
+                feishu_reg::channel_supports_scan(ch),
+                "Host rejects scan for {ch}"
             );
         }
-        // Host list is the source for weixin + feishu/lark
-        for ch in host_scan_channels() {
-            assert!(
-                GUI_SCAN_TRUE.contains(ch),
-                "Host scan supports {ch} but GUI scanSupport not true"
-            );
-        }
-        // Explicit: weixin must not be unsupported
-        assert!(weixin_reg::channel_supports_scan("weixin"));
-        // telegram etc must not claim host scan
-        assert!(!weixin_reg::channel_supports_scan("telegram"));
-        assert!(!weixin_reg::channel_supports_scan("dingtalk"));
-    }
-
-    #[test]
-    fn every_catalog_channel_has_non_empty_protocol_and_dispatch() {
-        for ch in CATALOG_CHANNELS {
-            let p = channels::protocol_for(ch);
-            assert!(!p.is_empty(), "{ch} empty protocol");
-            // Core channels must not be pure generic-health
-            if matches!(
-                *ch,
-                "feishu"
-                    | "lark"
-                    | "dingtalk"
-                    | "wecom"
-                    | "weixin"
-                    | "telegram"
-                    | "discord"
-                    | "slack"
-                    | "qq"
-                    | "qqbot"
-                    | "matrix"
-                    | "line"
-                    | "imessage"
-                    | "weibo"
-                    | "wps-xiezuo"
-            ) {
-                assert_ne!(
-                    p, "generic-health",
-                    "AC4: {ch} must have real connector protocol, got generic-health"
-                );
-                assert!(
-                    channels::is_real_protocol(ch),
-                    "AC4: is_real_protocol({ch}) false"
-                );
-            }
+        for removed in ["weixin", "telegram", "dingtalk"] {
+            assert!(!feishu_reg::channel_supports_scan(removed));
+            assert!(!channels::is_supported_channel(removed));
         }
     }
 
     #[test]
-    fn catalog_matches_required_sidebar_ids() {
-        // Align with frontend REQUIRED_CHANNEL_IDS (active picker; WPS retired)
-        let required = [
-            "feishu", "lark", "dingtalk", "wecom", "weixin", "weibo", "qq", "qqbot", "telegram",
-            "slack", "discord", "matrix", "line", "imessage",
-        ];
-        for id in required {
-            assert!(
-                CATALOG_CHANNELS.contains(&id),
-                "missing catalog channel {id}"
-            );
-            let _ = channels::protocol_for(id);
-        }
-        // Soft-retired WPS ids remain in Host catalog for legacy instance dispatch
-        assert!(CATALOG_CHANNELS.contains(&"wps-xiezuo"));
-        assert!(CATALOG_CHANNELS.contains(&"wps-agentspace"));
+    fn feishu_protocol_is_long_connection() {
+        let p = channels::protocol_for("feishu");
+        assert!(p.contains("ws") || p.contains("long"), "protocol={p}");
     }
 }

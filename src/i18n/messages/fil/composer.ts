@@ -56,8 +56,6 @@ export const filComposer = {
   "attach.preview.broken": "Hindi available ang preview — maaaring nawawala o hindi mabasa ang file.",
   "attach.preview.missing": "Hindi nahanap ang file sa disk.",
   "attach.preview.pending": "Nilo-load ang preview…",
-  "composer.draftStats": "{chars} character",
-  "composer.draftStatsAria": "Haba ng draft: {chars} character",
   "composer.quotes": "Mga siniping sipi",
   "composer.quoteCount": "{n} tala",
   "composer.quoteRemove": "Alisin ang quote",

@@ -23,7 +23,6 @@ import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { buildComposerExtensions } from "@/components/composer/tiptap/composerExtensions";
 import { insertNewlineInCodeBlock } from "@/components/composer/tiptap/composerCodeBlockKeys";
-import { composerCaretScrollDelta } from "@/components/ComposerEditor";
 import { matchPastedUrl } from "@/lib/composerRefToken";
 import {
   clipboardLooksLikeMedia,
@@ -157,10 +156,7 @@ export function serializeDom(el: HTMLElement): string {
 }
 
 /**
- * 这个 DOM 节点是否由本套（TipTap）编辑器托管。
- *
- * 分发器据此把「按 DOM 元素寻址」的命令式 API 路由到正确的那一套 —— 上游那份
- * 编辑器是无注册表的（函数直接读 DOM），所以只需要判断「是不是我们的」。
+ * 这个 DOM 节点是否由已挂载的编辑器托管（未挂载 / 已销毁时为 false）。
  */
 export function ownsComposerDom(el: HTMLElement | null | undefined): boolean {
   if (!el) return false;
@@ -206,6 +202,24 @@ export type ComposerCaretSource = {
   /** 光标是否塌缩且位于文档末尾。末尾输入保留原子钉底，防 WebKit 幽灵光标。 */
   atEnd: boolean;
 };
+
+/**
+ * How much to add to `scrollTop` so `caret` stays inside `box` (viewport).
+ * Positive = scroll down; negative = scroll up; 0 = already visible.
+ */
+export function composerCaretScrollDelta(
+  caret: { top: number; bottom: number },
+  box: { top: number; bottom: number },
+  margin = 4,
+): number {
+  if (caret.bottom > box.bottom - margin) {
+    return caret.bottom - box.bottom + margin;
+  }
+  if (caret.top < box.top + margin) {
+    return -(box.top - caret.top + margin);
+  }
+  return 0;
+}
 
 /**
  * 溢出时把光标滚回滚动视口。

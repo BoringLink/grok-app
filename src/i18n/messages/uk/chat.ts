@@ -75,8 +75,6 @@ export const ukChat = {
   "chat.selectionToolbar": "Виділення",
   "message.edit": "Редагувати",
   "message.exportMd": "Експортувати MD",
-  "message.replyLength": "{words} слів · {chars} символів",
-  "message.replyLengthAria": "Довжина відповіді: {words} слів, {chars} символів",
   "message.editOnlyLast": "Редагувати можна лише останнє повідомлення користувача",
   "message.editBusy": "Зачекайте завершення поточного ходу, перш ніж редагувати",
   "message.editCancel": "Скасувати",

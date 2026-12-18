@@ -1,17 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  shouldPollTickVisible,
-  startVisibilityPoll,
-} from "./visibilityPoll";
-
-describe("shouldPollTickVisible", () => {
-  it("runs for visible / unknown states and skips hidden", () => {
-    expect(shouldPollTickVisible("visible")).toBe(true);
-    expect(shouldPollTickVisible(null)).toBe(true);
-    expect(shouldPollTickVisible(undefined)).toBe(true);
-    expect(shouldPollTickVisible("hidden")).toBe(false);
-  });
-});
+import { startVisibilityPoll } from "./visibilityPoll";
 
 describe("startVisibilityPoll", () => {
   type Handler = () => void;

@@ -12,7 +12,6 @@ import {
 } from "@/components/WindowControls";
 import { SettingsModelProvider } from "@/providers/SettingsModelContext";
 import { ThemeProvider } from "@/providers/ThemeProvider";
-import { SkinShareProvider } from "@/providers/SkinShareProvider";
 import { useAppearanceEditorModel } from "@/hooks/useAppearanceEditorModel";
 import {
   detectAppPlatform,
@@ -173,9 +172,7 @@ function ThemeEditorBody() {
 export function ThemeEditorApp() {
   return (
     <ThemeProvider>
-      <SkinShareProvider>
-        <ThemeEditorBody />
-      </SkinShareProvider>
+      <ThemeEditorBody />
     </ThemeProvider>
   );
 }

@@ -224,7 +224,7 @@ export function TerminalTab({
     termRef.current = term;
     fitRef.current = fit;
 
-    // Re-apply theme if the app skin/wallpaper tokens change.
+    // Re-apply theme if the app theme/wallpaper tokens change.
     const mo =
       typeof MutationObserver !== "undefined"
         ? new MutationObserver(() => {

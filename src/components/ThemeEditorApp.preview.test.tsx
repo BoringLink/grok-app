@@ -13,9 +13,6 @@ import "@/test/jsdomStubs";
 vi.mock("@/providers/ThemeProvider", () => ({
   ThemeProvider: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("@/providers/SkinShareProvider", () => ({
-  SkinShareProvider: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@/hooks/useAppearanceEditorModel", () => ({
   useAppearanceEditorModel: () => ({
     model: { t: (key: string) => key },

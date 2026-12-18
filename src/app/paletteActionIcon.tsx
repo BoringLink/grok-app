@@ -33,7 +33,6 @@ export function paletteActionIcon(id: string) {
     case "open-automations":
       return <IconScheduled size={size} />;
     case "open-ops":
-    case "open-agent-dashboard":
       return <IconActivity size={size} />;
     case "open-tasks":
     case "open-task-board":

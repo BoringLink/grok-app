@@ -181,45 +181,6 @@
   color: var(--text-secondary);
 }
 
-.settings-models-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: 100%;
-  max-width: 420px;
-}
-
-.settings-models-list__item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-elevated, var(--bg-input));
-  font-size: 13px;
-}
-
-.settings-models-list__name {
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.settings-models-list__id {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--text-tertiary);
-  margin-left: auto;
-}
-
-.settings-models-list__badge {
-  font-size: 11px;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent, #6b8afd) 18%, transparent);
-  color: var(--text-secondary);
-}
-
 .settings-row__hint {
   font-size: 12px;
   color: var(--text-tertiary);
@@ -878,16 +839,14 @@ textarea.settings-input.settings-agents-json__textarea {
 
 .settings-appearance-theme-layout {
   display: grid;
-  grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
-  gap: 14px;
-  /* Columns fill the pane as scrollports; content inside keeps natural height. */
+  grid-template-columns: minmax(0, 1fr);
+  /* The column fills the pane as a scrollport; content keeps natural height. */
   align-items: stretch;
   width: 100%;
   flex: 1 1 auto;
   min-height: 0;
 }
 
-.settings-appearance-theme-layout__rail,
 .settings-appearance-theme-layout__main {
   min-width: 0;
   min-height: 0;
@@ -895,14 +854,6 @@ textarea.settings-input.settings-agents-json__textarea {
   overflow-y: auto;
   overscroll-behavior: contain;
   align-content: start;
-}
-
-.settings-appearance-theme-layout__rail > .settings-card {
-  margin-bottom: 0;
-  /* Card grows with presets — column scrolls, do not compress. */
-  flex-shrink: 0;
-  height: auto;
-  min-height: auto;
 }
 
 .settings-appearance-theme-layout__main,
@@ -1085,81 +1036,14 @@ html[data-theme-editor-shell] #root {
   }
 }
 
-/* No desktop presets host → single column (SkinPresetsCard returns null). */
-.settings-appearance-theme-layout:not(:has(#settings-anchor-skin-presets)) {
-  grid-template-columns: 1fr;
-}
-
 @media (max-width: 820px) {
   .settings-appearance-theme-layout {
-    grid-template-columns: 1fr;
     overflow: auto;
   }
 
-  .settings-appearance-theme-layout__rail,
   .settings-appearance-theme-layout__main {
     overflow: visible;
   }
-}
-
-/* Color skin packs — compact swatches */
-.settings-skin-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
-  gap: 8px;
-  width: 100%;
-  margin-top: 4px;
-}
-
-.settings-skin-card {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
-  padding: 6px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-hover);
-  color: var(--text-secondary);
-  text-align: left;
-  cursor: pointer;
-  appearance: none;
-  -webkit-appearance: none;
-  box-shadow: none;
-  transition:
-    border-color var(--motion-fast) ease,
-    background var(--motion-fast) ease,
-    color var(--motion-fast) ease;
-}
-
-.settings-skin-card:hover {
-  background: var(--bg-active);
-  color: var(--text-primary);
-}
-
-.settings-skin-card.is-on {
-  border-color: var(--accent);
-  background: var(--accent-muted);
-  color: var(--text-primary);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
-}
-
-.settings-skin-card__swatch {
-  display: block;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  box-shadow: none;
-}
-
-.settings-skin-card__name {
-  font-size: 11px;
-  font-weight: 560;
-  line-height: 1.2;
-  padding: 0 1px 1px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Custom wallpaper upload (Appearance) */
@@ -1267,100 +1151,4 @@ html[data-theme-editor-shell] #root {
   flex: 1 1 auto;
   min-width: 0;
   font-variant-numeric: tabular-nums;
-}
-
-/* ── Wallpaper source modal (X + Imagine) ── */
-.modal.glass-modal.wallpaper-source-modal {
-  width: min(1440px, calc(100vw - 32px));
-  max-height: min(94vh, 940px);
-  /* Keep the gallery shell stable across loading, filtering and empty states. */
-  height: min(88vh, 900px);
-}
-
-.wallpaper-source-modal__body {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  min-height: 0;
-  /* Body fills modal; gallery scroll lives inside (not on multi-column) */
-  flex: 1 1 auto;
-  /* Override base .modal-body { overflow: auto } — scroll only the gallery */
-  overflow: hidden;
-}
-
-.wallpaper-source-tabs {
-  display: grid;
-  grid-template-columns:
-    minmax(0, 4fr) minmax(0, 1fr)
-    minmax(0, 2fr);
-  grid-template-areas: "discovery create personal";
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 0 0 9px;
-  overflow: visible;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.wallpaper-source-tabs__group {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(max-content, 1fr);
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  padding: 3px;
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--bg-hover) 76%, transparent);
-}
-
-.wallpaper-source-tabs__group--discovery {
-  grid-area: discovery;
-}
-
-.wallpaper-source-tabs__group--create {
-  grid-area: create;
-}
-
-.wallpaper-source-tabs__group--personal {
-  grid-area: personal;
-}
-
-.wallpaper-source-tabs__btn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  flex: 0 0 auto;
-  min-width: 0;
-  min-height: 32px;
-  width: 100%;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  padding: 5px 10px;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  white-space: nowrap;
-  letter-spacing: 0;
-}
-
-.wallpaper-source-tabs__label {
-  white-space: nowrap;
-}
-
-.wallpaper-source-panel {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  min-height: 0;
-  padding-top: 10px;
-  overflow: hidden;
 }

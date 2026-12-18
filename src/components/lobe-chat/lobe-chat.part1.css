@@ -526,7 +526,7 @@ html[data-msg-actions="hover"]
   white-space: nowrap;
 }
 
-/* Settings → Appearance: muted word/char count under finished assistant replies */
+/* Muted meta line under assistant replies (turn tail, long-reply spill note) */
 .lobe-chat-reply-length {
   margin-top: 6px;
   font-size: 11px;

@@ -75,8 +75,6 @@ export const itChat = {
   "chat.selectionToolbar": "Selezione",
   "message.edit": "Modifica",
   "message.exportMd": "Esporta MD",
-  "message.replyLength": "{words} parole · {chars} caratteri",
-  "message.replyLengthAria": "Lunghezza della risposta: {words} parole, {chars} caratteri",
   "message.editOnlyLast": "Si può modificare solo l’ultimo messaggio dell’utente",
   "message.editBusy": "Attendi la fine del turno corrente prima di modificare",
   "message.editCancel": "Annulla",

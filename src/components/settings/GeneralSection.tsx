@@ -53,7 +53,6 @@ import {
   type ComposerSendKeyPref,
 } from "@/lib/composerSendKey";
 import { saveComposerEnterInsertsLive } from "@/lib/composerEnterInsertsLive";
-import { saveComposerDraftStatsPref } from "@/lib/draftStats";
 import { saveComposerSpellcheck } from "@/lib/composerSpellcheck";
 import { COMPOSER_MIN_ROWS_OPTIONS } from "@/lib/composerMinRows";
 import { saveVoiceHotkeyEnabled } from "@/lib/voiceHotkeyPref";
@@ -94,7 +93,6 @@ export function GeneralSection() {
     alwaysQuitWithoutAsking,
     askUserTimeoutSec,
     autoWakeEnabled,
-    availableModels = [],
     backgroundWaitPolicy,
     backgroundWaitTimeoutSec = 600,
     clearMemoryBusy,
@@ -102,7 +100,6 @@ export function GeneralSection() {
     closeToTray,
     compactionDetail,
     compactionMode,
-    composerDraftStats,
     composerMinRows,
     composerSendKeyPref,
     composerEnterInsertsLive,
@@ -194,7 +191,6 @@ export function GeneralSection() {
     setAgentsJsonSaving,
     setAlwaysQuitWithoutAsking,
     setClearMemoryOpen,
-    setComposerDraftStats,
     setComposerSendKeyPref,
     setComposerSpellcheck,
     setSectionTab,
@@ -234,39 +230,6 @@ export function GeneralSection() {
             {activeTab === "composer" && (
             <>
             <div className="settings-card" id="settings-anchor-composer">
-              <div
-                className={"settings-row settings-row--stack" + rowHighlight("settings-anchor-availableModels")}
-                id="settings-anchor-availableModels"
-              >
-                <div className="settings-row__text">
-                  <div className="settings-row__label">
-                    {t("settings.availableModels")}
-                  </div>
-                  <div className="settings-row__desc">
-                    {t("settings.availableModelsDesc")}
-                  </div>
-                </div>
-                <div className="settings-models-list" role="list">
-                  {availableModels.length === 0 ? (
-                    <span className="settings-row__desc">
-                      {t("settings.availableModelsEmpty")}
-                    </span>
-                  ) : (
-                    availableModels.map((m) => (
-                      <div
-                        key={m.id}
-                        className="settings-models-list__item"
-                        role="listitem"
-                      >
-                        <span className="settings-models-list__name">
-                          {m.label}
-                        </span>
-                        <span className="settings-models-list__id">{m.id}</span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
               <div
                 className={
                   "settings-row" +
@@ -374,31 +337,6 @@ export function GeneralSection() {
                     saveComposerSpellcheck(next);
                   }}
                   ariaLabel={t("settings.composerSpellcheck")}
-                />
-              </div>
-              <div
-                className={
-                  "settings-row" +
-                  rowHighlight("settings-anchor-composerDraftStats")
-                }
-                id="settings-anchor-composerDraftStats"
-              >
-                <div className="settings-row__text">
-                  <div className="settings-row__label">
-                    {t("settings.composerDraftStats")}
-                  </div>
-                  <div className="settings-row__desc">
-                    {t("settings.composerDraftStatsDesc")}
-                  </div>
-                </div>
-                <UiCheck
-                  checked={composerDraftStats}
-                  onChange={() => {
-                    const next = !composerDraftStats;
-                    setComposerDraftStats(next);
-                    saveComposerDraftStatsPref(next);
-                  }}
-                  ariaLabel={t("settings.composerDraftStats")}
                 />
               </div>
             </div>

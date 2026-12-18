@@ -20,10 +20,9 @@
    - [session-api.md](docs/llm-wiki/session-api.md) — **local session API**: list + continue-by-id (#626); create in a trusted project + one-session status + optional existing worktree (#1356, no badge)
    - [setup.md](docs/llm-wiki/setup.md) — first-run gate (CLI required, account optional)  
    - [icons.md](docs/llm-wiki/icons.md) — app dock icons vs tray/status-bar icons (never mix)  
-   - [remote-im.md](docs/llm-wiki/remote-im.md) — **Remote IM** GUI 配置全渠道 · Bridge · Grok Build；本条目即现行规格
+   - [remote-im.md](docs/llm-wiki/remote-im.md) — **Remote IM** GUI 配置飞书 / Lark · Bridge · Grok Build；本条目即现行规格
    - [maintain.md](docs/llm-wiki/maintain.md) — **open-source maintenance**: Issues triage, PR review, community intake, ship loop, **branch hygiene**, commit-then-push, **no remote-ahead after merge**, local CI before PR
    - [chatcut.md](docs/llm-wiki/chatcut.md) — **ChatCut Codex plugin**: adapter, MCP surface header, Resources browser handoff, re-pull migration
-   - [appearance-skins.md](docs/llm-wiki/appearance-skins.md) — **appearance packs**: `.grokskin` layout, K19 allowlist, `grok://` + `grok-app:`, never auto-apply
    - [website.md](docs/llm-wiki/website.md) — **官网**: `site/` source, xAI DESIGN.md style contract, GitHub Pages deploy, domain cutover
    - [desktop-e2e.md](docs/llm-wiki/desktop-e2e.md) — **desktop E2E**: `agent-desktop` drives the real app's accessibility tree (`Grok Dev` under `pnpm dev`); permissions, snapshot/ref loop, verification
    - [testing.md](docs/llm-wiki/testing.md) — **测试结构**: 任务验收 vs 产品回归；unit / guard / integration / e2e 位置与命令；验收用例验收后销毁

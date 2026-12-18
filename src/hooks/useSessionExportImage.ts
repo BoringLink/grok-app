@@ -35,7 +35,6 @@ import {
   stampFromPipelineResult,
   type ExportImageBlobStamp,
 } from "@/lib/exportSharePro";
-import { loadExportLogoPref } from "@/lib/exportLogoPref";
 import {
   applyResolvedSessionMedia,
   buildInlineMediaPathMap,
@@ -266,7 +265,6 @@ export function useSessionExportImage(opts: {
       }
     }
 
-    const logoDataUrl = loadExportLogoPref();
     const result = await buildExportImagePipeline({
       title,
       projectName: proj?.name,
@@ -275,7 +273,6 @@ export function useSessionExportImage(opts: {
       messages: shareMsgs,
       smart: exportImageSmart,
       skinId: exportImageSkin,
-      logoDataUrl,
       pixelRatio: 2,
       locale,
     });

@@ -495,7 +495,6 @@ export const taWorkspace = {
   "side.browser.pickerHint": "ஆய்வு செய்யப் பக்கத்தில் உள்ள உறுப்பைக் கிளிக் செய்யவும்",
   "side.browser.elementAdd": "உள்ளீட்டில் சேர்",
   "side.browser.elementAddedChip": "உறுப்பு குறிச்சொல் உள்ளீட்டில் சேர்க்கப்பட்டது",
-  "side.browser.elementAddedText": "உறுப்பு விளக்கம் சாதாரண உரையாகச் சேர்க்கப்பட்டது",
   "side.terminal.title": "முனையம்",
   "side.terminal.hostOnly": "டெர்மினலுக்கு டெஸ்க்டாப் செயலி தேவை.",
   "side.terminal.sessionEnded": "அமர்வு முடிந்தது (குறியீடு {code}).",

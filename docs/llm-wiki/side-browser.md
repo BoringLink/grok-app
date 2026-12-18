@@ -267,18 +267,17 @@ webpack-dev-server（`__webpack_dev_server__` / `sockjs-node`）。
 - **选择元素**：overlay 高亮 + 点击选中；选中后弹出选择面板（组件名、CSS 路径、
   尺寸、文本），可选「添加到输入框」。面板**没有**框架检测 / 端点探测 / Connect：
   框架 DevTools 由 Agent 注册（§5），用户侧不出现任何预置 DevTools 入口。
-- **Design Mode（0.2.21 / #636）已移除**：元素拾取只把选中元素加入输入框（tiptap 档为 chip，内置档为纯文本），不再提供快照与样式备注。
+- **Design Mode（0.2.21 / #636）已移除**：元素拾取只把选中元素以 chip 加入输入框，不再提供快照与样式备注。
 - **DevTools 面板**是传统浏览器面板（console / network / elements），与框架 DevTools 并存不冲突；
   框架 DevTools 取代它时宿主不拦截。
 - **Chip**：命名 = 组件名。解析规则——React 取选中节点 fiber 向上第一个
   函数/类组件的 `displayName || name`；Vue 取 `__vueParentComponent` 链上第一个
   `type.name || type.__name`；都没有则用小写标签名（`<div><img/></div>` → `div`，
   `<ReactComponent><img/></ReactComponent>` → `ReactComponent`）。
-- **Chip 落地（Markdown/TipTap 编辑器侧）**：新增引用类型 `el`，存储态
+- **Chip 落地**：新增引用类型 `el`，存储态
   `[[el:<escapeRefValue(JSON.stringify(descriptor))>]]`；编辑器内是行内原子 chip，
   样式复用 `file-path-card file-path-card--editor`（+ `file-path-card--el` 修饰类）；
   发送给 Agent 时由 `refAgentText("el", …)` 展开成结构化元素描述。
-  内置（legacy）编辑器不承载 chip：改为把同一段描述以纯文本追加进草稿，并在面板提示。
 - **清除 Cookie / DevTools** 的结果用既有状态行（`sw-terminal__notice`）
   或 `embedded-browser__download-status` 同款样式反馈，不新增皮肤。
 - **强制刷新不弹提示**：刷新本身在页面上足够明显，只有失败才走状态行。

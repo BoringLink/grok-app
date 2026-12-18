@@ -1,4 +1,4 @@
-//! Remote IM host: config, secrets, Feishu QR, **in-process Rust** multi-IM bridge.
+//! Remote IM host: config, secrets, Feishu QR, **in-process Rust** Feishu / Lark bridge.
 
 mod app_sessions;
 mod bridge;
@@ -18,17 +18,12 @@ mod outbound;
 mod outbound_media;
 mod pb_frame;
 mod projects;
-#[cfg(test)]
-mod protocol_start_tests;
 mod resilience;
 mod runtime;
 mod session;
 mod slash;
 mod types;
 mod validate;
-#[cfg(test)]
-mod weixin_flow_tests;
-mod weixin_reg;
 
 pub use bridge::BridgeRuntime;
 
@@ -122,12 +117,6 @@ pub struct ScanPollDto {
     pub owner_open_id: Option<String>,
     pub platform: Option<String>,
     pub error: Option<String>,
-    /// When QR is refreshed server-side, new image/URL for GUI (Weixin).
-    #[serde(default)]
-    pub verification_uri: Option<String>,
-    /// When QR key rotates, new device_code for subsequent polls.
-    #[serde(default)]
-    pub device_code: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -235,17 +224,8 @@ pub async fn remote_im_test_connection(
 }
 
 #[tauri::command]
-pub async fn remote_im_scan_begin(
-    channel: String,
-    options: Option<std::collections::HashMap<String, String>>,
-) -> Result<ScanBeginDto, String> {
-    match channel.as_str() {
-        "feishu" | "lark" => feishu_reg::scan_begin(&channel).await,
-        "weixin" => weixin_reg::scan_begin(options.as_ref()).await,
-        other => Err(format!(
-            "scan not supported for channel {other}; use paste credentials"
-        )),
-    }
+pub async fn remote_im_scan_begin(channel: String) -> Result<ScanBeginDto, String> {
+    feishu_reg::scan_begin(&channel).await
 }
 
 #[tauri::command]
@@ -253,11 +233,10 @@ pub async fn remote_im_scan_poll(
     channel: String,
     device_code: String,
 ) -> Result<ScanPollDto, String> {
-    match channel.as_str() {
-        "feishu" | "lark" => feishu_reg::scan_poll(&channel, &device_code).await,
-        "weixin" => weixin_reg::scan_poll(&device_code).await,
-        other => Err(format!("scan poll not supported for channel {other}")),
+    if !feishu_reg::channel_supports_scan(&channel) {
+        return Err(format!("scan poll not supported for channel {channel}"));
     }
+    feishu_reg::scan_poll(&channel, &device_code).await
 }
 
 #[tauri::command]

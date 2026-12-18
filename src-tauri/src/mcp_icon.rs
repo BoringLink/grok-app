@@ -11,7 +11,7 @@
 //! Target 可能带 OAuth 回调参数或密钥，所以缓存键只用注册域（加服务器名），
 //! 日志、缓存文件、返回值都不出现 Target 原文。
 //!
-//! 下载统一走 [`crate::skin_net`] / [`crate::safe_https_client`] 的安全客户端
+//! 下载统一走 [`crate::safe_https_fetch`] / [`crate::safe_https_client`] 的安全客户端
 //! （DNS 校验 + 私网拦截）。
 
 use std::collections::HashSet;
@@ -33,7 +33,7 @@ use url::Url;
 
 use crate::extensions::list_mcp_server_defs;
 use crate::paths;
-use crate::skin_net::{self, OriginPolicy};
+use crate::safe_https_fetch::{self, OriginPolicy};
 
 /// 站点根文档上限：只看 `<head>` 里的 `<link>`，256 KiB 足够覆盖声明。
 const SITE_DOC_MAX_BYTES: u64 = 256 * 1024;
@@ -142,7 +142,7 @@ struct SiteIconCandidate {
 }
 
 /// Target → 主机 + 注册域。这里的拒绝条件只做快速剪枝；私网解析由
-/// `skin_net` 在每次请求前校验。
+/// `safe_https_fetch` 在每次请求前校验。
 fn parse_target(target: &str) -> Option<IconTarget> {
     let url = Url::parse(target.trim()).ok()?;
     if url.scheme() != "https" {
@@ -436,7 +436,7 @@ fn fallback_icon_candidates(target: &IconTarget) -> Vec<(String, McpIconSource)>
 
 async fn fetch_site_document(domain: &str) -> Option<(Url, String)> {
     let start = format!("https://{domain}/");
-    let response = match skin_net::safe_https_get_browser_document_response(
+    let response = match safe_https_fetch::safe_https_get_browser_document_response(
         &start,
         vendor_policy(domain),
         SITE_DOC_MAX_BYTES,
@@ -460,7 +460,7 @@ async fn fetch_site_document(domain: &str) -> Option<(Url, String)> {
 
 async fn download_icon_data_url(url: &str, domain: &str) -> Option<String> {
     let bytes =
-        match skin_net::safe_https_get(url, vendor_policy(domain), ICON_MAX_BYTES, None).await {
+        match safe_https_fetch::safe_https_get(url, vendor_policy(domain), ICON_MAX_BYTES).await {
             Ok(bytes) => bytes,
             Err(error) => {
                 // 单个候选失败属正常（404 / 非图片 / 超限），继续下一个候选。
@@ -676,13 +676,12 @@ async fn server_icon_data_url(src: &str, domain: &str) -> Option<String> {
         let bytes = BASE64.decode(payload).ok()?;
         return icon_data_url(None, &bytes);
     }
-    let bytes = skin_net::safe_https_get(
+    let bytes = safe_https_fetch::safe_https_get(
         src,
         OriginPolicy::SameRegistrableDomain {
             domain: domain.to_string(),
         },
         ICON_MAX_BYTES,
-        None,
     )
     .await
     .ok()?;

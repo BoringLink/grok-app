@@ -17,7 +17,6 @@ describe("defaultPaletteActions", () => {
       "open-automations",
       "open-ops",
       "open-tasks",
-      "open-agent-dashboard",
       "open-task-board",
       "open-kanban",
       "open-batch-agents",

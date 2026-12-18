@@ -232,7 +232,6 @@ export type WorkbenchComposerColumnProps = {
   setShowUsageLimitModal: Dispatch<SetStateAction<boolean>>;
   setSlashActiveIndex: Dispatch<SetStateAction<number>>;
   setSlashKindFilter: Dispatch<SetStateAction<SlashKindFilter>>;
-  showComposerDraftStats: boolean;
   showToast: (msg: string, ms?: number) => void;
   sideDockActive: boolean;
   sideWorkbench: SideWorkbenchState;

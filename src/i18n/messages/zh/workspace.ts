@@ -497,7 +497,6 @@ export const zhWorkspace = {
   "side.browser.pickerHint": "点击页面上的元素进行检查",
   "side.browser.elementAdd": "添加到输入框",
   "side.browser.elementAddedChip": "已将元素标签添加到输入框",
-  "side.browser.elementAddedText": "已将元素描述作为纯文本添加",
   "side.terminal.title": "终端",
   "side.terminal.hostOnly": "终端需要桌面端应用。",
   "side.terminal.sessionEnded": "会话已结束（代码 {code}）。",

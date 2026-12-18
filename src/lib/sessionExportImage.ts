@@ -70,8 +70,6 @@ export type ShareCardInput = {
   sessionId?: string | null;
   exportedAt?: string;
   messages: ShareCardMessage[];
-  /** Custom logo data URL; null/omit → built-in mark text. */
-  logoDataUrl?: string | null;
   /** Include assistant thinking blocks (default false for share cards). */
   includeThoughts?: boolean;
   /** Max messages to render (default 40; oldest dropped first). */
@@ -93,7 +91,6 @@ export type ShareCardModel = {
   sessionId: string | null;
   exportedAt: string;
   messages: ShareCardMessage[];
-  logoDataUrl: string | null;
   includeThoughts: boolean;
   footerText: string;
   widthPx: number;
@@ -375,7 +372,6 @@ export function buildShareCardModel(input: ShareCardInput): ShareCardModel {
     exportedAt: input.exportedAt || new Date().toISOString(),
     messages,
     locale: (input.locale || "en").trim() || "en",
-    logoDataUrl: input.logoDataUrl?.trim() || null,
     includeThoughts,
     footerText: (input.footerText || GROK_APP_SHARE_FOOTER).trim(),
     widthPx,
@@ -404,10 +400,6 @@ export function sessionExportImageFilename(
  * Used for preview + rasterization. All text is escaped.
  */
 export function shareCardToHtml(model: ShareCardModel): string {
-  const logo = model.logoDataUrl
-    ? `<img class="sc-logo" src="${escapeHtml(model.logoDataUrl)}" alt="" width="36" height="36" />`
-    : `<div class="sc-logo sc-logo--mark" aria-hidden="true">G</div>`;
-
   const metaBits: string[] = [];
   if (model.projectName) metaBits.push(escapeHtml(model.projectName));
   metaBits.push(escapeHtml(model.exportedAt.slice(0, 19).replace("T", " ")));
@@ -442,7 +434,6 @@ export function shareCardToHtml(model: ShareCardModel): string {
 
   return `<article class="sc-card" style="width:${model.widthPx}px">
   <header class="sc-header">
-    ${logo}
     <div class="sc-header__text">
       <h1 class="sc-title">${escapeHtml(model.title)}</h1>
       <p class="sc-meta">${metaBits.join(" · ")}</p>
@@ -461,9 +452,7 @@ ${msgHtml}
 /** Inline CSS for share card (light, print-friendly, social-share friendly). */
 export const SHARE_CARD_STYLES = `
 .sc-card{box-sizing:border-box;background:#0b0c0f;color:#f4f4f5;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;border-radius:16px;overflow:hidden;border:1px solid #27272a;box-shadow:0 12px 40px rgba(0,0,0,.35)}
-.sc-header{display:flex;align-items:center;gap:12px;padding:18px 20px 14px;background:linear-gradient(180deg,#14151a 0%,#0b0c0f 100%);border-bottom:1px solid #27272a}
-.sc-logo{width:36px;height:36px;border-radius:10px;object-fit:cover;flex-shrink:0;background:#18181b}
-.sc-logo--mark{display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;color:#fff;background:linear-gradient(135deg,#3b82f6,#8b5cf6)}
+.sc-header{display:flex;align-items:center;padding:18px 20px 14px;background:linear-gradient(180deg,#14151a 0%,#0b0c0f 100%);border-bottom:1px solid #27272a}
 .sc-header__text{min-width:0;flex:1}
 .sc-title{margin:0;font-size:16px;font-weight:650;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sc-meta{margin:4px 0 0;font-size:12px;color:#a1a1aa}
@@ -601,38 +590,6 @@ export function wrapTextLines(
   return lines.length ? lines : [""];
 }
 
-function drawLogoMark(
-  ctx: CanvasRenderingContext2D,
-  skin: ShareCardSkin | ShareCardTheme,
-  x: number,
-  y: number,
-  size: number,
-  logoImg: HTMLImageElement | null,
-  radius: number,
-) {
-  if (logoImg) {
-    ctx.save();
-    roundRect(ctx, x, y, size, size, radius);
-    ctx.clip();
-    ctx.drawImage(logoImg, x, y, size, size);
-    ctx.restore();
-    return;
-  }
-  const g = ctx.createLinearGradient(x, y, x + size, y + size);
-  g.addColorStop(0, skin.logo0);
-  g.addColorStop(1, skin.logo1);
-  ctx.fillStyle = g;
-  roundRect(ctx, x, y, size, size, radius);
-  ctx.fill();
-  ctx.fillStyle = skin.isLight ? "#ffffff" : "#ffffff";
-  ctx.font = `700 ${Math.round(size * 0.45)}px ${skinBodyFont(skin as ShareCardSkin)}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("G", x + size / 2, y + size / 2 + 1);
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-}
-
 function drawCardChrome(
   ctx: CanvasRenderingContext2D,
   skin: ShareCardSkin | ShareCardTheme,
@@ -671,7 +628,7 @@ function drawCardChrome(
 
 /**
  * Draw a full-transcript share card with pure Canvas 2D.
- * Reliable in Tauri WebView; logo data URLs load as Image.
+ * Reliable in Tauri WebView.
  */
 export async function rasterizeShareCardPng(
   model: ShareCardModel,
@@ -881,15 +838,6 @@ export async function rasterizeShareCardPng(
   height += footerH;
   height = Math.max(height, 160);
 
-  let logoImg: HTMLImageElement | null = null;
-  if (model.logoDataUrl) {
-    try {
-      logoImg = await loadImage(model.logoDataUrl);
-    } catch {
-      logoImg = null;
-    }
-  }
-
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(width * pixelRatio);
   canvas.height = Math.round(height * pixelRatio);
@@ -908,18 +856,15 @@ export async function rasterizeShareCardPng(
   ctx.lineTo(width, headerH);
   ctx.stroke();
 
-  const logoSize = 34;
-  const logoX = padX;
-  const logoY = (headerH - logoSize) / 2;
-  drawLogoMark(ctx, skin, logoX, logoY, logoSize, logoImg, skin.radiusSm);
-
-  const textX = logoX + logoSize + 12;
-  const titleMaxW = Math.max(40, width - textX - padX - 8);
+  const textX = padX;
+  const titleMetaBlockH = 34;
+  const textTop = (headerH - titleMetaBlockH) / 2;
+  const titleMaxW = Math.max(40, width - textX - padX);
   ctx.fillStyle = skin.text;
   ctx.font = titleFont;
   const titleLines = wrap(model.title, titleMaxW, titleFont).slice(0, 1);
   const title = titleLines[0] || model.title;
-  ctx.fillText(title, textX, logoY + 14);
+  ctx.fillText(title, textX, textTop + 14);
   ctx.fillStyle = skin.muted;
   ctx.font = metaFont;
   const metaBits: string[] = [];
@@ -927,7 +872,7 @@ export async function rasterizeShareCardPng(
   metaBits.push(model.exportedAt.slice(0, 19).replace("T", " "));
   const meta = metaBits.join(" · ");
   const metaClipped = wrap(meta, titleMaxW, metaFont)[0] || meta;
-  ctx.fillText(metaClipped, textX, logoY + 32);
+  ctx.fillText(metaClipped, textX, textTop + 32);
 
   let y = headerH + 12;
 
@@ -1149,7 +1094,6 @@ export async function rasterizeSmartShareCardPng(
   summary: SmartShareSummary,
   opts?: {
     pixelRatio?: number;
-    logoDataUrl?: string | null;
     footerText?: string;
     widthPx?: number;
     exportedAt?: string;
@@ -1202,7 +1146,7 @@ export async function rasterizeSmartShareCardPng(
     : [];
 
   let height = 0;
-  const headerH = 88;
+  const headerH = 64;
   const footerH = 44;
   const titleLineH = titleSize + 8;
   height += headerH;
@@ -1219,15 +1163,6 @@ export async function rasterizeSmartShareCardPng(
   }
   height += footerH + 8;
   height = Math.max(height, 280);
-
-  let logoImg: HTMLImageElement | null = null;
-  if (opts?.logoDataUrl) {
-    try {
-      logoImg = await loadImage(opts.logoDataUrl);
-    } catch {
-      logoImg = null;
-    }
-  }
 
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(width * pixelRatio);
@@ -1247,18 +1182,13 @@ export async function rasterizeSmartShareCardPng(
   ctx.lineTo(width, headerH);
   ctx.stroke();
 
-  const logoSize = 36;
-  const logoX = padX;
-  const logoY = 26;
-  drawLogoMark(ctx, theme, logoX, logoY, logoSize, logoImg, theme.radiusSm);
-
   // Skin badge (not layout·hue)
   const badgeText = (theme.badgeText || "NOIR").toUpperCase();
   ctx.font = fontBadge;
   const badgeW = Math.ceil(ctx.measureText(badgeText).width) + 14;
   const badgeH = 22;
   const badgeX = width - padX - badgeW;
-  const badgeY = logoY + 7;
+  const badgeY = (headerH - badgeH) / 2;
   ctx.fillStyle = theme.accentSoft;
   roundRect(ctx, badgeX, badgeY, badgeW, badgeH, 999);
   ctx.fill();
@@ -1271,9 +1201,11 @@ export async function rasterizeSmartShareCardPng(
 
   ctx.fillStyle = theme.muted;
   ctx.font = fontSub;
-  const dateMax = Math.max(40, badgeX - (logoX + logoSize + 20));
+  const dateMax = Math.max(40, badgeX - padX - 12);
   const dateLine = wrap(exportedAt, dateMax, fontSub)[0] || exportedAt;
-  ctx.fillText(dateLine, logoX + logoSize + 14, logoY + 24);
+  ctx.textBaseline = "middle";
+  ctx.fillText(dateLine, padX, headerH / 2 + 0.5);
+  ctx.textBaseline = "alphabetic";
 
   let y = headerH + (dense ? 14 : 20);
 
@@ -1398,7 +1330,6 @@ export type ExportImagePipelineInput = {
   smart?: boolean;
   /** Curated visual skin (default noir). */
   skinId?: ShareCardSkinId | string | null;
-  logoDataUrl?: string | null;
   pixelRatio?: number;
   locale?: string | null;
 };
@@ -1424,7 +1355,6 @@ export async function buildExportImagePipeline(
   input: ExportImagePipelineInput,
 ): Promise<ExportImagePipelineResult> {
   const smart = input.smart !== false;
-  const logoDataUrl = input.logoDataUrl ?? null;
   const pixelRatio = input.pixelRatio ?? 2;
   const msgs = input.messages ?? [];
   const skin = getShareCardSkin(input.skinId ?? DEFAULT_SHARE_CARD_SKIN);
@@ -1447,10 +1377,7 @@ export async function buildExportImagePipeline(
     if (themeAny.id === "fitness" || themeAny.themeId === "fitness") {
       throw new Error("domain theme buckets must not be used");
     }
-    const blob = await rasterizeSmartShareCardPng(summary, {
-      pixelRatio,
-      logoDataUrl,
-    });
+    const blob = await rasterizeSmartShareCardPng(summary, { pixelRatio });
     if (!blob || blob.size < 256) {
       throw new Error("smart rasterize produced empty/small blob");
     }
@@ -1471,7 +1398,6 @@ export async function buildExportImagePipeline(
     projectName: input.projectName,
     projectPath: input.projectPath,
     sessionId: input.sessionId,
-    logoDataUrl,
     includeThoughts: false,
     // Longer body so multi-image conversations still fit on one card.
     maxBodyChars: 12_000,

@@ -75,8 +75,6 @@ export const jaChat = {
   "chat.selectionToolbar": "選択",
   "message.edit": "編集",
   "message.exportMd": "MD を書き出し",
-  "message.replyLength": "{words} 語 · {chars} 文字",
-  "message.replyLengthAria": "返信の長さ: {words} 語、{chars} 文字",
   "message.editOnlyLast": "編集できるのは最新のユーザーメッセージだけです",
   "message.editBusy": "編集する前に、現在のターンが終わるのを待ってください",
   "message.editCancel": "キャンセル",

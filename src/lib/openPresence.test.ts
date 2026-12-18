@@ -76,8 +76,8 @@ describe("floating pop CSS", () => {
     resolve(__dirname, "../styles/sidebar.part1.css"),
     "utf8",
   );
-  const skins = readFileSync(
-    resolve(__dirname, "../styles/skins.css"),
+  const wallpaperCss = readFileSync(
+    resolve(__dirname, "../styles/wallpaper.css"),
     "utf8",
   );
   const tree = readFileSync(
@@ -149,14 +149,14 @@ describe("floating pop CSS", () => {
     expect(appWorkbench).not.toMatch(/is-view-idle/);
     expect(workbenchCss).not.toMatch(/\.workbench\.is-view-idle/);
     expect(workbenchCss).toMatch(/\.workbench\s*\{[^}]*z-index:\s*0/);
-    expect(skins).toMatch(
+    expect(wallpaperCss).toMatch(
       /html\[data-wallpaper="1"\] \.app-settings-stage\s*\{[^}]*z-index:\s*20/,
     );
     // #846: lift only .workbench so the settings stage keeps inset:0.
-    expect(skins).toMatch(
+    expect(wallpaperCss).toMatch(
       /html\[data-wallpaper="1"\] \.app-shell > \.workbench\s*\{[^}]*position:\s*relative/s,
     );
-    expect(skins).not.toMatch(
+    expect(wallpaperCss).not.toMatch(
       /html\[data-wallpaper="1"\] \.app-shell\s*>\s*\*:not\(/s,
     );
   });

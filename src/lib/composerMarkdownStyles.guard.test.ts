@@ -6,9 +6,8 @@
  *    `ol, ul, menu { list-style: none }`）清掉了全站列表标记，之后无人恢复，
  *    聊天消息与输入框都没有项目符号，`.chat-md li::marker` 也成了死规则。
  * 2. 旧 contenteditable 时代的 `.composer__input b/strong/i/em/a { inherit
- *    !important }` 压制规则让粗体、斜体、删除线、链接在 Markdown 档里渲染成
- *    普通文本。ADR 0004 双实现并存后这条防御**只保留给内置档**（那块自研
- *    contenteditable 仍需防任意 HTML），选择器必须带 `:not(.ProseMirror)`。
+ *    !important }` 压制规则让粗体、斜体、删除线、链接在输入框里渲染成普通文本。
+ *    旧编辑器已移除，这条防御不得回来。
  *
  * 这些是样式层不变量，组件测试断言不到；沿用仓库既有的 CSS guard 范式
  * （见 composerColumn.guard.test.ts）。
@@ -36,23 +35,16 @@ function ruleBody(css: string, pattern: RegExp): string | undefined {
 }
 
 describe("composer markdown alignment", () => {
-  it("只对内置档剥掉落进来的 rich HTML，Markdown 档不受影响", () => {
-    // Arrange / Act —— 内置档仍是自研 contenteditable，落进来的任意 HTML 必须剥掉
-    // 视觉样式（上游行为）；Markdown 档由 ProseMirror schema 约束，不需要这条防御，
-    // 且它在那档有害：会把粗斜体/删除线/链接压成纯文本、把 chip 底色按掉。
+  it("不压制输入框里的 Markdown 强调与链接", () => {
+    // Arrange / Act —— 内容由 ProseMirror schema 约束，不需要旧的 rich HTML 剥离规则；
+    // 它会把粗斜体/删除线/链接压成纯文本、把 chip 底色按掉。
     const rules =
       chatPart3.match(
         /\.composer__input[^{]*\{[^}]*font-weight:\s*inherit\s*!important[^}]*\}/g,
       ) ?? [];
 
     // Assert
-    expect(rules.length).toBeGreaterThan(0);
-    for (const rule of rules) {
-      expect(rule).toMatch(/:not\(\.ProseMirror\)/);
-    }
-    // font-style / text-decoration 也一并剥离，否则斜体与链接下划线仍会漏进来
-    expect(chatPart3).toMatch(/font-style:\s*inherit\s*!important/);
-    expect(chatPart3).toMatch(/text-decoration:\s*none\s*!important/);
+    expect(rules).toEqual([]);
   });
 
   it("restores list markers for chat, preview and composer from one rule set", () => {
@@ -172,17 +164,17 @@ describe("composer markdown alignment", () => {
     expect(composerPart6).toMatch(/var\(--md-inline-code-bg/);
   });
 
-  it("内置档的 placeholder 仍是浮层，不会被正文顶掉", () => {
-    // Arrange / Act —— 曾经的事故：给 TipTap 加 wrapper 规则时整块替换掉了上游的
-    // `.composer-editor__placeholder`，placeholder 失去绝对定位，变成占一行的正文。
-    const ph = ruleBody(modalsPart1, /\.composer-editor__placeholder\s*\{([\s\S]*?)\}/);
+  it("placeholder 是零高度浮层，不会被当成占一行的正文", () => {
+    // Arrange / Act
+    const ph = ruleBody(
+      modalsPart1,
+      /\.composer__input p\.is-editor-empty:first-child::before\s*\{([\s\S]*?)\}/,
+    );
 
     // Assert
-    expect(ph).toMatch(/position:\s*absolute/);
+    expect(ph).toMatch(/content:\s*attr\(data-placeholder\)/);
+    expect(ph).toMatch(/height:\s*0/);
     expect(ph).toMatch(/pointer-events:\s*none/);
-    expect(modalsPart1).toMatch(
-      /\.composer-editor-wrap\s*>\s*\.composer__input\s*\{[\s\S]*?position:\s*relative/,
-    );
   });
 
   it("引用 chip 两处共用一份外观：蓝底蓝字 + 圆角矩形", () => {

@@ -30,7 +30,7 @@ fn emit_index_changed(session_id: &str) {
 }
 
 /// Persist a Remote IM compaction marker in the same App journal used by ACP.
-/// This keeps the desktop context indicator aligned with Telegram commands.
+/// This keeps the desktop context indicator aligned with IM `/compact`.
 pub fn sync_compact_to_app(
     binding: &ScopeBinding,
     compact: &ContextCompactSnapshot,

@@ -116,7 +116,6 @@ export function feishuOptionalKeys(): readonly string[] {
     "group_reply_all",
     "group_only",
     "share_session_in_channel",
-    "thread_isolation",
     "reply_to_trigger",
     "progress_style",
     "reaction_emoji",

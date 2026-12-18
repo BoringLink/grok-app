@@ -75,8 +75,6 @@ export const idChat = {
   "chat.selectionToolbar": "Pilihan",
   "message.edit": "Sunting",
   "message.exportMd": "Ekspor MD",
-  "message.replyLength": "{words} kata · {chars} karakter",
-  "message.replyLengthAria": "Panjang balasan: {words} kata, {chars} karakter",
   "message.editOnlyLast": "Hanya pesan pengguna terbaru yang dapat disunting",
   "message.editBusy": "Tunggu giliran saat ini selesai sebelum menyunting",
   "message.editCancel": "Batal",

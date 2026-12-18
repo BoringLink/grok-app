@@ -25,7 +25,6 @@ import type { SidebarDensity } from "@/lib/sidebarDensity";
 import type { ThemeScheduleHonesty } from "@/lib/themeSchedule";
 import type { ThinkingExpandPref } from "@/lib/thinkingPref";
 import type { TranscriptFilterMode } from "@/lib/transcriptFilterPref";
-import type { WallpaperSourceKind } from "@/lib/wallpaperSource";
 import type {
   Dispatch,
   PointerEvent as ReactPointerEvent,
@@ -33,10 +32,9 @@ import type {
   SetStateAction,
 } from "react";
 import type { MessageTimeFormat } from "@/lib/messageTimeFormatPref";
-import type { ComposerEditorId } from "@/lib/composerEditorPref";
-import type { ThemeSkinId, WallpaperClip, WallpaperFocus, WallpaperKind, WallpaperRecord } from "@/lib/themeSkin";
+import type { WallpaperClip, WallpaperFocus, WallpaperKind, WallpaperRecord } from "@/lib/wallpaper";
 import type { WallpaperFocusApplyResult } from "@/components/WallpaperFocusEditor";
-import type { ModelOption, PermissionModeId } from "@/lib/grokCatalog";
+import type { PermissionModeId } from "@/lib/grokCatalog";
 import type { AccountStatus } from "@/lib/api";
 import type { CostRollupProjectMeta, CostRollupSessionMeta } from "@/lib/costRollup";
 import type { ArchiveAgeSessionLike } from "@/lib/sessionArchiveAge";
@@ -81,14 +79,6 @@ export interface SettingsPageProps {
   onThemeSchedule?: (v: ThemeScheduleConfig) => void;
   showMessageTimestamps?: boolean;
   onShowMessageTimestamps?: (v: boolean) => void;
-  /** Composer input editor: `legacy` (built-in, default) | `tiptap` (experimental). */
-  composerEditor?: ComposerEditorId;
-  onComposerEditor?: (v: ComposerEditorId) => void;
-  showReplyLength?: boolean;
-  onShowReplyLength?: (v: boolean) => void;
-  /** When true, sidebar top-left Grok mark follows the active branded provider. */
-  replaceProviderBrandLogo?: boolean;
-  onReplaceProviderBrandLogo?: (v: boolean) => void;
   welcomeMotionEnabled?: boolean;
   onWelcomeMotionEnabled?: (v: boolean) => void;
   outputMotionEnabled?: boolean;
@@ -105,8 +95,6 @@ export interface SettingsPageProps {
   onClearAllSessionUnread?: () => void;
   zenMode?: boolean;
   onZenMode?: (v: boolean) => void;
-  skin?: ThemeSkinId;
-  onSkin?: (v: ThemeSkinId) => void;
   wallpaperUrl?: string | null;
   wallpaperKind?: WallpaperKind | null;
   wallpaperFocus?: WallpaperFocus | null;
@@ -125,7 +113,6 @@ export interface SettingsPageProps {
   onOpenCliSession?: (appSessionId: string) => void;
   policy: string;
   onPolicy: (v: PermissionModeId) => void;
-  availableModels?: ModelOption[];
   manualCliPath: string;
   onManualCliPath: (v: string) => void;
   onCliBlur: (v: string) => void;
@@ -364,16 +351,12 @@ export type SettingsViewModel = SettingsPageProps & {
   codeFontScale: CodeFontScale;
   codeLineNumbers: boolean;
   codeWrapDefault: boolean;
-  composerEditor: ComposerEditorId;
-  composerDraftStats: boolean;
   composerMinRows: ComposerMinRows;
   composerSendKeyPref: ComposerSendKeyPref;
   composerEnterInsertsLive: boolean;
   composerSpellcheck: boolean;
   confirmExternalLinks: boolean;
   editors: DetectedEditor[];
-  exportLogo: string | null;
-  exportLogoInputRef: RefObject<HTMLInputElement | null>;
   formatSessionWhen: (iso: string, locale: string) => string;
   marquee: MarqueeBox | null;
   memoryBrowserEpoch: number;
@@ -390,10 +373,8 @@ export type SettingsViewModel = SettingsPageProps & {
   onChatDensity: (next: ChatDensity) => void;
   onChatFontScale: (next: ChatFontScale) => void;
   onChatWidth: (next: ChatWidth) => void;
-  onClearExportLogo: () => void;
   onCodeFontScale: (next: CodeFontScale) => void;
   onComposerMinRows: (next: ComposerMinRows) => void;
-  onExportLogoFile: (file: File | null) => Promise<void>;
   onMessageActionsVisibility: (next: MessageActionsVisibility) => void;
   onMsgRailSide: (next: MsgRailSide) => void;
   onNotifyQuietHours: (next: NotifyQuietHoursPref) => void;
@@ -404,7 +385,6 @@ export type SettingsViewModel = SettingsPageProps & {
   onTerminalFontSize: (next: number) => void;
   onUiFontFamily: (next: string) => void;
   onWallpaperFile: (file: File | null | undefined) => Promise<void>;
-  openWallpaperSource: (tab: WallpaperSourceKind) => void;
   requestNotifyPermission: () => Promise<void>;
   selectionToolbar: boolean;
   sessionSearchRank: SessionSearchRankMode;
@@ -416,7 +396,6 @@ export type SettingsViewModel = SettingsPageProps & {
   setClearMemoryOpen: Dispatch<SetStateAction<boolean>>;
   setCodeLineNumbers: Dispatch<SetStateAction<boolean>>;
   setCodeWrapDefault: Dispatch<SetStateAction<boolean>>;
-  setComposerDraftStats: Dispatch<SetStateAction<boolean>>;
   setComposerSendKeyPref: Dispatch<SetStateAction<ComposerSendKeyPref>>;
   setComposerEnterInsertsLive: Dispatch<SetStateAction<boolean>>;
   setComposerSpellcheck: Dispatch<SetStateAction<boolean>>;
@@ -434,7 +413,6 @@ export type SettingsViewModel = SettingsPageProps & {
   setVoiceHotkeyEnabled: Dispatch<SetStateAction<boolean>>;
   setWallpaperError: Dispatch<SetStateAction<string | null>>;
   setWallpaperFocusOpen: Dispatch<SetStateAction<boolean>>;
-  setWallpaperSourceOpen: Dispatch<SetStateAction<boolean>>;
   sidebarDensity: SidebarDensity;
   stopAllSkipConfirm: boolean;
   terminalFontFamily: string;
@@ -456,8 +434,6 @@ export type SettingsViewModel = SettingsPageProps & {
   wallpaperError: string | null;
   wallpaperFocusOpen: boolean;
   wallpaperInputRef: RefObject<HTMLInputElement | null>;
-  wallpaperSourceOpen: boolean;
-  wallpaperSourceTab: WallpaperSourceKind;
   /** Catch-all for local state / setters section components consume. */
   [key: string]: unknown;
 };

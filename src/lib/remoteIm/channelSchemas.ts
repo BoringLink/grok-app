@@ -3,30 +3,12 @@
  * Field lists and CHANNEL_SCHEMAS live in channelSchemaCatalog.ts.
  */
 
-import type { ChannelSchema, RemoteChannelId } from "./types";
-import { CHANNEL_SCHEMAS, RETIRED_CHANNEL_IDS } from "./channelSchemaCatalog";
-export { CHANNEL_SCHEMAS, RETIRED_CHANNEL_IDS };
+import { REMOTE_CHANNEL_IDS, type ChannelInstance, type ChannelSchema, type RemoteChannelId } from "./types";
+import { CHANNEL_SCHEMAS } from "./channelSchemaCatalog";
+export { CHANNEL_SCHEMAS };
 
-/**
- * Required channel ids for default sidebar completeness checks.
- * Soft-retired WPS channels are intentionally excluded.
- */
-export const REQUIRED_CHANNEL_IDS: RemoteChannelId[] = [
-  "feishu",
-  "lark",
-  "dingtalk",
-  "wecom",
-  "weixin",
-  "weibo",
-  "qq",
-  "qqbot",
-  "telegram",
-  "slack",
-  "discord",
-  "matrix",
-  "line",
-  "imessage",
-];
+/** Channel ids the Settings sidebar must list (mirrors Host `CATALOG_CHANNELS`). */
+export const REQUIRED_CHANNEL_IDS: RemoteChannelId[] = [...REMOTE_CHANNEL_IDS];
 
 export function getChannelSchema(
   id: RemoteChannelId | string,
@@ -34,59 +16,20 @@ export function getChannelSchema(
   return CHANNEL_SCHEMAS.find((c) => c.id === id);
 }
 
-/**
- * Whether a channel is soft-retired / unsupported (hidden from default picker).
- * Accepts id string or schema object.
- */
-export function isRetiredChannel(
-  channel: RemoteChannelId | string | ChannelSchema | null | undefined,
-): boolean {
-  if (channel == null) return false;
-  if (typeof channel === "object") {
-    return !!(channel.retired || channel.unsupported);
-  }
-  if ((RETIRED_CHANNEL_IDS as readonly string[]).includes(channel)) {
-    return true;
-  }
-  const schema = getChannelSchema(channel);
-  return !!(schema?.retired || schema?.unsupported);
-}
-
-export type FilterActiveChannelsOpts = {
-  /**
-   * When true, keep retired schemas that still have a saved instance
-   * (so users can open the soft-retired banner + delete credentials).
-   */
-  includeRetiredWithInstances?: boolean;
-  /** Instance list used when includeRetiredWithInstances is set */
-  instances?: Array<{ channel: string }>;
-};
-
-/**
- * Default sidebar / new-bind picker: active (non-retired) channels only.
- * Optionally re-includes retired channels that still have saved instances.
- */
-export function filterActiveChannels(
-  channels: readonly ChannelSchema[] = CHANNEL_SCHEMAS,
-  opts?: FilterActiveChannelsOpts,
-): ChannelSchema[] {
-  const includeLegacy = !!opts?.includeRetiredWithInstances;
-  const instances = opts?.instances ?? [];
-  return channels.filter((schema) => {
-    if (!isRetiredChannel(schema)) return true;
-    if (!includeLegacy) return false;
-    return instances.some((i) => i.channel === schema.id);
-  });
-}
-
-export function channelsByGroup(
-  group: ChannelSchema["group"],
-): ChannelSchema[] {
-  return CHANNEL_SCHEMAS.filter((c) => c.group === group);
-}
-
 export function isRemoteChannelId(v: string): v is RemoteChannelId {
   return CHANNEL_SCHEMAS.some((c) => c.id === v);
+}
+
+/** Drops instances whose channel this build no longer ships (old local caches / hosts). */
+export function knownChannelInstances(list: unknown): ChannelInstance[] {
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (i): i is ChannelInstance =>
+      !!i &&
+      typeof i === "object" &&
+      typeof (i as { channel?: unknown }).channel === "string" &&
+      isRemoteChannelId((i as { channel: string }).channel),
+  );
 }
 
 /** Default non-secret options from schema */
@@ -110,22 +53,6 @@ export function visibleFields(
     if (!f.when) return true;
     return values[f.when.key] === f.when.equals;
   });
-}
-
-/**
- * Whether to show the public-URL / tunnel Callout.
- * Spec §6.8 WeCom: Callout only for webhook mode (not WebSocket).
- * LINE / other `needsPublicUrl` channels: always when flagged.
- */
-export function showsPublicUrlCallout(
-  schema: ChannelSchema,
-  values: Record<string, unknown>,
-): boolean {
-  if (!schema.needsPublicUrl) return false;
-  if (schema.id === "wecom") {
-    return values.connect_mode === "webhook";
-  }
-  return true;
 }
 
 /** Primary bind fields only (required credentials for connect). */
@@ -160,18 +87,12 @@ export function validateBindFields(
     secretKeysFilled?: Set<string>;
     /**
      * Last-saved options. When a secret field becomes visible only after a
-     * mode change (e.g. WeCom websocket→webhook), vault reuse is denied
+     * conditional field changes, vault reuse is denied
      * until the new secret keys are filled (honest soft-fail).
      */
     savedValues?: Record<string, unknown>;
   },
 ): { ok: boolean; missing: string[] } {
-  if (isRetiredChannel(schema)) {
-    return { ok: false, missing: ["_retired"] };
-  }
-  if (!schema.implemented) {
-    return { ok: false, missing: ["_not_implemented"] };
-  }
   const missing: string[] = [];
   for (const f of visibleFields(schema, values, "bind")) {
     if (!f.required) continue;

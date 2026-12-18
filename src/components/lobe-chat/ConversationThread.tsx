@@ -90,7 +90,6 @@ import {
 } from "@/lib/thinkingStartAnchor";
 import { formatMessageTime, formatRelativeTime } from "@/lib/accountUi";
 import type { MessageTimeFormat } from "@/lib/messageTimeFormatPref";
-import { computeMessageLength } from "@/lib/messageLength";
 import {
   formatCompactBeforeAfterRange,
   isContextCompactMessage,
@@ -553,11 +552,6 @@ export interface ConversationThreadProps {
    */
   messageTimeFormat?: MessageTimeFormat;
   /**
-   * When true, show muted word/char count under finished assistant replies.
-   * Default false (Settings → Appearance → Show reply length).
-   */
-  showReplyLength?: boolean;
-  /**
    * When true, assistant replies get a structured-output panel
    * (session JSON Schema mode): progressive parse + light schema check while
    * streaming, copy/export when complete.
@@ -635,7 +629,6 @@ type TranscriptMessageRowProps = {
   messageTimeFormat: MessageTimeFormat;
   /** Bumps every minute when relative timestamps are on — busts row memo. */
   timeTick: number;
-  showReplyLength: boolean;
   lastUserMessageId?: string | null;
   editingUserMessageId?: string | null;
   editSubmitting?: boolean;
@@ -713,7 +706,6 @@ function transcriptRowPropsEqual(
   if (a.showTimestamps !== b.showTimestamps) return false;
   if (a.messageTimeFormat !== b.messageTimeFormat) return false;
   if (a.timeTick !== b.timeTick) return false;
-  if (a.showReplyLength !== b.showReplyLength) return false;
   if (a.lastUserMessageId !== b.lastUserMessageId) return false;
   if (a.editingUserMessageId !== b.editingUserMessageId) return false;
   if (a.editSubmitting !== b.editSubmitting) return false;
@@ -783,7 +775,6 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
   showTimestamps,
   messageTimeFormat,
   timeTick: _timeTick,
-  showReplyLength,
   lastUserMessageId = null,
   editingUserMessageId = null,
   editSubmitting = false,
@@ -1582,24 +1573,6 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
             />
           ) : null}
           {(() => {
-            if (m.streaming || !showReplyLength) return null;
-            const stats = computeMessageLength(m.content);
-            if (stats.empty) return null;
-            const words = String(stats.words);
-            const chars = String(stats.chars);
-            return (
-              <div
-                className="lobe-chat-reply-length"
-                aria-label={tr("message.replyLengthAria", {
-                  words,
-                  chars,
-                })}
-              >
-                {tr("message.replyLength", { words, chars })}
-              </div>
-            );
-          })()}
-          {(() => {
             if (m.streaming) return null;
             const stamps: Array<string | undefined | null> = [m.createdAt];
             for (const u of timelineUnits) {
@@ -1758,7 +1731,6 @@ export function ConversationThread({
   sessionChanges,
   showTimestamps = true,
   messageTimeFormat = "absolute",
-  showReplyLength = false,
   structuredOutputActive = false,
   structuredOutputSchema = null,
   structuredOutputUsage = null,
@@ -3008,7 +2980,6 @@ export function ConversationThread({
               showTimestamps={showTimestamps}
               messageTimeFormat={messageTimeFormat}
               timeTick={relativeTick}
-              showReplyLength={showReplyLength}
               standaloneToolGroups={standaloneToolGroups}
               lastUserMessageId={lastUserMessageId}
               editingUserMessageId={editingUserMessageId}
@@ -3107,7 +3078,6 @@ export function ConversationThread({
                 showTimestamps={showTimestamps}
                 messageTimeFormat={messageTimeFormat}
                 timeTick={relativeTick}
-                showReplyLength={showReplyLength}
                 standaloneToolGroups={standaloneToolGroups}
                 lastUserMessageId={lastUserMessageId}
                 editingUserMessageId={editingUserMessageId}

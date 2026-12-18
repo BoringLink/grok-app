@@ -1,4 +1,4 @@
-//! Bridge runtime: **in-process Rust** multi-IM connectors (no Node / agent-connect).
+//! Bridge runtime: **in-process Rust** Feishu / Lark connectors (no Node / agent-connect).
 
 use super::config;
 use super::resilience::{
@@ -404,7 +404,6 @@ pub fn doctor_report() -> serde_json::Value {
                     (*ch).to_string(),
                     serde_json::json!({
                         "protocol": super::channels::protocol_for(ch),
-                        "real": super::channels::is_real_protocol(ch),
                     }),
                 )
             })
@@ -421,7 +420,10 @@ pub fn doctor_report() -> serde_json::Value {
         "enabledWithCreds": enabled_with_creds,
         "channelsSupported": super::channels::CATALOG_CHANNELS,
         "channelProtocols": channel_protocols,
-        "scanSupported": ["feishu", "lark", "weixin"],
+        "scanSupported": super::channels::CATALOG_CHANNELS
+            .iter()
+            .filter(|ch| super::feishu_reg::channel_supports_scan(ch))
+            .collect::<Vec<_>>(),
         "resilience": {
             "restartAttempt": attempt,
             "nextRetrySecs": seconds_until_retry(now, next),

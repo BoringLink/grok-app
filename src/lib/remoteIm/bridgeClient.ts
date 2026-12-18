@@ -9,6 +9,7 @@ import type {
   ChannelInstance,
   RemoteChannelId,
 } from "./types";
+import { knownChannelInstances } from "./channelSchemas";
 import { loadBridgeConfig, saveBridgeConfig } from "./store";
 
 export type TestConnectionResult = {
@@ -32,10 +33,6 @@ export type ScanPollResult = {
   ownerOpenId?: string | null;
   platform?: string | null;
   error?: string | null;
-  /** Weixin QR refresh: new QR content URL */
-  verificationUri?: string | null;
-  /** Weixin QR refresh: new device/qr key for subsequent polls */
-  deviceCode?: string | null;
 };
 
 let mockRunning = false;
@@ -220,10 +217,9 @@ export async function bridgeTestConnection(input: {
   return { ok: true, message: "mock_ok", mock: true };
 }
 
-/** Real Feishu/Lark / Weixin QR registration begin */
+/** Real Feishu/Lark QR registration begin */
 export async function remoteImScanBegin(
   channel: RemoteChannelId,
-  options?: Record<string, string>,
 ): Promise<ScanBeginResult | null> {
   const host = await invokeSafe<{
     deviceCode: string;
@@ -231,7 +227,7 @@ export async function remoteImScanBegin(
     intervalSec: number;
     expireInSec: number;
     platform: string;
-  }>("remote_im_scan_begin", { channel, options: options ?? null });
+  }>("remote_im_scan_begin", { channel });
   if (!host) return null;
   return {
     deviceCode: host.deviceCode,
@@ -253,8 +249,6 @@ export async function remoteImScanPoll(
     ownerOpenId?: string | null;
     platform?: string | null;
     error?: string | null;
-    verificationUri?: string | null;
-    deviceCode?: string | null;
   }>("remote_im_scan_poll", { channel, deviceCode });
   if (!host) return null;
   return host;
@@ -298,7 +292,8 @@ export async function remoteImDeleteInstance(
 }
 
 export async function remoteImListInstances(): Promise<ChannelInstance[] | null> {
-  return invokeSafe<ChannelInstance[]>("remote_im_list_instances");
+  const host = await invokeSafe<unknown>("remote_im_list_instances");
+  return host == null ? null : knownChannelInstances(host);
 }
 
 export async function remoteImDoctor(): Promise<Record<string, unknown> | null> {

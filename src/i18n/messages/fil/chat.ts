@@ -75,8 +75,6 @@ export const filChat = {
   "chat.selectionToolbar": "Pagpili",
   "message.edit": "I-edit",
   "message.exportMd": "I-export ang MD",
-  "message.replyLength": "{words} salita · {chars} character",
-  "message.replyLengthAria": "Haba ng sagot: {words} salita, {chars} character",
   "message.editOnlyLast": "Ang pinakabagong mensahe ng user lang ang maaaring i-edit",
   "message.editBusy": "Hintayin tapusin ang kasalukuyang turn bago mag-edit",
   "message.editCancel": "Kanselahin",

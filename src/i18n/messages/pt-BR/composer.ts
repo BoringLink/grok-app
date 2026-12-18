@@ -56,8 +56,6 @@ export const ptBRComposer = {
   "attach.preview.broken": "Pré-visualização indisponível — o arquivo pode estar ausente ou ilegível.",
   "attach.preview.missing": "Arquivo não encontrado no disco.",
   "attach.preview.pending": "Carregando pré-visualização…",
-  "composer.draftStats": "{chars} caracteres",
-  "composer.draftStatsAria": "Tamanho do rascunho: {chars} caracteres",
   "composer.quotes": "Trechos citados",
   "composer.quoteCount": "{n} notas",
   "composer.quoteRemove": "Remover citação",

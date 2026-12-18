@@ -145,7 +145,6 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/install-latest.ps1
 - 只打 NSIS（`--bundles nsis --no-sign --ci`），`/S` 静默安装
 - **不覆盖** 正式 **Grok** 安装目录；开始菜单多一项 `grok-app-latest`
 - 会话/设置仍走同一套 App data（`%APPDATA%\grokapp\grok-app`，可用 `GROK_APP_HOME` 覆盖）——不要和正式版同时当写入端开着
-- 本机 NSIS 仍会注册 `grok://` / `.grokskin`（后装的覆盖系统关联）
 - 不是 nightly CI；没有 macOS / Linux 对等脚本
 
 `origin` 应指向你想跟上的 GitHub 仓库（贡献者通常是 `RongleCat/grok-app`）。

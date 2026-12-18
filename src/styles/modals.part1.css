@@ -245,36 +245,17 @@
   vertical-align: -0.42em;
 }
 
-/* Contenteditable composer */
+/* Composer editor (TipTap) */
 .composer-editor-wrap {
   position: relative;
   width: 100%;
 }
-.composer-editor__placeholder {
-  position: absolute;
-  left: 4px;
-  top: 2px;
-  right: 10px;
-  color: var(--text-tertiary);
-  font-size: 14px;
-  line-height: 22px;
-  pointer-events: none;
-  white-space: pre-wrap;
-  /* Sit fully behind editor ink; never paint over typed glyphs */
-  z-index: 0;
-  user-select: none;
-}
-.composer-editor-wrap > .composer__input {
-  position: relative;
-  z-index: 1;
-}
-/* Markdown 档（TipTap）：同 wrapper 内的定位上下文 */
 .composer-editor-wrap > .composer-editor-tiptap {
   position: relative;
   z-index: 1;
   width: 100%;
 }
-/* Placeholder 延续旧输入框的视觉（tertiary 文本、首行渲染） */
+/* Placeholder：tertiary 文本、首行渲染 */
 .composer__input p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   float: left;
@@ -288,9 +269,6 @@ div.composer__input {
   /* min-height owned by .composer__input + data-composer-min-rows above */
   max-height: 220px;
   outline: none;
-}
-div.composer__input:empty::before {
-  content: none;
 }
 
 /*

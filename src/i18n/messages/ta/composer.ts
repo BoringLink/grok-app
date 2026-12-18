@@ -56,8 +56,6 @@ export const taComposer = {
   "attach.preview.broken": "முன்னோட்டம் கிடைக்கவில்லை - கோப்பு காணாமல் போயிருக்கலாம் அல்லது படிக்கமுடியாமல் இருக்கலாம்.",
   "attach.preview.missing": "கோப்பு வட்டில் காணப்படவில்லை.",
   "attach.preview.pending": "முன்னோட்டத்தை ஏற்றுகிறது…",
-  "composer.draftStats": "{chars} எழுத்துகள்",
-  "composer.draftStatsAria": "வரைவு நீளம்: {chars} எழுத்துகள்",
   "composer.quotes": "மேற்கோள் பகுதிகள்",
   "composer.quoteCount": "{n} குறிப்புகள்",
   "composer.quoteRemove": "மேற்கோளை அகற்று",

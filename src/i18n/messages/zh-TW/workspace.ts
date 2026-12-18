@@ -497,7 +497,6 @@ export const zhTWWorkspace = {
   "side.browser.pickerHint": "點擊頁面上的元素以檢查",
   "side.browser.elementAdd": "新增至輸入框",
   "side.browser.elementAddedChip": "已將元素標籤新增至輸入框",
-  "side.browser.elementAddedText": "已將元素描述作為純文字新增",
   "side.terminal.title": "終端機",
   "side.terminal.hostOnly": "終端機需要桌面端應用程式。",
   "side.terminal.sessionEnded": "工作階段已結束（代碼 {code}）。",

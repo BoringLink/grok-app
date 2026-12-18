@@ -6,7 +6,6 @@ import {
 } from "./host";
 
 export interface AppSettings {
-  wallpaperXSearchMode?: string;
   theme: string;
   locale: string;
   sessionDataMode: string;
@@ -241,11 +240,6 @@ export interface AppSettings {
    * Applied on write/rotate and explicit prune. Default 0.
    */
   auditLedgerRetentionDays?: number;
-  /**
-   * Composer 输入框使用的编辑器：`legacy`（内置，默认）| `tiptap`（Markdown 编辑器，实验性）。
-   * 缺省即 `legacy`，读取处按缺省处理，不做一次性迁移。
-   */
-  composerEditor?: string;
 }
 
 export interface ReasoningEffort {
@@ -357,7 +351,6 @@ export async function secretsGetMasked() {
   return invoke<{
     hasOfficialKey: boolean;
     hasRelayKey: boolean;
-    hasPexelsKey: boolean;
     relayBaseUrl: string | null;
   }>("secrets_get_masked");
 }
@@ -366,14 +359,12 @@ export async function secretsSet(body: {
   officialApiKey?: string;
   relayBaseUrl?: string;
   relayApiKey?: string;
-  pexelsApiKey?: string;
   defaultModel?: string;
 }) {
   return invoke("secrets_set", {
     officialApiKey: body.officialApiKey ?? null,
     relayBaseUrl: body.relayBaseUrl ?? null,
     relayApiKey: body.relayApiKey ?? null,
-    pexelsApiKey: body.pexelsApiKey ?? null,
     defaultModel: body.defaultModel ?? null,
   });
 }

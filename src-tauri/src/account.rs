@@ -21,12 +21,6 @@ use tracing::{info, warn};
 use crate::cli_probe;
 use crate::paths;
 
-mod build_oauth;
-pub(crate) use build_oauth::{
-    build_oauth_credential_revision, read_build_oauth_access_token, BuildOauthAccessToken,
-    BuildOauthCredentialRevision, BuildOauthTokenError,
-};
-
 /// Cancellation + optional stdin for a running `grok login`.
 ///
 /// Some auth.x.ai pages show a code and ask the user to **paste it into

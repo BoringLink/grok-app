@@ -43,8 +43,6 @@ export type ShareCardTheme = {
   border: string;
   borderStrong: string;
   faint: string;
-  logo0: string;
-  logo1: string;
   footerBg: string;
   radius: number;
   radiusSm: number;
@@ -224,8 +222,6 @@ export function buildThemeFromContent(
     border: skin.border,
     borderStrong: skin.borderStrong,
     faint: skin.faint,
-    logo0: skin.logo0,
-    logo1: skin.logo1,
     footerBg: skin.footerBg,
     radius: skin.radius,
     radiusSm: skin.radiusSm,

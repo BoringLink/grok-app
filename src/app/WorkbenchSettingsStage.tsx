@@ -6,8 +6,6 @@
 import { SettingsPage } from "@/components/SettingsPage";
 import { UiErrorBoundary } from "@/components/UiErrorBoundary";
 import { saveMessageTimestampsPref } from "@/lib/messageTimestampsPref";
-import { saveShowReplyLengthPref } from "@/lib/messageLength";
-import { saveReplaceProviderBrandLogoPref } from "@/lib/replaceProviderBrandLogoPref";
 import { saveWelcomeMotionPref } from "@/lib/welcomeMotionPref";
 import { saveOutputMotionPref } from "@/lib/outputMotionPref";
 import { notifyAppearanceChanged } from "@/lib/appearanceLiveSync";
@@ -29,7 +27,6 @@ import {
 import { saveTrayBusyBadgePref } from "@/lib/trayBusyBadgePref";
 import { saveWinTaskbarOverlayPref } from "@/lib/winTaskbarOverlayPref";
 import { saveGoalOrchUiEnabled } from "@/lib/goalOrch";
-import { normalizeComposerEditor } from "@/lib/composerEditorPref";
 import * as api from "@/lib/api";
 import {
   parseLocalePreference,
@@ -49,11 +46,11 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
   const {
     account, accountBusy, accountHeatmapError, accountLoading, accountProbeError, acpServerAddr,
     activeAccountId, agentCatalog, agentProfilePath, agentsJson,
-    allowUnverifiedCliInstall, allowedTools, applyGlobalSandboxProfile, applyPermissionPolicy, applySkinChoice,
+    allowUnverifiedCliInstall, allowedTools, applyGlobalSandboxProfile, applyPermissionPolicy,
     applyThemeChoice, applyThemeScheduleChoice, applyWallpaperAdjustChoice, applyWallpaperChoice, applyWallpaperMediaSize, applyWallpaperScrimChoice, applyWallpaperBlurChoice,
-    archivedGroups, askUserTimeoutSec, auditLedgerRetentionDays, autoWakeEnabled, availableModels, backgroundWaitPolicy,
+    archivedGroups, askUserTimeoutSec, auditLedgerRetentionDays, autoWakeEnabled, backgroundWaitPolicy,
     backgroundWaitTimeoutSec, cancelAccountLogin, cliAgentSkewRepairing, cliInfo, closeToTray, compactionDetail,
-    compactionMode, composerEditor, confirmArchiveOlderThan, defaultOpenTarget, deleteSessionsConfirm, disableWebSearch, disallowedTools,
+    compactionMode, confirmArchiveOlderThan, defaultOpenTarget, deleteSessionsConfirm, disableWebSearch, disallowedTools,
     effectiveProjectPath, experimentalMemory, goalOrchUiEnabled, handleClearAllSessionMutes, handleClearAllSessionUnread, importChatTranscript,
     includePartialMessages, keepTrayForSchedules, lastCliChecksumVerified, lastProcessLimit, launchAtLogin, locale,
     localePreference, loginHint, manualCliPath, maxAgentTurns, maxConcurrentAgents, messageTimeFormat,
@@ -61,24 +58,24 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
     notifySound, openAsidePane, openBatchAgents, openDoctor, openReliability, openSandboxWizardGuide,
     permissionTimeoutSec, phoneLayout, planEnabled, policy, prHubHighlightPr, preferredAgent,
     projects, proxyMode, proxyNoProxy, proxyUrl, refreshAccount,
-    refreshLiveVoiceGate, refreshProviderRoute, refreshSessions, reopenLastSession, replaceProviderBrandLogo, restoreSessions,
+    refreshLiveVoiceGate, refreshProviderRoute, refreshSessions, reopenLastSession, restoreSessions,
     runAccountLogin, runAccountLogout, runAddAccount, runRemoveAccount, runSaveAccount, runSwitchAccount,
     sandboxProfile, savedAccounts, sessionDataMode, sessions, setAcpServerAddr,
     setAgentProfilePath, setAgentsJson, setAllowUnverifiedCliInstall, setAllowedTools, setAppDialog,
     setAskUserTimeoutSec, setAuditLedgerRetentionDays, setAutoWakeEnabled, setBackgroundWaitPolicy, setBackgroundWaitTimeoutSec, setCliAgentSkewRepairing,
-    setCliInfo, setCloseToTray, setCompactionDetail, setCompactionMode, setComposerEditor, setDefaultOpenTarget, setDisableWebSearch,
+    setCliInfo, setCloseToTray, setCompactionDetail, setCompactionMode, setDefaultOpenTarget, setDisableWebSearch,
     setDisallowedTools, setExperimentalMemory, setGoalOrchUiEnabled, setIncludePartialMessages, setKeepTrayForSchedules, setLaunchAtLogin,
     setLocale, setLocalePreference, setManualCliPath, setMaxAgentTurns, setMaxConcurrentAgents, setMessageTimeFormat,
     setNoAskUser, setNotifyOnPermission, setNotifyOnTurnDone, setNotifySound, setPermissionTimeoutSec, setPlanEnabled,
     setPreferredAgent, setProviderBalanceCache, setProxyMode, setProxyNoProxy, setProxyUrl,
-    setReopenLastSession, setReplaceProviderBrandLogo, setResourceOpenTarget, setSessionDataMode, setSettingsFocusAnchor,
-    setSetup, setShowMessageTimestamps, setShowProductTutorial, setShowReplyLength, setShowShortcuts, setSidebarShowRelativeTime,
+    setReopenLastSession, setResourceOpenTarget, setSessionDataMode, setSettingsFocusAnchor,
+    setSetup, setShowMessageTimestamps, setShowProductTutorial, setShowShortcuts, setSidebarShowRelativeTime,
     setSkillsReloadToken, setStoreApiKeysInKeychain, setStreamStallSeconds,
     setSubagentWorktreeSnapshotEnabled, setSubagentsEnabled, setToast, setTodoGateEnabled,
     setTodoGateMaxFiresPerPrompt, setTrayBusyBadge, setTwoPassCompactionEnabled, setUseLeader, setVoiceId,
     setVoiceKeepAgentsOnEnd, setWinTaskbarOverlay, setWindowAlwaysOnTop, setWorkflowsEnabled, setZenModeEnabled, settingsFocusAnchor,
-    settingsLabels, settingsSection, settingsTab, showMessageTimestamps, showReplyLength,
-    showToast, sidebarShowRelativeTime, skin, storeApiKeysInKeychain, streamStallSeconds,
+    settingsLabels, settingsSection, settingsTab, showMessageTimestamps,
+    showToast, sidebarShowRelativeTime, storeApiKeysInKeychain, streamStallSeconds,
     subagentWorktreeSnapshotEnabled, subagentsEnabled,
     submitAccountLoginCode, theme, themePreference, themeSchedule, todoGateEnabled, todoGateMaxFiresPerPrompt,
     tr, trayBusyBadge, trayHandlersRef, twoPassCompactionEnabled, unreadSessionIds, useLeader,
@@ -139,16 +136,6 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
           saveMessageTimestampsPref(v, localStorage);
           setShowMessageTimestamps(v);
           }}
-          showReplyLength={showReplyLength}
-          onShowReplyLength={(v) => {
-          saveShowReplyLengthPref(v, localStorage);
-          setShowReplyLength(v);
-          }}
-          replaceProviderBrandLogo={replaceProviderBrandLogo}
-          onReplaceProviderBrandLogo={(v) => {
-          saveReplaceProviderBrandLogoPref(v, localStorage);
-          setReplaceProviderBrandLogo(v);
-          }}
           welcomeMotionEnabled={welcomeMotionEnabled}
           onWelcomeMotionEnabled={(v) => {
           saveWelcomeMotionPref(v, localStorage);
@@ -181,8 +168,6 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
           onClearAllSessionUnread={handleClearAllSessionUnread}
           zenMode={zenMode}
           onZenMode={setZenModeEnabled}
-          skin={skin}
-          onSkin={applySkinChoice}
           wallpaperUrl={wallpaperUrl}
           wallpaperKind={wallpaperRecord?.kind ?? null}
           wallpaperFocus={wallpaperRecord?.focus ?? null}
@@ -249,7 +234,6 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
           if (!isValidPermissionMode(v)) return;
           applyPermissionPolicy(v);
           }}
-          availableModels={availableModels}
           manualCliPath={manualCliPath}
           onManualCliPath={setManualCliPath}
           onCliBlur={(v) => {
@@ -428,14 +412,6 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
           setCompactionDetail(next);
           void api.settingsGet().then((s) =>
           api.settingsSet({ ...s, compactionDetail: next }),
-          );
-          }}
-          composerEditor={composerEditor}
-          onComposerEditor={(v) => {
-          const next = normalizeComposerEditor(v);
-          setComposerEditor(next);
-          void api.settingsGet().then((s) =>
-          api.settingsSet({ ...s, composerEditor: next }),
           );
           }}
           twoPassCompactionEnabled={twoPassCompactionEnabled}

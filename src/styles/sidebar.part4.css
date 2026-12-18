@@ -168,8 +168,7 @@ html[data-sidebar-density="compact"] .session-row__meta {
 
 /* Same 20px icon column as .nav-item__icon so marks share one vertical axis */
 .nav-new__brand > .grok-logo,
-.nav-new__brand > .g-icon--grok-mark,
-.nav-new__brand > .sidebar-brand-mark--icon {
+.nav-new__brand > .g-icon--grok-mark {
   width: var(--tree-l1-gutter);
   min-width: var(--tree-l1-gutter);
   height: var(--tree-l1-gutter);
@@ -177,15 +176,6 @@ html[data-sidebar-density="compact"] .session-row__meta {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-}
-
-.nav-new__brand > .sidebar-brand-mark--wordmark,
-.nav-new__brand > .deepseek-full-mark.sidebar-brand-mark,
-.nav-new__brand > .opencode-wordmark.sidebar-brand-mark {
-  width: auto;
-  min-width: 0;
-  height: 16px;
-  max-width: min(120px, 42vw);
 }
 
 /*

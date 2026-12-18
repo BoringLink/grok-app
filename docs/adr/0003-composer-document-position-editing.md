@@ -3,9 +3,6 @@
 - 状态：已采纳
 - 日期：2026-09-24
 
-> **适用范围（ADR 0004）**：本决策只适用于 **Markdown 档** 的输入框编辑器。上游的
-> 自研 contenteditable 仍是默认档并保持原样；两档由设置项「输入框编辑器」切换。
-
 ## 背景
 
 ADR 0002 选定 ProseMirror（TipTap）作编辑内核后，composer 里同时存在**三套坐标**：
@@ -78,7 +75,7 @@ composer 的**编辑操作以 ProseMirror 文档位置为唯一坐标空间**；
 
 ## 影响
 
-- 改动集中在：`src/components/ComposerEditor.tsx`、`src/app/AppWorkbench.tsx` 的
+- 改动集中在：`src/components/ComposerEditor.tsx`（历史路径：该文件在 Markdown 编辑器成为唯一 composer 后已移除）、`src/app/AppWorkbench.tsx` 的
   `applyAtFile` / `applySlashItem`、`src/components/ComposerAtPanel.tsx`、
   `src/lib/atFileQuery.ts`、`src/lib/composerMarkdown.ts`；新增领域模块承载插入路径。
 - 待删（无人引用后）：`locateAtRangeInMarkdown`、`locateSlashRangeInMarkdown`、

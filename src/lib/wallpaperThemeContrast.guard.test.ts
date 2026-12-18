@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const css = readFileSync(join(__dirname, "../styles/skins.css"), "utf8");
+const css = readFileSync(join(__dirname, "../styles/wallpaper.css"), "utf8");
 const workbenchCss = readFileSync(
   join(__dirname, "../styles/workbench.part1b.css"),
   "utf8",

@@ -60,52 +60,13 @@ pub fn ensure_app_dirs() -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(root.join("accounts"))?;
     // Default workspace for chats with no user-picked project (agent file I/O).
     std::fs::create_dir_all(general_workspace_dir())?;
-    // Wallpaper library (X downloads + Imagine outputs).
-    std::fs::create_dir_all(root.join("wallpapers").join("x"))?;
-    std::fs::create_dir_all(root.join("wallpapers").join("imagine"))?;
-    std::fs::create_dir_all(root.join("wallpapers").join("library"))?;
     // Chat video cover frames (ffmpeg / client canvas JPEG).
     std::fs::create_dir_all(root.join("cache").join("video-posters"))?;
     // Chat image thumbs (resized JPEG for virtual-list remounts).
     std::fs::create_dir_all(root.join("cache").join("image-thumbs"))?;
     // MCP vendor icons (resolved from registrable domain, cached as JSON).
     std::fs::create_dir_all(root.join("cache").join("mcp-icons"))?;
-    // Appearance skin packs: local presets + inspect/upload staging.
-    std::fs::create_dir_all(skin_staging_inspect_dir())?;
-    std::fs::create_dir_all(skin_staging_upload_dir())?;
-    std::fs::create_dir_all(skin_catalog_cache_dir())?;
-    // Staging GC is deliberately not run here: this helper sits on hot paths
-    // (every settings/secrets read), and walking the staging trees there stalled
-    // the ACP event pump. It runs at startup and when a skin upload begins.
     Ok(root)
-}
-
-/// `{app_data}/skin-presets` — local library + undo + staging.
-pub fn skin_presets_dir() -> PathBuf {
-    let dir = app_data_root().join("skin-presets");
-    let _ = fs::create_dir_all(&dir);
-    dir
-}
-
-/// `{app_data}/skin-presets/.staging/inspect`
-pub fn skin_staging_inspect_dir() -> PathBuf {
-    let dir = skin_presets_dir().join(".staging").join("inspect");
-    let _ = fs::create_dir_all(&dir);
-    dir
-}
-
-/// `{app_data}/skin-presets/.staging/upload`
-pub fn skin_staging_upload_dir() -> PathBuf {
-    let dir = skin_presets_dir().join(".staging").join("upload");
-    let _ = fs::create_dir_all(&dir);
-    dir
-}
-
-/// `{app_data}/skin-catalog-cache`
-pub fn skin_catalog_cache_dir() -> PathBuf {
-    let dir = app_data_root().join("skin-catalog-cache");
-    let _ = fs::create_dir_all(&dir);
-    dir
 }
 
 /// Disk cache for chat video posters: `{app_data}/cache/video-posters`.

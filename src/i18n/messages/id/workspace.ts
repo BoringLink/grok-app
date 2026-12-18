@@ -495,7 +495,6 @@ export const idWorkspace = {
   "side.browser.pickerHint": "Klik elemen di halaman untuk memeriksanya",
   "side.browser.elementAdd": "Tambahkan ke input",
   "side.browser.elementAddedChip": "Label elemen ditambahkan ke input",
-  "side.browser.elementAddedText": "Deskripsi elemen ditambahkan sebagai teks biasa",
   "side.terminal.title": "Terminal",
   "side.terminal.hostOnly": "Terminal memerlukan aplikasi desktop.",
   "side.terminal.sessionEnded": "Sesi berakhir (kode {code}).",

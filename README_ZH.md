@@ -5,7 +5,7 @@
 <h1 align="center">Grok App</h1>
 
 <p align="center"><strong>专为 Grok Build CLI 打造的现代化桌面工作台</strong></p>
-<p align="center"><em>多项目管理 · 实时智能体流式会话 · 文件与代码闭环 · 全渠道远程 IM · 桌面伴侣与个性化</em></p>
+<p align="center"><em>多项目管理 · 实时智能体流式会话 · 文件与代码闭环 · 飞书 / Lark 远程 IM · 桌面伴侣与个性化</em></p>
 <p align="center"><a href="https://boringlink.github.io/grok-app/">https://boringlink.github.io/grok-app/</a></p>
 
 <p align="center">
@@ -52,7 +52,7 @@
 - ⚡ **原生 Build 会话** — 通过 ACP 协议直接托管 `grok agent stdio`，支持 Ask（默认确认）、单次允许、本会话允许与 YOLO（完全自主）权限分级，默认启用 Grok 4.7 极高推理（`xhigh`），也可选 Grok 4.7 Fast。
 - 🗂️ **多项目工作台** — 独立项目空间、智能体看板、Git 工作树（Worktree）一键无缝切换、从任意助手回复分叉（Fork）会话、将历史对话作为上下文一键引用。
 - 📝 **文件与创作闭环** — 内置 CodeMirror 代码与文本编辑器（支持实时保存与磁盘双向同步）、Git Diff 变更对比、图片/音视频/PDF/Office 丰富媒体预览，以及 Imagine 图像与视频生成。
-- 📲 **全渠道远程 IM 连接** — 内置远程控制桥接，支持飞书 (Lark)、Telegram、Discord、Slack、钉钉、企业微信、微信个人、QQ、Matrix、LINE 与微博；支持手机 Web 镜像及本地 REST API。
+- 📲 **飞书 / Lark 远程 IM** — 内置远程控制桥接，连接飞书与 Lark 机器人；支持手机 Web 镜像及本地 REST API。
 - 🐾 **桌面伴侣与互动反馈** — 趣味置顶桌面宠物，实时感知智能体运行状态，提供灵动的交互反馈与气泡通知。
 - 🔐 **本地隐私与自定中转** — API Key 安全托管至系统钥匙串；支持官方 SuperGrok 额度与热力图监控，支持自定义中转提供商（OpenRouter、Requesty、DeepSeek、AI98PRO 等）并支持十五种界面语言。
 
@@ -85,14 +85,14 @@
 - **定时与自动化**：支持可视化查看定时任务列表，可通过自然语言对话直接设定自动化执行任务。
 
 ### 5. 远程连接与多端协作
-- **全渠道 IM 桥接**：支持绑定 11 大主流即时通讯平台，随时随地在手机群聊中唤醒并指挥本地 Agent（支持 `/p` 切换项目、`/r` 恢复会话）。
+- **飞书 / Lark 桥接**：随时随地在飞书或 Lark 群聊中唤醒并指挥本地 Agent（支持 `/p` 切换项目、`/r` 恢复会话）。
 - **手机 Web 镜像**：基于令牌验证的轻量移动端 Web 界面，支持配合 Cloudflare Quick Tunnel 实现内网穿透安全访问。
 - **本地会话 API**：提供标准 Loopback REST API (`GET /v1/sessions`、`POST /v1/sessions/{id}/turns`)，便于编写脚本或供第三方工具集成。
 
 ### 6. 账户、中转与个性化
 - **多账号与用量追踪**：支持多账号快速切换，内置 SuperGrok 额度进度条与消耗热力图统计，自定义提供商用量本地记录。
 - **中转提供商配置**：提供独立配置模式与共享模式（共享模式安全保护现有 `~/.grok` 配置）；内置 OpenRouter、Requesty、DeepSeek、AI98PRO 等一键预设。
-- **个性化视觉定制**：支持浅色/深色/跟随系统主题，支持自定义皮肤、壁纸（本地图片/Unsplash/Imagine）、界面与终端字体。
+- **个性化视觉定制**：支持浅色/深色/跟随系统主题，支持自定义壁纸（本地图片/视频/纯色）、界面与终端字体。
 - **多语言支持**：原生内置 15 种语言（中、英、日、韩、德、法、俄、西、葡等），首次启动自动跟随操作系统语言。
 
 ---

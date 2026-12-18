@@ -107,7 +107,6 @@ export type WorkbenchSidebarProps = {
   beginSidebarResize: (clientX: number, width: number) => void;
   dragRegion: "false" | "deep";
   titlebarMax: TitlebarMax;
-  replaceProviderBrandLogo: boolean;
   customRouteActive: boolean;
   activeCustomProvider: CustomProvider | null;
   mainPane: "chat" | "automations" | "kanban";
@@ -168,7 +167,6 @@ export function WorkbenchSidebar(props: WorkbenchSidebarProps) {
     beginSidebarResize,
     dragRegion,
     titlebarMax,
-    replaceProviderBrandLogo,
     customRouteActive,
     activeCustomProvider,
     mainPane,
@@ -346,27 +344,7 @@ export function WorkbenchSidebar(props: WorkbenchSidebarProps) {
             aria-label={tr("sidebar.newSession")}
           >
             <span className="nav-new__brand">
-              <SidebarBrand
-                replaceLogo={replaceProviderBrandLogo}
-                brandId={
-                  replaceProviderBrandLogo &&
-                  customRouteActive &&
-                  activeCustomProvider
-                    ? resolveProviderBrandId({
-                        providerId: activeCustomProvider.id,
-                        baseUrl: activeCustomProvider.baseUrl,
-                      })
-                    : null
-                }
-                label={
-                  replaceProviderBrandLogo &&
-                  customRouteActive &&
-                  activeCustomProvider
-                    ? activeCustomProvider.name.trim() ||
-                      activeCustomProvider.id
-                    : "Grok"
-                }
-              />
+              <SidebarBrand />
             </span>
             <span className="nav-new__action" aria-hidden>
               <span className="nav-new__edit">

@@ -257,22 +257,8 @@ impl Engine {
         agent_error_user_message(&self.lang(), classify_rim_error(error), error)
     }
 
-    fn thread_isolation_for(&self, instance_id: &str) -> bool {
-        self.instances
-            .lock()
-            .get(instance_id)
-            .map(|i| {
-                i.options
-                    .get("thread_isolation")
-                    .and_then(|x| x.as_bool())
-                    .unwrap_or(false)
-                    || i.options.get("thread_isolation").and_then(|x| x.as_str()) == Some("true")
-            })
-            .unwrap_or(false)
-    }
-
     fn scope_for(&self, msg: &IncomingMessage) -> String {
-        SessionStore::scope_key_for(msg, self.thread_isolation_for(&msg.instance_id))
+        SessionStore::scope_key(&msg.channel, &msg.instance_id, &msg.chat_id, &msg.sender_id)
     }
 
     fn channel_prefers_cards(&self, msg: &IncomingMessage) -> bool {
@@ -498,11 +484,8 @@ impl Engine {
             .get(&scope)
             .or_else(|| self.store.get(&alt_scope))
             .unwrap_or_else(|| self.store.get_or_create(&scope, &default_wd));
-        let keep_pending = matches!(&action, CardAction::Page { .. });
-        if !keep_pending {
-            self.pending.lock().remove(&scope);
-            self.pending.lock().remove(&alt_scope);
-        }
+        self.pending.lock().remove(&scope);
+        self.pending.lock().remove(&alt_scope);
 
         match action {
             CardAction::Cancel => {
@@ -571,129 +554,6 @@ impl Engine {
                     }
                 }
             }
-            CardAction::Account { id } => {
-                // Callback data is user-controlled. Resolve only ids present in the
-                // persisted account index before any auth snapshot path is touched.
-                let listed = account_profiles::list_accounts();
-                if listed.profiles.iter().any(|account| account.id == id) {
-                    self.do_switch_account(&id, msg).await;
-                } else {
-                    let t = if self.lang() == "en" {
-                        "Account not found. Send /account again."
-                    } else {
-                        "未找到账号。请重新发送 /account。"
-                    };
-                    let _ = self.reply_msg(msg, t).await;
-                }
-            }
-            CardAction::Page { menu, page } => {
-                self.handle_telegram_page(&menu, page, &binding, &scope, msg)
-                    .await;
-            }
-        }
-    }
-
-    async fn handle_telegram_page(
-        &self,
-        menu: &str,
-        page: usize,
-        binding: &ScopeBinding,
-        scope: &str,
-        msg: &IncomingMessage,
-    ) {
-        if msg.channel != "telegram" {
-            return;
-        }
-        let card = match menu {
-            "project" => {
-                let projects = self.scoped_projects_for(&msg.instance_id);
-                if projects.is_empty() {
-                    let _ = self
-                        .reply_msg(msg, &format_project_menu(&projects, &self.lang()))
-                        .await;
-                    return;
-                }
-                self.insert_pending(
-                    scope,
-                    msg,
-                    PendingPick {
-                        kind: PickKind::Project,
-                        sessions: vec![],
-                        accounts: vec![],
-                    },
-                );
-                control_plane::build_telegram_project_card(&projects, &self.lang(), page)
-            }
-            "session" => {
-                let sessions = app_sessions::sessions_for_project(binding.project_id.as_deref());
-                if sessions.is_empty() {
-                    let _ = self
-                        .reply_msg(msg, &format_session_menu(&sessions, &self.lang()))
-                        .await;
-                    return;
-                }
-                self.insert_pending(
-                    scope,
-                    msg,
-                    PendingPick {
-                        kind: PickKind::Session,
-                        sessions: sessions.clone(),
-                        accounts: vec![],
-                    },
-                );
-                control_plane::build_telegram_session_card(&sessions, &self.lang(), page)
-            }
-            "account" => {
-                let listed = account_profiles::list_accounts();
-                let active_id = listed.active_id;
-                let profiles = listed.profiles;
-                if profiles.is_empty() {
-                    let t = if self.lang() == "en" {
-                        "No saved accounts yet. Add accounts in Grok App first."
-                    } else {
-                        "尚无已保存账号。请先在 Grok App 中添加账号。"
-                    };
-                    let _ = self.reply_msg(msg, t).await;
-                    return;
-                }
-                let lines = self
-                    .load_account_quota_lines(&profiles, active_id.as_deref())
-                    .await;
-                let text = format_account_menu(&lines, &self.lang());
-                let choices: Vec<(String, String)> = profiles
-                    .iter()
-                    .map(|account| (account.id.clone(), account.label.clone()))
-                    .collect();
-                self.insert_pending(
-                    scope,
-                    msg,
-                    PendingPick {
-                        kind: PickKind::Account,
-                        sessions: vec![],
-                        accounts: profiles,
-                    },
-                );
-                control_plane::build_telegram_account_card(&text, &choices, &self.lang(), page)
-            }
-            _ => return,
-        };
-
-        if self
-            .outbound
-            .edit_card(
-                &msg.instance_id,
-                &msg.chat_id,
-                &msg.message_id,
-                &card,
-                msg.thread_id(),
-            )
-            .await
-            .is_err()
-        {
-            let _ = self
-                .outbound
-                .reply_card(&msg.instance_id, &msg.chat_id, None, &card, msg.thread_id())
-                .await;
         }
     }
 
@@ -878,25 +738,7 @@ impl Engine {
                 },
             );
         }
-        if msg.channel == "telegram" && !profiles.is_empty() {
-            let choices: Vec<(String, String)> = profiles
-                .iter()
-                .map(|account| (account.id.clone(), account.label.clone()))
-                .collect();
-            let card = control_plane::build_telegram_account_card(&text, &choices, &self.lang(), 0);
-            let _ = self
-                .outbound
-                .reply_card(
-                    &msg.instance_id,
-                    &msg.chat_id,
-                    Some(&msg.message_id),
-                    &card,
-                    msg.thread_id(),
-                )
-                .await;
-        } else {
-            let _ = self.reply_msg(msg, &text).await;
-        }
+        let _ = self.reply_msg(msg, &text).await;
     }
 
     async fn load_account_quota_lines(
@@ -1332,22 +1174,10 @@ impl Engine {
 
         // Menu: native cards/buttons where supported, text otherwise.
         if self.channel_prefers_cards(msg) {
-            let card = match msg.channel.as_str() {
-                "dingtalk" => control_plane::build_dingtalk_project_card(&projects, &self.lang()),
-                "telegram" => {
-                    control_plane::build_telegram_project_card(&projects, &self.lang(), 0)
-                }
-                _ => control_plane::build_feishu_project_card(&projects, &self.lang()),
-            };
+            let card = control_plane::build_feishu_project_card(&projects, &self.lang());
             let _ = self
                 .outbound
-                .reply_card(
-                    &msg.instance_id,
-                    &msg.chat_id,
-                    Some(&msg.message_id),
-                    &card,
-                    msg.thread_id(),
-                )
+                .reply_card(&msg.instance_id, &msg.chat_id, Some(&msg.message_id), &card)
                 .await;
             // Still allow text pick as fallback (number / name). Mirror under sender scope
             // so card callbacks with different chat_id still clear the same pending.
@@ -1453,22 +1283,10 @@ impl Engine {
         }
 
         if self.channel_prefers_cards(msg) {
-            let card = match msg.channel.as_str() {
-                "dingtalk" => control_plane::build_dingtalk_session_card(&sessions, &self.lang()),
-                "telegram" => {
-                    control_plane::build_telegram_session_card(&sessions, &self.lang(), 0)
-                }
-                _ => control_plane::build_feishu_session_card(&sessions, &self.lang()),
-            };
+            let card = control_plane::build_feishu_session_card(&sessions, &self.lang());
             let _ = self
                 .outbound
-                .reply_card(
-                    &msg.instance_id,
-                    &msg.chat_id,
-                    Some(&msg.message_id),
-                    &card,
-                    msg.thread_id(),
-                )
+                .reply_card(&msg.instance_id, &msg.chat_id, Some(&msg.message_id), &card)
                 .await;
             self.insert_pending(
                 scope,
@@ -1645,13 +1463,8 @@ impl Engine {
                     continue;
                 }
             };
-            let is_feishu = matches!(msg.channel.as_str(), "feishu" | "lark");
-            let max = if is_feishu {
-                // Images over 10 MB fall back to a Feishu file message (30 MB).
-                30 * 1024 * 1024
-            } else {
-                crate::attachments::MAX_FILE_BYTES
-            };
+            // Images over 10 MB fall back to a Feishu file message (30 MB).
+            let max = 30 * 1024 * 1024;
             if meta.len() > max {
                 errors.push(format!(
                     "{}: exceeds the channel upload limit",
@@ -1987,13 +1800,7 @@ impl Engine {
         );
         match self
             .outbound
-            .reply(
-                &msg.instance_id,
-                &msg.chat_id,
-                Some(&msg.message_id),
-                text,
-                msg.thread_id(),
-            )
+            .reply(&msg.instance_id, &msg.chat_id, Some(&msg.message_id), text)
             .await
         {
             Ok(()) => {
@@ -2010,13 +1817,7 @@ impl Engine {
                 if !msg.sender_id.is_empty() && msg.sender_id != msg.chat_id {
                     match self
                         .outbound
-                        .reply(
-                            &msg.instance_id,
-                            &msg.sender_id,
-                            None,
-                            text,
-                            msg.thread_id(),
-                        )
+                        .reply(&msg.instance_id, &msg.sender_id, None, text)
                         .await
                     {
                         Ok(()) => {
@@ -2475,7 +2276,6 @@ mod tests {
             sender_id: "sender".into(),
             content: "/stop".into(),
             mentioned_bot: true,
-            thread_id: None,
         };
         engine
             .handle_slash(BuiltinCommand::Stop, &stop_message, "scope-a", "", None)
@@ -2639,14 +2439,13 @@ mod tests {
         let _home = crate::test_support::TestAppHome::new("remote-engine-slash");
         let outbound = OutboundRouter::new();
         let engine = Engine::new_ephemeral(outbound.clone(), false);
-        let mut secrets = HashMap::new();
-        secrets.insert("token".into(), "t".into());
-        secrets.insert("_instance_id".into(), "weixin-default".into());
-        outbound.register("weixin-default", "weixin", secrets.clone(), json!({}));
+        // No app credentials: Feishu send fails fast instead of reaching the network.
+        let secrets = HashMap::new();
+        outbound.register("feishu-default", "feishu", secrets.clone(), json!({}));
         engine.upsert_instance(ChannelInstance {
-            id: "weixin-default".into(),
-            channel: "weixin".into(),
-            name: "w".into(),
+            id: "feishu-default".into(),
+            channel: "feishu".into(),
+            name: "f".into(),
             enabled: true,
             secrets,
             options: json!({}),
@@ -2656,15 +2455,14 @@ mod tests {
         let msg = IncomingMessage {
             staged_attachments: Vec::new(),
             attachment_note: None,
-            channel: "weixin".into(),
-            instance_id: "weixin-default".into(),
+            channel: "feishu".into(),
+            instance_id: "feishu-default".into(),
             message_id: "m1".into(),
-            chat_id: "peer@im.wechat".into(),
+            chat_id: "oc_peer".into(),
             chat_type: "p2p".into(),
-            sender_id: "peer@im.wechat".into(),
+            sender_id: "ou_peer".into(),
             content: "/p".into(),
             mentioned_bot: true,
-            thread_id: None,
         };
         // Pre-fix: nested pending.lock() in or_else deadlocked forever here.
         tokio::time::timeout(Duration::from_secs(3), engine.handle(msg))

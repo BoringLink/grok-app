@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   applySkillAtSlash,
   detectSlashQuery,
-  detectSlashQueryFromEditor,
   detectSlashRangeOnStored,
   draftFromPlainText,
   emptyDraft,
   hydrateDisplayContent,
   isDraftEmpty,
   mergeAdjacentText,
+  parseStoredContent,
   parseStoredContentWithRefs,
   parseUserMessageContentWithRefs,
   plainTextOf,
@@ -184,12 +184,6 @@ describe("detectSlashQuery", () => {
   });
 });
 
-describe("detectSlashQueryFromEditor", () => {
-  it("returns null for null element", () => {
-    expect(detectSlashQueryFromEditor(null)).toBeNull();
-  });
-});
-
 describe("detectSlashRangeOnStored + applySkillAtSlash blanks", () => {
   it("keeps multi-blank body when converting trailing /query", () => {
     const stored = "a\n\nb\n\nc\n/foo";
@@ -362,7 +356,7 @@ describe("hydrateDisplayContent", () => {
 describe("hydrateDisplayContent 不猜引用", () => {
   it("普通叙述里的 `@绝对路径` 保持纯文本", () => {
     // Arrange —— 气泡里的 `@/usr/bin/foo` 只是文字。把它猜成引用会让**所有**会话
-    // （包括用内置档写的）多出一个 chip，与用哪套输入框编辑器无关，因此不做这件事。
+    // （包括没有引用 token 的旧会话）多出一个 chip，因此不做这件事。
     const cases = [
       "看 @/usr/bin/foo",
       "@/usr/bin",
@@ -394,3 +388,16 @@ describe("hydrateDisplayContent 不猜引用", () => {
   });
 });
 
+describe("as-is draft newlines", () => {
+  it("user repro string survives stored round-trip", () => {
+    const typed = "这是\n\n一条\n\n测试的\n提示词";
+    expect(serializeStored(parseStoredContent(typed))).toBe(typed);
+  });
+
+  it("skill convert does not touch body newlines", () => {
+    const before = "这是\n\n一条\n\n测试的\n提示词\n/codex";
+    const range = detectSlashRangeOnStored(before)!;
+    const after = applySkillAtSlash(before, range.start, range.end, "codex");
+    expect(after.startsWith("这是\n\n一条\n\n测试的\n提示词\n")).toBe(true);
+  });
+});

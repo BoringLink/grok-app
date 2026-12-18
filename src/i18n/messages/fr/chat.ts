@@ -75,8 +75,6 @@ export const frChat = {
   "chat.selectionToolbar": "Sélection",
   "message.edit": "Modifier",
   "message.exportMd": "Exporter MD",
-  "message.replyLength": "{words} mots · {chars} car.",
-  "message.replyLengthAria": "Longueur de la réponse : {words} mots, {chars} caractères",
   "message.editOnlyLast": "Seul le dernier message utilisateur peut être modifié",
   "message.editBusy": "Attendez la fin du tour en cours avant de modifier",
   "message.editCancel": "Annuler",

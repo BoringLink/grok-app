@@ -18,8 +18,8 @@ fn reset_keeps_secrets_when_requested() {
 }
 
 #[test]
-fn reset_removes_skin_dirs_keeps_wallpaper_library() {
-    let _home = crate::test_support::TestAppHome::new("support-skin");
+fn reset_removes_legacy_appearance_pack_dirs_keeps_wallpaper_library() {
+    let _home = crate::test_support::TestAppHome::new("support-legacy-packs");
     let tmp = _home.path().to_path_buf();
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(tmp.join("skin-presets").join("abc")).unwrap();

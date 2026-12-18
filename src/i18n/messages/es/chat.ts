@@ -75,8 +75,6 @@ export const esChat = {
   "chat.selectionToolbar": "Selección",
   "message.edit": "Editar",
   "message.exportMd": "Exportar MD",
-  "message.replyLength": "{words} palabras · {chars} caracteres",
-  "message.replyLengthAria": "Longitud de la respuesta: {words} palabras, {chars} caracteres",
   "message.editOnlyLast": "Solo se puede editar el último mensaje del usuario",
   "message.editBusy": "Espera a que termine el turno actual antes de editar",
   "message.editCancel": "Cancelar",

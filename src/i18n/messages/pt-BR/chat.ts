@@ -75,8 +75,6 @@ export const ptBRChat = {
   "chat.selectionToolbar": "Seleção",
   "message.edit": "Editar",
   "message.exportMd": "Exportar MD",
-  "message.replyLength": "{words} palavras · {chars} caracteres",
-  "message.replyLengthAria": "Tamanho da resposta: {words} palavras, {chars} caracteres",
   "message.editOnlyLast": "Só a última mensagem do usuário pode ser editada",
   "message.editBusy": "Aguarde o turno atual terminar antes de editar",
   "message.editCancel": "Cancelar",

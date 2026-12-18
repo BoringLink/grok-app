@@ -75,8 +75,6 @@ export const zhChat = {
   "chat.selectionToolbar": "选中文字",
   "message.edit": "编辑",
   "message.exportMd": "导出 MD",
-  "message.replyLength": "{words} 词 · {chars} 字",
-  "message.replyLengthAria": "回复长度：{words} 词，{chars} 字",
   "message.editOnlyLast": "只能编辑最后一条用户消息",
   "message.editBusy": "请等待当前回合结束后再编辑",
   "message.editCancel": "取消",

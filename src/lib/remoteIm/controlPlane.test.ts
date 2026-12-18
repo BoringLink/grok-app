@@ -152,7 +152,7 @@ describe("remoteIm control plane", () => {
   });
 
   it("binding helpers set modes for sessions_index integration", () => {
-    const b = bindingAfterProjectSelect(emptyBinding("c", "telegram"), "p1");
+    const b = bindingAfterProjectSelect(emptyBinding("c", "lark"), "p1");
     expect(resolveMessageMode(b)).toBe("new");
     const r = bindingAfterResumeSelect(b, {
       id: "sess",

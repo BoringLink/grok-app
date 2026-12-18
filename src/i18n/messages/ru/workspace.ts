@@ -495,7 +495,6 @@ export const ruWorkspace = {
   "side.browser.pickerHint": "Нажмите на элемент страницы, чтобы изучить его",
   "side.browser.elementAdd": "Добавить в поле ввода",
   "side.browser.elementAddedChip": "Метка элемента добавлена в поле ввода",
-  "side.browser.elementAddedText": "Описание элемента добавлено как обычный текст",
   "side.terminal.title": "Терминал",
   "side.terminal.hostOnly": "Терминал доступен только в настольном приложении.",
   "side.terminal.sessionEnded": "Сессия завершена (код {code}).",

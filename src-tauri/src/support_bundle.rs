@@ -670,6 +670,7 @@ pub fn reset_app_data(keep_secrets: bool) -> Result<serde_json::Value, String> {
         "attachments",
         "logs",
         "agent-home",
+        // Appearance-pack library and catalog cache written by older builds.
         "skin-presets",
         "skin-catalog-cache",
     ] {
@@ -735,8 +736,8 @@ pub fn reset_app_data(keep_secrets: bool) -> Result<serde_json::Value, String> {
     }))
 }
 
-/// `skin_presets_dir()` / `ensure_app_dirs()` eagerly `create_dir_all` staging.
-/// Parallel tests can recreate the tree while reset is deleting it (Linux ENOTEMPTY).
+/// `ensure_app_dirs()` eagerly recreates app directories. Parallel tests can
+/// recreate a tree while reset is deleting it (Linux ENOTEMPTY).
 fn remove_dir_all_retry(p: &std::path::Path) -> std::io::Result<()> {
     let mut last = None;
     for _ in 0..8 {

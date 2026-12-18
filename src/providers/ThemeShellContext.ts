@@ -8,11 +8,10 @@ import {
 import type { Theme, ThemePreference } from "@/lib/theme";
 import type { ThemeScheduleConfig } from "@/lib/themeSchedule";
 import type {
-  ThemeSkinId,
   WallpaperClip,
   WallpaperFocus,
   WallpaperRecord,
-} from "@/lib/themeSkin";
+} from "@/lib/wallpaper";
 
 export type ThemeShellValue = {
   theme: Theme;
@@ -23,8 +22,6 @@ export type ThemeShellValue = {
   themeSchedule: ThemeScheduleConfig;
   setThemeSchedule: (value: ThemeScheduleConfig) => void;
   scheduleActive: boolean;
-  skin: ThemeSkinId;
-  setSkin: (value: ThemeSkinId) => void;
   wallpaperRecord: WallpaperRecord | null;
   setWallpaperRecord: Dispatch<SetStateAction<WallpaperRecord | null>>;
   wallpaperUrl: string | null;
@@ -41,10 +38,6 @@ export type ThemeShellValue = {
   fontShadow: boolean;
   applyThemeChoice: (next: ThemePreference) => void;
   applyThemeScheduleChoice: (next: ThemeScheduleConfig) => void;
-  applySkinChoice: (
-    next: ThemeSkinId,
-    options?: { applyPreferredTheme?: boolean },
-  ) => void;
   applyWallpaperChoice: (
     record: WallpaperRecord | null,
     options?: { onError?: (message: string) => void },

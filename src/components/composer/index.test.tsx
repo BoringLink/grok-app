@@ -1,13 +1,12 @@
 /**
  * @vitest-environment jsdom
  *
- * 分发器（ADR 0004）：按档位挂内置编辑器或 Markdown 编辑器；按 DOM 归属路由
- * 命令式 API。这里挂真实组件，断言两套编辑器确实换了挂载，且命令式接口不会被
- * 错档调用。
+ * composer 公开入口：挂载的是 Markdown 编辑器；按 DOM 寻址的命令式 API 只认
+ * 已挂载编辑器托管的元素。
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "@/test/jsdomStubs";
-import { act, cleanup, render } from "@testing-library/react";
+import { cleanup, render } from "@testing-library/react";
 import {
   ComposerEditor,
   insertComposerRefAtom,
@@ -15,7 +14,6 @@ import {
   removeComposerQueryRange,
   serializeDom,
 } from "@/components/composer";
-import { composerEditorKind, setComposerEditorKind } from "@/components/composer/editorPref";
 
 // EditorView.scrollToSelection → Range#getClientRects，jsdom 未实现。
 if (typeof Range.prototype.getClientRects !== "function") {
@@ -29,7 +27,6 @@ if (typeof Range.prototype.getBoundingClientRect !== "function") {
 
 afterEach(() => {
   cleanup();
-  setComposerEditorKind(undefined);
 });
 
 function mount() {
@@ -39,51 +36,25 @@ function mount() {
   );
 }
 
-describe("composer 编辑器分发器", () => {
-  it("缺省档是内置编辑器", () => {
+describe("composer 编辑器入口", () => {
+  it("挂载 Markdown 编辑器", () => {
     const { container } = mount();
-    expect(composerEditorKind()).toBe("legacy");
-    expect(container.querySelector(".composer-editor-wrap")).not.toBeNull();
-    expect(container.querySelector(".composer-editor-tiptap")).toBeNull();
-    expect(container.querySelector(".ProseMirror")).toBeNull();
-  });
-
-  it("档位切到 tiptap 后换挂 Markdown 编辑器", () => {
-    const { container } = mount();
-    act(() => setComposerEditorKind("tiptap"));
-    expect(composerEditorKind()).toBe("tiptap");
     expect(container.querySelector(".composer-editor-tiptap")).not.toBeNull();
     expect(container.querySelector(".ProseMirror")).not.toBeNull();
   });
 
-  it("非法档位值归一到内置编辑器", () => {
-    setComposerEditorKind("nope");
-    expect(composerEditorKind()).toBe("legacy");
-  });
-
-  it("ownsComposerDom 只认 Markdown 档托管的元素", () => {
+  it("ownsComposerDom 只认已挂载编辑器托管的元素", () => {
     const { container } = mount();
-    const legacyEl = container.querySelector(".composer-editor-wrap");
-    expect(ownsComposerDom(null)).toBe(false);
-    expect(ownsComposerDom(legacyEl as HTMLElement)).toBe(false);
-
-    act(() => setComposerEditorKind("tiptap"));
     const pm = container.querySelector(".ProseMirror") as HTMLElement;
+    expect(ownsComposerDom(null)).toBe(false);
     expect(ownsComposerDom(pm)).toBe(true);
     // 未挂载 / 已卸载的元素一律不认。
     expect(ownsComposerDom(document.createElement("div"))).toBe(false);
   });
 
-  it("serializeDom 按归属路由：内置档返回内置编辑器的序列化结果", () => {
-    const { container } = mount();
-    const el = container.querySelector(".composer-editor-wrap") as HTMLElement;
-    expect(typeof serializeDom(el)).toBe("string");
-  });
-
-  it("Markdown 档下实例暂时查不到时不会退化成 textContent", () => {
+  it("实例暂时查不到时不会退化成 textContent", () => {
     // Arrange —— HMR 重执行模块 / 编辑器正在重挂载时，注册表可能暂时查不到 DOM
     const { container } = mount();
-    act(() => setComposerEditorKind("tiptap"));
     const pm = container.querySelector(".ProseMirror") as HTMLElement;
     expect(typeof serializeDom(pm)).toBe("string");
 
@@ -94,12 +65,11 @@ describe("composer 编辑器分发器", () => {
     expect(() => serializeDom(orphan)).toThrow();
   });
 
-  it("命令式引用接口在内置档返回 false（引用 chip 是 Markdown 档独占）", () => {
-    const { container } = mount();
-    const el = container.querySelector(".composer-editor-wrap") as HTMLElement;
+  it("命令式引用接口对未托管的元素返回 false", () => {
+    const orphan = document.createElement("div");
     expect(
-      insertComposerRefAtom(el, { from: 0, to: 0, kind: "file", value: "a.ts" }),
+      insertComposerRefAtom(orphan, { from: 0, to: 0, kind: "file", value: "a.ts" }),
     ).toBe(false);
-    expect(removeComposerQueryRange(el, { from: 0, to: 1 })).toBe(false);
+    expect(removeComposerQueryRange(orphan, { from: 0, to: 1 })).toBe(false);
   });
 });

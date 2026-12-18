@@ -1,20 +1,17 @@
 /**
- * Stop-all scope honesty (Tasks panel + Agent dashboard).
+ * Stop-all scope honesty (Tasks panel).
  *
  * Product truth:
  * - **Stop all** targets **busy App sessions** (stream / permission / connecting)
  *   via Host `sessionStop` — app-wide, not “kill every tool in this chat”.
  * - Composer / Escape Stop is **current session only** (`StopScope: "current"`).
  * - Per-tool kill is not available over ACP (`tasks.noKill`).
- * - Dashboard multi-select uses a different path (stop selected ∩ stoppable).
  *
  * Pure helpers — no I/O. UI translates returned message keys via `t()`.
  */
 
+import type { MessageKey } from "../i18n";
 import { sanitizeSessionIdForLabel } from "./multiWindow";
-
-/** Where the Stop-all control lives (wording differs; action is the same). */
-export type StopAllSurface = "tasks" | "dashboard";
 
 /**
  * What Stop all actually stops. Fixed product truth — never “tools in one chat”.
@@ -28,9 +25,9 @@ export type StopAllPlan =
 
 /** Dialog copy keys for confirm (caller interpolates `{n}` on message). */
 export type StopAllDialogKeys = {
-  titleKey: string;
-  messageKey: string;
-  confirmKey: string;
+  titleKey: MessageKey;
+  messageKey: MessageKey;
+  confirmKey: MessageKey;
 };
 
 /** Outcome toast after parallel `sessionStop` attempts. */
@@ -68,40 +65,19 @@ export function planStopAllBusySessions(
   return { kind: "ready", sessionIds, count: sessionIds.length };
 }
 
-/**
- * Confirm dialog keys per surface.
- *
- * - **tasks** — clarifies app-wide sessions (not tools in this chat).
- * - **dashboard** — clarifies app-wide, not filtered list / selection only.
- */
-export function stopAllDialogKeys(surface: StopAllSurface): StopAllDialogKeys {
-  if (surface === "dashboard") {
-    return {
-      titleKey: "dashboard.stopAllTitle",
-      messageKey: "dashboard.stopAllConfirm",
-      confirmKey: "dashboard.stopAll",
-    };
-  }
-  return {
-    titleKey: "tasks.activity.stopAllTitle",
-    messageKey: "tasks.activity.stopAllConfirm",
-    confirmKey: "tasks.activity.stopAll",
-  };
-}
+/** Confirm dialog keys — clarifies app-wide sessions (not tools in this chat). */
+export const STOP_ALL_DIALOG_KEYS = {
+  titleKey: "tasks.activity.stopAllTitle",
+  messageKey: "tasks.activity.stopAllConfirm",
+  confirmKey: "tasks.activity.stopAll",
+} as const satisfies StopAllDialogKeys;
 
-/** Button label key (Tasks vs dashboard wording). */
-export function stopAllButtonLabelKey(surface: StopAllSurface): string {
-  return surface === "dashboard"
-    ? "dashboard.stopAll"
-    : "tasks.activity.stopAll";
-}
+/** Button label key for the Stop-all control. */
+export const STOP_ALL_BUTTON_LABEL_KEY: MessageKey = "tasks.activity.stopAll";
 
 /** Tooltip / title key for the Stop-all control. */
-export function stopAllButtonTitleKey(surface: StopAllSurface): string {
-  return surface === "dashboard"
-    ? "dashboard.stopAllTitle"
-    : "tasks.activity.stopAllTitle";
-}
+export const STOP_ALL_BUTTON_TITLE_KEY: MessageKey =
+  "tasks.activity.stopAllTitle";
 
 /**
  * Map stop batch results to a toast payload.

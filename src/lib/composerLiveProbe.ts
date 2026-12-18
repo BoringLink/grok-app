@@ -1,6 +1,6 @@
 /**
- * When the composer slash/@ rAF may walk the live DOM.
- * Hidden windows and transcript drag-select must not force layout every frame.
+ * When the composer slash/@ probe may walk the live DOM.
+ * Hidden windows and transcript drag-select must not force layout unnecessarily.
  */
 
 export function shouldProbeComposerLiveDom(opts: {

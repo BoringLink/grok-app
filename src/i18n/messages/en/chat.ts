@@ -75,8 +75,6 @@ export const enChat = {
   "chat.selectionToolbar": "Selection",
   "message.edit": "Edit",
   "message.exportMd": "Export MD",
-  "message.replyLength": "{words} words · {chars} chars",
-  "message.replyLengthAria": "Reply length: {words} words, {chars} characters",
   "message.editOnlyLast": "Only the latest user message can be edited",
   "message.editBusy": "Wait for the current turn to finish before editing",
   "message.editCancel": "Cancel",

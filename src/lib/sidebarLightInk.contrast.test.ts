@@ -54,7 +54,7 @@ describe("light sidebar ink", () => {
 
   it("overrides only the default light rail, above the contrast floor", () => {
     const rule =
-      /html\[data-theme="light"\]:not\(\[data-skin\]\):not\(\[data-wallpaper="1"\]\):not\(\[data-text-color="custom"\]\)\s+\.sidebar\s*\{([^}]+)\}/;
+      /html\[data-theme="light"\]:not\(\[data-wallpaper="1"\]\):not\(\[data-text-color="custom"\]\)\s+\.sidebar\s*\{([^}]+)\}/;
     const body = sidebarCss.match(rule)?.[1] ?? "";
     expect(body).toContain("--text-secondary: rgba(0, 0, 0, 0.8);");
     expect(body).toContain("--text-tertiary: rgba(0, 0, 0, 0.6);");

@@ -42,8 +42,6 @@ export type ShareCardSkin = {
   accent: string;
   accentSoft: string;
   bullet: string;
-  logo0: string;
-  logo1: string;
   footerBg: string;
   radius: number;
   radiusSm: number;
@@ -88,8 +86,6 @@ const SKINS: Record<ShareCardSkinId, ShareCardSkin> = {
     accent: "#c4a574",
     accentSoft: "rgba(196, 165, 116, 0.14)",
     bullet: "#c4a574",
-    logo0: "#c4a574",
-    logo1: "#8a7348",
     footerBg: "rgba(0,0,0,0.22)",
     radius: 14,
     radiusSm: 10,
@@ -114,8 +110,6 @@ const SKINS: Record<ShareCardSkinId, ShareCardSkin> = {
     accent: "#1e3a5f",
     accentSoft: "rgba(30, 58, 95, 0.10)",
     bullet: "#1e3a5f",
-    logo0: "#1e3a5f",
-    logo1: "#0f2440",
     footerBg: "rgba(15, 23, 42, 0.03)",
     radius: 12,
     radiusSm: 8,
@@ -140,8 +134,6 @@ const SKINS: Record<ShareCardSkinId, ShareCardSkin> = {
     accent: "#3dd6c6",
     accentSoft: "rgba(61, 214, 198, 0.12)",
     bullet: "#3dd6c6",
-    logo0: "#3dd6c6",
-    logo1: "#1a8f84",
     footerBg: "rgba(0,0,0,0.28)",
     radius: 6,
     radiusSm: 4,
@@ -166,8 +158,6 @@ const SKINS: Record<ShareCardSkinId, ShareCardSkin> = {
     accent: "#e4e4e7",
     accentSoft: "rgba(228, 228, 231, 0.08)",
     bullet: "#d4d4d8",
-    logo0: "#3f3f46",
-    logo1: "#27272a",
     footerBg: "rgba(0,0,0,0.2)",
     radius: 10,
     radiusSm: 6,
@@ -192,8 +182,6 @@ const SKINS: Record<ShareCardSkinId, ShareCardSkin> = {
     accent: "#c9899a",
     accentSoft: "rgba(201, 137, 154, 0.14)",
     bullet: "#c9899a",
-    logo0: "#c9899a",
-    logo1: "#8f5a6a",
     footerBg: "rgba(0,0,0,0.25)",
     radius: 16,
     radiusSm: 12,

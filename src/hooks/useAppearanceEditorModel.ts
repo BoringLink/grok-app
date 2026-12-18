@@ -1,7 +1,7 @@
 /**
  * Appearance settings model for the homepage theme editor popup.
  * Reuses ThemeProvider + the same localStorage apply/save paths as SettingsPage
- * so wallpaper, skin, fonts, and interface prefs stay live on the workbench.
+ * so wallpaper, fonts, and interface prefs stay live on the workbench.
  */
 import {
   useCallback,
@@ -27,7 +27,7 @@ import {
 import {
   WallpaperPrepareError,
   prepareWallpaperFromFile,
-} from "@/lib/themeSkin";
+} from "@/lib/wallpaper";
 import {
   acquireAppearanceWrite,
   subscribeAppearanceWriteBusy,
@@ -72,11 +72,6 @@ import {
   type ChatWidth,
 } from "@/lib/chatWidthPref";
 import {
-  loadExportLogoPref,
-  readImageFileAsDataUrl,
-  saveExportLogoPref,
-} from "@/lib/exportLogoPref";
-import {
   applySidebarDensity,
   loadSidebarDensity,
   saveSidebarDensity,
@@ -112,16 +107,6 @@ import {
   MESSAGE_TIMESTAMPS_CHANGE_EVENT,
 } from "@/lib/messageTimestampsPref";
 import {
-  loadShowReplyLengthPref,
-  saveShowReplyLengthPref,
-  SHOW_REPLY_LENGTH_CHANGE_EVENT,
-} from "@/lib/messageLength";
-import {
-  loadReplaceProviderBrandLogoPref,
-  saveReplaceProviderBrandLogoPref,
-  REPLACE_PROVIDER_BRAND_LOGO_CHANGE_EVENT,
-} from "@/lib/replaceProviderBrandLogoPref";
-import {
   loadWelcomeMotionPref,
   saveWelcomeMotionPref,
   WELCOME_MOTION_CHANGE_EVENT,
@@ -148,7 +133,6 @@ import {
   saveSidebarShowRelativeTimePref,
   SIDEBAR_SHOW_RELATIVE_TIME_CHANGE_EVENT,
 } from "@/lib/sidebarShowRelativeTimePref";
-import type { WallpaperSourceTab } from "@/components/WallpaperSourceModal";
 import { useThemeShell } from "@/providers/ThemeShellContext";
 import type { SettingsModel } from "@/providers/SettingsModelContext";
 import { notifyAppearanceChanged } from "@/lib/appearanceLiveSync";
@@ -231,15 +215,11 @@ export function useAppearanceEditorModel(opts: {
   }, []);
 
   const wallpaperInputRef = useRef<HTMLInputElement>(null);
-  const exportLogoInputRef = useRef<HTMLInputElement | null>(null);
   const [wallpaperBusy, setWallpaperBusy] = useState(false);
   const [appearanceWriteBusy, setAppearanceWriteBusy] = useState(false);
   useEffect(() => subscribeAppearanceWriteBusy(setAppearanceWriteBusy), []);
   const [wallpaperError, setWallpaperError] = useState<string | null>(null);
   const [wallpaperFocusOpen, setWallpaperFocusOpen] = useState(false);
-  const [wallpaperSourceOpen, setWallpaperSourceOpen] = useState(false);
-  const [wallpaperSourceTab, setWallpaperSourceTab] =
-    useState<WallpaperSourceTab>("x");
 
   const [thinkingExpand, setThinkingExpand] = useState<ThinkingExpandPref>(() =>
     loadThinkingExpandPref(),
@@ -274,9 +254,6 @@ export function useAppearanceEditorModel(opts: {
   const [chatWidth, setChatWidthState] = useState<ChatWidth>(() =>
     loadChatWidth(),
   );
-  const [exportLogo, setExportLogo] = useState<string | null>(() =>
-    loadExportLogoPref(),
-  );
   const [sidebarDensity, setSidebarDensityState] = useState<SidebarDensity>(() =>
     loadSidebarDensity(),
   );
@@ -304,12 +281,6 @@ export function useAppearanceEditorModel(opts: {
   const [showMessageTimestamps, setShowMessageTimestamps] = useState(() =>
     loadMessageTimestampsPref(),
   );
-  const [showReplyLength, setShowReplyLength] = useState(() =>
-    loadShowReplyLengthPref(),
-  );
-  const [replaceProviderBrandLogo, setReplaceProviderBrandLogo] = useState(() =>
-    loadReplaceProviderBrandLogoPref(),
-  );
   const [welcomeMotionEnabled, setWelcomeMotionEnabled] = useState(() =>
     loadWelcomeMotionPref(),
   );
@@ -329,16 +300,6 @@ export function useAppearanceEditorModel(opts: {
     MESSAGE_TIMESTAMPS_CHANGE_EVENT,
     () => loadMessageTimestampsPref(),
     setShowMessageTimestamps,
-  );
-  useBooleanEvent(
-    SHOW_REPLY_LENGTH_CHANGE_EVENT,
-    () => loadShowReplyLengthPref(),
-    setShowReplyLength,
-  );
-  useBooleanEvent(
-    REPLACE_PROVIDER_BRAND_LOGO_CHANGE_EVENT,
-    () => loadReplaceProviderBrandLogoPref(),
-    setReplaceProviderBrandLogo,
   );
   useBooleanEvent(
     WELCOME_MOTION_CHANGE_EVENT,
@@ -449,32 +410,6 @@ export function useAppearanceEditorModel(opts: {
     [],
   );
 
-  const onExportLogoFile = useCallback(
-    async (file: File | null) => {
-      if (!file) return;
-      try {
-        const dataUrl = await readImageFileAsDataUrl(file);
-        saveExportLogoPref(dataUrl);
-        setExportLogo(dataUrl);
-      } catch (e) {
-        const msg = String(e);
-        if (msg.includes("too-large")) {
-          showSettingsToast(t("settings.exportLogoTooLarge"), 4000);
-        } else {
-          showSettingsToast(t("settings.exportLogoInvalid"), 4000);
-        }
-      } finally {
-        if (exportLogoInputRef.current) exportLogoInputRef.current.value = "";
-      }
-    },
-    [showSettingsToast, t],
-  );
-  const onClearExportLogo = useCallback(() => {
-    saveExportLogoPref(null);
-    setExportLogo(null);
-    if (exportLogoInputRef.current) exportLogoInputRef.current.value = "";
-  }, []);
-
   const wallpaperErrorMessage = useCallback(
     (err: unknown): string => {
       if (err instanceof WallpaperPrepareError) {
@@ -486,11 +421,6 @@ export function useAppearanceEditorModel(opts: {
     },
     [t],
   );
-  const openWallpaperSource = useCallback((tab: WallpaperSourceTab) => {
-    setWallpaperError(null);
-    setWallpaperSourceTab(tab);
-    setWallpaperSourceOpen(true);
-  }, []);
   const onWallpaperFile = useCallback(
     async (file: File | null | undefined) => {
       if (!file) return;
@@ -556,8 +486,6 @@ export function useAppearanceEditorModel(opts: {
     themeSchedule: theme.themeSchedule,
     onThemeSchedule: theme.applyThemeScheduleChoice,
     themeScheduleHonesty,
-    skin: theme.skin,
-    onSkin: theme.applySkinChoice,
     wallpaperUrl: theme.wallpaperUrl,
     wallpaperKind: theme.wallpaperRecord?.kind ?? null,
     wallpaperFocus: theme.wallpaperRecord?.focus ?? null,
@@ -579,24 +507,10 @@ export function useAppearanceEditorModel(opts: {
     setWallpaperError,
     wallpaperFocusOpen,
     setWallpaperFocusOpen,
-    wallpaperSourceOpen,
-    setWallpaperSourceOpen,
-    wallpaperSourceTab,
     onWallpaperFile,
-    openWallpaperSource,
     showMessageTimestamps,
     onShowMessageTimestamps: (v: boolean) => {
       saveMessageTimestampsPref(v);
-      notifyAppearanceChanged();
-    },
-    showReplyLength,
-    onShowReplyLength: (v: boolean) => {
-      saveShowReplyLengthPref(v);
-      notifyAppearanceChanged();
-    },
-    replaceProviderBrandLogo,
-    onReplaceProviderBrandLogo: (v: boolean) => {
-      saveReplaceProviderBrandLogoPref(v);
       notifyAppearanceChanged();
     },
     welcomeMotionEnabled,
@@ -645,10 +559,6 @@ export function useAppearanceEditorModel(opts: {
     onChatDensity,
     chatWidth,
     onChatWidth,
-    exportLogo,
-    exportLogoInputRef,
-    onExportLogoFile,
-    onClearExportLogo,
     sidebarDensity,
     onSidebarDensity,
     codeWrapDefault,

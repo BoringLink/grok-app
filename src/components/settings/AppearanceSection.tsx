@@ -11,7 +11,6 @@ import {
   IconCrop,
   IconHelp,
   IconRename,
-  IconSearch,
   IconUpload,
 } from "@/components/icons";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
@@ -24,9 +23,8 @@ import {
   parseWallpaperColor,
   WALLPAPER_COLOR_PRESETS,
   wallpaperColorInputValue,
-  THEME_SKINS,
   WALLPAPER_ACCEPT,
-} from "@/lib/themeSkin";
+} from "@/lib/wallpaper";
 import { CHAT_FONT_SCALES } from "@/lib/chatFontScale";
 import { CODE_FONT_SCALES } from "@/lib/codeFontScalePref";
 import {
@@ -40,7 +38,6 @@ import { MSG_RAIL_SIDES } from "@/lib/msgRailSidePref";
 import { SIDEBAR_DENSITIES } from "@/lib/sidebarDensity";
 import { WallpaperFocusEditor } from "@/components/WallpaperFocusEditor";
 import { WallpaperMediaLayer } from "@/components/WallpaperMediaLayer";
-import { WallpaperSourceModal } from "@/components/WallpaperSourceModal";
 import { saveToolStepsAutoCollapsePref } from "@/lib/toolStepsAutoCollapsePref";
 import { saveChatVirtualScrollPref } from "@/lib/chatVirtualScrollPref";
 import { saveFilePathCardBasenamePref } from "@/lib/filePathCardPref";
@@ -61,10 +58,8 @@ import type { SessionSearchRankMode } from "@/lib/sessionSearch";
 import { saveConfirmExternalLinksPref } from "@/lib/externalLinkPref";
 import { MESSAGE_ACTIONS_VISIBILITIES } from "@/lib/messageActionsPref";
 import { MESSAGE_TIME_FORMATS } from "@/lib/messageTimeFormatPref";
-import { normalizeComposerEditor } from "@/lib/composerEditorPref";
 import { normalizeHHmm } from "@/lib/notifyQuietHours";
 import { SettingsTabStrip, SettingsLabelWithTip, UiCheck } from "./shared";
-import { SkinPresetsCard } from "./SkinPresetsCard";
 import { AppearanceChromeCard } from "./AppearanceChromeCard";
 import { AppearanceOpacityCard } from "./AppearanceOpacityCard";
 
@@ -84,11 +79,7 @@ export function AppearanceSection() {
     codeFontScale,
     codeLineNumbers,
     codeWrapDefault,
-    composerEditor = "legacy",
-    onComposerEditor,
     confirmExternalLinks,
-    exportLogo,
-    exportLogoInputRef,
     goalOrchUiEnabled,
     messageActionsVisibility,
     messageTimeFormat,
@@ -101,24 +92,18 @@ export function AppearanceSection() {
     onMsgRailSide,
     onClearAllSessionMutes,
     onClearAllSessionUnread,
-    onClearExportLogo,
     onCodeFontScale,
     onUiFontFamily,
     onResetUiFont,
     onTerminalFontFamily,
     onTerminalFontSize,
     onResetTerminalFont,
-    onExportLogoFile,
     onGoalOrchUiEnabled,
     onMessageActionsVisibility,
     onMessageTimeFormat,
-    onSection,
     onShowMessageTimestamps,
-    onShowReplyLength,
-    onReplaceProviderBrandLogo,
     onSidebarDensity,
     onSidebarShowRelativeTime,
-    onSkin,
     onTheme,
     onThemeSchedule,
     onWelcomeMotionEnabled,
@@ -131,7 +116,6 @@ export function AppearanceSection() {
     onWallpaperScrim,
     onWallpaperBlur,
     onZenMode,
-    openWallpaperSource,
     rowHighlight,
     sectionNav,
     sessionSearchRank,
@@ -149,13 +133,9 @@ export function AppearanceSection() {
     setTranscriptFilter,
     setWallpaperError,
     setWallpaperFocusOpen,
-    setWallpaperSourceOpen,
     showMessageTimestamps,
-    showReplyLength,
-    replaceProviderBrandLogo,
     sidebarDensity,
     sidebarShowRelativeTime,
-    skin,
     t,
     themePreference = "system",
     themeSchedule = { enabled: false, lightFrom: "07:00", darkFrom: "19:00" },
@@ -175,8 +155,6 @@ export function AppearanceSection() {
     wallpaperMediaSize,
     wallpaperScrim = 100,
     wallpaperBlur = 100,
-    wallpaperSourceOpen,
-    wallpaperSourceTab,
     wallpaperUrl,
     welcomeMotionEnabled = true,
     zenMode,
@@ -208,9 +186,6 @@ export function AppearanceSection() {
 
       {(activeTab === "theme" || activeTab == null) && (
         <div className="settings-appearance-theme-layout">
-          <aside className="settings-appearance-theme-layout__rail">
-            <SkinPresetsCard />
-          </aside>
           <div className="settings-appearance-theme-layout__main">
           {/* Light / dark / schedule */}
           <div
@@ -340,57 +315,6 @@ export function AppearanceSection() {
               </>
             ) : null}
           </div>
-
-          {onSkin ? (
-            <div
-              className={
-                "settings-card" + rowHighlight("settings-anchor-skin")
-              }
-              id="settings-anchor-skin"
-            >
-              <div className="settings-row settings-row--stack">
-                <div className="settings-row__text">
-                  <SettingsLabelWithTip
-                    label={t("settings.skin")}
-                    tip={t("settings.skinDesc")}
-                  />
-                </div>
-                <div
-                  className="settings-skin-grid"
-                  role="listbox"
-                  aria-label={t("settings.skin")}
-                >
-                  {THEME_SKINS.map((pack) => {
-                    const selected = skin === pack.id;
-                    const label = t(
-                      `settings.skin.${pack.id}` as "settings.skin.default",
-                    );
-                    return (
-                      <button
-                        key={pack.id}
-                        type="button"
-                        role="option"
-                        aria-selected={selected}
-                        className={
-                          "settings-skin-card" + (selected ? " is-on" : "")
-                        }
-                        onClick={() => onSkin(pack.id)}
-                      >
-                        <span
-                          className="settings-skin-card__swatch"
-                          style={{ background: pack.swatch }}
-                          aria-hidden
-                        />
-                        <span className="settings-skin-card__name">
-                          {label}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          ) : null}
 
           {onWallpaper ? (
             <div
@@ -579,15 +503,7 @@ export function AppearanceSection() {
                             }}
                           />
                         </div>
-                        <div
-                          id="settings-anchor-wallpaper-x-search-mode"
-                          className={
-                            "settings-wallpaper__actions" +
-                            rowHighlight(
-                              "settings-anchor-wallpaper-x-search-mode",
-                            )
-                          }
-                        >
+                        <div className="settings-wallpaper__actions">
                           <button
                             type="button"
                             className="btn btn--ghost btn--sm"
@@ -598,15 +514,6 @@ export function AppearanceSection() {
                             {wallpaperUrl
                               ? t("settings.wallpaperReplace")
                               : t("settings.wallpaperUpload")}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn--solid btn--sm"
-                            disabled={wallpaperBusy}
-                            onClick={() => openWallpaperSource("x")}
-                          >
-                            <IconSearch size={14} aria-hidden />
-                            {t("settings.wallpaperFind")}
                           </button>
                         </div>
                       </div>
@@ -736,17 +643,6 @@ export function AppearanceSection() {
                           {wallpaperError}
                         </p>
                       ) : null}
-                      <WallpaperSourceModal
-                        open={wallpaperSourceOpen}
-                        onClose={() => setWallpaperSourceOpen(false)}
-                        initialTab={wallpaperSourceTab}
-                        t={t}
-                        onPickFile={(file) => onWallpaperFile(file)}
-                        onRequestLogin={() => {
-                          setWallpaperSourceOpen(false);
-                          onSection("account");
-                        }}
-                      />
                       {wallpaperUrl &&
                       onWallpaperAdjust &&
                       !isColorWallpaper(wallpaperKind) ? (
@@ -788,36 +684,6 @@ export function AppearanceSection() {
 
       {activeTab === "interface" && (
         <div className="settings-appearance-interface">
-          {/* Composer input editor: built-in (upstream) vs experimental Markdown. */}
-          <div className="settings-card" id="settings-anchor-composerEditor">
-            <div
-              className={
-                "settings-row" + rowHighlight("settings-anchor-composerEditor")
-              }
-            >
-              <div className="settings-row__text">
-                <SettingsLabelWithTip
-                  label={t("settings.composerEditor")}
-                  tip={t("settings.composerEditorDesc")}
-                />
-              </div>
-              <Select
-                value={composerEditor}
-                aria-label={t("settings.composerEditor")}
-                onChange={(v) => onComposerEditor?.(normalizeComposerEditor(v))}
-                options={[
-                  {
-                    value: "legacy",
-                    label: t("settings.composerEditor.legacy"),
-                  },
-                  {
-                    value: "tiptap",
-                    label: t("settings.composerEditor.tiptap"),
-                  },
-                ]}
-              />
-            </div>
-          </div>
           {/* Layout: zen / welcome / density / width / sidebar */}
           <div className="settings-card" id="settings-anchor-zenMode">
             {onZenMode ? (
@@ -1329,27 +1195,6 @@ export function AppearanceSection() {
                 ariaLabel={t("settings.codeLineNumbers")}
               />
             </div>
-            {onShowReplyLength ? (
-              <div
-                className={
-                  "settings-row" +
-                  rowHighlight("settings-anchor-showReplyLength")
-                }
-                id="settings-anchor-showReplyLength"
-              >
-                <div className="settings-row__text">
-                  <SettingsLabelWithTip
-                    label={t("settings.showReplyLength")}
-                    tip={t("settings.showReplyLengthDesc")}
-                  />
-                </div>
-                <UiCheck
-                  checked={!!showReplyLength}
-                  onChange={() => onShowReplyLength(!showReplyLength)}
-                  ariaLabel={t("settings.showReplyLength")}
-                />
-              </div>
-            ) : null}
             <div
               className={
                 "settings-row" +
@@ -1542,9 +1387,8 @@ export function AppearanceSection() {
             </div>
           </div>
 
-          {/* Branding */}
-          <div className="settings-card" id="settings-anchor-exportLogo">
-            {onGoalOrchUiEnabled ? (
+          {onGoalOrchUiEnabled ? (
+            <div className="settings-card">
               <div
                 className={
                   "settings-row" + rowHighlight("settings-anchor-goalOrchUi")
@@ -1563,115 +1407,8 @@ export function AppearanceSection() {
                   ariaLabel={t("settings.goalOrchUi")}
                 />
               </div>
-            ) : null}
-            {onReplaceProviderBrandLogo ? (
-              <div
-                className={
-                  "settings-row" +
-                  rowHighlight(
-                    "settings-anchor-replaceProviderBrandLogo",
-                  )
-                }
-                id="settings-anchor-replaceProviderBrandLogo"
-              >
-                <div className="settings-row__text">
-                  <SettingsLabelWithTip
-                    label={t("settings.replaceProviderBrandLogo")}
-                    tip={t("settings.replaceProviderBrandLogoDesc")}
-                  />
-                </div>
-                <UiCheck
-                  checked={!!replaceProviderBrandLogo}
-                  onChange={() =>
-                    onReplaceProviderBrandLogo(!replaceProviderBrandLogo)
-                  }
-                  ariaLabel={t("settings.replaceProviderBrandLogo")}
-                />
-              </div>
-            ) : null}
-            <div
-              className={
-                "settings-row settings-row--stack" +
-                rowHighlight("settings-anchor-exportLogo")
-              }
-            >
-              <div className="settings-row__text">
-                <SettingsLabelWithTip
-                  label={t("settings.exportLogo")}
-                  tip={t("settings.exportLogoDesc")}
-                />
-              </div>
-              <div
-                className="settings-export-logo"
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 12,
-                  flexWrap: "wrap",
-                  marginTop: 8,
-                }}
-              >
-                <div
-                  className="settings-export-logo__preview"
-                  aria-label={t("settings.exportLogoPreview")}
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 10,
-                    overflow: "hidden",
-                    background: "var(--bg-elevated, #18181b)",
-                    border: "1px solid var(--border, #27272a)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontWeight: 700,
-                    flexShrink: 0,
-                  }}
-                >
-                  {exportLogo ? (
-                    <img
-                      src={exportLogo}
-                      alt=""
-                      width={40}
-                      height={40}
-                      style={{
-                        width: "100%",
-                        height: "100%",
-                        objectFit: "cover",
-                      }}
-                    />
-                  ) : (
-                    <span aria-hidden>G</span>
-                  )}
-                </div>
-                <input
-                  ref={exportLogoInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                  hidden
-                  onChange={(e) => {
-                    const f = e.target.files?.[0] ?? null;
-                    void onExportLogoFile(f);
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn btn--ghost"
-                  onClick={() => exportLogoInputRef.current?.click()}
-                >
-                  {t("settings.exportLogoUpload")}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--ghost"
-                  disabled={!exportLogo}
-                  onClick={onClearExportLogo}
-                >
-                  {t("settings.exportLogoClear")}
-                </button>
-              </div>
             </div>
-          </div>
+          ) : null}
 
           {/* Session markers */}
           {onClearAllSessionMutes || onClearAllSessionUnread ? (

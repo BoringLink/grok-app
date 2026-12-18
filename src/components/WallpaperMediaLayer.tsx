@@ -16,14 +16,14 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import type { WallpaperClip, WallpaperKind } from "@/lib/themeSkin";
+import type { WallpaperClip, WallpaperKind } from "@/lib/wallpaper";
 import {
   DEFAULT_WALLPAPER_FOCUS,
   enforceVideoClip,
   normalizeWallpaperFocus,
   wallpaperMediaLayout,
   type WallpaperFocus,
-} from "@/lib/themeSkin";
+} from "@/lib/wallpaper";
 import { shouldPlayWallpaperVideo } from "@/lib/streamRenderPolicy";
 
 export type WallpaperMediaSize = { w: number; h: number };

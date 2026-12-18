@@ -14,7 +14,7 @@ import type { CompactionModeId, CompactionDetailId } from "@/lib/compactionMode"
 import type { SettingsSectionId } from "@/components/SettingsPage";
 import type { AccountStatus, SavedAccount } from "@/lib/api/account";
 import type { AppDialog } from "@/lib/app/appDialogTypes";
-import type { ModelOption, PermissionModeId } from "@/lib/grokCatalog";
+import type { PermissionModeId } from "@/lib/grokCatalog";
 import type { ProcessLimitEvent } from "@/lib/processBudget";
 import type { ProviderBalanceCache } from "@/lib/providerBalanceFormat";
 import type { ResourceOpenTarget } from "@/components/resource-viewer/types";
@@ -23,11 +23,10 @@ import type { SettingsTabId } from "@/lib/settingsCatalog/types";
 import type { SetupFlags } from "@/hooks/useSetupBootGate";
 import type { Theme, ThemePreference } from "@/lib/theme";
 import type { ThemeScheduleConfig } from "@/lib/themeSchedule";
-import type { ThemeSkinId, WallpaperRecord } from "@/lib/themeSkin";
+import type { WallpaperRecord } from "@/lib/wallpaper";
 import type { WallpaperClip } from "@/lib/wallpaperClip";
 import type { WallpaperFocus } from "@/lib/wallpaperFocus";
 import type { MessageTimeFormat } from "@/lib/messageTimeFormatPref";
-import type { ComposerEditorId } from "@/lib/composerEditorPref";
 
 type TFn = ReturnType<typeof createT>;
 
@@ -54,7 +53,6 @@ export type WorkbenchSettingsStageProps = {
   allowedTools: string[];
   applyGlobalSandboxProfile: (nextRaw: string) => void;
   applyPermissionPolicy: (next: PermissionModeId) => void;
-  applySkinChoice: (next: ThemeSkinId, options?: { applyPreferredTheme?: boolean | undefined; } | undefined) => void;
   applyThemeChoice: (next: ThemePreference) => void;
   applyThemeScheduleChoice: (next: ThemeScheduleConfig) => void;
   applyWallpaperAdjustChoice: (patch: { focus: WallpaperFocus; clip: WallpaperClip | null; duration?: number | undefined; }) => void;
@@ -66,7 +64,6 @@ export type WorkbenchSettingsStageProps = {
   askUserTimeoutSec: number;
   auditLedgerRetentionDays: number;
   autoWakeEnabled: boolean;
-  availableModels: ModelOption[];
   backgroundWaitPolicy: string;
   backgroundWaitTimeoutSec: number;
   cancelAccountLogin: () => Promise<void>;
@@ -75,7 +72,6 @@ export type WorkbenchSettingsStageProps = {
   closeToTray: boolean;
   compactionDetail: CompactionDetailId;
   compactionMode: CompactionModeId;
-  composerEditor: ComposerEditorId;
   confirmArchiveOlderThan: (days: number) => void;
   defaultOpenTarget: string;
   deleteSessionsConfirm: (rows: SessionRow[]) => void;
@@ -126,7 +122,6 @@ export type WorkbenchSettingsStageProps = {
   refreshSessions: () => Promise<void>;
   refreshLiveVoiceGate: () => Promise<void>;
   reopenLastSession: boolean;
-  replaceProviderBrandLogo: boolean;
   welcomeMotionEnabled: boolean;
   setWelcomeMotionEnabled: Dispatch<SetStateAction<boolean>>;
   outputMotionEnabled: boolean;
@@ -158,7 +153,6 @@ export type WorkbenchSettingsStageProps = {
   setCloseToTray: Dispatch<SetStateAction<boolean>>;
   setCompactionDetail: Dispatch<SetStateAction<CompactionDetailId>>;
   setCompactionMode: Dispatch<SetStateAction<CompactionModeId>>;
-  setComposerEditor: Dispatch<SetStateAction<ComposerEditorId>>;
   setDefaultOpenTarget: Dispatch<SetStateAction<string>>;
   setDisableWebSearch: Dispatch<SetStateAction<boolean>>;
   setDisallowedTools: Dispatch<SetStateAction<string[]>>;
@@ -185,7 +179,6 @@ export type WorkbenchSettingsStageProps = {
   setProxyNoProxy: Dispatch<SetStateAction<string>>;
   setProxyUrl: Dispatch<SetStateAction<string>>;
   setReopenLastSession: Dispatch<SetStateAction<boolean>>;
-  setReplaceProviderBrandLogo: Dispatch<SetStateAction<boolean>>;
   setResourceOpenTarget: Dispatch<SetStateAction<ResourceOpenTarget | null>>;
   setSession: (next: SessionSnapshot | ((prev: SessionSnapshot) => SessionSnapshot)) => void;
   setSessionDataMode: Dispatch<SetStateAction<"shared" | "independent">>;
@@ -193,7 +186,6 @@ export type WorkbenchSettingsStageProps = {
   setSetup: Dispatch<SetStateAction<SetupFlags>>;
   setShowMessageTimestamps: Dispatch<SetStateAction<boolean>>;
   setShowProductTutorial: Dispatch<SetStateAction<boolean>>;
-  setShowReplyLength: Dispatch<SetStateAction<boolean>>;
   setShowShortcuts: Dispatch<SetStateAction<boolean>>;
   setSidebarShowRelativeTime: Dispatch<SetStateAction<boolean>>;
   setSkillsReloadToken: Dispatch<SetStateAction<number>>;
@@ -218,10 +210,8 @@ export type WorkbenchSettingsStageProps = {
   settingsSection: SettingsSectionId;
   settingsTab: SettingsTabId | null;
   showMessageTimestamps: boolean;
-  showReplyLength: boolean;
   showToast: (msg: string, ms?: number) => void;
   sidebarShowRelativeTime: boolean;
-  skin: ThemeSkinId;
   storeApiKeysInKeychain: boolean;
   streamStallSeconds: number;
   subagentWorktreeSnapshotEnabled: boolean;

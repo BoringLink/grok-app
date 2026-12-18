@@ -495,7 +495,6 @@ export const koWorkspace = {
   "side.browser.pickerHint": "페이지의 요소를 클릭해 검사하세요",
   "side.browser.elementAdd": "입력에 추가",
   "side.browser.elementAddedChip": "요소 태그를 입력에 추가했습니다",
-  "side.browser.elementAddedText": "요소 설명을 일반 텍스트로 추가했습니다",
   "side.terminal.title": "터미널",
   "side.terminal.hostOnly": "터미널은 데스크톱 앱이 필요합니다.",
   "side.terminal.sessionEnded": "세션이 종료되었습니다(코드 {code}).",

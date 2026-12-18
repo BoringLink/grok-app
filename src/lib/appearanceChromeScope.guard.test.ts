@@ -10,8 +10,8 @@ const pref = readFileSync(
   resolve(__dirname, "./appearanceChromePref.ts"),
   "utf8",
 );
-const skins = readFileSync(
-  resolve(__dirname, "../styles/skins.css"),
+const wallpaperCss = readFileSync(
+  resolve(__dirname, "../styles/wallpaper.css"),
   "utf8",
 );
 
@@ -25,16 +25,16 @@ describe("appearance chrome text color scope", () => {
   });
 
   it("scopes custom ink to exposed wallpaper chrome, including banners and aside tabs", () => {
-    expect(skins).toMatch(
+    expect(wallpaperCss).toMatch(
       /html\[data-text-color="custom"\]\s+:is\([\s\S]*?\.sidebar,[\s\S]*?\.main__top,[\s\S]*?\.composer-welcome-mark,[\s\S]*?\.pane-toggle--pinned,[\s\S]*?\.conn-bar,[\s\S]*?\.aside \.rp-chrome,[\s\S]*?\.aside \.rp__empty-state\s*\)\s*\{[^}]*--text-primary:\s*var\(--appearance-chrome-ink\)/s,
     );
-    expect(skins).not.toMatch(
+    expect(wallpaperCss).not.toMatch(
       /html\[data-text-color="custom"\]\s+\.settings-page/,
     );
-    expect(skins).not.toMatch(
+    expect(wallpaperCss).not.toMatch(
       /html\[data-text-color="custom"\][^{]*\.menu-panel/,
     );
-    expect(skins).not.toMatch(
+    expect(wallpaperCss).not.toMatch(
       /html\[data-wallpaper="1"\][^{]*\.main__stage > \.conn-bar/,
     );
   });

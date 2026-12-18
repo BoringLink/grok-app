@@ -4,15 +4,6 @@ import type { SettingsEntry } from "../types";
 export const GENERAL_ENTRIES: readonly SettingsEntry[] = [
   // ── general / composer ──
   {
-    id: "general.availableModels",
-    section: "general",
-    tab: "composer",
-    anchorId: "settings-anchor-availableModels",
-    labelKey: "settings.availableModels",
-    descKeys: ["settings.availableModelsDesc"],
-    keywords: ["models", "model list", "模型", "模型列表", "模型清單", "可用模型"],
-  },
-  {
     id: "general.composerMinRows",
     section: "general",
     tab: "composer",
@@ -128,35 +119,6 @@ export const GENERAL_ENTRIES: readonly SettingsEntry[] = [
       "拼寫",
       "拼写校正",
       "拼寫校正",
-    ],
-  },
-  {
-    id: "general.composerDraftStats",
-    section: "general",
-    tab: "composer",
-    anchorId: "settings-anchor-composerDraftStats",
-    labelKey: "settings.composerDraftStats",
-    descKeys: [
-      "settings.composerDraftStatsDesc",
-      "settings.section.composer",
-    ],
-    keywords: [
-      "composer",
-      "draft",
-      "stats",
-      "character",
-      "char count",
-      "word count",
-      "words",
-      "length",
-      "草稿统计",
-      "草稿統計",
-      "字数统计",
-      "字數統計",
-      "字符数",
-      "字符數",
-      "字数",
-      "字數",
     ],
   },
   // ── general / permissions ──

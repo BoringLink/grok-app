@@ -1,7 +1,8 @@
-# 输入框 Markdown 档（TipTap）· 粘贴与闭合记号
+# 输入框 Markdown 编辑器（TipTap）· 粘贴与闭合记号
 
-设置里可把输入框切到 **Markdown 档**（WYSIWYG）。存储态与发送内容始终是 Markdown
-源码，编辑器里显示的是解析后的结构。这篇记录该档的粘贴规则：既让粘进来的 Markdown
+输入框只有一套实现：**Markdown 编辑器**（WYSIWYG，ADR 0002；旧的内置 contenteditable
+已移除，没有切换设置）。存储态与发送内容始终是 Markdown 源码，编辑器里显示的是解析后的
+结构。这篇记录它的粘贴规则：既让粘进来的 Markdown
 源码成立，也不把普通文字改写成标题 / 列表（"闭合记号只剩字面量 / 行尾多出一条空白行"
 同样在这里收口）。
 
@@ -10,7 +11,7 @@
 | 位置 | 作用 |
 |------|------|
 | `src/components/composer/tiptap/ComposerEditorTiptap.tsx` | 编辑器实例、文件 / 图片 / URL chip 的粘贴前置分支 |
-| `src/components/composer/tiptap/composerExtensions.ts` | 扩展清单（内置档与 headless 测试共用） |
+| `src/components/composer/tiptap/composerExtensions.ts` | 扩展清单（编辑器与 headless 测试共用） |
 | `src/components/composer/tiptap/composerCodeFenceExit.ts` | 代码块闭合围栏退出（块末 ` ``` ` + 空格） |
 | `src/components/composer/tiptap/composerCodeBlockKeys.ts` | 代码块内 Enter 换行（优先于发送） |
 | `src/components/composer/tiptap/composerInlineCode.ts` | 行内代码闭合反引号 + 空格才渲染 |
@@ -68,7 +69,7 @@
 
 ### 纯文本粘贴（字面量）
 
-`⌥⇧⌘V` / `Ctrl+Alt+V` 由 Markdown 档扩展处理，绕过上面的判定：读剪贴板纯文本后直接
+`⌥⇧⌘V` / `Ctrl+Alt+V` 由编辑器扩展处理，绕过上面的判定：读剪贴板纯文本后直接
 替换选区。多行按 `hardBreak` 逐行插入（与 Shift+Enter 同一模型），空行保留；粘贴落点
 所在的块是代码块时，改插含 `\n` 的单个文本节点——代码块没有 `hardBreak` 槽位。插入的
 文本不带标记，替换、插入与清空 `storedMarks` 在同一个事务里完成，并用 `closeHistory`
@@ -128,7 +129,7 @@ draft 再解析回编辑器、气泡渲染 Markdown 时都靠它区分字面文�
 
 ## 代码块与行内代码的闭合
 
-Markdown 档把代码块渲染成 ProseMirror 节点：打开围栏（` ``` ` + 空格）立刻成块，
+输入框把代码块渲染成 ProseMirror 节点：打开围栏（` ``` ` + 空格）立刻成块，
 块内没有「闭合围栏」这个位置，tiptap 的输入规则在代码块内也会直接跳过。用户在块末
 照 Markdown 习惯再敲一行 ` ``` ` 只会得到代码正文，之后离开再点回来，光标仍在块里，
 后续输入全部被吞进代码块。

@@ -24,7 +24,6 @@ describe("opsEntry catalog", () => {
   it("lists destinations in stable order", () => {
     expect([...OPS_ENTRY_DESTINATIONS]).toEqual([
       "tasks",
-      "dashboard",
       "task_board",
       "batch_agents",
     ]);
@@ -45,8 +44,6 @@ describe("opsEntry catalog", () => {
   it("uses stable label/hint keys per destination", () => {
     expect(opsEntryLabelKey("tasks")).toBe("ops.dest.tasks");
     expect(opsEntryHintKey("tasks")).toBe("ops.dest.tasksHint");
-    expect(opsEntryLabelKey("dashboard")).toBe("ops.dest.dashboard");
-    expect(opsEntryHintKey("dashboard")).toBe("ops.dest.dashboardHint");
     expect(opsEntryLabelKey("task_board")).toBe("ops.dest.taskBoard");
     expect(opsEntryHintKey("task_board")).toBe("ops.dest.taskBoardHint");
     expect(opsEntryLabelKey("batch_agents")).toBe("ops.dest.batchAgents");
@@ -94,19 +91,6 @@ describe("resolveOpsEntryMeta", () => {
     expect(meta.empty).toBe(false);
   });
 
-  it("dashboard: busy vs idle", () => {
-    expect(
-      resolveOpsEntryMeta("dashboard", { ...idle, busySessionCount: 0 }).kind,
-    ).toBe("dashboard_idle");
-    expect(
-      resolveOpsEntryMeta("dashboard", { ...idle, busySessionCount: 4 }),
-    ).toMatchObject({
-      kind: "dashboard_busy",
-      vars: { n: 4 },
-      empty: false,
-    });
-  });
-
   it("board: empty vs ready", () => {
     expect(
       resolveOpsEntryMeta("task_board", { ...idle, sessionCount: 0 }).kind,
@@ -127,13 +111,14 @@ describe("resolveOpsEntryMeta", () => {
   });
 
   it("clamps negative / non-finite counts to zero", () => {
-    const meta = resolveOpsEntryMeta("dashboard", {
+    const counts: OpsEntryCounts = {
       busySessionCount: -3,
       sessionCount: Number.NaN,
       hasActiveSession: true,
       tasksRunningCount: -1,
-    });
-    expect(meta.kind).toBe("dashboard_idle");
+    };
+    expect(resolveOpsEntryMeta("task_board", counts).kind).toBe("board_empty");
+    expect(resolveOpsEntryMeta("tasks", counts).kind).toBe("tasks_idle");
   });
 });
 
@@ -143,7 +128,6 @@ describe("buildOpsEntryRows", () => {
     expect(rows.map((r) => r.id)).toEqual([...OPS_ENTRY_DESTINATIONS]);
     expect(rows.map((r) => r.paletteActionId)).toEqual([
       "open-tasks",
-      "open-agent-dashboard",
       "open-task-board",
       "open-batch-agents",
     ]);

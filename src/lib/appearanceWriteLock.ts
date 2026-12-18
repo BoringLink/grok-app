@@ -1,8 +1,8 @@
 /**
  * Process-wide appearance write lock (FE).
  *
- * Shared by SkinShareProvider Apply/Save and Settings wallpaper upload /
- * WallpaperSourceModal / focus editor so IDB + localStorage cannot split-brain.
+ * Serializes Settings / theme-editor wallpaper upload and focus edits so
+ * IDB + localStorage cannot split-brain.
  */
 
 type Unlock = () => void;
