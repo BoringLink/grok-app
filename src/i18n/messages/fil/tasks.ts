@@ -281,4 +281,7 @@ export const filTasks = {
   "projectTasks.error.invalidRelation": "Hindi puwede: hindi puwedeng umikot ang mga blocker, at isang antas lang ang parent task.",
   "projectTasks.error.alreadyClaimed": "May ibang session na gumagawa na ng task na ito.",
   "projectTasks.error.notReady": "Hindi pa handang simulan ang task na ito.",
+  "projectTasks.history.reviewPassed": "Pumasa sa review",
+  "projectTasks.history.started": "Nagsimula ng mga session para sa {keys}",
+  "projectTasks.history.startedNone": "Walang task na naging handa",
 };

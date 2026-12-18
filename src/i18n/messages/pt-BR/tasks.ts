@@ -281,4 +281,7 @@ export const ptBRTasks = {
   "projectTasks.error.invalidRelation": "Não permitido: bloqueios não podem formar um ciclo e tarefas principais têm só um nível.",
   "projectTasks.error.alreadyClaimed": "Outra sessão já está trabalhando nesta tarefa.",
   "projectTasks.error.notReady": "Esta tarefa ainda não está pronta para começar.",
+  "projectTasks.history.reviewPassed": "Revisão aprovada",
+  "projectTasks.history.started": "Iniciou sessões para {keys}",
+  "projectTasks.history.startedNone": "Nenhuma tarefa ficou pronta",
 };

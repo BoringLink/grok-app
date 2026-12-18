@@ -281,4 +281,7 @@ export const enTasks = {
   "projectTasks.error.invalidRelation": "Not allowed: blockers cannot form a cycle, and parent tasks are only one level deep.",
   "projectTasks.error.alreadyClaimed": "Another session is already working on this task.",
   "projectTasks.error.notReady": "This task is not ready to start.",
+  "projectTasks.history.reviewPassed": "Review passed",
+  "projectTasks.history.started": "Started sessions for {keys}",
+  "projectTasks.history.startedNone": "No task became ready",
 } as const;

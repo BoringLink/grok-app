@@ -281,4 +281,7 @@ export const koTasks = {
   "projectTasks.error.invalidRelation": "허용되지 않음: 차단 관계는 순환할 수 없고 상위 작업은 한 단계까지만 가능합니다.",
   "projectTasks.error.alreadyClaimed": "다른 세션이 이미 이 작업을 진행 중입니다.",
   "projectTasks.error.notReady": "이 작업은 아직 시작할 준비가 되지 않았습니다.",
+  "projectTasks.history.reviewPassed": "리뷰 통과",
+  "projectTasks.history.started": "{keys}의 세션을 시작함",
+  "projectTasks.history.startedNone": "준비된 작업이 생기지 않음",
 };

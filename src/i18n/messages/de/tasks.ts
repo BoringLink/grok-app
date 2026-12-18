@@ -281,4 +281,7 @@ export const deTasks = {
   "projectTasks.error.invalidRelation": "Nicht erlaubt: Blocker dürfen keinen Kreis bilden, und übergeordnete Aufgaben haben nur eine Ebene.",
   "projectTasks.error.alreadyClaimed": "Eine andere Sitzung arbeitet bereits an dieser Aufgabe.",
   "projectTasks.error.notReady": "Diese Aufgabe kann noch nicht gestartet werden.",
+  "projectTasks.history.reviewPassed": "Review bestanden",
+  "projectTasks.history.started": "Sitzungen gestartet für {keys}",
+  "projectTasks.history.startedNone": "Keine Aufgabe wurde dadurch bereit",
 };

@@ -281,4 +281,7 @@ export const zhTasks = {
   "projectTasks.error.invalidRelation": "不允许：阻塞关系不能形成循环，父任务只能有一层。",
   "projectTasks.error.alreadyClaimed": "另一个会话已在处理此任务。",
   "projectTasks.error.notReady": "此任务尚未就绪，无法开始。",
+  "projectTasks.history.reviewPassed": "审查已通过",
+  "projectTasks.history.started": "已为 {keys} 启动会话",
+  "projectTasks.history.startedNone": "没有任务因此变为就绪",
 };

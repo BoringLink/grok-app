@@ -281,4 +281,7 @@ export const trTasks = {
   "projectTasks.error.invalidRelation": "İzin verilmiyor: engellemeler döngü oluşturamaz ve üst görevler yalnızca tek seviyelidir.",
   "projectTasks.error.alreadyClaimed": "Bu görev üzerinde zaten başka bir oturum çalışıyor.",
   "projectTasks.error.notReady": "Bu görev henüz başlatılmaya hazır değil.",
+  "projectTasks.history.reviewPassed": "İnceleme geçti",
+  "projectTasks.history.started": "{keys} için oturumlar başlatıldı",
+  "projectTasks.history.startedNone": "Hiçbir görev hazır hâle gelmedi",
 };

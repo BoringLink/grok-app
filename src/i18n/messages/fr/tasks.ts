@@ -281,4 +281,7 @@ export const frTasks = {
   "projectTasks.error.invalidRelation": "Non autorisé : les bloquants ne peuvent pas former de cycle et les tâches parentes n’ont qu’un niveau.",
   "projectTasks.error.alreadyClaimed": "Une autre session travaille déjà sur cette tâche.",
   "projectTasks.error.notReady": "Cette tâche n’est pas encore prête à démarrer.",
+  "projectTasks.history.reviewPassed": "Revue validée",
+  "projectTasks.history.started": "A démarré des sessions pour {keys}",
+  "projectTasks.history.startedNone": "Aucune tâche n’est devenue prête",
 };

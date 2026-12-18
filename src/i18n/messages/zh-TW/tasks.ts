@@ -281,4 +281,7 @@ export const zhTWTasks = {
   "projectTasks.error.invalidRelation": "不允許：阻塞關係不能形成循環，父任務只能有一層。",
   "projectTasks.error.alreadyClaimed": "另一個會話已在處理此任務。",
   "projectTasks.error.notReady": "此任務尚未就緒，無法開始。",
+  "projectTasks.history.reviewPassed": "審查已通過",
+  "projectTasks.history.started": "已為 {keys} 啟動會話",
+  "projectTasks.history.startedNone": "沒有任務因此變為就緒",
 };

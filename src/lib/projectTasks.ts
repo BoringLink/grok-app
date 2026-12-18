@@ -307,6 +307,18 @@ function describeChange(change: TaskFieldChange, tr: Translate): string {
       return to == null
         ? tr("projectTasks.history.released", { id: claimSession(from) })
         : tr("projectTasks.history.claimed", { id: claimSession(to) });
+    // The agent Done gate's record: the declared review and the tasks it started.
+    case "review":
+      if (to === "passed") return tr("projectTasks.history.reviewPassed");
+      break;
+    case "started":
+      if (Array.isArray(to)) {
+        const keys = to.map(asText).filter(Boolean);
+        return keys.length === 0
+          ? tr("projectTasks.history.startedNone")
+          : tr("projectTasks.history.started", { keys: keys.join(", ") });
+      }
+      break;
   }
   return tr("projectTasks.history.fieldChanged", { field });
 }

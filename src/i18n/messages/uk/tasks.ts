@@ -281,4 +281,7 @@ export const ukTasks = {
   "projectTasks.error.invalidRelation": "Не дозволено: блокування не можуть утворювати цикл, а батьківські задачі мають лише один рівень.",
   "projectTasks.error.alreadyClaimed": "Над цією задачею вже працює інша сесія.",
   "projectTasks.error.notReady": "Ця задача ще не готова до запуску.",
+  "projectTasks.history.reviewPassed": "Рев’ю пройдено",
+  "projectTasks.history.started": "Запущено сесії для {keys}",
+  "projectTasks.history.startedNone": "Жодна задача не стала готовою",
 };

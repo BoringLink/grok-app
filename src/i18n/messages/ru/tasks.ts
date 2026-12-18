@@ -281,4 +281,7 @@ export const ruTasks = {
   "projectTasks.error.invalidRelation": "Нельзя: блокировки не могут образовывать цикл, а родительские задачи бывают только одного уровня.",
   "projectTasks.error.alreadyClaimed": "Над этой задачей уже работает другая сессия.",
   "projectTasks.error.notReady": "Эта задача ещё не готова к запуску.",
+  "projectTasks.history.reviewPassed": "Ревью пройдено",
+  "projectTasks.history.started": "Запущены сессии для {keys}",
+  "projectTasks.history.startedNone": "Ни одна задача не стала готовой",
 };

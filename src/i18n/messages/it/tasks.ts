@@ -281,4 +281,7 @@ export const itTasks = {
   "projectTasks.error.invalidRelation": "Non consentito: i blocchi non possono formare un ciclo e le attività principali hanno un solo livello.",
   "projectTasks.error.alreadyClaimed": "Un’altra sessione sta già lavorando a questa attività.",
   "projectTasks.error.notReady": "Questa attività non è ancora pronta per iniziare.",
+  "projectTasks.history.reviewPassed": "Revisione superata",
+  "projectTasks.history.started": "Ha avviato sessioni per {keys}",
+  "projectTasks.history.startedNone": "Nessuna attività è diventata pronta",
 };

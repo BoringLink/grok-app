@@ -281,4 +281,7 @@ export const taTasks = {
   "projectTasks.error.invalidRelation": "அனுமதி இல்லை: தடுப்புகள் சுழற்சியாக இருக்கக்கூடாது, மூலப் பணிகள் ஒரே நிலை மட்டுமே.",
   "projectTasks.error.alreadyClaimed": "வேறு அமர்வு ஏற்கனவே இந்தப் பணியில் வேலை செய்கிறது.",
   "projectTasks.error.notReady": "இந்தப் பணி இன்னும் தொடங்கத் தயாராக இல்லை.",
+  "projectTasks.history.reviewPassed": "மதிப்பாய்வு தேர்ச்சி",
+  "projectTasks.history.started": "{keys} க்கான அமர்வுகள் தொடங்கப்பட்டன",
+  "projectTasks.history.startedNone": "எந்தப் பணியும் தயாராகவில்லை",
 };

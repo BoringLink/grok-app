@@ -281,4 +281,7 @@ export const jaTasks = {
   "projectTasks.error.invalidRelation": "許可されていません: ブロッカーは循環できず、親タスクは 1 階層までです。",
   "projectTasks.error.alreadyClaimed": "別のセッションがすでにこのタスクに取り組んでいます。",
   "projectTasks.error.notReady": "このタスクはまだ開始できる状態ではありません。",
+  "projectTasks.history.reviewPassed": "レビュー合格",
+  "projectTasks.history.started": "{keys} のセッションを開始",
+  "projectTasks.history.startedNone": "準備完了になったタスクはありません",
 };

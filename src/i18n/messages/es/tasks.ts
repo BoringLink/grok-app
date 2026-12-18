@@ -281,4 +281,7 @@ export const esTasks = {
   "projectTasks.error.invalidRelation": "No permitido: los bloqueantes no pueden formar un ciclo y las tareas principales solo tienen un nivel.",
   "projectTasks.error.alreadyClaimed": "Otra sesión ya está trabajando en esta tarea.",
   "projectTasks.error.notReady": "Esta tarea aún no está lista para empezar.",
+  "projectTasks.history.reviewPassed": "Revisión superada",
+  "projectTasks.history.started": "Inició sesiones para {keys}",
+  "projectTasks.history.startedNone": "Ninguna tarea quedó lista",
 };

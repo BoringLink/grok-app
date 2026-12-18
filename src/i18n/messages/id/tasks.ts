@@ -281,4 +281,7 @@ export const idTasks = {
   "projectTasks.error.invalidRelation": "Tidak diizinkan: pemblokir tidak boleh membentuk siklus, dan tugas induk hanya satu tingkat.",
   "projectTasks.error.alreadyClaimed": "Sesi lain sudah mengerjakan tugas ini.",
   "projectTasks.error.notReady": "Tugas ini belum siap dimulai.",
+  "projectTasks.history.reviewPassed": "Tinjauan lolos",
+  "projectTasks.history.started": "Memulai sesi untuk {keys}",
+  "projectTasks.history.startedNone": "Tidak ada tugas yang menjadi siap",
 };

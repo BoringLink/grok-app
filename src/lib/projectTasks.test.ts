@@ -147,6 +147,28 @@ describe("history text", () => {
       'projectTasks.history.fieldChanged:{"field":"mystery"}',
     ]);
   });
+
+  it("describes an agent's Done record: review and the tasks it started", () => {
+    const lines = describeTaskHistory(
+      entry({
+        actor: { kind: "session", sessionId: "0193f2aa-bbbb" },
+        changes: [
+          { field: "status", from: "in_review", to: "done" },
+          { field: "review", from: null, to: "passed" },
+          { field: "started", from: null, to: ["T-3", "T-4"] },
+        ],
+      }),
+      tr,
+    );
+    expect(lines).toEqual([
+      'projectTasks.history.status:{"from":"projectTasks.status.inReview","to":"projectTasks.status.done"}',
+      "projectTasks.history.reviewPassed",
+      'projectTasks.history.started:{"keys":"T-3, T-4"}',
+    ]);
+    expect(
+      describeTaskHistory(entry({ changes: [{ field: "started", from: null, to: [] }] }), tr),
+    ).toEqual(["projectTasks.history.startedNone"]);
+  });
 });
 
 describe("groupTasksByStatus", () => {
