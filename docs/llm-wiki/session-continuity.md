@@ -293,7 +293,7 @@ turn-affecting command carries the chat it belongs to:
 | Command | Target rule |
 |---------|-------------|
 | `session_send` | `sessionId` required in multi-session flows. Host makes that chat **promptable** under `connect_lock` (`ensure_promptable_session`): already-`background` keeps the process in place; `parked` while another chat is mid-turn unparks into **background** so the streaming focus is not stolen; otherwise promotes via demote+focus. No warm process → `CONNECT_FAILED` (UI cold-connects and retries the turn **once**). |
-| `session_stop` | `sessionId` = the chat on screen; resolves via live **or** background. UI: composer Stop = **current** session only; Tasks panel Stop all = **all busy**. |
+| `session_stop` | `sessionId` = the chat on screen; resolves via live **or** background. UI: composer Stop = **current** session only; command palette「Stop all busy sessions」= **all busy**. |
 | `session_rewind_drop_last_user` | `sessionId` must match the live slot, else error — truncating the wrong journal is unrecoverable. |
 | `session_resolve_permission` / `_plan` / `_ask_user` | `sessionId` from the event payload. The pending rpc id belongs to the requesting chat's own ACP child. |
 
@@ -547,7 +547,6 @@ Presentation rules (non-intrusive, audited 2026-07; timeline 2026-07-26):
 | Live tools | `session://tool` → `applyToolEvent` upserts `tool_step` **and** assistant `segments` |
 | Timeline UI | `TimelineToolRow` / `TimelineContextGroup` inside assistant |
 | Failed tools | Red mark on timeline row only |
-| Tasks panel | Still `buildTurnActivity` / `collectSessionTasks` from `tool_step` rows |
 | Cancel / stop | `turn_end` / `turn_cancelled` → `EndOfTurnChip` |
 | Multi-session busy | `sessionLiveStore` |
 | Session UUID hint | Host injects narrow search hint when resuming by UUID |
