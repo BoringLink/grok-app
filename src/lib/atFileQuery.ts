@@ -1,64 +1,6 @@
 /**
- * `@` file mention detection + ranking for the composer at-panel.
- * Mirrors slash token rules: trigger only after start/whitespace.
+ * `@` file mention ranking for the composer at-panel.
  */
-
-import {
-  getStoredTextBeforeCaret,
-  readStoredEditorText,
-} from "@/lib/draftDoc";
-
-/** Active `@token` at end of text-before-caret. */
-export type AtQuery = {
-  /** Index of `@` in the (trimmed-end) prefix string. */
-  start: number;
-  /** Text after `@` (may be empty). */
-  query: string;
-};
-
-/**
- * Detect an active @ token at the end of `textBeforeCursor`.
- * `@` must be at index 0 or immediately after whitespace.
- * Rejects email-like `name@host` (letter/digit before `@`).
- * Query is the non-whitespace rest after `@`.
- */
-export function detectAtQuery(textBeforeCursor: string): AtQuery | null {
-  // Fullwidth ＠ (U+FF20) is what a Chinese IME emits for @. It is one
-  // code unit, so indexes still line up with the stored draft, which keeps
-  // that character and has already dropped zero-width caret pads.
-  const text = textBeforeCursor
-    .replace(/\uFF20/g, "@")
-    .replace(/[\u200B-\u200D\uFEFF\u2060]/g, "")
-    .replace(/[\s\u00a0]+$/u, "");
-  const m = /(^|[\s])@([^\s@]*)$/u.exec(text);
-  if (!m) return null;
-  // Reject `user@domain` — char before `@` is not whitespace/start.
-  // The regex already requires start or whitespace before `@`.
-  const start = m.index + m[1]!.length;
-  return { start, query: m[2]! };
-}
-
-/** Stored-form @ token (same coordinate space as draft / removeAtTokenFromDraft). */
-export function detectAtQueryOnStored(
-  stored: string,
-): { start: number; query: string; end: number } | null {
-  const q = detectAtQuery(stored);
-  if (!q) return null;
-  const trimmed = stored
-    .replace(/[\u200B-\u200D\uFEFF\u2060]/g, "")
-    .replace(/[\s\u00a0]+$/u, "");
-  return { start: q.start, query: q.query, end: trimmed.length };
-}
-
-/** Live @ token from a contenteditable element — no innerText (forced layout). */
-export function detectAtQueryFromEditor(
-  el: HTMLElement | null | undefined,
-): { start: number; query: string; end: number } | null {
-  if (!el) return null;
-  const before = getStoredTextBeforeCaret(el);
-  if (before != null) return detectAtQueryOnStored(before);
-  return detectAtQueryOnStored(readStoredEditorText(el));
-}
 
 /** Hit shape used for ranking (subset of codebase search hit). */
 export type AtFileHit = {
@@ -130,17 +72,4 @@ export function rankAtFileHits<T extends AtFileHit>(
     );
   });
   return scored.map((x) => x.h);
-}
-
-/**
- * Replace the active `@query` span in stored draft with empty string
- * (file is attached as a chip instead).
- */
-export function removeAtTokenFromDraft(
-  draft: string,
-  start: number,
-  end: number,
-): string {
-  if (start < 0 || end < start || end > draft.length) return draft;
-  return draft.slice(0, start) + draft.slice(end);
 }

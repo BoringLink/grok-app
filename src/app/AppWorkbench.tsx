@@ -351,7 +351,6 @@ import { useAttachChat } from "@/hooks/useAttachChat";
 import { mapStoredMessagesToChat } from "@/lib/mapStoredMessages";
 import {
   rankAtFileHits,
-  removeAtTokenFromDraft,
   toAtFileHits,
 } from "@/lib/atFileQuery";
 import {
@@ -1874,9 +1873,7 @@ export function AppWorkbench() {
     workflowsEnabled,
     setWorkflowsEnabled,
     planEnabled,
-    composerEditor,
     setPlanEnabled,
-    setComposerEditor,
     todoGateEnabled,
     setTodoGateEnabled,
     todoGateMaxFiresPerPrompt,
@@ -6271,9 +6268,7 @@ export function AppWorkbench() {
   const applyAtFile = useApplyAtFile({
     liveAtRef,
     clearAtState: closeAtMenu,
-    removeAtTokenFromDraft,
     editorRef: composerInputRef,
-    setDraft,
     setAttachments,
     focus: requestComposerFocus,
   });
@@ -11646,7 +11641,6 @@ export function AppWorkbench() {
         closeToTray={closeToTray}
         compactionDetail={compact.compactionDetail}
         compactionMode={compact.compactionMode}
-        composerEditor={composerEditor}
         confirmArchiveOlderThan={confirmArchiveOlderThan}
         defaultOpenTarget={defaultOpenTarget}
         deleteSessionsConfirm={deleteSessionsConfirm}
@@ -11728,7 +11722,6 @@ export function AppWorkbench() {
         setCloseToTray={setCloseToTray}
         setCompactionDetail={compact.setCompactionDetail}
         setCompactionMode={compact.setCompactionMode}
-        setComposerEditor={setComposerEditor}
         setDefaultOpenTarget={setDefaultOpenTarget}
         setDisableWebSearch={setDisableWebSearch}
         setDisallowedTools={setDisallowedTools}

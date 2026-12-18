@@ -495,7 +495,6 @@ export const trWorkspace = {
   "side.browser.pickerHint": "İncelemek için sayfadaki bir ögeye tıklayın",
   "side.browser.elementAdd": "Girdiye ekle",
   "side.browser.elementAddedChip": "Öge etiketi girdiye eklendi",
-  "side.browser.elementAddedText": "Öge açıklaması düz metin olarak eklendi",
   "side.terminal.title": "Terminal",
   "side.terminal.hostOnly": "Terminal masaüstü uygulamasını gerektirir.",
   "side.terminal.sessionEnded": "Oturum sona erdi (kod {code}).",

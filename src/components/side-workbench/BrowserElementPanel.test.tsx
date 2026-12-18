@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "@/test/jsdomStubs";
 
 const { insertBrowserElementChip } = vi.hoisted(() => ({
-  insertBrowserElementChip: vi.fn(() => ({ inserted: "chip" as const })),
+  insertBrowserElementChip: vi.fn(),
 }));
 vi.mock("@/lib/sideBrowser/elementChip", () => ({ insertBrowserElementChip }));
 

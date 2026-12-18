@@ -495,7 +495,6 @@ export const filWorkspace = {
   "side.browser.pickerHint": "Mag-click ng elemento sa page para siyasatin ito",
   "side.browser.elementAdd": "Idagdag sa input",
   "side.browser.elementAddedChip": "Naidagdag sa input ang tag ng elemento",
-  "side.browser.elementAddedText": "Naidagdag bilang plain text ang paglalarawan ng elemento",
   "side.terminal.title": "Terminal",
   "side.terminal.hostOnly": "Kailangan ng desktop app ang Terminal.",
   "side.terminal.sessionEnded": "Natapos ang session (code {code}).",

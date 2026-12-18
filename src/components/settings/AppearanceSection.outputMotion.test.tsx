@@ -23,8 +23,6 @@ function buildModel(overrides: Partial<SettingsViewModel> = {}): SettingsViewMod
         { id: "interface", labelKey: "settings.tab.interface" },
       ],
     },
-    composerEditor: "legacy",
-    onComposerEditor: vi.fn(),
     zenMode: false,
     onZenMode: vi.fn(),
     welcomeMotionEnabled: true,

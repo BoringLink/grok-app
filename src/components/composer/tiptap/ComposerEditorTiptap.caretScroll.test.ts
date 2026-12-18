@@ -1,18 +1,18 @@
 /**
  * 溢出光标滚动决策的行为测试（jsdom + 手工几何覆盖）。
  *
- * 覆盖：末尾钉底、最小滚动、几何未知不滚动（回归：长文本上方修改时
- * 视窗被无条件拽到底部）。
+ * 覆盖：滚动增量计算、末尾钉底、最小滚动、几何未知不滚动（回归：长文本
+ * 上方修改时视窗被无条件拽到底部）。
  *
  * @vitest-environment jsdom
  */
 import "@/test/jsdomStubs";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  composerCaretScrollDelta,
   scrollComposerCaretAfterResize,
   type ComposerCaretSource,
 } from "./ComposerEditorTiptap";
-import { scrollComposerCaretIntoView } from "@/components/ComposerEditor";
 
 /** 构造可控制的伪滚动容器：jsdom 无布局，几何全部手工注入。 */
 function makeScroller(opts: {
@@ -37,6 +37,29 @@ function makeScroller(opts: {
   })) as () => DOMRect;
   return el;
 }
+
+describe("composerCaretScrollDelta", () => {
+  const box = { top: 100, bottom: 320 }; // 220px viewport
+
+  it("scrolls down when caret bottom is past the box", () => {
+    // caret bottom 322, margin 4 → need +6
+    expect(composerCaretScrollDelta({ top: 300, bottom: 322 }, box)).toBe(6);
+  });
+
+  it("scrolls up when caret top is above the box", () => {
+    // caret top 90, margin 4 → need -(100-90+4) = -14
+    expect(composerCaretScrollDelta({ top: 90, bottom: 112 }, box)).toBe(-14);
+  });
+
+  it("returns 0 when caret is fully visible (with margin)", () => {
+    expect(composerCaretScrollDelta({ top: 120, bottom: 142 }, box)).toBe(0);
+  });
+
+  it("treats caret flush with bottom edge as needing a small scroll", () => {
+    // bottom == box.bottom is still "past" once margin is applied
+    expect(composerCaretScrollDelta({ top: 298, bottom: 320 }, box)).toBe(4);
+  });
+});
 
 describe("scrollComposerCaretAfterResize", () => {
   beforeEach(() => {
@@ -115,15 +138,5 @@ describe("scrollComposerCaretAfterResize", () => {
     const caret: ComposerCaretSource = { atEnd: true, rect: () => null };
     scrollComposerCaretAfterResize(el, caret);
     expect(el.scrollTop).toBe(280);
-  });
-});
-
-describe("scrollComposerCaretIntoView（legacy contenteditable 路径）", () => {
-  it("光标几何未知时不钉底（回归：无条件 pin bottom）", () => {
-    const el = makeScroller({ scrollHeight: 500, clientHeight: 220 });
-    el.scrollTop = 40;
-    // jsdom 的 getSelection rangeCount 为 0 → 几何未知 → 应保持原位。
-    scrollComposerCaretIntoView(el);
-    expect(el.scrollTop).toBe(40);
   });
 });

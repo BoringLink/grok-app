@@ -495,7 +495,6 @@ export const ptBRWorkspace = {
   "side.browser.pickerHint": "Clique em um elemento da página para inspecioná-lo",
   "side.browser.elementAdd": "Adicionar à entrada",
   "side.browser.elementAddedChip": "Etiqueta do elemento adicionada à entrada",
-  "side.browser.elementAddedText": "Descrição do elemento adicionada como texto simples",
   "side.terminal.title": "Terminal",
   "side.terminal.hostOnly": "O terminal exige o app de desktop.",
   "side.terminal.sessionEnded": "Sessão encerrada (código {code}).",

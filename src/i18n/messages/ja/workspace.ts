@@ -495,7 +495,6 @@ export const jaWorkspace = {
   "side.browser.pickerHint": "ページ上の要素をクリックして調査",
   "side.browser.elementAdd": "入力欄に追加",
   "side.browser.elementAddedChip": "要素タグを入力欄に追加しました",
-  "side.browser.elementAddedText": "要素の説明をプレーンテキストで追加しました",
   "side.terminal.title": "ターミナル",
   "side.terminal.hostOnly": "ターミナルにはデスクトップアプリが必要です。",
   "side.terminal.sessionEnded": "セッションが終了しました（code {code}）。",

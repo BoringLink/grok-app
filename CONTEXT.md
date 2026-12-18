@@ -26,12 +26,10 @@ _Avoid_：占位图、默认图标
 
 ## 输入框（Composer）
 
-用户写消息的编辑区。两套实现并存（ADR 0004），由 `AppSettings.composerEditor` 选择：
+用户写消息的编辑区。唯一实现是 **Markdown 编辑器（TipTap / WYSIWYG）**（ADR 0002）：ProseMirror 文档模型，显示解析后的结构，存储态与发送内容始终是 Markdown 源码。
+_Avoid_：内置编辑器、legacy 档（旧的 contenteditable 实现已移除，ADR 0004 已废止）
 
-- **内置档（legacy）** — 上游的 contenteditable：纯文本 + `<br>` + 不可编辑的 skill / plugin chip。默认档。
-- **Markdown 档（TipTap / WYSIWYG）** — ProseMirror 文档模型，显示解析后的结构，存储态与发送内容始终是 Markdown 源码。
-
-## Markdown 档的文档形态
+## 输入框的文档形态
 
 - **硬换行（hardBreak）** — 段内换行，Shift+Enter 产生；序列化为 `\\\n`。发送前 `normalizeSerializedMarkdown()` 会给它后面的行补行首转义。
 - **草稿（draft）** — 输入框落盘 / 回读的 Markdown 源码；再解析回编辑器与用户气泡都依赖它。

@@ -1,6 +1,6 @@
 /* domain CSS chunk (move-only split; selectors unchanged) */
 /*
- * 输入框内的 Markdown 结构与行内引用 chip（ADR 0004）。
+ * 输入框内的 Markdown 结构与行内引用 chip（ADR 0002）。
  *
  * 从 `modals.part1.css` **原样搬来**（同一条规则、同一顺序，只换文件）：那份文件
  * 已越过「禁止新增 ≥1000 行文件」的体量闸门，而这些规则本就属于 composer 域。

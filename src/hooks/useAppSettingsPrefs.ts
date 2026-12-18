@@ -2,7 +2,7 @@
  * Host AppSettings prefs: state + hydrate from settingsGet.
  * Locale/catalog, composer model chips, and CLI probe stay on the host.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { AppSettings } from "@/lib/api";
 import {
   parseAppSettingsPrefs,
@@ -11,11 +11,6 @@ import {
 import { writeOpenTargetStorage } from "@/lib/openEditorHonesty";
 import { DEFAULT_SANDBOX_PROFILE } from "@/lib/sandboxProfile";
 import { DEFAULT_SESSION_DATA_MODE } from "@/lib/sessionDataMode";
-import {
-  DEFAULT_COMPOSER_EDITOR,
-  type ComposerEditorId,
-} from "@/lib/composerEditorPref";
-import { setComposerEditorKind } from "@/components/composer/editorPref";
 import { setDirectorSettingEnabled } from "@/lib/directorSetting";
 
 export function useAppSettingsPrefs() {
@@ -79,15 +74,6 @@ export function useAppSettingsPrefs() {
   notifyPrefsRef.current = { notifyOnTurnDone, notifyOnPermission };
   const [lastSessionId, setLastSessionId] = useState<string | null>(null);
   const [manualCliPath, setManualCliPath] = useState("");
-  const [composerEditor, setComposerEditor] = useState<ComposerEditorId>(
-    DEFAULT_COMPOSER_EDITOR,
-  );
-
-  // 档位是模块级的（`components/composer` 的分发器订阅它），这里把设置值同步过去。
-  // 缺省 / 非法值由 setComposerEditorKind 归一到内置档。
-  useEffect(() => {
-    setComposerEditorKind(composerEditor);
-  }, [composerEditor]);
 
   const applySnapshot = useCallback((p: AppSettingsPrefsSnapshot) => {
     setSessionDataMode(p.sessionDataMode);
@@ -136,7 +122,6 @@ export function useAppSettingsPrefs() {
     setNotifyOnPermission(p.notifyOnPermission);
     setLastSessionId(p.lastSessionId);
     setManualCliPath(p.manualCliPath);
-    setComposerEditor(p.composerEditor);
   }, []);
 
   const hydrateFromSettings = useCallback(
@@ -238,8 +223,6 @@ export function useAppSettingsPrefs() {
     setLastSessionId,
     manualCliPath,
     setManualCliPath,
-    composerEditor,
-    setComposerEditor,
     hydrateFromSettings,
   };
 }

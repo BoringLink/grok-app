@@ -495,7 +495,6 @@ export const esWorkspace = {
   "side.browser.pickerHint": "Haz clic en un elemento de la página para inspeccionarlo",
   "side.browser.elementAdd": "Añadir a la entrada",
   "side.browser.elementAddedChip": "Etiqueta del elemento añadida a la entrada",
-  "side.browser.elementAddedText": "Descripción del elemento añadida como texto sin formato",
   "side.terminal.title": "Terminal",
   "side.terminal.hostOnly": "La terminal requiere la aplicación de escritorio.",
   "side.terminal.sessionEnded": "Sesión terminada (código {code}).",

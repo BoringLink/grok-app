@@ -20,14 +20,8 @@ export function BrowserElementPanel({
   const addElement = () => {
     if (!descriptor) return;
     try {
-      const result = insertBrowserElementChip(descriptor);
-      onNotice(
-        tr(
-          result.inserted === "chip"
-            ? "side.browser.elementAddedChip"
-            : "side.browser.elementAddedText",
-        ),
-      );
+      insertBrowserElementChip(descriptor);
+      onNotice(tr("side.browser.elementAddedChip"));
     } catch (error) {
       onNotice(String(error));
     }

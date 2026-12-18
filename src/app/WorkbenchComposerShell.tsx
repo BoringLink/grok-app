@@ -18,14 +18,13 @@ import { ContextUsageChip } from "@/components/ContextUsageChip";
 import { PromptHistoryPanel } from "@/components/PromptHistoryPanel";
 import { IconChevronDown, IconChevronUp, IconClock, IconClose, IconCode, IconImagine, IconPlus, IconSkills } from "@/components/icons";
 import { Tip } from "@/components/ui/tooltip";
-import { isImagePath, mergeAttachments, type Attachment } from "@/lib/attachments";
+import { isImagePath, mergeAttachments } from "@/lib/attachments";
 import { chatHasUpdate, loadRecentAttachIds, lookupChatStatus, lookupChatTitle } from "@/lib/chatAttach";
 import { type PermissionModeId } from "@/lib/grokCatalog";
 import { removeRecentPrompt } from "@/lib/recentPromptHistory";
 import { queuePreviewText, shouldEnqueueSend } from "@/lib/sendQueue";
 import { sessionGoalClear } from "@/lib/goalClear";
 import { canType } from "@/lib/session";
-import { useCallback } from "react";
 import { createPortal } from "react-dom";
 import type { WorkbenchComposerColumnProps } from "@/app/WorkbenchComposerColumn";
 
@@ -166,18 +165,6 @@ export function WorkbenchComposerShell(p: WorkbenchComposerShellProps) {
     stop,
     tr,
   } = p;
-  /**
-   * 跨档降级补进来的附件（切到内置档时引用 → 附件条）。
-   *
-   * 必须 memo：它是薄岛里那个降级 effect 的依赖，行内函数会让 effect 在父组件每次
-   * 渲染后重跑，直到 `setDraft` 落盘才停。
-   */
-  const onDemoteRefs = useCallback(
-    (converted: Attachment[]) => {
-      setAttachments((prev) => mergeAttachments(prev, converted));
-    },
-    [setAttachments],
-  );
   return (
             <div
               ref={composerShellRef}
@@ -607,7 +594,6 @@ export function WorkbenchComposerShell(p: WorkbenchComposerShellProps) {
                 onPasteMediaFallback={onComposerPasteMediaFallback}
                 onSlashQueryChange={onSlashQueryChange}
                 onAtQueryChange={onAtQueryChange}
-                onDemoteRefs={onDemoteRefs}
                 onKeyDown={onComposerKeyDown}
                 onContextMenu={onComposerContextMenu}
               />
