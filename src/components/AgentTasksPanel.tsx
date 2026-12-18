@@ -30,8 +30,8 @@ import {
 } from "@/lib/sessionTasks";
 import { shouldShowTaskTreeChrome } from "@/lib/taskTreeHonesty";
 import {
-  stopAllButtonLabelKey,
-  stopAllButtonTitleKey,
+  STOP_ALL_BUTTON_LABEL_KEY,
+  STOP_ALL_BUTTON_TITLE_KEY,
 } from "@/lib/stopAllHonesty";
 import {
   buildTurnActivity,
@@ -727,9 +727,9 @@ export function AgentTasksPanel({
               type="button"
               className="btn btn--ghost btn--sm"
               onClick={onStopAllSessions}
-              title={t(stopAllButtonTitleKey() as MessageKey)}
+              title={t(STOP_ALL_BUTTON_TITLE_KEY)}
             >
-              {t(stopAllButtonLabelKey() as MessageKey)}
+              {t(STOP_ALL_BUTTON_LABEL_KEY)}
             </button>
           ) : null}
           {!isRail && onClose ? (

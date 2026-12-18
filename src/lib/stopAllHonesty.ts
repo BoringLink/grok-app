@@ -10,6 +10,7 @@
  * Pure helpers — no I/O. UI translates returned message keys via `t()`.
  */
 
+import type { MessageKey } from "../i18n";
 import { sanitizeSessionIdForLabel } from "./multiWindow";
 
 /**
@@ -24,9 +25,9 @@ export type StopAllPlan =
 
 /** Dialog copy keys for confirm (caller interpolates `{n}` on message). */
 export type StopAllDialogKeys = {
-  titleKey: string;
-  messageKey: string;
-  confirmKey: string;
+  titleKey: MessageKey;
+  messageKey: MessageKey;
+  confirmKey: MessageKey;
 };
 
 /** Outcome toast after parallel `sessionStop` attempts. */
@@ -65,23 +66,18 @@ export function planStopAllBusySessions(
 }
 
 /** Confirm dialog keys — clarifies app-wide sessions (not tools in this chat). */
-export function stopAllDialogKeys(): StopAllDialogKeys {
-  return {
-    titleKey: "tasks.activity.stopAllTitle",
-    messageKey: "tasks.activity.stopAllConfirm",
-    confirmKey: "tasks.activity.stopAll",
-  };
-}
+export const STOP_ALL_DIALOG_KEYS = {
+  titleKey: "tasks.activity.stopAllTitle",
+  messageKey: "tasks.activity.stopAllConfirm",
+  confirmKey: "tasks.activity.stopAll",
+} as const satisfies StopAllDialogKeys;
 
 /** Button label key for the Stop-all control. */
-export function stopAllButtonLabelKey(): string {
-  return "tasks.activity.stopAll";
-}
+export const STOP_ALL_BUTTON_LABEL_KEY: MessageKey = "tasks.activity.stopAll";
 
 /** Tooltip / title key for the Stop-all control. */
-export function stopAllButtonTitleKey(): string {
-  return "tasks.activity.stopAllTitle";
-}
+export const STOP_ALL_BUTTON_TITLE_KEY: MessageKey =
+  "tasks.activity.stopAllTitle";
 
 /**
  * Map stop batch results to a toast payload.

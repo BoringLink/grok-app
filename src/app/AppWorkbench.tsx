@@ -35,7 +35,7 @@ import { loadStopAllSkipConfirmPref } from "@/lib/stopAllSkipConfirmPref";
 
 import {
   planStopAllBusySessions,
-  stopAllDialogKeys,
+  STOP_ALL_DIALOG_KEYS,
   stopAllEmptyMessageKey,
   stopAllResultToast,
 } from "@/lib/stopAllHonesty";
@@ -6755,13 +6755,12 @@ export function AppWorkbench() {
         showToast(tr(stopAllEmptyMessageKey() as MessageKey), 2400);
         return;
       }
-      const keys = stopAllDialogKeys();
       stopBusySessionsByIds(plan.sessionIds, {
-        title: tr(keys.titleKey as MessageKey),
-        message: tr(keys.messageKey as MessageKey, {
+        title: tr(STOP_ALL_DIALOG_KEYS.titleKey),
+        message: tr(STOP_ALL_DIALOG_KEYS.messageKey, {
           n: String(plan.count),
         }),
-        confirmLabel: tr(keys.confirmKey as MessageKey),
+        confirmLabel: tr(STOP_ALL_DIALOG_KEYS.confirmKey),
       });
     },
     [
