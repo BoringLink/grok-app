@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   planStopAllBusySessions,
-  STOP_ALL_BUTTON_LABEL_KEY,
-  STOP_ALL_BUTTON_TITLE_KEY,
   STOP_ALL_DIALOG_KEYS,
   stopAllEmptyMessageKey,
   stopAllResultToast,
@@ -50,15 +48,13 @@ describe("planStopAllBusySessions", () => {
   });
 });
 
-describe("STOP_ALL_DIALOG_KEYS / button keys", () => {
+describe("STOP_ALL_DIALOG_KEYS", () => {
   it("uses tasks.activity.* keys", () => {
     expect(STOP_ALL_DIALOG_KEYS).toEqual({
       titleKey: "tasks.activity.stopAllTitle",
       messageKey: "tasks.activity.stopAllConfirm",
       confirmKey: "tasks.activity.stopAll",
     });
-    expect(STOP_ALL_BUTTON_LABEL_KEY).toBe("tasks.activity.stopAll");
-    expect(STOP_ALL_BUTTON_TITLE_KEY).toBe("tasks.activity.stopAllTitle");
   });
 });
 

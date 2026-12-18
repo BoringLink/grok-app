@@ -440,7 +440,7 @@ export const GENERAL_APP_ENTRIES: readonly SettingsEntry[] = [
       "stop all",
       "skip confirm",
       "busy sessions",
-      "tasks",
+      "command palette",
       "no confirm",
       "全部停止",
       "跳过确认",

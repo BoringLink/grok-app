@@ -143,7 +143,12 @@ import {
   countBusyDashboardRows,
 } from "@/lib/agentDashboard";
 import { buildTaskBoard } from "@/lib/sessionTaskBoard";
-import type { OpsEntryCounts, OpsEntryDestinationId } from "@/lib/opsEntry";
+import {
+  opsEntryIdFromPaletteAction,
+  resolveOpsEntryRoute,
+  type OpsEntryCounts,
+  type OpsEntryDestinationId,
+} from "@/lib/opsEntry";
 import {
   BATCH_AGENTS_HEADLESS_TIMEOUT_MS,
   buildBatchPromptBody,
@@ -484,10 +489,7 @@ import {
 } from "@/components/composer";
 import { useApplyAtFile } from "@/hooks/useApplyAtFile";
 
-import {
-  resolveEffectiveChatPath,
-  worktreeEntryForPath,
-} from "@/lib/gitWorktree";
+import { resolveEffectiveChatPath } from "@/lib/gitWorktree";
 import {
   buildForkWorktreeName,
   canRestoreCodeOnFork,
@@ -1930,7 +1932,6 @@ export function AppWorkbench() {
     notifyRef: liveVoiceNotifyRef,
   });
     const didRestoreLastRef = useRef(false);
-  const [tasksPanelOpen, setTasksPanelOpen] = useState(false);
   const [taskBoardOpen, setTaskBoardOpen] = useState(false);
   const [taskBoardIncludeArchived, setTaskBoardIncludeArchived] =
     useState(false);
@@ -1956,7 +1957,6 @@ export function AppWorkbench() {
     confirmRemoveWorktree,
     switchToWorktree,
     switchToBranch,
-    markSessionWorktree,
     sessionWorktreeBadgeFor,
     buildSidebarWorktreeBadge,
     refreshGitWorktrees,
@@ -5218,11 +5218,9 @@ export function AppWorkbench() {
     return {
       busySessionCount: countBusyDashboardRows(agentDashboardRows),
       sessionCount: sessions.length,
-      hasActiveSession: !!session.sessionId,
-      // Tool-row scan is expensive here; leave unknown so meta does not invent idle.
-      tasksRunningCount: null,
+      hasActiveProject: !!activeProject?.path,
     };
-  }, [agentDashboardRows, sessions.length, session.sessionId]);
+  }, [agentDashboardRows, sessions.length, activeProject?.path]);
   const connPill = useMemo(
     () => connPillForState(session.state, connecting),
     [session.state, connecting],
@@ -6730,7 +6728,7 @@ export function AppWorkbench() {
   );
 
   /**
-   * Global Stop-all (Tasks panel): every stoppable busy **session**
+   * Global Stop-all (command palette): every stoppable busy **session**
    * app-wide via Host sessionStop. Distinct from:
    * - composer / Escape Stop → current chat only
    * - per-tool kill → not available over ACP
@@ -9646,24 +9644,17 @@ export function AppWorkbench() {
     (id: OpsEntryDestinationId) => {
       setOpsEntryOpen(false);
       closeSettings();
-      switch (id) {
-        case "tasks":
-          setMainPane("chat");
-          if (!session.sessionId) {
-            showToast(tr("ops.tasksNeedSession"), 3200);
-            return;
-          }
-          setTasksPanelOpen(true);
-          break;
-        case "task_board":
-          setTaskBoardOpen(true);
-          break;
-        case "batch_agents":
-          openBatchAgents();
-          break;
+      const route = resolveOpsEntryRoute(id);
+      if (route.kind === "side") {
+        setMainPane("chat");
+        openPicker(route.sideKind);
+      } else if (route.modal === "task_board") {
+        setTaskBoardOpen(true);
+      } else {
+        openBatchAgents();
       }
     },
-    [openBatchAgents, session.sessionId, showToast, tr],
+    [openBatchAgents, openPicker],
   );
 
   /**
@@ -9909,31 +9900,17 @@ export function AppWorkbench() {
         }
         break;
       case "open-tasks":
-        closeSettings();
-        setMainPane("chat");
-        setTasksPanelOpen(true);
-        if (
-          typeof window !== "undefined" &&
-          window.location.hash.includes("settings")
-        ) {
-          window.location.hash = "#/workbench";
-        }
-        break;
       case "open-task-board":
-        closeSettings();
-        setTaskBoardOpen(true);
-        if (
-          typeof window !== "undefined" &&
-          window.location.hash.includes("settings")
-        ) {
-          window.location.hash = "#/workbench";
-        }
+      case "open-batch-agents": {
+        const dest = opsEntryIdFromPaletteAction(action.id);
+        if (dest) openOpsDestination(dest);
+        break;
+      }
+      case "stop-all-sessions":
+        stopAllBusySessions();
         break;
       case "open-kanban":
         navigateKanban();
-        break;
-      case "open-batch-agents":
-        openBatchAgents();
         break;
       case "doctor":
         setShowDoctor(true);
@@ -12155,7 +12132,6 @@ export function AppWorkbench() {
             errorBanner={errorBanner}
             errorDetailOpen={errorDetailOpen}
             exitPlanMode={exitPlanMode}
-            gitWorktrees={gitWorktrees}
             goalMode={goalMode}
             goalOrchSessionChip={goalOrchSessionChip}
             goalOrchSessionEvents={goalOrchSessionEvents}
@@ -12166,7 +12142,6 @@ export function AppWorkbench() {
             liveMap={liveMap}
             locale={locale}
             mainPane={mainPane}
-            markSessionWorktree={markSessionWorktree}
             messageTimeFormat={messageTimeFormat}
             mode={policy === "plan" ? "plan" : "agent"}
             onForkFromAssistantMessage={onForkFromAssistantMessage}
@@ -12187,9 +12162,7 @@ export function AppWorkbench() {
             openPlanInResource={openPlan}
             openReliability={openReliability}
             openRequestPlanChanges={openRequestPlanChanges}
-            openSession={openSession}
             plan={plan}
-            projects={projects}
             regenerateLastAssistant={regenerateLastAssistant}
             requestClearLocalGoalOrchTimeline={requestClearLocalGoalOrchTimeline}
             retryAgentConnect={retryAgentConnect}
@@ -12198,34 +12171,25 @@ export function AppWorkbench() {
             sessionChanges={changesFor(session.sessionId || "")}
             sessionJsonSchema={sessionJsonSchema}
             sessionTranscriptStore={sessionTranscriptStore}
-            sessions={sessions}
             setErrorDetailOpen={setErrorDetailOpen}
             setGoalMode={setGoalMode}
-            setLiveMap={setLiveMap}
             setShowChatFind={setShowChatFind}
             setStreamStall={setStreamStall}
-            setTasksPanelOpen={setTasksPanelOpen}
             shouldDisableReconnectBecauseConnecting={shouldDisableReconnectBecauseConnecting}
             showChatFind={showChatFind}
             showMessageTimestamps={showMessageTimestamps}
             showToast={showToast}
             stop={stop}
-            stopAllBusySessions={stopAllBusySessions}
             stopGate={stopGate}
             stopLatch={stopLatch}
             streamA11yNote={streamA11yNote}
             streamStall={streamStall}
             structuredOutputLabels={structuredOutputLabels}
             structuredOutputUsage={structuredOutputUsage}
-            subagentWorktreeSnapshotEnabled={subagentWorktreeSnapshotEnabled}
             submitEditLastUser={submitEditLastUser}
-            switchToWorktree={switchToWorktree}
-            tasksPanelOpen={tasksPanelOpen}
             tr={tr}
             turnStartedAt={turnStartedAt}
-            viewingSessionIdRef={viewingSessionIdRef}
             welcomeSession={welcomeSession}
-            worktreeEntryForPath={worktreeEntryForPath}
           >
           <WorkbenchComposerColumn
             account={account}

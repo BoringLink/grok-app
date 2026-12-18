@@ -416,7 +416,6 @@ export const esWorkspace = {
   "plan.discardConfirm": "Descartar ediciones",
   "plan.draftEmpty": "El borrador del plan no puede estar vacío.",
   "plan.draftTooLong": "El borrador del plan es demasiado largo (máx. unas 200k caracteres).",
-  "resources.agents": "Agentes",
   "resources.agentsShow": "Mostrar carril de agentes",
   "resources.agentsHide": "Ocultar carril de agentes",
   "resources.openErr.noEditor": "No hay editor de código disponible. Instala uno o elige Finder/Explorador en Ajustes.",

@@ -416,7 +416,6 @@ export const zhWorkspace = {
   "plan.discardConfirm": "丢弃修改",
   "plan.draftEmpty": "计划草稿不能为空。",
   "plan.draftTooLong": "计划草稿过长（上限约 20 万字符）。",
-  "resources.agents": "Agents",
   "resources.agentsShow": "显示 Agents 侧栏",
   "resources.agentsHide": "隐藏 Agents 侧栏",
   "resources.openErr.noEditor": "没有可用的代码编辑器。请安装编辑器，或在设置中选择访达/资源管理器。",

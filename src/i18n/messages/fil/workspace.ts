@@ -416,7 +416,6 @@ export const filWorkspace = {
   "plan.discardConfirm": "Itapon ang mga edit",
   "plan.draftEmpty": "Hindi puwedeng walang laman ang draft ng plano.",
   "plan.draftTooLong": "Masyadong mahaba ang draft ng plano (max mga 200k character).",
-  "resources.agents": "Mga agent",
   "resources.agentsShow": "Ipakita ang rail ng mga agent",
   "resources.agentsHide": "Itago ang rail ng mga agent",
   "resources.openErr.noEditor": "Walang available na code editor. Mag-install ng isa o piliin ang Finder/Explorer sa Mga setting.",

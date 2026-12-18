@@ -416,7 +416,6 @@ export const taWorkspace = {
   "plan.discardConfirm": "திருத்தங்களை நிராகரி",
   "plan.draftEmpty": "திட்ட வரைவு காலியாக இருக்கக்கூடாது.",
   "plan.draftTooLong": "திட்ட வரைவு மிக நீளமாக உள்ளது (அதிகபட்சம் 200k எழுத்துகள்).",
-  "resources.agents": "முகவர்கள்",
   "resources.agentsShow": "ஷோ முகவர் ரெயில்",
   "resources.agentsHide": "மறை முகவர்கள் ரயில்",
   "resources.openErr.noEditor": "குறியீடு எடிட்டர் இல்லை. ஒன்றை நிறுவவும் அல்லது அமைப்புகளில் Finder/Explorer என்பதைத் தேர்ந்தெடுக்கவும்.",

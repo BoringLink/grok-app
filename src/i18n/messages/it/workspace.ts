@@ -416,7 +416,6 @@ export const itWorkspace = {
   "plan.discardConfirm": "Scarta modifiche",
   "plan.draftEmpty": "La bozza del piano non può essere vuota.",
   "plan.draftTooLong": "La bozza del piano è troppo lunga (max circa 200k caratteri).",
-  "resources.agents": "Agenti",
   "resources.agentsShow": "Mostra rail agenti",
   "resources.agentsHide": "Nascondi rail agenti",
   "resources.openErr.noEditor": "Nessun editor di codice disponibile. Installane uno o scegli Finder/Explorer in Impostazioni.",

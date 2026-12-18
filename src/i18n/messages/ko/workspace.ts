@@ -416,7 +416,6 @@ export const koWorkspace = {
   "plan.discardConfirm": "편집 버리기",
   "plan.draftEmpty": "계획 초안은 비워 둘 수 없습니다.",
   "plan.draftTooLong": "계획 초안이 너무 깁니다(최대 약 20만 자).",
-  "resources.agents": "에이전트",
   "resources.agentsShow": "에이전트 레일 표시",
   "resources.agentsHide": "에이전트 레일 숨기기",
   "resources.openErr.noEditor": "사용할 수 있는 코드 편집기가 없습니다. 하나를 설치하거나 설정에서 Finder/Explorer를 선택하세요.",

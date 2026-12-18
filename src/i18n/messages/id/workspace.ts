@@ -416,7 +416,6 @@ export const idWorkspace = {
   "plan.discardConfirm": "Buang suntingan",
   "plan.draftEmpty": "Draf rencana tidak boleh kosong.",
   "plan.draftTooLong": "Draf rencana terlalu panjang (maks. sekitar 200k karakter).",
-  "resources.agents": "Agen",
   "resources.agentsShow": "Tampilkan rel agen",
   "resources.agentsHide": "Sembunyikan rel agen",
   "resources.openErr.noEditor": "Tidak ada editor kode tersedia. Pasang satu atau pilih Finder/Explorer di Pengaturan.",

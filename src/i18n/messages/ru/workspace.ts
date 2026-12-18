@@ -416,7 +416,6 @@ export const ruWorkspace = {
   "plan.discardConfirm": "Отменить изменения",
   "plan.draftEmpty": "Черновик плана не может быть пустым.",
   "plan.draftTooLong": "Черновик плана слишком длинный (максимум около 200 тыс. символов).",
-  "resources.agents": "Агенты",
   "resources.agentsShow": "Показать панель агентов",
   "resources.agentsHide": "Скрыть панель агентов",
   "resources.openErr.noEditor": "Нет доступного редактора кода. Установите редактор или выберите Finder/Проводник в настройках.",

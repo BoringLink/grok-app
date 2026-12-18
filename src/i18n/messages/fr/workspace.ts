@@ -416,7 +416,6 @@ export const frWorkspace = {
   "plan.discardConfirm": "Abandonner les modifications",
   "plan.draftEmpty": "Le brouillon du plan ne peut pas être vide.",
   "plan.draftTooLong": "Le brouillon du plan est trop long (max. environ 200k caractères).",
-  "resources.agents": "Agents",
   "resources.agentsShow": "Afficher le rail des agents",
   "resources.agentsHide": "Masquer le rail des agents",
   "resources.openErr.noEditor": "Aucun éditeur de code disponible. Installez-en un ou choisissez Finder/Explorateur dans Réglages.",

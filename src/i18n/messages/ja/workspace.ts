@@ -416,7 +416,6 @@ export const jaWorkspace = {
   "plan.discardConfirm": "編集を破棄",
   "plan.draftEmpty": "プラン下書きは空にできません。",
   "plan.draftTooLong": "プラン下書きが長すぎます（最大約 20 万文字）。",
-  "resources.agents": "エージェント",
   "resources.agentsShow": "エージェントレールを表示",
   "resources.agentsHide": "エージェントレールを隠す",
   "resources.openErr.noEditor": "コードエディタがありません。インストールするか、設定で Finder / エクスプローラーを選んでください。",

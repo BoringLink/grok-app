@@ -416,7 +416,6 @@ export const trWorkspace = {
   "plan.discardConfirm": "Düzenlemeleri at",
   "plan.draftEmpty": "Plan taslağı boş olamaz.",
   "plan.draftTooLong": "Plan taslağı çok uzun (en fazla yaklaşık 200 bin karakter).",
-  "resources.agents": "Ajanlar",
   "resources.agentsShow": "Ajanlar şeridini göster",
   "resources.agentsHide": "Ajanlar şeridini gizle",
   "resources.openErr.noEditor": "Kod düzenleyici yok. Birini kurun ya da Ayarlar'dan Finder/Explorer'ı seçin.",

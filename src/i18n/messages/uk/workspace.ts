@@ -416,7 +416,6 @@ export const ukWorkspace = {
   "plan.discardConfirm": "Відкинути зміни",
   "plan.draftEmpty": "Чернетка плану не може бути порожньою.",
   "plan.draftTooLong": "Чернетка плану задовга (макс. близько 200 тис. символів).",
-  "resources.agents": "Агенти",
   "resources.agentsShow": "Показати рейку агентів",
   "resources.agentsHide": "Сховати рейку агентів",
   "resources.openErr.noEditor": "Немає доступного редактора коду. Установіть його або виберіть Finder/Explorer у налаштуваннях.",

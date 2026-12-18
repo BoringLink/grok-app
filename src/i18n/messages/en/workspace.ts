@@ -416,7 +416,6 @@ export const enWorkspace = {
   "plan.discardConfirm": "Discard edits",
   "plan.draftEmpty": "Plan draft cannot be empty.",
   "plan.draftTooLong": "Plan draft is too long (max about 200k characters).",
-  "resources.agents": "Agents",
   "resources.agentsShow": "Show agents rail",
   "resources.agentsHide": "Hide agents rail",
   "resources.openErr.noEditor": "No code editor available. Install one or choose Finder/Explorer in Settings.",

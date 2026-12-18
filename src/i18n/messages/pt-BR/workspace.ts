@@ -416,7 +416,6 @@ export const ptBRWorkspace = {
   "plan.discardConfirm": "Descartar edições",
   "plan.draftEmpty": "O rascunho do plano não pode estar vazio.",
   "plan.draftTooLong": "O rascunho do plano é longo demais (máx. cerca de 200k caracteres).",
-  "resources.agents": "Agentes",
   "resources.agentsShow": "Mostrar trilho de agentes",
   "resources.agentsHide": "Ocultar trilho de agentes",
   "resources.openErr.noEditor": "Nenhum editor de código disponível. Instale um ou escolha Finder/Explorer nas Configurações.",

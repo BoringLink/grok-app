@@ -11,11 +11,13 @@ import {
   IconInfo,
   IconKeyboard,
   IconList,
+  IconListCheck,
   IconNewChat as IconSquarePen,
   IconPlug,
   IconRewind,
   IconScheduled,
   IconSettings,
+  IconStop,
   IconUser,
   IconCopy,
 } from "@/components/icons";
@@ -35,6 +37,9 @@ export function paletteActionIcon(id: string) {
     case "open-ops":
       return <IconActivity size={size} />;
     case "open-tasks":
+      return <IconListCheck size={size} />;
+    case "stop-all-sessions":
+      return <IconStop size={size} />;
     case "open-task-board":
     case "open-kanban":
     case "open-batch-agents":

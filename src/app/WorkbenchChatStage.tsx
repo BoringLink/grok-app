@@ -1,19 +1,11 @@
 /**
- * Chat stage: secondary-live banner, stall/plan/find/tasks chrome, error
+ * Chat stage: secondary-live banner, stall/plan/find chrome, error
  * banner, a11y live region, and ConversationThreadLive. Composer is passed
  * as children so it stays inside main__stage.
  */
-import type { CSSProperties, Dispatch, ReactNode, RefObject, SetStateAction } from "react";
+import type { CSSProperties, Dispatch, ReactNode, SetStateAction } from "react";
 import * as api from "@/lib/api";
-import type { MessageKey } from "@/i18n";
 import { createT, resolveLocale } from "@/i18n";
-import { pathsEqual, type GitWorktreeEntry } from "@/lib/gitWorktree";
-import {
-  classifyTasksBindCwdError,
-  classifyTasksStopError,
-  type TasksBindCwdResult,
-} from "@/lib/tasksPanelPro";
-import { settleStoppedSessionInLiveMap } from "@/lib/sessionLiveStore";
 import type { StreamStallView } from "@/lib/streamStallView";
 import { StreamStallBanner } from "@/components/StreamStallBanner";
 import { sessionGoalClear } from "@/lib/goalClear";
@@ -31,14 +23,13 @@ import type { ErrorBannerView } from "@/lib/session/errors";
 import type { ErrorDeckAction } from "@/lib/errorDeck";
 import type { Attachment } from "@/lib/attachments";
 import type { SessionFileChange } from "@/lib/sessionChanges";
-import { type Project, type SessionRow } from "@/lib/app/sidebarModels";
+import type { Project } from "@/lib/app/sidebarModels";
 import type { ChatMessage, SessionSnapshot } from "@/lib/session";
 import { UiErrorBoundary } from "@/components/UiErrorBoundary";
 import { ConversationThreadLive } from "@/components/lobe-chat";
 import { GoalOrchSessionChip } from "@/components/GoalOrchSessionChip";
 import { PlanStatusBar } from "@/components/PlanStatusBar";
 import { ChatFindLive } from "@/components/ChatFindLive";
-import { AgentTasksPanelLive } from "@/components/AgentTasksPanelLive";
 
 type TFn = ReturnType<typeof createT>;
 type TStore = typeof sessionTranscriptStoreInstance;
@@ -76,7 +67,6 @@ export type WorkbenchChatStageProps = {
   errorBanner: ErrorBannerView | null;
   errorDetailOpen: boolean;
   exitPlanMode: () => void;
-  gitWorktrees: GitWorktreeEntry[];
   goalMode: boolean;
   goalOrchSessionChip: GoalOrchSessionIndicator | null;
   goalOrchSessionEvents: GoalOrchEvent[];
@@ -87,11 +77,6 @@ export type WorkbenchChatStageProps = {
   liveMap: SessionLiveMap;
   locale: string;
   mainPane: "chat" | "automations" | "kanban";
-  markSessionWorktree: (
-    sessionId: string | null | undefined,
-    path: string,
-    branch: string | null | undefined,
-  ) => Promise<void>;
   messageTimeFormat: MessageTimeFormat;
   mode: string;
   onForkFromAssistantMessage: (msg: ChatMessage) => void;
@@ -114,9 +99,7 @@ export type WorkbenchChatStageProps = {
   openPlanInResource: () => void;
   openReliability: () => void;
   openRequestPlanChanges: () => void;
-  openSession: (s: SessionRow, project?: Project | null) => Promise<void>;
   plan: SessionPlanState;
-  projects: Project[];
   regenerateLastAssistant: (message: ChatMessage) => Promise<void>;
   requestClearLocalGoalOrchTimeline: () => void;
   retryAgentConnect: () => void;
@@ -125,21 +108,15 @@ export type WorkbenchChatStageProps = {
   sessionChanges: SessionFileChange[];
   sessionJsonSchema: string | null;
   sessionTranscriptStore: TStore;
-  sessions: SessionRow[];
   setErrorDetailOpen: Dispatch<SetStateAction<boolean>>;
   setGoalMode: Dispatch<SetStateAction<boolean>>;
-  setLiveMap: (
-    next: SessionLiveMap | ((prev: SessionLiveMap) => SessionLiveMap),
-  ) => void;
   setShowChatFind: Dispatch<SetStateAction<boolean>>;
   setStreamStall: Dispatch<SetStateAction<StreamStallView>>;
-  setTasksPanelOpen: Dispatch<SetStateAction<boolean>>;
   shouldDisableReconnectBecauseConnecting: (connecting: boolean) => boolean;
   showChatFind: boolean;
   showMessageTimestamps: boolean;
   showToast: (msg: string, ms?: number) => void;
   stop: (sessionId?: string | null) => Promise<boolean>;
-  stopAllBusySessions: () => void;
   stopGate: UiBusyGate;
   stopLatch: StopLatchState;
   streamA11yNote: string;
@@ -168,36 +145,28 @@ export type WorkbenchChatStageProps = {
     outputTokens: number | null;
     totalTokens: number | null;
   } | null;
-  subagentWorktreeSnapshotEnabled: boolean;
   submitEditLastUser: (msg: ChatMessage, storedDisplay: string) => Promise<void>;
-  switchToWorktree: (wt: GitWorktreeEntry) => Promise<void>;
-  tasksPanelOpen: boolean;
   tr: TFn;
   turnStartedAt: number | null;
-  viewingSessionIdRef: RefObject<string | null>;
   welcomeSession: boolean;
-  worktreeEntryForPath: (
-    path: string | null,
-    worktrees?: GitWorktreeEntry[] | null,
-  ) => GitWorktreeEntry | null;
 };
 export function WorkbenchChatStage(p: WorkbenchChatStageProps) {
   const {
     activeProject, approvePlan, attachLabels, attachedChatLookup, beginEditLastUser,
     canEditLastUser, canRewindSession, cancelEditUser, chatFindFocusKey, composerFloatPad, connecting,
     copyGoalOrchControlSummary, dismissPlan, editAttachments, editSubmitting, editingUserMessageId, effectiveProjectPath,
-    errorBanner, errorDetailOpen, exitPlanMode, gitWorktrees, goalMode, goalOrchSessionChip,
+    errorBanner, errorDetailOpen, exitPlanMode, goalMode, goalOrchSessionChip,
     goalOrchSessionEvents, hasChatTurnError, isSecondaryWindow, journalPending, lastUserMessageId, liveMap,
-    locale, mainPane, markSessionWorktree, messageTimeFormat, mode,
+    locale, mainPane, messageTimeFormat, mode,
     onForkFromAssistantMessage, onRewindToUserMessage, onThreadAddAttachmentToComposer, onThreadAddQuote, onThreadContinueInterrupted, endAndContinueBusy, onStallEndAndContinue, onThreadOpenError,
     onThreadOpenModifiedPath, onThreadOpenResource, onThreadOpenSessionChanges, onThreadRemoveEditAttachment, openExternalLinkFromChat, openPlanInResource,
-    openReliability, openRequestPlanChanges, openSession, plan, projects, regenerateLastAssistant,
+    openReliability, openRequestPlanChanges, plan, regenerateLastAssistant,
     requestClearLocalGoalOrchTimeline, retryAgentConnect, runErrorBannerAction, session, sessionChanges, sessionJsonSchema, sessionTranscriptStore,
-    sessions, setErrorDetailOpen, setGoalMode, setLiveMap, setShowChatFind,
-    setStreamStall, setTasksPanelOpen, shouldDisableReconnectBecauseConnecting, showChatFind, showMessageTimestamps,
-    showToast, stop, stopAllBusySessions, stopGate, stopLatch, streamA11yNote,
-    streamStall, structuredOutputLabels, structuredOutputUsage, subagentWorktreeSnapshotEnabled, submitEditLastUser, switchToWorktree,
-    tasksPanelOpen, tr, turnStartedAt, viewingSessionIdRef, welcomeSession, worktreeEntryForPath,
+    setErrorDetailOpen, setGoalMode, setShowChatFind,
+    setStreamStall, shouldDisableReconnectBecauseConnecting, showChatFind, showMessageTimestamps,
+    showToast, stop, stopGate, stopLatch, streamA11yNote,
+    streamStall, structuredOutputLabels, structuredOutputUsage, submitEditLastUser,
+    tr, turnStartedAt, welcomeSession,
     children,
   } = p;
   return (
@@ -352,74 +321,6 @@ export function WorkbenchChatStage(p: WorkbenchChatStageProps) {
               onClose={() => setShowChatFind(false)}
             />
           )}
-          {mainPane === "chat" && tasksPanelOpen && session.sessionId ? (
-            <AgentTasksPanelLive
-              t={(k, vars) => tr(k, vars)}
-              onClose={() => setTasksPanelOpen(false)}
-              subagentWorktreeSnapshotEnabled={
-                subagentWorktreeSnapshotEnabled
-              }
-              activityLookupSessions={sessions}
-              currentSessionId={session.sessionId}
-              untitledLabel={tr("session.untitled")}
-              onSelectSession={(id) => {
-                const row = sessions.find((s) => s.id === id);
-                if (!row) return;
-                const proj = projects.find((p) => p.id === row.projectId) || null;
-                void openSession(row, proj);
-              }}
-              onStopSession={async (id) => {
-                try {
-                  await api.sessionStop(id);
-                  setLiveMap((lm: any) => settleStoppedSessionInLiveMap(lm, id));
-                } catch (e) {
-                  const view = classifyTasksStopError(e);
-                  showToast(tr(view.titleKey as MessageKey), 4000);
-                  // Re-throw so the panel can also show an inline soft-fail hint.
-                  throw e;
-                }
-              }}
-              onStopAllSessions={stopAllBusySessions}
-              activeCwd={activeProject?.path ?? null}
-              onOpenCwd={async (cwd): Promise<TasksBindCwdResult> => {
-                const path = (cwd || "").trim();
-                if (!path) {
-                  return { ok: false, kind: "empty_path" };
-                }
-                if (!api.isTauri()) {
-                  return { ok: false, kind: "host_only" };
-                }
-                if (
-                  activeProject?.path &&
-                  pathsEqual(path, activeProject.path)
-                ) {
-                  return { ok: false, kind: "already_active" };
-                }
-                const wt = worktreeEntryForPath(path, gitWorktrees);
-                if (!wt) {
-                  return { ok: false, kind: "not_worktree" };
-                }
-                try {
-                  await switchToWorktree(wt);
-                  const liveId =
-                    viewingSessionIdRef.current || session.sessionId || null;
-                  if (liveId) {
-                    await markSessionWorktree(liveId, wt.path, wt.branch);
-                  }
-                  return { ok: true };
-                } catch (e) {
-                  const view = classifyTasksBindCwdError(e);
-                  showToast(tr(view.titleKey as MessageKey), 4000);
-                  return {
-                    ok: false,
-                    kind: view.kind,
-                    detail: view.detail || undefined,
-                  };
-                }
-              }}
-            />
-          ) : null}
-
           {/* Pre-turn / host errors: T04 deck (problem · cause · primary · secondary) */}
           {errorBanner && !hasChatTurnError && (
             <div className="error-banner" role="alert">

@@ -416,7 +416,6 @@ export const zhTWWorkspace = {
   "plan.discardConfirm": "丟棄修改",
   "plan.draftEmpty": "計劃草稿不能為空。",
   "plan.draftTooLong": "計劃草稿過長（上限約 20 萬字元）。",
-  "resources.agents": "Agents",
   "resources.agentsShow": "顯示 Agents 側欄",
   "resources.agentsHide": "隱藏 Agents 側欄",
   "resources.openErr.noEditor": "沒有可用的程式碼編輯器。請安裝編輯器，或在設定中選擇 Finder／檔案總管。",

@@ -416,7 +416,6 @@ export const deWorkspace = {
   "plan.discardConfirm": "Änderungen verwerfen",
   "plan.draftEmpty": "Planentwurf darf nicht leer sein.",
   "plan.draftTooLong": "Planentwurf ist zu lang (max. ca. 200k Zeichen).",
-  "resources.agents": "Agenten",
   "resources.agentsShow": "Agenten-Leiste anzeigen",
   "resources.agentsHide": "Agenten-Leiste ausblenden",
   "resources.openErr.noEditor": "Kein Code-Editor verfügbar. Einen installieren oder Finder/Explorer in den Einstellungen wählen.",

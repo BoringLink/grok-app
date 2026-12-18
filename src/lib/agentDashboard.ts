@@ -2,8 +2,7 @@
  * Cross-session status row model shared by the Ops hub counts, session task
  * board, kanban, and pet focus.
  *
- * Distinct from AgentTasksPanel (per-turn tools): this aggregates App sessions
- * with Host liveMap snapshots.
+ * Aggregates App sessions with Host liveMap snapshots.
  * Host remains authoritative — no invented metrics.
  */
 

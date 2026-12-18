@@ -20,6 +20,7 @@ describe("defaultPaletteActions", () => {
       "open-task-board",
       "open-kanban",
       "open-batch-agents",
+      "stop-all-sessions",
       "doctor",
       "traces",
       "reliability",
