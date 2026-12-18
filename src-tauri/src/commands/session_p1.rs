@@ -940,13 +940,30 @@ pub async fn session_delete(
     mgr: State<'_, Arc<SessionManager>>,
     id: String,
 ) -> Result<(), String> {
+    let gone_meta = delete_session_record(&app, &mgr, &id).await?;
+    // Last chat on a linked worktree → collect the checkout (safe remove).
+    if let Some(meta) = gone_meta {
+        collect_session_worktrees(&app, &mgr, vec![meta]).await;
+    }
+    Ok(())
+}
+
+/// Deletes one session the way the sidebar does — agent, journal, linked CLI
+/// session, index row and IM bindings — but leaves its worktree to the
+/// caller. Returns the deleted row (for worktree collection).
+pub async fn delete_session_record(
+    app: &tauri::AppHandle,
+    mgr: &Arc<SessionManager>,
+    id: &str,
+) -> Result<Option<SessionMeta>, String> {
+    let id = id.to_string();
+    let app = app.clone();
     let before: Vec<SessionMeta> = store::load_sessions_index();
     let agent_id = before
         .iter()
         .find(|s| s.id == id)
         .and_then(|m| m.agent_session_id.clone())
         .filter(|s| !s.trim().is_empty());
-    // Keep the row for worktree collection: it leaves the index below.
     let gone_meta: Option<SessionMeta> = before.into_iter().find(|s| s.id == id);
     let mode = store::load_settings_async().await.session_data_mode;
 
@@ -967,11 +984,7 @@ pub async fn session_delete(
     store::delete_session(&id)?;
     // A deleted chat must not be resumed by the next IM turn.
     let _ = crate::remote_im::forget_app_session_bindings(&id);
-    // Last chat on a linked worktree → collect the checkout (safe remove).
-    if let Some(meta) = gone_meta {
-        collect_session_worktrees(&app, &mgr, vec![meta]).await;
-    }
-    Ok(())
+    Ok(gone_meta)
 }
 
 #[tauri::command]

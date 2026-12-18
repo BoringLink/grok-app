@@ -389,6 +389,127 @@ pub async fn worktree_create_named(
     .map_err(|e| format!("worktree create worker panicked: {e}"))?
 }
 
+/// 新会话（任务会话 / 会话 API 的 `createWorktree`）所建的 worktree：
+/// 基于主检出当前分支，`base` 记下这个起点供后续落地使用。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BaseWorktree {
+    pub path: String,
+    pub name: String,
+    pub branch: String,
+    pub mode: String,
+    pub base: String,
+}
+
+/// 是否为本地 git 工作树（`rev-parse --is-inside-work-tree` 为 true）。
+pub fn is_git_work_tree(path: &str) -> bool {
+    Path::new(path).is_dir()
+        && crate::process_util::command("git")
+            .args(["-C", path, "rev-parse", "--is-inside-work-tree"])
+            .output()
+            .is_ok_and(|o| {
+                o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "true"
+            })
+}
+
+/// 新 worktree 的起点：主检出当前检出的分支；分离 HEAD 时为其提交。
+/// 不是 git 工作树或仓库还没有提交时返回 `None`。
+pub fn main_checkout_base(project_path: &str) -> Option<String> {
+    if !is_git_work_tree(project_path) {
+        return None;
+    }
+    let main = resolve_main_worktree_path(project_path)?;
+    let read = |args: &[&str]| -> Option<String> {
+        let output = crate::process_util::command("git")
+            .args(["-C", &main])
+            .args(args)
+            .output()
+            .ok()?;
+        let value = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        (output.status.success() && !value.is_empty()).then_some(value)
+    };
+    let commit = read(&["rev-parse", "--verify", "-q", "HEAD"])?;
+    read(&["symbolic-ref", "--short", "-q", "HEAD"]).or(Some(commit))
+}
+
+/// 以 `seed` 为名、按当前 `session_data_mode` 的位置，从主检出当前分支
+/// 创建 worktree 并登记（名字冲突追加 `-2`…`-5`）。
+pub fn create_worktree_from_main(project_path: &str, seed: &str) -> Result<BaseWorktree, String> {
+    let base = main_checkout_base(project_path)
+        .ok_or_else(|| "project is not a git repository with a commit".to_string())?;
+    let created = create_worktree_core(project_path, seed, Some(&base))?;
+    Ok(BaseWorktree {
+        path: created.path,
+        name: created.name,
+        branch: created.branch,
+        mode: created.mode,
+        base,
+    })
+}
+
+/// 撤销 [`create_worktree_from_main`]：走归档回收同一条安全路径（绝不
+/// `--force`，删除登记行与已合并的分支）。返回残留说明。
+pub fn remove_created_worktree(path: &str) -> Result<(), String> {
+    match collect_worktree_blocking(path) {
+        CollectResult::Removed | CollectResult::NotAWorktree => Ok(()),
+        CollectResult::Failed(detail) => Err(format!(
+            "worktree left at {path}: {}",
+            detail.chars().take(400).collect::<String>()
+        )),
+        CollectResult::Main => Err(format!("{path} is the main checkout")),
+        CollectResult::Unmanaged => Err(format!("worktree left at {path}: not App-managed")),
+    }
+}
+
+/// 任务会话的 worktree / 分支名：`t-12-add-login`，标题部分转成 ASCII
+/// slug，总长不超过 48；标题派生不出时为 `t-12`。
+pub fn task_worktree_seed(seq: i64, title: &str) -> String {
+    let prefix = format!("t-{seq}");
+    let slug = worktree_branch_slug(title)
+        .map(|slug| slugify_name(&slug))
+        .unwrap_or_default();
+    if slug.is_empty() {
+        return prefix;
+    }
+    let mut seed: String = format!("{prefix}-{slug}").chars().take(48).collect();
+    while seed.ends_with(['-', '.']) {
+        seed.pop();
+    }
+    if valid_provision_name(&seed) {
+        seed
+    } else {
+        prefix
+    }
+}
+
+/// 调用方指定的 worktree / 分支名是否可直接使用。
+pub fn valid_worktree_seed(name: &str) -> bool {
+    valid_provision_name(name)
+}
+
+/// 会话 API `createWorktree` 的 worktree 名：调用方给的名字，否则由标题
+/// 派生，都不可用时为 `session-<短 id>`。
+pub fn session_worktree_seed(name: Option<&str>, title: &str, fallback_id: &str) -> String {
+    name.map(str::trim)
+        .filter(|name| valid_provision_name(name))
+        .map(str::to_string)
+        .or_else(|| {
+            worktree_branch_slug(title)
+                .map(|slug| slugify_name(&slug).chars().take(48).collect::<String>())
+                .map(|slug| slug.trim_end_matches(['-', '.']).to_string())
+                .filter(|slug| valid_provision_name(slug))
+        })
+        .unwrap_or_else(|| {
+            format!(
+                "session-{}",
+                fallback_id
+                    .chars()
+                    .filter(char::is_ascii_alphanumeric)
+                    .take(8)
+                    .collect::<String>()
+            )
+        })
+}
+
 fn slugify_name(value: &str) -> String {
     let mut slug = String::new();
     let mut separator = false;
@@ -633,5 +754,74 @@ mod tests {
 
         git(main, &["worktree", "remove", "--force", &target]).expect("test teardown");
         let _ = std::fs::remove_dir_all(repo);
+    }
+
+    #[test]
+    fn task_seeds_carry_the_key_and_an_ascii_title_slug() {
+        assert_eq!(task_worktree_seed(12, "Add login"), "t-12-add-login");
+        assert_eq!(task_worktree_seed(3, "修复 登录"), "t-3");
+        assert_eq!(task_worktree_seed(4, "  "), "t-4");
+        let long = task_worktree_seed(7, &"word ".repeat(30));
+        assert!(long.len() <= 48 && long.starts_with("t-7-word"), "{long}");
+        assert!(valid_provision_name(&long), "{long}");
+        assert_eq!(task_worktree_seed(9, "Fix: the ~bug~?"), "t-9-fix-the-bug");
+    }
+
+    #[test]
+    fn session_seeds_prefer_a_valid_name_then_the_title() {
+        assert_eq!(session_worktree_seed(Some("my-wt"), "Title", "abc"), "my-wt");
+        assert_eq!(session_worktree_seed(None, "Fix Login", "abc"), "fix-login");
+        assert_eq!(
+            session_worktree_seed(None, "修复", "1234-5678-90"),
+            "session-12345678"
+        );
+        assert!(!valid_worktree_seed("bad name"));
+    }
+
+    #[test]
+    fn worktree_from_main_branches_off_the_checked_out_branch_and_rolls_back() {
+        let _home = crate::test_support::TestAppHome::new("worktree-from-main");
+        let mut settings = crate::store::load_settings();
+        settings.session_data_mode = "independent".into();
+        crate::store::save_settings(&settings).unwrap();
+        let repo = scratch_repo();
+        let main = repo.to_str().expect("UTF-8 temp path");
+        assert!(git_output(&repo, &["switch", "-q", "-c", "develop"]).status.success());
+
+        assert_eq!(main_checkout_base(main).as_deref(), Some("develop"));
+        let first = create_worktree_from_main(main, "t-1-login").unwrap();
+        let second = create_worktree_from_main(main, "t-1-login").unwrap();
+        assert_eq!(first.branch, "t-1-login");
+        assert_eq!(second.branch, "t-1-login-2", "collisions get a suffix");
+        assert_eq!(first.base, "develop");
+        assert_eq!(first.mode, "independent");
+        // From inside a linked worktree the base is still the main checkout's.
+        assert_eq!(main_checkout_base(&first.path).as_deref(), Some("develop"));
+        assert!(crate::commands::app_worktree_row_for_path(&first.path).is_some());
+
+        for created in [&first, &second] {
+            remove_created_worktree(&created.path).unwrap();
+            assert!(!Path::new(&created.path).exists());
+            assert!(crate::commands::app_worktree_row_for_path(&created.path).is_none());
+            let branch = git_output(&repo, &["rev-parse", "--verify", "-q", &created.branch]);
+            assert!(!branch.status.success(), "{} survived", created.branch);
+        }
+
+        let detached = git_output(&repo, &["rev-parse", "HEAD"]);
+        let sha = String::from_utf8_lossy(&detached.stdout).trim().to_string();
+        assert!(git_output(&repo, &["switch", "-q", "--detach"]).status.success());
+        assert_eq!(main_checkout_base(main), Some(sha));
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    #[test]
+    fn non_git_folders_have_no_base() {
+        let dir = std::env::temp_dir().join(format!("grok-no-git-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.to_str().unwrap();
+        assert!(!is_git_work_tree(path));
+        assert_eq!(main_checkout_base(path), None);
+        assert!(create_worktree_from_main(path, "t-1").is_err());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
