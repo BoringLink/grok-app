@@ -123,7 +123,6 @@ export const zhTWCore = {
   "shortcuts.send": "傳送訊息",
   "shortcuts.steer": "引導目前回合",
   "shortcuts.help": "顯示快捷鍵",
-  "shortcuts.voice": "開關語音輸入",
   "shortcuts.quit": "結束（按兩次）",
   "shortcuts.zoomIn": "放大",
   "shortcuts.zoomOut": "縮小",

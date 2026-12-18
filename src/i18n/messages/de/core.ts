@@ -123,7 +123,6 @@ export const deCore = {
   "shortcuts.send": "Nachricht senden",
   "shortcuts.steer": "Vorgang zwischendurch steuern",
   "shortcuts.help": "Kürzel anzeigen",
-  "shortcuts.voice": "Spracheingabe umschalten",
   "shortcuts.quit": "Beenden (zweimal drücken)",
   "shortcuts.zoomIn": "Vergrößern",
   "shortcuts.zoomOut": "Verkleinern",

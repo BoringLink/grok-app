@@ -53,7 +53,7 @@ export type ParsedChord = {
   key: string;
   /** Cmd/Ctrl primary — match `metaKey || ctrlKey`. */
   mod: boolean;
-  /** Explicit Ctrl only (e.g. dictation). When set without `mod`, require ctrl && !meta. */
+  /** Explicit Ctrl only (e.g. Ctrl-Tab). When set without `mod`, require ctrl && !meta. */
   ctrl: boolean;
   shift: boolean;
   alt: boolean;
@@ -94,14 +94,13 @@ export const DEFAULT_SHORTCUT_CHORDS: Record<ShortcutId, ChordString> = {
   zoomReset: "mod+0",
   doctor: "mod+shift+d",
   liveVoice: "mod+shift+v",
-  dictation: "ctrl+space",
   promptHistory: "arrowup",
   typeToFocus: "type",
 };
 
 /**
  * Ids that honor user remaps in the App capture-phase mod handler.
- * Subset of catalog — send / steer / stop / dictation stay special-cased elsewhere.
+ * Subset of catalog — send / steer / stop stay special-cased elsewhere.
  */
 export const REMAPPABLE_SHORTCUT_IDS = [
   "search",
@@ -241,7 +240,7 @@ export type ChordMatchContext = {
   mod: boolean;
   shift: boolean;
   alt: boolean;
-  /** Optional: precise ctrl / meta when available (dictation-style). */
+  /** Optional: precise ctrl / meta when available (ctrl-only chords). */
   metaKey?: boolean;
   ctrlKey?: boolean;
 };
@@ -315,7 +314,7 @@ export function chordFromKeyboardEvent(e: {
 
   const parts: string[] = [];
   if (hasMod) {
-    // Ctrl+Space without Meta stays ctrl-only (dictation style).
+    // Ctrl+Space / Ctrl+Tab without Meta stays ctrl-only.
     if (e.ctrlKey && !e.metaKey && (key === " " || key === "Tab")) {
       parts.push("ctrl");
     } else {
@@ -410,7 +409,7 @@ export function buildEffectiveChordMap(
  * remappable capture handler, so an overlapping “chord” is not a real runtime
  * collision in the App mod-key path:
  * - `sidebarSessionNav` — j/k when the sidebar list is focused (not a single global chord)
- * - `recentSessionMru` — Ctrl+Tab / Ctrl+Shift+Tab (ctrl-only, like dictation)
+ * - `recentSessionMru` — Ctrl+Tab / Ctrl+Shift+Tab (ctrl-only)
  * - `send` / `newline` — Composer Enter / mod-enter preference (not remappable here)
  * - `closeSideTab` — SideWorkbench ⌘W only while tabs exist (else window close)
  * - `zoomIn` / `zoomOut` / `zoomReset` — host zoom capture in `main`

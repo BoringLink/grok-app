@@ -16,7 +16,7 @@ import { ComposerPlusPanel } from "@/components/ComposerPlusPanel";
 import { ComposerQuoteCards } from "@/components/ComposerQuoteCards";
 import { ContextUsageChip } from "@/components/ContextUsageChip";
 import { PromptHistoryPanel } from "@/components/PromptHistoryPanel";
-import { IconChevronDown, IconChevronUp, IconClock, IconClose, IconCode, IconImagine, IconMic, IconPlus, IconSkills } from "@/components/icons";
+import { IconChevronDown, IconChevronUp, IconClock, IconClose, IconCode, IconImagine, IconPlus, IconSkills } from "@/components/icons";
 import { Tip } from "@/components/ui/tooltip";
 import { isImagePath, mergeAttachments, type Attachment } from "@/lib/attachments";
 import { chatHasUpdate, loadRecentAttachIds, lookupChatStatus, lookupChatTitle } from "@/lib/chatAttach";
@@ -25,7 +25,6 @@ import { removeRecentPrompt } from "@/lib/recentPromptHistory";
 import { queuePreviewText, shouldEnqueueSend } from "@/lib/sendQueue";
 import { sessionGoalClear } from "@/lib/goalClear";
 import { canType } from "@/lib/session";
-import { resolveVoiceMicChrome, voiceMicLabelMessageKey } from "@/lib/voiceDictation";
 import { useCallback } from "react";
 import { createPortal } from "react-dom";
 import type { WorkbenchComposerColumnProps } from "@/app/WorkbenchComposerColumn";
@@ -95,7 +94,6 @@ export function WorkbenchComposerShell(p: WorkbenchComposerShellProps) {
     layout,
     liveAt,
     liveSlash,
-    liveVoiceOpen,
     locale,
     onComposerContextMenu,
     onComposerDraftChange,
@@ -167,11 +165,7 @@ export function WorkbenchComposerShell(p: WorkbenchComposerShellProps) {
     slashKindCounts,
     slashKindFilter,
     stop,
-    toggleVoice,
     tr,
-    voice,
-    voiceDictationAutoSend,
-    voiceGate,
   } = p;
   /**
    * 跨档降级补进来的附件（切到内置档时引用 → 附件条）。
@@ -800,44 +794,6 @@ export function WorkbenchComposerShell(p: WorkbenchComposerShellProps) {
                   label={tr("composer.clearDraft")}
                 />
                 <span className="composer__spacer" />
-                {/* Dictation (mic): always visible for auth soft-fail; Live Voice entry separate. */}
-                {(() => {
-                  const micChrome = resolveVoiceMicChrome({
-                    phase: voice.phase,
-                    gateAvailable: voiceGate.available,
-                    autoSend: voiceDictationAutoSend,
-                    liveVoiceOpen,
-                    canType: canType(session.state),
-                  });
-                  const micLabel = tr(
-                    voiceMicLabelMessageKey(micChrome.labelKind),
-                  );
-                  return (
-                    <Tip label={micLabel}>
-                      <button
-                        type="button"
-                        className={
-                          "icon-btn composer__voice" +
-                          (micChrome.liveClass
-                            ? " composer__voice--live"
-                            : "") +
-                          (micChrome.busyClass
-                            ? " composer__voice--busy"
-                            : "") +
-                          (micChrome.unavailableClass
-                            ? " composer__voice--unavailable"
-                            : "")
-                        }
-                        disabled={!micChrome.interactive}
-                        aria-pressed={micChrome.ariaPressed}
-                        aria-label={micLabel}
-                        onClick={() => toggleVoice()}
-                      >
-                        <IconMic size={16} />
-                      </button>
-                    </Tip>
-                  );
-                })()}
                 <ComposerSendCluster
                   attachmentsLength={attachments.length + quotes.length}
                   effectiveCanStop={effectiveCanStop}

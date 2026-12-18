@@ -15,8 +15,6 @@ import type { SlashItem, SlashKindFilter, SlashKindCounts } from "@/lib/slashCat
 import type { FloatingPos } from "@/lib/floatingMenu";
 import type { LiveTokenQuery } from "@/hooks/useComposerController";
 import type { ComposerQueryRange } from "@/lib/composerQuery";
-import type { VoiceGate } from "@/hooks/useVoiceDictation";
-import type { VoiceFsmState } from "@/lib/voiceDictation";
 import type { SideWorkbenchState } from "@/lib/sideWorkbench";
 import type { SessionChangesSummary } from "@/lib/sessionChanges";
 import type { SendQueueStripState } from "@/lib/sendQueue";
@@ -152,7 +150,6 @@ export type WorkbenchComposerColumnProps = {
   layout: LayoutPrefs;
   liveAt: LiveTokenQuery;
   liveSlash: LiveTokenQuery;
-  liveVoiceOpen: boolean;
   locale: "en" | "de" | "es" | "fil" | "fr" | "id" | "it" | "ja" | "ko" | "pt-BR" | "ru" | "ta" | "tr" | "uk" | "zh" | "zh-TW";
   modelId: string;
   onComposerContextMenu: (e: ReactMouseEvent) => void;
@@ -255,10 +252,6 @@ export type WorkbenchComposerColumnProps = {
   draftWorktree: DraftWorktreeBinding | null;
   onToggleNewSessionWorktree: (next: boolean) => void;
   onClearDraftWorktree: () => void;
-  toggleVoice: () => void;
-  voice: VoiceFsmState;
-  voiceDictationAutoSend: boolean;
-  voiceGate: VoiceGate;
   welcomeBrandKind: SuperGrokBrandKind;
   welcomeProviderBrandNode: ReactNode | null;
   welcomeSession: boolean;

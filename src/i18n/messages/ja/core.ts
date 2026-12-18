@@ -123,7 +123,6 @@ export const jaCore = {
   "shortcuts.send": "メッセージを送信",
   "shortcuts.steer": "ターン中にステア",
   "shortcuts.help": "ショートカットを表示",
-  "shortcuts.voice": "音声入力の切替",
   "shortcuts.quit": "終了（2 回押し）",
   "shortcuts.zoomIn": "拡大",
   "shortcuts.zoomOut": "縮小",

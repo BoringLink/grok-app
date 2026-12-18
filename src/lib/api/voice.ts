@@ -129,37 +129,3 @@ export async function batchAgentsHeadless(opts: {
     timeoutMs: opts.timeoutMs ?? null,
   });
 }
-
-export type VoiceStatusDto = {
-  available: boolean;
-  reason?: string | null;
-  authSource?: string | null;
-};
-
-export type VoiceTranscribeResult = {
-  ok: boolean;
-  text?: string | null;
-  error?: string | null;
-  errorClass?: string | null;
-};
-
-export async function voiceStatus() {
-  return invoke<VoiceStatusDto>("voice_status");
-}
-
-export async function voiceTranscribe(opts: {
-  audioBase64: string;
-  filename?: string | null;
-  mime?: string | null;
-  /** Resolved UI locale (en/zh/zh-TW) steering the Chinese language hint. */
-  locale?: string | null;
-}) {
-  return invoke<VoiceTranscribeResult>("voice_transcribe", {
-    audioBase64: opts.audioBase64,
-    filename: opts.filename ?? null,
-    mime: opts.mime ?? null,
-    locale: opts.locale ?? null,
-  });
-}
-
-

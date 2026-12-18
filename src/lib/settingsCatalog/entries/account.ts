@@ -207,12 +207,9 @@ export const ACCOUNT_ENTRIES: readonly SettingsEntry[] = [
       "xai",
       "official key",
       "voice",
-      "speech",
-      "stt",
-      "dictation",
+      "live voice",
       "语音",
       "語音",
-      "听写",
     ],
   },
   {

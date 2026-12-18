@@ -123,7 +123,6 @@ export const trCore = {
   "shortcuts.send": "Mesaj gönder",
   "shortcuts.steer": "Tur ortasında yönlendir",
   "shortcuts.help": "Kısayolları göster",
-  "shortcuts.voice": "Sesle yazmayı aç/kapat",
   "shortcuts.quit": "Çık (iki kez basın)",
   "shortcuts.zoomIn": "Yakınlaştır",
   "shortcuts.zoomOut": "Uzaklaştır",

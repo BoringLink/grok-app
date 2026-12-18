@@ -124,7 +124,6 @@ export const enCore = {
   "shortcuts.send": "Send message",
   "shortcuts.steer": "Steer mid-turn",
   "shortcuts.help": "Show shortcuts",
-  "shortcuts.voice": "Toggle voice dictation",
   "shortcuts.quit": "Quit (press twice)",
   "shortcuts.zoomIn": "Zoom in",
   "shortcuts.zoomOut": "Zoom out",

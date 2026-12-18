@@ -123,7 +123,6 @@ export const ruCore = {
   "shortcuts.send": "Отправить сообщение",
   "shortcuts.steer": "Скорректировать ход",
   "shortcuts.help": "Показать горячие клавиши",
-  "shortcuts.voice": "Переключить голосовую диктовку",
   "shortcuts.quit": "Выйти (нажать дважды)",
   "shortcuts.zoomIn": "Увеличить",
   "shortcuts.zoomOut": "Уменьшить",

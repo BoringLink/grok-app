@@ -1,4 +1,4 @@
-//! Resolve a Bearer token for xAI Voice / STT without exposing secrets to the UI.
+//! Resolve a Bearer token for xAI Live Voice without exposing secrets to the UI.
 
 use std::fs;
 use std::path::PathBuf;

@@ -123,7 +123,6 @@ export const frCore = {
   "shortcuts.send": "Envoyer le message",
   "shortcuts.steer": "Orienter en cours de tour",
   "shortcuts.help": "Afficher les raccourcis",
-  "shortcuts.voice": "Activer/désactiver la dictée",
   "shortcuts.quit": "Quitter (appuyer deux fois)",
   "shortcuts.zoomIn": "Zoom avant",
   "shortcuts.zoomOut": "Zoom arrière",

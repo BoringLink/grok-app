@@ -32,21 +32,8 @@ describe("mirror CMD_TO_METHOD allowlist", () => {
     }
   });
 
-  it("allows voice_status (voice.status) past the boundary", async () => {
-    const err = await invokeError("voice_status");
-    // Allowlisted → not UNSUPPORTED; it reached the transport layer.
-    expect(err.code).not.toBe("UNSUPPORTED");
-    expect(String(err.message)).toContain("mirror websocket");
-  });
-
   it("allows session_stop_report (session.stopReport) past the boundary", async () => {
     const err = await invokeError("session_stop_report");
-    expect(err.code).not.toBe("UNSUPPORTED");
-    expect(String(err.message)).toContain("mirror websocket");
-  });
-
-  it("allows voice_transcribe (voice.transcribe) past the boundary", async () => {
-    const err = await invokeError("voice_transcribe");
     expect(err.code).not.toBe("UNSUPPORTED");
     expect(String(err.message)).toContain("mirror websocket");
   });

@@ -194,7 +194,7 @@ export function ProvidersPanel({
     id: string;
     name: string;
   } | null>(null);
-  /** Official xAI API key (for speech / STT when not using OAuth). */
+  /** Official xAI API key (for Live Voice when not using OAuth). */
   const [hasOfficialKey, setHasOfficialKey] = useState(false);
   const [officialKeyDraft, setOfficialKeyDraft] = useState("");
   const [showOfficialKey, setShowOfficialKey] = useState(false);
@@ -295,7 +295,7 @@ export function ProvidersPanel({
     isCreate,
     formModels: form.models,
   });
-  /** Show official row even without OAuth so users can paste an API key for speech. */
+  /** Show official row even without OAuth so users can paste an API key for Live Voice. */
   const showOfficialRow = true;
 
   /** Open preset gallery (or skip to blank form when no presets). */

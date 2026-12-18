@@ -1,7 +1,7 @@
 /**
  * Pet quick-access hub — slim root for the `#/pet-quick` window (never boots
- * the workbench). Prompt + dictation, saved quick prompts, searchable
- * pinned/recent chats with live state, approve / deny / stop per chat.
+ * the workbench). Prompt, saved quick prompts, searchable pinned/recent chats
+ * with live state, approve / deny / stop per chat.
  * Every action is delegated to the main window over async Host commands.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -25,7 +25,6 @@ import {
   SAVED_PROMPTS_KEY,
   type HubRow,
 } from "@/lib/pet/petQuickHub";
-import { usePetQuickVoice } from "./usePetQuickVoice";
 import {
   createT,
   htmlLangForLocale,
@@ -111,9 +110,6 @@ export function PetQuickApp() {
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const t = useMemo(() => createT(locale), [locale, catalogRev]);
-  const voice = usePetQuickVoice(locale, (spoken) =>
-    setText((cur) => (cur.trim() ? `${cur.trimEnd()} ${spoken}` : spoken)),
-  );
 
   useEffect(() => {
     document.documentElement.setAttribute("data-pet-quick", "1");
@@ -159,7 +155,6 @@ export function PetQuickApp() {
     });
     on<string>("pet-quick://anchor", (a) => setAnchor(a === "above" ? "above" : "below"));
     on("pet-quick://shown", () => refresh());
-    on("pet-quick://hidden", () => voice.cancel());
     return () => {
       for (const u of unsubs) u();
     };
@@ -213,8 +208,7 @@ export function PetQuickApp() {
   const onRootKey = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
       e.preventDefault();
-      if (voice.phase === "recording") voice.cancel();
-      else void petQuickHide();
+      void petQuickHide();
       return;
     }
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey) {
@@ -259,7 +253,6 @@ export function PetQuickApp() {
   };
 
   const badge = petQuickBadge(focus?.kind);
-  const micLabel = voice.phase === "recording" ? t("pet.quick.micStop") : t("pet.quick.mic");
   let rowIndex = -1;
 
   const renderRow = (r: HubRow) => {
@@ -346,29 +339,14 @@ export function PetQuickApp() {
           ref={inputRef}
           className="pq-input"
           rows={3}
-          value={voice.phase === "recording" && voice.live ? `${text}${text ? " " : ""}${voice.live}` : text}
+          value={text}
           placeholder={t("pet.quick.placeholder")}
           aria-label={t("pet.quick.placeholder")}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onPromptKey}
           disabled={busy}
-          readOnly={voice.phase === "recording"}
         />
         <div className="pq-prompt__tools">
-          <button
-            type="button"
-            className={`pq-icon pq-mag pq-mic pq-mic--${voice.phase}`}
-            aria-label={micLabel}
-            title={micLabel}
-            aria-pressed={voice.phase === "recording"}
-            onClick={voice.toggle}
-            disabled={voice.phase === "transcribing"}
-          >
-            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden>
-              <rect x="5.5" y="1.5" width="5" height="9" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
-              <path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
-          </button>
           <button
             type="button"
             className="pq-icon pq-mag"
@@ -381,15 +359,6 @@ export function PetQuickApp() {
           </button>
         </div>
       </div>
-      {voice.phase !== "idle" ? (
-        <div className={`pq-voice pq-voice--${voice.phase}`} role="status">
-          {voice.phase === "recording"
-            ? t("pet.quick.listening")
-            : voice.phase === "transcribing"
-              ? t("pet.quick.transcribing")
-              : t("pet.quick.voiceFailed")}
-        </div>
-      ) : null}
 
       <div className="pq-send pq-reveal" style={{ "--i": 1 } as React.CSSProperties}>
         <span className="pq-target" title={t("pet.quick.target")}>→ {targetTitle}</span>

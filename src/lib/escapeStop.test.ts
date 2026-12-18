@@ -15,7 +15,6 @@ const free: EscapeStopOpts = {
   chatFindOpen: false,
   slashOrMenuOpen: false,
   promptHistoryOpen: false,
-  voiceStealsEscape: false,
 };
 
 describe("shouldEscapeStopGeneration", () => {
@@ -26,12 +25,6 @@ describe("shouldEscapeStopGeneration", () => {
   it("does not stop when idle / not busy", () => {
     expect(
       shouldEscapeStopGeneration({ ...free, streamingOrBusy: false }),
-    ).toBe(false);
-  });
-
-  it("defers to voice dictation", () => {
-    expect(
-      shouldEscapeStopGeneration({ ...free, voiceStealsEscape: true }),
     ).toBe(false);
   });
 
@@ -105,7 +98,6 @@ const settingsFree = {
   chatFindOpen: false,
   slashOrMenuOpen: false,
   promptHistoryOpen: false,
-  voiceStealsEscape: false,
   nestedLayerOpen: false,
 };
 
@@ -120,10 +112,7 @@ describe("shouldEscapeCloseSettings", () => {
     ).toBe(false);
   });
 
-  it("defers to voice, overlays, menus, and nested dialogs / selects", () => {
-    expect(
-      shouldEscapeCloseSettings({ ...settingsFree, voiceStealsEscape: true }),
-    ).toBe(false);
+  it("defers to overlays, menus, and nested dialogs / selects", () => {
     expect(
       shouldEscapeCloseSettings({ ...settingsFree, overlayOpen: true }),
     ).toBe(false);

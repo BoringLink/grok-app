@@ -123,7 +123,6 @@ export const filCore = {
   "shortcuts.send": "Ipadala ang mensahe",
   "shortcuts.steer": "I-steer sa gitna ng turn",
   "shortcuts.help": "Ipakita ang mga shortcut",
-  "shortcuts.voice": "I-toggle ang voice dictation",
   "shortcuts.quit": "Umalis (pindutin nang dalawang beses)",
   "shortcuts.zoomIn": "Palakihin",
   "shortcuts.zoomOut": "Paliitin",

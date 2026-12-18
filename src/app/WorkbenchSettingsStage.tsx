@@ -64,7 +64,7 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
     notifySound, openAsidePane, openBatchAgents, openDoctor, openReliability, openSandboxWizardGuide,
     permissionTimeoutSec, phoneLayout, planEnabled, policy, prHubHighlightPr, preferredAgent,
     prefsScope, projects, proxyMode, proxyNoProxy, proxyUrl, refreshAccount,
-    refreshProviderRoute, refreshSessions, refreshVoiceGate, reopenLastSession, replaceProviderBrandLogo, restoreSessions,
+    refreshLiveVoiceGate, refreshProviderRoute, refreshSessions, reopenLastSession, replaceProviderBrandLogo, restoreSessions,
     runAccountLogin, runAccountLogout, runAddAccount, runRemoveAccount, runSaveAccount, runSwitchAccount,
     sandboxProfile, savedAccounts, sessionDataMode, sessions, setAcpServerAddr,
     setAgentProfilePath, setAgentsJson, setAllowUnverifiedCliInstall, setAllowedTools, setAppDialog,
@@ -76,16 +76,16 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
     setPreferredAgent, setPrefsScope, setProviderBalanceCache, setProxyMode, setProxyNoProxy, setProxyUrl,
     setReopenLastSession, setReplaceProviderBrandLogo, setResourceOpenTarget, setSessionDataMode, setSettingsFocusAnchor,
     setSetup, setShowMessageTimestamps, setShowProductTutorial, setShowReplyLength, setShowShortcuts, setSidebarShowRelativeTime,
-    setSkillsReloadToken, setStoreApiKeysInKeychain, setStreamStallSeconds, setSttCustomBaseUrl, setSttCustomLanguage, setSttCustomModel,
-    setSttEngine, setSttZhScript, setSubagentWorktreeSnapshotEnabled, setSubagentsEnabled, setToast, setTodoGateEnabled,
-    setTodoGateMaxFiresPerPrompt, setTrayBusyBadge, setTwoPassCompactionEnabled, setUseLeader, setVoiceDictationAutoSend, setVoiceId,
+    setSkillsReloadToken, setStoreApiKeysInKeychain, setStreamStallSeconds,
+    setSubagentWorktreeSnapshotEnabled, setSubagentsEnabled, setToast, setTodoGateEnabled,
+    setTodoGateMaxFiresPerPrompt, setTrayBusyBadge, setTwoPassCompactionEnabled, setUseLeader, setVoiceId,
     setVoiceKeepAgentsOnEnd, setWinTaskbarOverlay, setWindowAlwaysOnTop, setWorkflowsEnabled, setZenModeEnabled, settingsFocusAnchor,
     settingsLabels, settingsSection, settingsTab, showMessageTimestamps, showReplyLength,
-    showToast, sidebarShowRelativeTime, skin, storeApiKeysInKeychain, streamStallSeconds, sttCustomBaseUrl,
-    sttCustomLanguage, sttCustomModel, sttEngine, sttZhScript, subagentWorktreeSnapshotEnabled, subagentsEnabled,
+    showToast, sidebarShowRelativeTime, skin, storeApiKeysInKeychain, streamStallSeconds,
+    subagentWorktreeSnapshotEnabled, subagentsEnabled,
     submitAccountLoginCode, theme, themePreference, themeSchedule, todoGateEnabled, todoGateMaxFiresPerPrompt,
     tr, trayBusyBadge, trayHandlersRef, twoPassCompactionEnabled, unreadSessionIds, useLeader,
-    voiceDictationAutoSend, voiceId, voiceKeepAgentsOnEnd, wallpaperRecord, wallpaperScrim, wallpaperBlur, wallpaperUrl,
+    voiceId, voiceKeepAgentsOnEnd, wallpaperRecord, wallpaperScrim, wallpaperBlur, wallpaperUrl,
     winTaskbarOverlay, windowAlwaysOnTop, workflowsEnabled, zenMode,
     welcomeMotionEnabled, setWelcomeMotionEnabled,
     outputMotionEnabled, setOutputMotionEnabled,
@@ -472,58 +472,11 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
           api.settingsSet({ ...s, voiceId: next }),
           );
           }}
-          voiceDictationAutoSend={voiceDictationAutoSend}
-          onVoiceDictationAutoSend={(v) => {
-          setVoiceDictationAutoSend(v);
-          void api.settingsGet().then((s) =>
-          api.settingsSet({ ...s, voiceDictationAutoSend: v }),
-          );
-          }}
           voiceKeepAgentsOnEnd={voiceKeepAgentsOnEnd}
           onVoiceKeepAgentsOnEnd={(v) => {
           setVoiceKeepAgentsOnEnd(v);
           void api.settingsGet().then((s) =>
           api.settingsSet({ ...s, voiceKeepAgentsOnEnd: v }),
-          );
-          }}
-          sttEngine={sttEngine}
-          onSttEngine={(v) => {
-          const next = (v || "official").trim() || "official";
-          setSttEngine(next);
-          void api.settingsGet().then((s) =>
-          api.settingsSet({ ...s, sttEngine: next }),
-          );
-          }}
-          sttCustomBaseUrl={sttCustomBaseUrl}
-          onSttCustomBaseUrl={(v) => {
-          const next = (v || "").trim();
-          setSttCustomBaseUrl(next);
-          void api.settingsGet().then((s) =>
-          api.settingsSet({ ...s, sttCustomBaseUrl: next }),
-          );
-          }}
-          sttCustomModel={sttCustomModel}
-          onSttCustomModel={(v) => {
-          const next = (v || "").trim();
-          setSttCustomModel(next);
-          void api.settingsGet().then((s) =>
-          api.settingsSet({ ...s, sttCustomModel: next }),
-          );
-          }}
-          sttCustomLanguage={sttCustomLanguage}
-          onSttCustomLanguage={(v) => {
-          const next = (v || "").trim();
-          setSttCustomLanguage(next);
-          void api.settingsGet().then((s) =>
-          api.settingsSet({ ...s, sttCustomLanguage: next }),
-          );
-          }}
-          sttZhScript={sttZhScript}
-          onSttZhScript={(v) => {
-          const next = (v || "auto").trim() || "auto";
-          setSttZhScript(next);
-          void api.settingsGet().then((s) =>
-          api.settingsSet({ ...s, sttZhScript: next }),
           );
           }}
           subagentsEnabled={subagentsEnabled}
@@ -831,8 +784,8 @@ export function WorkbenchSettingsStage(p: WorkbenchSettingsStageProps) {
           await refreshAccount({ refreshBilling: false }).catch(() => {
           /* soft-fail billing refresh */
           });
-          await refreshVoiceGate().catch(() => {
-          /* soft-fail voice gate */
+          await refreshLiveVoiceGate().catch(() => {
+          /* soft-fail live voice gate */
           });
         } catch (e) {
           setToast(

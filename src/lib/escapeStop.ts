@@ -21,8 +21,6 @@ export type EscapeStopOpts = {
   slashOrMenuOpen: boolean;
   /** Prompt history picker. */
   promptHistoryOpen?: boolean;
-  /** In-progress voice dictation steals Esc. */
-  voiceStealsEscape?: boolean;
   /** Settings view is showing (Esc leaves; does not stop). */
   settingsOpen?: boolean;
   /** Image / video lightbox owns Esc → close preview. */
@@ -51,13 +49,11 @@ function escapeOwnedByOverlay(
     | "chatFindOpen"
     | "slashOrMenuOpen"
     | "promptHistoryOpen"
-    | "voiceStealsEscape"
     | "imageViewerOpen"
   >,
 ): boolean {
   return Boolean(
-    opts.voiceStealsEscape ||
-      opts.overlayOpen ||
+    opts.overlayOpen ||
       opts.permOpen ||
       opts.askUserOpen ||
       opts.chatFindOpen ||

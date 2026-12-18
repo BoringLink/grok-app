@@ -43,13 +43,7 @@ export type AppSettingsPrefsSnapshot = {
   experimentalMemory: boolean;
   twoPassCompactionEnabled: boolean;
   voiceId: string;
-  voiceDictationAutoSend: boolean;
   voiceKeepAgentsOnEnd: boolean;
-  sttEngine: string;
-  sttCustomBaseUrl: string;
-  sttCustomModel: string;
-  sttCustomLanguage: string;
-  sttZhScript: string;
   allowUnverifiedCliInstall: boolean;
   lastCliChecksumVerified: boolean | null;
   subagentsEnabled: boolean;
@@ -147,13 +141,7 @@ export function parseAppSettingsPrefs(
     experimentalMemory: !!settings.experimentalMemory,
     twoPassCompactionEnabled: !!settings.twoPassCompactionEnabled,
     voiceId: (settings.voiceId || "eve").trim() || "eve",
-    voiceDictationAutoSend: !!settings.voiceDictationAutoSend,
     voiceKeepAgentsOnEnd: settings.voiceKeepAgentsOnEnd !== false,
-    sttEngine: (settings.sttEngine || "official").trim() || "official",
-    sttCustomBaseUrl: settings.sttCustomBaseUrl || "",
-    sttCustomModel: settings.sttCustomModel || "",
-    sttCustomLanguage: settings.sttCustomLanguage || "",
-    sttZhScript: (settings.sttZhScript || "auto").trim() || "auto",
     allowUnverifiedCliInstall: !!settings.allowUnverifiedCliInstall,
     lastCliChecksumVerified:
       typeof settings.lastCliChecksumVerified === "boolean"

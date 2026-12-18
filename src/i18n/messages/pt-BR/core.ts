@@ -123,7 +123,6 @@ export const ptBRCore = {
   "shortcuts.send": "Enviar mensagem",
   "shortcuts.steer": "Direcionar no meio do turno",
   "shortcuts.help": "Mostrar atalhos",
-  "shortcuts.voice": "Alternar ditado por voz",
   "shortcuts.quit": "Sair (pressionar duas vezes)",
   "shortcuts.zoomIn": "Ampliar",
   "shortcuts.zoomOut": "Reduzir",

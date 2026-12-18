@@ -771,7 +771,7 @@ async fn run_realtime_loop(
                 chunk = audio_rx.recv() => {
                     match chunk {
                         Some(pcm) if !pcm.is_empty() => {
-                            // Send raw PCM binary frames (xAI STT style) and also
+                            // Send raw PCM binary frames (xAI realtime style) and also
                             // an input_audio_buffer append for OpenAI-compatible realtime.
                             let b64 = B64.encode(&pcm);
                             let msg = json!({
