@@ -272,6 +272,7 @@ pub async fn start_task_session<S: StartSteps>(
         worktree_path: worktree.path.clone(),
         branch: worktree.branch.clone(),
         base_branch: worktree.base.clone(),
+        owned: true,
     };
     let claimed = {
         let (tasks, actor, sid, id, preclaim) = (
@@ -344,6 +345,7 @@ pub async fn assign_task_session<S: StartSteps>(
             worktree_path: path.clone(),
             branch: branch.clone(),
             base_branch: base.clone(),
+            owned: false,
         }),
         _ => None,
     };

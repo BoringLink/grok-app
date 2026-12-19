@@ -96,6 +96,7 @@ fn worktree() -> NewTaskWorktree {
         worktree_path: "/repo-t-2-use-the-api".into(),
         branch: "t-2-use-the-api".into(),
         base_branch: "main".into(),
+        owned: true,
     }
 }
 
@@ -157,6 +158,7 @@ fn preclaim_needs_a_blocker_with_a_task_worktree_to_be_landed() {
         worktree_path: "/repo-t-1-build-the-api".into(),
         branch: "t-1-build-the-api".into(),
         base_branch: "main".into(),
+        owned: true,
     };
     let request = ClaimRequest {
         claimant: ME,

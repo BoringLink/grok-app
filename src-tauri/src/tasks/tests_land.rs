@@ -101,6 +101,7 @@ pub(super) fn start_in_worktree(
                     worktree_path: path.to_string_lossy().to_string(),
                     branch: branch.into(),
                     base_branch: "main".into(),
+                    owned: true,
                 }),
             },
             &task.id,

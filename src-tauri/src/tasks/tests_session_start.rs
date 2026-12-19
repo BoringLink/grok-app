@@ -240,6 +240,10 @@ async fn start_creates_worktree_session_claim_and_sends_the_opening_prompt() {
     let recorded = s.tasks.task_worktree(&task.id).unwrap().unwrap();
     assert_eq!(recorded.worktree_path, started.worktree_path);
     assert_eq!(recorded.base_branch, "main");
+    assert!(
+        recorded.owned,
+        "finish cleanup may collect what the start created"
+    );
     let history = s.tasks.history(&task.id).unwrap();
     let claimed = history.last().unwrap();
     assert_eq!(claimed.action, HistoryAction::Claimed);
@@ -563,6 +567,10 @@ async fn assign_claims_for_the_session_as_the_user_and_delivers_the_prompt() {
     assert_eq!(
         (recorded.worktree_path.as_str(), recorded.branch.as_str()),
         ("/repo-wt", "feature-x")
+    );
+    assert!(
+        !recorded.owned,
+        "an existing session's worktree is recorded for land only"
     );
     assert!(fake.live_sessions().is_empty(), "assign creates no session");
 }

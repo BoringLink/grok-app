@@ -326,6 +326,73 @@ async fn a_task_reopened_while_the_turn_runs_is_left_alone() {
     );
 }
 
+/// An existing session in its own linked worktree, handed the task through
+/// Assign to session…: recorded for land, not created by the task.
+fn assign_in_worktree(r: &Repo, task: &Task, session_id: &str, branch: &str) -> PathBuf {
+    let path = r.repo.with_file_name(format!("wt-{branch}"));
+    git(
+        &r.repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            branch,
+            path.to_str().unwrap(),
+        ],
+    );
+    r.tasks
+        .claim_with(
+            super::store::ClaimRequest {
+                claimant: session_id,
+                actor: &Actor::User,
+                preclaim_by: None,
+                worktree: Some(&super::store::NewTaskWorktree {
+                    worktree_path: path.to_string_lossy().to_string(),
+                    branch: branch.into(),
+                    base_branch: "main".into(),
+                    owned: false,
+                }),
+            },
+            &task.id,
+        )
+        .unwrap();
+    path
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_assigned_sessions_own_worktree_is_never_archived_or_collected() {
+    let r = setup("task-finish-assigned");
+    let landed = add(&r.tasks, "Landed");
+    let wt = assign_in_worktree(&r, &landed, S1, "feature-landed");
+    commit(&wt, "a.txt", "a\n");
+    set_status(&r.tasks, S1, "T-1", TaskStatus::InReview);
+    land_task(&r.tasks, S1, "T-1").await.unwrap();
+    finish_done(&r.tasks, S1, "T-1", &[]);
+    let canceled = add(&r.tasks, "Canceled");
+    let wt2 = assign_in_worktree(&r, &canceled, S2, "feature-empty");
+    user_cancel(&r.tasks, &canceled.id);
+    assert!(
+        resume_due(&r.tasks).unwrap().is_empty(),
+        "startup skips them"
+    );
+    let fake = Arc::new(Fake::default());
+
+    for task in [&landed, &canceled] {
+        let outcome = finish(&fake, &r, &task.id, Actor::User).await;
+        assert_eq!(outcome, FinishOutcome::Untouched);
+    }
+
+    assert!(fake.archived.lock().unwrap().is_empty());
+    assert!(wt.is_dir() && wt2.is_dir());
+    let after = r.tasks.resolve(&landed.id).unwrap();
+    assert_eq!(after.claim.unwrap().session_id, S1);
+    assert_eq!(after.cleanup, None);
+    assert!(resume_cleanup(fake.clone(), r.tasks.clone())
+        .await
+        .is_empty());
+}
+
 // ── Resume at startup: finished tasks whose cleanup never ran ─────────────
 
 fn plain_start(r: &Repo, title: &str, session_id: &str, branch: &str) -> (Task, PathBuf) {

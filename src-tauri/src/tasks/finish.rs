@@ -200,7 +200,8 @@ enum Plan {
 
 fn plan_for(tasks: &ProjectTasks, id: &str) -> Result<(Task, Plan), TaskError> {
     let task = tasks.resolve(id)?;
-    let Some(worktree) = tasks.task_worktree(&task.id)? else {
+    // An existing session handed the task keeps its session and worktree.
+    let Some(worktree) = tasks.task_worktree(&task.id)?.filter(|wt| wt.owned) else {
         return Ok((task, Plan::Nothing(FinishOutcome::Untouched)));
     };
     let plan = match task.status {
@@ -306,20 +307,24 @@ async fn run<S: FinishSteps>(
 /// waited for the turn, crashed, or the last attempt failed: done and
 /// landed, or canceled, with a task worktree still recorded. A cancel already
 /// flagged `kept_worktree` and a done task that never landed have nothing
-/// left to do. Oldest first.
+/// left to do, and neither does a worktree recorded for an existing session
+/// (not `owned`). Oldest first.
 pub fn resume_due(tasks: &ProjectTasks) -> Result<Vec<String>, TaskError> {
-    Ok(tasks
-        .list()?
-        .tasks
-        .into_iter()
-        .filter(|t| t.worktree.is_some())
-        .filter(|t| match t.status {
-            TaskStatus::Done => t.land_state == Some(LandState::Landed),
-            TaskStatus::Canceled => t.cleanup != Some(CleanupState::KeptWorktree),
+    let mut due = Vec::new();
+    for task in tasks.list()?.tasks {
+        let pending = match task.status {
+            TaskStatus::Done => task.land_state == Some(LandState::Landed),
+            TaskStatus::Canceled => task.cleanup != Some(CleanupState::KeptWorktree),
             _ => false,
-        })
-        .map(|t| t.id)
-        .collect())
+        };
+        if pending
+            && task.worktree.is_some()
+            && tasks.task_worktree(&task.id)?.is_some_and(|wt| wt.owned)
+        {
+            due.push(task.id);
+        }
+    }
+    Ok(due)
 }
 
 /// Runs the finish cleanup for every [`resume_due`] task, one at a time, as

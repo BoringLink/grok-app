@@ -77,6 +77,9 @@ CREATE TABLE task_worktrees (
     r#"
 ALTER TABLE tasks ADD COLUMN cleanup TEXT;
 "#,
+    r#"
+ALTER TABLE task_worktrees ADD COLUMN owned INTEGER NOT NULL DEFAULT 0;
+"#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -109,6 +112,10 @@ pub struct NewTaskWorktree {
     pub worktree_path: String,
     pub branch: String,
     pub base_branch: String,
+    /// `task_start_session` created the worktree and its session, so finish
+    /// cleanup may archive and collect them. `false` for an existing session
+    /// handed the task (Assign to session…): recorded for land only.
+    pub owned: bool,
 }
 
 impl TaskStore {
@@ -360,14 +367,15 @@ impl TaskStore {
         if let Some(wt) = req.worktree {
             tx.execute(
                 "INSERT INTO task_worktrees (task_id, session_id, worktree_path, branch, \
-                 base_branch, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                 base_branch, created_at, owned) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![
                     id,
                     session_id,
                     wt.worktree_path,
                     wt.branch,
                     wt.base_branch,
-                    now
+                    now,
+                    wt.owned
                 ],
             )?;
             changes.push(change(
@@ -519,8 +527,8 @@ impl TaskStore {
         Ok(self
             .conn
             .query_row(
-                "SELECT task_id, session_id, worktree_path, branch, base_branch, created_at \
-                 FROM task_worktrees WHERE task_id = ?1",
+                "SELECT task_id, session_id, worktree_path, branch, base_branch, created_at, \
+                 owned FROM task_worktrees WHERE task_id = ?1",
                 params![id],
                 |r| {
                     Ok(TaskWorktree {
@@ -530,6 +538,7 @@ impl TaskStore {
                         branch: r.get(3)?,
                         base_branch: r.get(4)?,
                         created_at: r.get(5)?,
+                        owned: r.get(6)?,
                     })
                 },
             )

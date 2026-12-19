@@ -474,6 +474,9 @@ pub struct TaskWorktree {
     /// The main checkout's branch (or commit) the task branch started from.
     pub base_branch: String,
     pub created_at: String,
+    /// Created by `task_start_session`; only such a worktree and its session
+    /// are archived and collected by finish cleanup.
+    pub owned: bool,
 }
 
 /// One claim as the sidebar shows it: which task a session executes.

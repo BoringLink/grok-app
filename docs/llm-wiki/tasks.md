@@ -134,9 +134,12 @@ baseBranch, turn: "started" | "queued" }`.
 **Assign to session…** (Tasks tab): the user picks one of the project's open
 sessions; the host claims the task for it (actor user, no pre-claim) and sends
 the same opening prompt. When that session works in a linked worktree, its
-branch and the main checkout's branch are recorded as the task worktree;
-otherwise nothing is recorded and the prompt omits the branch sentence. A
-prompt that cannot be delivered releases a claim made by this call.
+branch and the main checkout's branch are recorded as the task worktree —
+for land only: the record is not `owned`, so finish cleanup and the startup
+resume never archive that session or collect its worktree (only what
+`task_start_session` created is `owned`). Otherwise nothing is recorded and
+the prompt omits the branch sentence. A prompt that cannot be delivered
+releases a claim made by this call.
 
 The sidebar shows a `T-n` chip on sessions that claim an unfinished task
 (lowest key plus a count for several; hover lists the titles).
@@ -198,7 +201,7 @@ task as done and cannot delete (they cancel).
 `tasks/finish.rs`, triggered after a committed write moves a task to done or
 canceled (agent route or Tasks tab). Runs in the background, off the store
 lock; it never fails or rolls back the status write. Only tasks with a
-recorded task worktree are touched:
+recorded, `owned` task worktree (created by `task_start_session`) are touched:
 
 | Finished as | Cleanup | Tasks tab |
 | --- | --- | --- |
@@ -217,7 +220,7 @@ recorded task worktree are touched:
 - Reopening a task clears `cleanup`.
 - **Resume at startup**: once the app starts, a background pass over every
   local, trusted project with a task store runs the same cleanup (as the user)
-  for finished tasks that still record a task worktree — done and landed, or
+  for finished tasks that still record an `owned` task worktree — done and landed, or
   canceled — skipping cancels already flagged `kept_worktree`. It never blocks
   startup. It is idempotent: an archived task forgets its worktree and a kept
   one is flagged; a failure stays *Cleanup failed* and is retried on the next
