@@ -42,7 +42,7 @@ _Avoid_：锁定、分配（分配是设置负责人，认领是会话开始执�
 没有未完成的阻塞、未 Done / Canceled、且未指派给人的任务。只有就绪任务能被认领或拉起会话。
 
 **任务会话（Task Session）**：
-为执行一个任务而拉起的会话，运行在自己的 git worktree 中。分支落地、任务 Done 后自动归档，worktree 随之回收。
+为执行一个任务而拉起的会话，运行在自己的 git worktree 中。分支落地、任务 Done 后先回收 worktree，再自动归档。
 _Avoid_：子会话、子代理（子代理服务于主 agent，主 agent 服务于任务）
 
 **落地（Land）**：

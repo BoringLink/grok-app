@@ -6,8 +6,8 @@ written only through host functions that the Tasks tab (actor = user) and the
 agent's `tasks` MCP tools (actor = the calling session) both call. A session
 **claims** a task to execute it, usually in its own **task worktree**; when
 the work is done it **lands** the branch (a local fast-forward of the base
-branch), passes the **Done gate**, and the host archives the session and
-collects the worktree.
+branch), passes the **Done gate**, and — for a task session started by
+`task_start_session` — the host collects the worktree, then archives the session.
 
 Vocabulary: `CONTEXT.md` → 任务系统. Code: `src-tauri/src/tasks/`,
 `src-tauri/src/task_sessions.rs`, `scripts/tasks-mcp.mjs`,
@@ -237,7 +237,8 @@ recorded, `owned` task worktree (created by `task_start_session`) are touched:
 
 ## Finishing flow (what the agent is told)
 
-The opening prompt and the MCP instructions give the same order:
+The opening prompt gives steps 1–5; the MCP instructions give the same
+steps plus step 6:
 
 1. `task_claim` (task sessions start claimed), set `in_progress`, work.
 2. Set `in_review`; run a Reviewer subagent on the changes; fix what it finds.
