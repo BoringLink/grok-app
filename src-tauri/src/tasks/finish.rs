@@ -78,9 +78,8 @@ pub fn leftovers(project_path: &str, worktree: &TaskWorktree) -> Option<String> 
     drop_landed_branch(project_path, &worktree.branch, &worktree.base_branch);
     branch_commit(project_path, &worktree.branch).map(|_| {
         format!(
-            "branch {} kept: git branch -d refused (it is not merged into the main \
-             checkout's HEAD)",
-            worktree.branch
+            "branch {} kept: {} does not contain it, or a worktree still has it checked out",
+            worktree.branch, worktree.base_branch
         )
     })
 }

@@ -325,8 +325,11 @@ Create, rename, status, priority, *Assign to me* / *Unassign* (assignee
 `human` / `none`), parent, blockers, delete (detaches children and
 dependents, each with a history row; history is kept), *Release claim*,
 *Start session*, *Assign to session…*, *Open session*, history, and the land /
-cleanup badges above. User
-writes are version-checked like agent writes; Tauri commands are `tasks_*` in
+cleanup badges above. Field and relation writes (update, delete, blockers,
+parent) are version-checked like agent writes; *Release claim*, *Start
+session* and *Assign to session…* are not — they act on the current claim
+(release ends whatever claim is there, live or stale; start and assign go
+through the claim checks). Tauri commands are `tasks_*` in
 `src-tauri/src/tasks/mod.rs` and `src-tauri/src/task_sessions.rs`.
 
 ## Tracker source
