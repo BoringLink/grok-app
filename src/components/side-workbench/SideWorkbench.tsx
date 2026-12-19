@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createT, type Locale, type MessageKey } from "@/i18n";
 import { GlassModal } from "@/components/GlassModal";
 import type { PlanReviewState } from "@/lib/planBody";
-import { shouldOpenPlanSideTab } from "@/lib/planModePro";
+import { hasReviewablePlan, shouldOpenPlanSideTab } from "@/lib/planModePro";
 import type { SessionFileChange } from "@/lib/sessionChanges";
 import {
   activeSideTab,
@@ -408,13 +408,14 @@ export function SideWorkbench({
     onExpandedChange?.(next.expanded);
   }, [state, setState, onExpandedChange]);
 
-  // Process-only plan tab: live plan auto-open, or a real planFocusKey bump
-  // (open-in-resources / review gate) even before a draft is visible.
+  // Process-only plan tab: a plan to review auto-opens it (steps alone do
+  // not), as does a real planFocusKey bump (open-in-resources / review gate).
   // Initial focusKey 0 is unused — must not steal the empty picker.
+  const hasPlan = hasReviewablePlan(plan);
   useEffect(() => {
     const { open, nextLastFocusKey } = shouldOpenPlanSideTab({
       autoOpenEnabled: autoOpenPlanTab,
-      planVisible: !!plan?.visible,
+      hasPlan,
       focusKey: planFocusKey,
       lastFocusKey: lastPlanFocusKey.current,
     });
@@ -430,7 +431,7 @@ export function SideWorkbench({
       ),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plan?.visible, planFocusKey, autoOpenPlanTab]);
+  }, [hasPlan, planFocusKey, autoOpenPlanTab]);
 
   // Context open → ensure matching SideTab exists for file requests.
   // Opening a file hides the tree so the preview is full-width.

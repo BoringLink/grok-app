@@ -13,7 +13,7 @@ import { PlanFileHeader } from "@/components/side-workbench/PlanFileHeader";
 import { usePlanFile } from "@/hooks/usePlanFile";
 import type { PlanReviewState } from "@/lib/planBody";
 import { resolvePlanFileView } from "@/lib/planFile";
-import { resolvePlanResourceEmptyState } from "@/lib/planModePro";
+import { hasReviewablePlan, resolvePlanResourceEmptyState } from "@/lib/planModePro";
 
 export type PlanTabChrome = {
   /** Composer access mode (`plan` | `agent` | …). */
@@ -53,18 +53,21 @@ export function PlanTab({
   onOpenPlanHistory,
 }: PlanTabProps) {
   const tr = useMemo(() => createT(locale as Locale), [locale]);
+  // Steps alone are the thread's step card; here they get the empty state,
+  // not a review header for a plan that does not exist.
+  const hasPlan = hasReviewablePlan(plan);
 
   const planResourceEmpty = useMemo(
     () =>
       resolvePlanResourceEmptyState({
-        planVisible: !!plan?.visible,
+        planVisible: hasPlan,
         planEnabled: planChrome?.planEnabled !== false,
         userClosed: !!planChrome?.userClosed,
         composerMode: planChrome?.composerMode ?? "agent",
         hasHistory: !!planChrome?.hasHistory,
       }),
     [
-      plan?.visible,
+      hasPlan,
       planChrome?.planEnabled,
       planChrome?.userClosed,
       planChrome?.composerMode,
@@ -99,7 +102,7 @@ export function PlanTab({
       </div>
     ) : null;
 
-  if (!plan?.visible && fileView.source !== "none" && planFile.file) {
+  if (!hasPlan && fileView.source !== "none" && planFile.file) {
     return (
       <div className="sw-plan" data-testid="side-plan-tab">
         {header}
@@ -119,7 +122,7 @@ export function PlanTab({
     );
   }
 
-  if (!plan?.visible && fileView.source === "none" && fileView.reason !== "noPlan") {
+  if (!hasPlan && fileView.source === "none" && fileView.reason !== "noPlan") {
     const missing = fileView.reason === "missing";
     return (
       <div className="sw-plan" data-testid="side-plan-tab">
@@ -146,7 +149,7 @@ export function PlanTab({
     );
   }
 
-  if (!plan?.visible) {
+  if (!hasPlan || !plan) {
     return (
       <div className="sw-plan" data-testid="side-plan-tab">
         <div

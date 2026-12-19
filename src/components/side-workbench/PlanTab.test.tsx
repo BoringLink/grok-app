@@ -188,3 +188,26 @@ describe("PlanTab plan file", () => {
     expect(onChanges).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("PlanTab steps-only plan", () => {
+  it("shows the empty state, not a review header, for ACP steps alone", () => {
+    render(
+      <PlanTab
+        locale="en"
+        sessionId={null}
+        plan={livePlan({
+          body: "",
+          rpcId: null,
+          waiting: true,
+          entries: [
+            { content: "Read the code", status: "completed" },
+            { content: "Write the fix", status: "pending" },
+          ],
+        })}
+      />,
+    );
+    expect(screen.queryByTestId("plan-review-panel")).toBeNull();
+    expect(screen.getByTestId("plan-resource-empty")).toBeTruthy();
+    expect(screen.queryByText("Write the fix")).toBeNull();
+  });
+});

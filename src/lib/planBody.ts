@@ -17,6 +17,8 @@ export type PlanReviewState = {
   entries: unknown[];
   rpcId?: number | null;
   toolCallId?: string | null;
+  gateStale?: boolean;
+  awaitingAgentApproval?: boolean;
 };
 
 /** Checkbox-style prefix for markdown step lists. */
