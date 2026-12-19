@@ -65,7 +65,6 @@ fn create_assigns_defaults_and_first_key() {
     assert_eq!(task.seq, 1);
     assert_eq!(task.title, "Ship it");
     assert_eq!(task.status, TaskStatus::Todo);
-    assert_eq!(task.priority, 0);
     assert_eq!(task.assignee, Assignee::None);
     assert_eq!(task.source, TaskSource::Local);
     assert_eq!(task.external_id, None);
@@ -84,7 +83,6 @@ fn create_keeps_explicit_fields() {
             NewTask {
                 title: "Fix login".into(),
                 status: Some(TaskStatus::Backlog),
-                priority: Some(1),
                 assignee: Some(Assignee::Session {
                     session_id: "s-1".into(),
                 }),
@@ -93,7 +91,6 @@ fn create_keeps_explicit_fields() {
         .unwrap();
 
     assert_eq!(task.status, TaskStatus::Backlog);
-    assert_eq!(task.priority, 1);
     assert_eq!(
         task.assignee,
         Assignee::Session {
@@ -104,21 +101,10 @@ fn create_keeps_explicit_fields() {
 }
 
 #[test]
-fn create_rejects_blank_title_and_out_of_range_priority() {
+fn create_rejects_blank_and_overlong_titles() {
     let mut store = TaskStore::open_in_memory().unwrap();
     let blank = store.create(&Actor::User, new_task("   ")).unwrap_err();
     assert_eq!(blank.code(), "invalid_input");
-
-    let bad_priority = store
-        .create(
-            &Actor::User,
-            NewTask {
-                priority: Some(5),
-                ..new_task("x")
-            },
-        )
-        .unwrap_err();
-    assert_eq!(bad_priority.code(), "invalid_input");
 
     let long = "a".repeat(TITLE_MAX_CHARS + 1);
     assert_eq!(
@@ -158,7 +144,6 @@ fn update_changes_fields_bumps_version_and_records_history() {
             TaskPatch {
                 title: Some("Final".into()),
                 status: Some(TaskStatus::InProgress),
-                priority: Some(2),
                 assignee: Some(Assignee::Human),
             },
         )
@@ -166,7 +151,6 @@ fn update_changes_fields_bumps_version_and_records_history() {
 
     assert_eq!(updated.title, "Final");
     assert_eq!(updated.status, TaskStatus::InProgress);
-    assert_eq!(updated.priority, 2);
     assert_eq!(updated.assignee, Assignee::Human);
     assert_eq!(updated.version, 2);
     assert_eq!(updated.key, task.key);
@@ -193,11 +177,6 @@ fn update_changes_fields_bumps_version_and_records_history() {
                 to: json!("in_progress"),
             },
             FieldChange {
-                field: "priority".into(),
-                from: json!(0),
-                to: json!(2),
-            },
-            FieldChange {
                 field: "assignee".into(),
                 from: json!({ "kind": "none" }),
                 to: json!({ "kind": "human" }),
@@ -217,7 +196,7 @@ fn update_records_only_changed_fields() {
             1,
             TaskPatch {
                 title: Some("Same".into()),
-                priority: Some(3),
+                status: Some(TaskStatus::InProgress),
                 ..TaskPatch::default()
             },
         )
@@ -229,7 +208,7 @@ fn update_records_only_changed_fields() {
         .iter()
         .map(|c| c.field.as_str())
         .collect();
-    assert_eq!(fields, ["priority"]);
+    assert_eq!(fields, ["status"]);
 }
 
 #[test]
@@ -302,7 +281,7 @@ fn stale_delete_is_rejected_and_keeps_the_task() {
             &task.id,
             1,
             TaskPatch {
-                priority: Some(1),
+                status: Some(TaskStatus::InProgress),
                 ..TaskPatch::default()
             },
         )
@@ -404,6 +383,76 @@ fn schema_reaches_current_version_with_later_ticket_tables() {
     assert!(has(
         "SELECT parent_id, claim_session_id, claim_at, land_state FROM tasks"
     ));
+}
+
+#[test]
+fn dropping_priority_keeps_tasks_relations_and_history() {
+    let (_dir, path) = temp_db("drop-priority");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        for step in &super::store::MIGRATIONS[..4] {
+            conn.execute_batch(step).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 4).unwrap();
+        conn.execute_batch(
+            r#"
+UPDATE meta SET value = 3 WHERE key = 'next_seq';
+INSERT INTO tasks (id, seq, title, status, priority, parent_id, created_by, created_at,
+    updated_at, version, claim_session_id, claim_at, land_state, cleanup)
+VALUES
+    ('p', 1, 'Parent', 'in_progress', 1, NULL, '{"kind":"user"}', '2026-01-01T00:00:00Z',
+     '2026-01-02T00:00:00Z', 3, 's-1', '2026-01-02T00:00:00Z', NULL, NULL),
+    ('c', 2, 'Child', 'in_review', 4, 'p', '{"kind":"user"}', '2026-01-01T00:00:01Z',
+     '2026-01-01T00:00:01Z', 1, NULL, NULL, 'landed', 'kept_worktree');
+INSERT INTO task_blockers (task_id, blocker_id, created_at)
+VALUES ('p', 'c', '2026-01-01T00:00:02Z');
+INSERT INTO task_worktrees (task_id, session_id, worktree_path, branch, base_branch,
+    created_at, owned)
+VALUES ('c', 's-2', '/tmp/wt', 'task/t-2', 'main', '2026-01-01T00:00:03Z', 1);
+INSERT INTO task_history (task_id, action, actor, changes, at)
+VALUES ('p', 'updated', '{"kind":"user"}',
+    '[{"field":"priority","from":0,"to":1}]', '2026-01-02T00:00:00Z');
+"#,
+        )
+        .unwrap();
+    }
+
+    let mut store = TaskStore::open(&path).unwrap();
+    let parent = store.get("p").unwrap();
+    assert_eq!(parent.key, "T-1");
+    assert_eq!(parent.status, TaskStatus::InProgress);
+    assert_eq!(parent.version, 3);
+    assert_eq!(parent.blocked_by, ["c"]);
+    assert_eq!(parent.claim.as_ref().unwrap().session_id, "s-1");
+    let child = store.get("c").unwrap();
+    assert_eq!(child.parent_id.as_deref(), Some("p"));
+    assert_eq!(child.land_state, Some(LandState::Landed));
+    assert_eq!(child.cleanup, Some(CleanupState::KeptWorktree));
+    assert_eq!(
+        store.task_worktree("c").unwrap().unwrap().branch,
+        "task/t-2"
+    );
+    let history = store.history("p").unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].changes[0].field, "priority");
+    assert_eq!(
+        store.create(&Actor::User, new_task("next")).unwrap().key,
+        "T-3"
+    );
+
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    assert!(conn.prepare("SELECT priority FROM tasks").is_err());
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, super::store::SCHEMA_VERSION);
+    let fk: i64 = conn
+        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(fk, 0);
 }
 
 #[test]

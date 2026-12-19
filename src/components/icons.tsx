@@ -124,11 +124,6 @@ import {
   IconCircleDot as TbCircleDot,
   IconCircleCheck as TbCircleCheck,
   IconCircleX as TbCircleX,
-  IconAlertSquareFilled as TbAlertSquareFilled,
-  IconAntennaBars2 as TbAntennaBars2,
-  IconAntennaBars3 as TbAntennaBars3,
-  IconAntennaBars4 as TbAntennaBars4,
-  IconLineDashed as TbLineDashed,
 } from "@tabler/icons-react";
 
 export type IconProps = {
@@ -511,12 +506,6 @@ export const IconCircleHalf = wrap(TbCircleHalf2);
 export const IconCircleDot = wrap(TbCircleDot);
 export const IconCircleCheck = wrap(TbCircleCheck);
 export const IconCircleX = wrap(TbCircleX);
-/** Task priority glyphs: urgent, high, medium, low, none. */
-export const IconPriorityUrgent = wrap(TbAlertSquareFilled);
-export const IconPriorityHigh = wrap(TbAntennaBars4);
-export const IconPriorityMedium = wrap(TbAntennaBars3);
-export const IconPriorityLow = wrap(TbAntennaBars2);
-export const IconPriorityNone = wrap(TbLineDashed);
 /** Lightbulb — Grok timeline thinking rows. */
 export const IconBulb = wrap(TbBulb);
 /** Globe — Grok timeline "Browsed …" rows. */

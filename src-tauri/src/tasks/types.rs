@@ -5,8 +5,6 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Highest priority value: 0 none, 1 urgent, 2 high, 3 medium, 4 low.
-pub const PRIORITY_MAX: u8 = 4;
 /// Longest accepted title, in characters.
 pub const TITLE_MAX_CHARS: usize = 500;
 
@@ -106,7 +104,6 @@ pub struct Task {
     pub seq: i64,
     pub title: String,
     pub status: TaskStatus,
-    pub priority: u8,
     pub assignee: Assignee,
     pub source: TaskSource,
     pub external_id: Option<String>,
@@ -224,8 +221,6 @@ pub struct NewTask {
     #[serde(default)]
     pub status: Option<TaskStatus>,
     #[serde(default)]
-    pub priority: Option<u8>,
-    #[serde(default)]
     pub assignee: Option<Assignee>,
 }
 
@@ -237,8 +232,6 @@ pub struct TaskPatch {
     pub title: Option<String>,
     #[serde(default)]
     pub status: Option<TaskStatus>,
-    #[serde(default)]
-    pub priority: Option<u8>,
     #[serde(default)]
     pub assignee: Option<Assignee>,
 }

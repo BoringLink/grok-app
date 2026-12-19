@@ -2,7 +2,7 @@
  * Tasks side tab — the current project's tasks from the host task store,
  * grouped by status. Works without an open chat: it only needs a project.
  *
- * Row actions go through the shared ContextMenu (status / priority flyouts,
+ * Row actions go through the shared ContextMenu (status flyout,
  * assignment, parent / blocker pickers, rename, delete); delete confirms in a
  * GlassModal. A child shows its parent as a key chip (statuses can differ, so
  * children are not nested). Clicking a title opens the task's detail view in
@@ -41,11 +41,6 @@ import {
   IconListTree,
   IconMore,
   IconPlus,
-  IconPriorityHigh,
-  IconPriorityLow,
-  IconPriorityMedium,
-  IconPriorityNone,
-  IconPriorityUrgent,
   IconRobot,
   IconTrash,
   IconUser,
@@ -53,7 +48,6 @@ import {
 import { useProjectTasks, type TaskViewError } from "@/hooks/useProjectTasks";
 import * as api from "@/lib/api";
 import {
-  TASK_PRIORITIES,
   TASK_STATUSES,
   blockerCandidates,
   canStartTaskSession,
@@ -61,11 +55,9 @@ import {
   parentCandidates,
   shortSessionId,
   taskAssigneeLabel,
-  taskPriorityLabelKey,
   taskStatusLabelKey,
   unfinishedBlockers,
   type ProjectTask,
-  type TaskPriority,
   type TaskSessionOption,
   type TaskStatus,
 } from "@/lib/projectTasks";
@@ -119,21 +111,6 @@ function statusIcon(status: TaskStatus, size = 14): ReactNode {
       return <IconCircleCheck size={size} />;
     case "canceled":
       return <IconCircleX size={size} />;
-  }
-}
-
-function priorityIcon(priority: TaskPriority, size = 14): ReactNode {
-  switch (priority) {
-    case 1:
-      return <IconPriorityUrgent size={size} />;
-    case 2:
-      return <IconPriorityHigh size={size} />;
-    case 3:
-      return <IconPriorityMedium size={size} />;
-    case 4:
-      return <IconPriorityLow size={size} />;
-    default:
-      return <IconPriorityNone size={size} />;
   }
 }
 
@@ -284,16 +261,6 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
       },
     }));
 
-  const priorityItems = (task: ProjectTask): ContextMenuItem[] =>
-    TASK_PRIORITIES.map((priority) => ({
-      id: `priority-${priority}`,
-      label: tr(taskPriorityLabelKey(priority)),
-      icon: priorityIcon(priority),
-      onClick: () => {
-        if (priority !== task.priority) void update(task, { priority });
-      },
-    }));
-
   const taskPickItem = (candidate: ProjectTask, onPick: () => void): ContextMenuItem => ({
     id: `task-${candidate.id}`,
     label: `${candidate.key}  ${candidate.title}`,
@@ -383,7 +350,6 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
   const menuItems = (): ContextMenuItem[] => {
     if (!menu || !menuTask) return [];
     if (menu.kind === "status") return statusItems(menuTask);
-    if (menu.kind === "priority") return priorityItems(menuTask);
     if (menu.kind === "parent") return parentItems(menuTask);
     if (menu.kind === "blocker") return blockerItems(menuTask);
     if (menu.kind === "assign") return sessionItems(menuTask);
@@ -408,12 +374,6 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
         label: tr("projectTasks.menu.status"),
         icon: statusIcon(menuTask.status),
         children: statusItems(menuTask),
-      },
-      {
-        id: "priority",
-        label: tr("projectTasks.menu.priority"),
-        icon: priorityIcon(menuTask.priority),
-        children: priorityItems(menuTask),
       },
       ...(sessionActions.length > 0 ? [{ separator: true }, ...sessionActions] : []),
       { separator: true },
@@ -537,7 +497,6 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
         task={detailTask}
         tasks={tasks}
         statusIcon={statusIcon}
-        priorityIcon={priorityIcon}
         onBack={() => setDetailId(null)}
         onOpenTask={setDetailId}
         onMenu={openMenu}
@@ -650,17 +609,6 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
                       </span>
                     ) : null}
                     <TaskLandBadges task={task} tr={tr} onOpenSession={openSession} />
-                    <button
-                      type="button"
-                      className={`sw-tasks__icon-btn sw-tasks__priority sw-tasks__priority--p${task.priority}`}
-                      aria-label={tr("projectTasks.priorityAria", { key: task.key })}
-                      title={tr(taskPriorityLabelKey(task.priority))}
-                      onClick={(e) =>
-                        setMenu({ ...anchorBelow(e), taskId: task.id, kind: "priority" })
-                      }
-                    >
-                      {priorityIcon(task.priority)}
-                    </button>
                     <span
                       className={`sw-tasks__assignee sw-tasks__assignee--${task.assignee.kind}${
                         stale ? " sw-tasks__assignee--stale" : ""

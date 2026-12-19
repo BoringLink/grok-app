@@ -49,7 +49,6 @@ function task(seq: number, over: Partial<ProjectTask> = {}): ProjectTask {
     seq,
     title: `Task ${seq}`,
     status: "todo",
-    priority: 0,
     assignee: { kind: "none" },
     source: "local",
     externalId: null,
@@ -146,7 +145,7 @@ describe("useProjectTasks", () => {
     tasksList.mockResolvedValueOnce(listing([task(1, { title: "Theirs", version: 2 })]));
     let ok = true;
     await act(async () => {
-      ok = await result.current.update(result.current.tasks[0]!, { priority: 1 });
+      ok = await result.current.update(result.current.tasks[0]!, { status: "in_progress" });
     });
 
     expect(ok).toBe(false);

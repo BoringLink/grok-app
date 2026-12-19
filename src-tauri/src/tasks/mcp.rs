@@ -145,14 +145,14 @@ mod tests {
     #[test]
     fn script_field_names_match_the_wire_types() {
         let create: AgentNewTask = serde_json::from_value(json!({
-            "title": "t", "priority": 1, "status": "todo", "parent": "T-1", "blockedBy": ["T-2"]
+            "title": "t", "status": "todo", "parent": "T-1", "blockedBy": ["T-2"]
         }))
         .expect("create body the script sends");
         assert_eq!(create.blocked_by, vec!["T-2".to_string()]);
         let update: AgentUpdate = serde_json::from_value(json!({
             "version": 3,
             "patch": {
-                "title": "t", "status": "done", "priority": 2, "assignee": "me",
+                "title": "t", "status": "done", "assignee": "me",
                 "parent": null, "addBlockers": ["T-1"], "removeBlockers": ["T-2"]
             },
             "review": "passed",
@@ -171,13 +171,16 @@ mod tests {
         ] {
             assert!(TASKS_MCP_SCRIPT.contains(field), "script lacks `{field}`");
         }
+        assert!(
+            !TASKS_MCP_SCRIPT.contains("priority"),
+            "tasks have no priority"
+        );
 
         let row = AgentTaskRow {
             key: "T-1".into(),
             id: "id".into(),
             title: "t".into(),
             status: TaskStatus::Todo,
-            priority: 0,
             assignee: "none".into(),
             blocked: false,
             blocked_by: Vec::new(),

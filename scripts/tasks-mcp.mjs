@@ -126,19 +126,13 @@ const TASK_PROP = {
   type: "string",
   description: "Task key (e.g. T-12) or task id",
 };
-const PRIORITY_PROP = {
-  type: "integer",
-  minimum: 0,
-  maximum: 4,
-  description: "0 none, 1 urgent, 2 high, 3 medium, 4 low",
-};
 const STATUS_PROP = { type: "string", enum: STATUSES };
 
 const TOOLS = [
   {
     name: "task_list",
     description:
-      "List this project's tasks as compact rows (key, id, title, status, priority, assignee, blocked, blockedBy keys, parent key, claim with `mine`/`stale`, version). Filter by status and/or readyOnly (not done/canceled, not assigned to the user, no unfinished blocker). " +
+      "List this project's tasks as compact rows (key, id, title, status, assignee, blocked, blockedBy keys, parent key, claim with `mine`/`stale`, version). Filter by status and/or readyOnly (not done/canceled, not assigned to the user, no unfinished blocker). " +
       WORKFLOW,
     inputSchema: {
       type: "object",
@@ -162,7 +156,6 @@ const TOOLS = [
       type: "object",
       properties: {
         title: { type: "string", description: "Short requirement title" },
-        priority: PRIORITY_PROP,
         status: { ...STATUS_PROP, description: "Defaults to todo" },
         parent: { type: "string", description: "Parent task key or id" },
         blockedBy: {
@@ -177,7 +170,7 @@ const TOOLS = [
   {
     name: "task_update",
     description:
-      "Change a task at its current version. Patch fields: title, status, priority, assignee (none | me), parent (key, or null to clear), addBlockers, removeBlockers. " +
+      "Change a task at its current version. Patch fields: title, status, assignee (none | me), parent (key, or null to clear), addBlockers, removeBlockers. " +
       "A task assigned to the user (assignee human) keeps its assignee: changing it fails with not_ready. " +
       "Setting status to done is gated: pass review \"passed\" (after a Reviewer subagent approved the work) and started (keys of the tasks you started sessions for, [] when none). " +
       "Every task that becomes ready once this one is done must already be claimed by a live session, or the call fails with ready_unclaimed and the task stays as it was: start or ensure a session claims each listed task, then retry. " +
@@ -192,8 +185,7 @@ const TOOLS = [
           properties: {
             title: { type: "string" },
             status: STATUS_PROP,
-            priority: PRIORITY_PROP,
-            assignee: { type: "string", enum: ["none", "me"] },
+                assignee: { type: "string", enum: ["none", "me"] },
             parent: { type: ["string", "null"], description: "Parent key or id; null clears" },
             addBlockers: { type: "array", items: { type: "string" } },
             removeBlockers: { type: "array", items: { type: "string" } },
@@ -237,7 +229,7 @@ const TOOLS = [
   {
     name: "task_next",
     description:
-      "The ready task to pick up next: unclaimed (or claimed by a gone session), most urgent first, then oldest. Read only — claim it with task_claim.",
+      "The ready task to pick up next: unclaimed (or claimed by a gone session), oldest first. Read only — claim it with task_claim.",
     inputSchema: { type: "object", properties: {} },
   },
   {
@@ -270,7 +262,6 @@ async function runTool(name, args) {
 
   if (name === "task_create") {
     const body = { title: String(args?.title ?? "") };
-    if (args?.priority !== undefined) body.priority = args.priority;
     if (args?.status !== undefined) body.status = args.status;
     if (args?.parent !== undefined) body.parent = args.parent;
     if (args?.blockedBy !== undefined) body.blockedBy = args.blockedBy;

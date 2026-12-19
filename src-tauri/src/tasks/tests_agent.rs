@@ -412,7 +412,6 @@ fn create_takes_parent_and_blockers_by_key_and_refuses_done() {
             ME,
             AgentNewTask {
                 title: "Child".into(),
-                priority: Some(2),
                 parent: Some("T-1".into()),
                 blocked_by: vec![blocker.id.clone()],
                 ..AgentNewTask::default()
@@ -425,7 +424,6 @@ fn create_takes_parent_and_blockers_by_key_and_refuses_done() {
     assert_eq!(child.parent.as_deref(), Some("T-1"));
     assert_eq!(child.blocked_by, vec!["T-2".to_string()]);
     assert!(child.blocked);
-    assert_eq!(child.priority, 2);
 
     let err = store
         .agent_create(
@@ -455,7 +453,6 @@ fn patch_sets_relations_assignee_and_clears_parent() {
                 version: task.version,
                 patch: AgentPatch {
                     title: Some("Task, renamed".into()),
-                    priority: Some(1),
                     assignee: Some(AgentAssignee::Me),
                     parent: Some(Some("T-1".into())),
                     add_blockers: vec![blocker.key.clone()],

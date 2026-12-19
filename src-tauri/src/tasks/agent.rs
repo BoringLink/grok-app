@@ -38,8 +38,6 @@ pub enum AgentAssignee {
 pub struct AgentNewTask {
     pub title: String,
     #[serde(default)]
-    pub priority: Option<u8>,
-    #[serde(default)]
     pub status: Option<TaskStatus>,
     /// Parent key or id.
     #[serde(default)]
@@ -57,8 +55,6 @@ pub struct AgentPatch {
     pub title: Option<String>,
     #[serde(default)]
     pub status: Option<TaskStatus>,
-    #[serde(default)]
-    pub priority: Option<u8>,
     #[serde(default)]
     pub assignee: Option<AgentAssignee>,
     #[serde(default, deserialize_with = "present")]
@@ -113,7 +109,6 @@ pub struct AgentTaskRow {
     pub id: String,
     pub title: String,
     pub status: TaskStatus,
-    pub priority: u8,
     /// `none`, `human`, `me` or `session:<id>`.
     pub assignee: String,
     /// Some blocker is neither done nor canceled.
@@ -200,7 +195,6 @@ fn row(task: &Task, keys: &HashMap<String, String>, me: &str) -> AgentTaskRow {
         id: task.id.clone(),
         title: task.title.clone(),
         status: task.status,
-        priority: task.priority,
         assignee: match &task.assignee {
             Assignee::None => "none".into(),
             Assignee::Human => "human".into(),
@@ -328,7 +322,6 @@ impl TaskStore {
             NewTask {
                 title: input.title,
                 status: input.status,
-                priority: input.priority,
                 assignee: None,
             },
         )?;
@@ -463,7 +456,6 @@ impl TaskStore {
         let fields = TaskPatch {
             title: patch.title,
             status: patch.status,
-            priority: patch.priority,
             assignee: patch.assignee.map(|a| match a {
                 AgentAssignee::None => Assignee::None,
                 AgentAssignee::Me => Assignee::Session {

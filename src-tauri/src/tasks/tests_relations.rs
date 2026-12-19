@@ -25,13 +25,12 @@ fn add(store: &mut TaskStore, title: &str) -> Task {
         .unwrap()
 }
 
-fn add_with(store: &mut TaskStore, title: &str, priority: u8, status: TaskStatus) -> Task {
+fn add_with(store: &mut TaskStore, title: &str, status: TaskStatus) -> Task {
     store
         .create(
             &Actor::User,
             NewTask {
                 title: title.into(),
-                priority: Some(priority),
                 status: Some(status),
                 ..NewTask::default()
             },
@@ -99,11 +98,11 @@ fn ready_excludes_finished_and_human_assigned_tasks() {
     let mut store = TaskStore::open_in_memory().unwrap();
     let todo = add(&mut store, "todo");
     assert!(todo.is_ready());
-    let backlog = add_with(&mut store, "backlog", 0, TaskStatus::Backlog);
+    let backlog = add_with(&mut store, "backlog", TaskStatus::Backlog);
     assert!(backlog.is_ready());
-    let done = add_with(&mut store, "done", 0, TaskStatus::Done);
+    let done = add_with(&mut store, "done", TaskStatus::Done);
     assert!(!done.is_ready());
-    let canceled = add_with(&mut store, "canceled", 0, TaskStatus::Canceled);
+    let canceled = add_with(&mut store, "canceled", TaskStatus::Canceled);
     assert!(!canceled.is_ready());
     let human = store
         .update(
@@ -370,7 +369,7 @@ fn claim_requires_a_ready_task() {
     let err = store.claim("s-1", &a.id, &all_live).unwrap_err();
     assert_eq!(err.code(), "not_ready");
 
-    let done = add_with(&mut store, "done", 0, TaskStatus::Done);
+    let done = add_with(&mut store, "done", TaskStatus::Done);
     assert_eq!(
         store.claim("s-1", &done.id, &all_live).unwrap_err().code(),
         "not_ready"
@@ -487,34 +486,31 @@ fn assigning_away_from_the_claimant_drops_the_claim() {
 }
 
 #[test]
-fn next_orders_by_priority_then_age_and_skips_unready() {
+fn next_picks_the_oldest_ready_task_and_skips_unready() {
     let mut store = TaskStore::open_in_memory().unwrap();
-    let none_old = add_with(&mut store, "none-old", 0, TaskStatus::Todo);
-    let low = add_with(&mut store, "low", 4, TaskStatus::Todo);
-    let high_old = add_with(&mut store, "high-old", 2, TaskStatus::Todo);
-    let high_new = add_with(&mut store, "high-new", 2, TaskStatus::Todo);
-    let urgent_blocked = add_with(&mut store, "urgent-blocked", 1, TaskStatus::Todo);
-    let urgent_done = add_with(&mut store, "urgent-done", 1, TaskStatus::Done);
-    block(&mut store, &urgent_blocked.id, &low.id).unwrap();
+    let oldest = add_with(&mut store, "oldest", TaskStatus::Todo);
+    let middle = add_with(&mut store, "middle", TaskStatus::Todo);
+    let blocked = add_with(&mut store, "blocked", TaskStatus::Todo);
+    let done = add_with(&mut store, "done", TaskStatus::Done);
+    let newest = add_with(&mut store, "newest", TaskStatus::Todo);
+    block(&mut store, &blocked.id, &newest.id).unwrap();
 
     let order = |store: &mut TaskStore| store.next(&all_live).unwrap().map(|t| t.title);
-    assert_eq!(order(&mut store).as_deref(), Some("high-old"));
+    assert_eq!(order(&mut store).as_deref(), Some("oldest"));
 
-    store.claim("s-1", &high_old.id, &all_live).unwrap();
-    assert_eq!(order(&mut store).as_deref(), Some("high-new"));
-    store.claim("s-1", &high_new.id, &all_live).unwrap();
-    assert_eq!(order(&mut store).as_deref(), Some("low"));
-    store.claim("s-1", &low.id, &all_live).unwrap();
-    assert_eq!(order(&mut store).as_deref(), Some("none-old"));
-    store.claim("s-1", &none_old.id, &all_live).unwrap();
+    store.claim("s-1", &oldest.id, &all_live).unwrap();
+    assert_eq!(order(&mut store).as_deref(), Some("middle"));
+    store.claim("s-1", &middle.id, &all_live).unwrap();
+    assert_eq!(order(&mut store).as_deref(), Some("newest"));
+    store.claim("s-1", &newest.id, &all_live).unwrap();
     assert_eq!(order(&mut store), None);
 
-    // Claims of a dead session are up for grabs again, best first.
+    // Claims of a dead session are up for grabs again, oldest first.
     assert_eq!(
         store.next(&none_live).unwrap().map(|t| t.title).as_deref(),
-        Some("high-old")
+        Some("oldest")
     );
-    assert!(urgent_done.claim.is_none());
+    assert!(done.claim.is_none());
 }
 
 #[test]

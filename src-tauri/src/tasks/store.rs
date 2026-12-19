@@ -16,7 +16,7 @@ use super::types::*;
 
 /// Ordered schema steps; `PRAGMA user_version` records how many have run.
 /// Append new steps, never edit a shipped one.
-const MIGRATIONS: &[&str] = &[
+pub(super) const MIGRATIONS: &[&str] = &[
     r#"
 CREATE TABLE meta (
     key TEXT PRIMARY KEY NOT NULL,
@@ -80,13 +80,16 @@ ALTER TABLE tasks ADD COLUMN cleanup TEXT;
     r#"
 ALTER TABLE task_worktrees ADD COLUMN owned INTEGER NOT NULL DEFAULT 0;
 "#,
+    r#"
+ALTER TABLE tasks DROP COLUMN priority;
+"#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
-const TASK_COLUMNS: &str = "t.id, t.seq, t.title, t.status, t.priority, t.assignee_kind, \
+const TASK_COLUMNS: &str = "t.id, t.seq, t.title, t.status, t.assignee_kind, \
      t.assignee_session_id, t.source, t.external_id, t.created_by, t.created_at, t.updated_at, \
      t.version, t.parent_id, t.claim_session_id, t.claim_at, t.land_state, t.cleanup, \
      w.session_id, w.branch, w.base_branch";
@@ -481,8 +484,7 @@ impl TaskStore {
     }
 
     /// The ready task a session should pick up next: unclaimed (or claimed by
-    /// a dead session), by priority — urgent first, no priority last — then
-    /// oldest first. Reads only; the caller claims it.
+    /// a dead session), oldest first. Reads only; the caller claims it.
     pub fn next(&self, live: &dyn SessionLiveness) -> Result<Option<Task>, TaskError> {
         let mut tasks = self.list()?;
         annotate_stale(&mut tasks, live);
@@ -490,9 +492,8 @@ impl TaskStore {
             .into_iter()
             .filter(|t| t.is_ready() && t.claim.as_ref().is_none_or(|c| c.stale))
             .min_by(|a, b| {
-                priority_rank(a.priority)
-                    .cmp(&priority_rank(b.priority))
-                    .then_with(|| a.created_at.cmp(&b.created_at))
+                a.created_at
+                    .cmp(&b.created_at)
                     .then_with(|| a.seq.cmp(&b.seq))
             }))
     }
@@ -575,7 +576,6 @@ pub(super) fn create_in(
 ) -> Result<Task, TaskError> {
     let title = normalize_title(&input.title)?;
     let status = input.status.unwrap_or(TaskStatus::Todo);
-    let priority = check_priority(input.priority.unwrap_or(0))?;
     let assignee = normalize_assignee(input.assignee.unwrap_or(Assignee::None))?;
     let (assignee_kind, assignee_session) = assignee_columns(&assignee);
     let id = uuid::Uuid::new_v4().to_string();
@@ -590,15 +590,14 @@ pub(super) fn create_in(
         params![seq + 1],
     )?;
     tx.execute(
-        "INSERT INTO tasks (id, seq, title, status, priority, assignee_kind, \
+        "INSERT INTO tasks (id, seq, title, status, assignee_kind, \
          assignee_session_id, source, external_id, created_by, created_at, updated_at, version) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9, ?10, ?10, 1)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?9, ?9, 1)",
         params![
             id,
             seq,
             title,
             status.as_str(),
-            priority,
             assignee_kind,
             assignee_session,
             TaskSource::Local.as_str(),
@@ -609,7 +608,6 @@ pub(super) fn create_in(
     let changes = vec![
         change("title", Value::Null, json!(title)),
         change("status", Value::Null, json!(status)),
-        change("priority", Value::Null, json!(priority)),
         change("assignee", Value::Null, json!(assignee)),
     ];
     append_history(tx, &id, HistoryAction::Created, actor, &changes, &now)?;
@@ -637,7 +635,6 @@ pub(super) fn update_with_record(
     extra: Vec<FieldChange>,
 ) -> Result<Task, TaskError> {
     let title = patch.title.as_deref().map(normalize_title).transpose()?;
-    let priority = patch.priority.map(check_priority).transpose()?;
     let assignee = patch.assignee.map(normalize_assignee).transpose()?;
 
     let current = load_task(tx, id)?;
@@ -654,10 +651,6 @@ pub(super) fn update_with_record(
     if let Some(status) = patch.status.filter(|s| *s != current.status) {
         changes.push(change("status", json!(current.status), json!(status)));
         next.status = status;
-    }
-    if let Some(priority) = priority.filter(|p| *p != current.priority) {
-        changes.push(change("priority", json!(current.priority), json!(priority)));
-        next.priority = priority;
     }
     if let Some(assignee) = assignee.filter(|a| *a != current.assignee) {
         changes.push(change("assignee", json!(current.assignee), json!(assignee)));
@@ -690,15 +683,14 @@ pub(super) fn update_with_record(
     // A reopened task has nothing left over from finishing it.
     let reopened = !next.status.is_finished();
     tx.execute(
-        "UPDATE tasks SET title = ?2, status = ?3, priority = ?4, assignee_kind = ?5, \
-         assignee_session_id = ?6, updated_at = ?7, claim_session_id = ?8, claim_at = ?9, \
-         cleanup = CASE WHEN ?10 THEN NULL ELSE cleanup END, \
+        "UPDATE tasks SET title = ?2, status = ?3, assignee_kind = ?4, \
+         assignee_session_id = ?5, updated_at = ?6, claim_session_id = ?7, claim_at = ?8, \
+         cleanup = CASE WHEN ?9 THEN NULL ELSE cleanup END, \
          version = version + 1 WHERE id = ?1",
         params![
             id,
             next.title,
             next.status.as_str(),
-            next.priority,
             assignee_kind,
             assignee_session,
             now,
@@ -935,15 +927,6 @@ fn normalize_title(raw: &str) -> Result<String, TaskError> {
     Ok(title.to_string())
 }
 
-fn check_priority(priority: u8) -> Result<u8, TaskError> {
-    if priority > PRIORITY_MAX {
-        return Err(TaskError::invalid(format!(
-            "priority must be 0..={PRIORITY_MAX}"
-        )));
-    }
-    Ok(priority)
-}
-
 fn normalize_assignee(assignee: Assignee) -> Result<Assignee, TaskError> {
     match assignee {
         Assignee::Session { session_id } => {
@@ -992,15 +975,6 @@ pub(super) fn append_history(
 pub fn annotate_stale(tasks: &mut [Task], live: &dyn SessionLiveness) {
     for claim in tasks.iter_mut().filter_map(|t| t.claim.as_mut()) {
         claim.stale = !live.is_session_live(&claim.session_id);
-    }
-}
-
-/// Urgent (1) → low (4), then no priority (0).
-fn priority_rank(priority: u8) -> u8 {
-    if priority == 0 {
-        PRIORITY_MAX + 1
-    } else {
-        priority
     }
 }
 
@@ -1186,17 +1160,17 @@ pub(super) fn load_task(conn: &Connection, id: &str) -> Result<Task, TaskError> 
 fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
     let seq: i64 = row.get(1)?;
     let status: String = row.get(3)?;
-    let assignee_kind: String = row.get(5)?;
-    let assignee_session: Option<String> = row.get(6)?;
-    let source: String = row.get(7)?;
-    let created_by: String = row.get(9)?;
-    let claim_session: Option<String> = row.get(14)?;
-    let claim_at: Option<String> = row.get(15)?;
-    let land_state: Option<String> = row.get(16)?;
-    let cleanup: Option<String> = row.get(17)?;
-    let worktree_session: Option<String> = row.get(18)?;
-    let worktree_branch: Option<String> = row.get(19)?;
-    let worktree_base: Option<String> = row.get(20)?;
+    let assignee_kind: String = row.get(4)?;
+    let assignee_session: Option<String> = row.get(5)?;
+    let source: String = row.get(6)?;
+    let created_by: String = row.get(8)?;
+    let claim_session: Option<String> = row.get(13)?;
+    let claim_at: Option<String> = row.get(14)?;
+    let land_state: Option<String> = row.get(15)?;
+    let cleanup: Option<String> = row.get(16)?;
+    let worktree_session: Option<String> = row.get(17)?;
+    let worktree_branch: Option<String> = row.get(18)?;
+    let worktree_base: Option<String> = row.get(19)?;
     let decode = || -> Result<Task, TaskError> {
         Ok(Task {
             id: row.get(0)?,
@@ -1205,7 +1179,6 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
             title: row.get(2)?,
             status: TaskStatus::parse(&status)
                 .ok_or_else(|| TaskError::storage(format!("unknown status {status}")))?,
-            priority: row.get(4)?,
             assignee: match (assignee_kind.as_str(), assignee_session) {
                 ("none", _) => Assignee::None,
                 ("human", _) => Assignee::Human,
@@ -1214,12 +1187,12 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
             },
             source: TaskSource::parse(&source)
                 .ok_or_else(|| TaskError::storage(format!("unknown source {source}")))?,
-            external_id: row.get(8)?,
+            external_id: row.get(7)?,
             created_by: serde_json::from_str(&created_by).map_err(TaskError::storage)?,
-            created_at: row.get(10)?,
-            updated_at: row.get(11)?,
-            version: row.get(12)?,
-            parent_id: row.get(13)?,
+            created_at: row.get(9)?,
+            updated_at: row.get(10)?,
+            version: row.get(11)?,
+            parent_id: row.get(12)?,
             blocked_by: Vec::new(),
             blocked: false,
             claim: claim_session.map(|session_id| TaskClaim {

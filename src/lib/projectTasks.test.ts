@@ -15,9 +15,9 @@ import {
   taskChildren,
   taskErrorCode,
   taskLandBadges,
-  taskPriorityLabelKey,
   taskStatusLabelKey,
   unfinishedBlockers,
+  visibleTaskHistory,
   type ProjectTask,
   type TaskHistoryEntry,
 } from "./projectTasks";
@@ -28,7 +28,6 @@ function task(partial: Partial<ProjectTask> & Pick<ProjectTask, "seq">): Project
     key: `T-${partial.seq}`,
     title: `Task ${partial.seq}`,
     status: "todo",
-    priority: 0,
     assignee: { kind: "none" },
     source: "local",
     externalId: null,
@@ -126,7 +125,6 @@ describe("history text", () => {
         changes: [
           { field: "title", from: "a", to: "b" },
           { field: "status", from: "todo", to: "done" },
-          { field: "priority", from: 0, to: 1 },
           { field: "assignee", from: { kind: "none" }, to: { kind: "human" } },
           { field: "parent", from: null, to: "T-4" },
           { field: "parent", from: "T-4", to: null },
@@ -143,7 +141,6 @@ describe("history text", () => {
     expect(lines).toEqual([
       'projectTasks.history.title:{"from":"a","to":"b"}',
       'projectTasks.history.status:{"from":"projectTasks.status.todo","to":"projectTasks.status.done"}',
-      'projectTasks.history.priority:{"from":"projectTasks.priority.none","to":"projectTasks.priority.urgent"}',
       'projectTasks.history.assignee:{"from":"projectTasks.assignee.none","to":"projectTasks.assignee.human"}',
       'projectTasks.history.parentSet:{"key":"T-4"}',
       'projectTasks.history.parentCleared:{"key":"T-4"}',
@@ -154,6 +151,29 @@ describe("history text", () => {
       'projectTasks.history.released:{"id":"abcdef12"}',
       'projectTasks.history.fieldChanged:{"field":"mystery"}',
     ]);
+  });
+
+  it("hides retired fields and drops updates left with nothing to show", () => {
+    const created = entry({
+      id: 1,
+      action: "created",
+      changes: [
+        { field: "title", from: null, to: "a" },
+        { field: "priority", from: null, to: 0 },
+      ],
+    });
+    const onlyRetired = entry({ id: 2, changes: [{ field: "priority", from: 0, to: 1 }] });
+    const mixed = entry({
+      id: 3,
+      changes: [
+        { field: "priority", from: 1, to: 2 },
+        { field: "title", from: "a", to: "b" },
+      ],
+    });
+    const visible = visibleTaskHistory([created, onlyRetired, mixed]);
+    expect(visible.map((e) => e.id)).toEqual([1, 3]);
+    expect(visible[1]!.changes).toEqual([{ field: "title", from: "a", to: "b" }]);
+    expect(describeTaskHistory(visible[0]!, tr)).toEqual(["projectTasks.history.created"]);
   });
 
   it("describes an agent's Done record: review and the tasks it started", () => {
@@ -354,29 +374,15 @@ describe("groupTasksByStatus", () => {
     expect(byStatus.todo).toEqual([]);
   });
 
-  it("orders urgent first, no-priority last, then by key number", () => {
-    const groups = groupTasksByStatus([
-      task({ seq: 1, priority: 0 }),
-      task({ seq: 2, priority: 4 }),
-      task({ seq: 3, priority: 1 }),
-      task({ seq: 4, priority: 2 }),
-      task({ seq: 5, priority: 1 }),
-      task({ seq: 6, priority: 3 }),
-    ]);
+  it("orders each status by key number", () => {
+    const groups = groupTasksByStatus([task({ seq: 3 }), task({ seq: 1 }), task({ seq: 2 })]);
     const todo = groups.find((g) => g.status === "todo")!;
-    expect(todo.tasks.map((t) => t.key)).toEqual([
-      "T-3",
-      "T-5",
-      "T-4",
-      "T-6",
-      "T-2",
-      "T-1",
-    ]);
+    expect(todo.tasks.map((t) => t.key)).toEqual(["T-1", "T-2", "T-3"]);
   });
 });
 
 describe("labels", () => {
-  it("maps every status and priority to an i18n key", () => {
+  it("maps every status to an i18n key", () => {
     expect(TASK_STATUSES.map(taskStatusLabelKey)).toEqual([
       "projectTasks.status.backlog",
       "projectTasks.status.todo",
@@ -384,13 +390,6 @@ describe("labels", () => {
       "projectTasks.status.inReview",
       "projectTasks.status.done",
       "projectTasks.status.canceled",
-    ]);
-    expect([0, 1, 2, 3, 4].map(taskPriorityLabelKey)).toEqual([
-      "projectTasks.priority.none",
-      "projectTasks.priority.urgent",
-      "projectTasks.priority.high",
-      "projectTasks.priority.medium",
-      "projectTasks.priority.low",
     ]);
   });
 

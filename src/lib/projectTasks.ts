@@ -17,12 +17,6 @@ export const TASK_STATUSES = [
 
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
-/** 0 none, 1 urgent, 2 high, 3 medium, 4 low. */
-export type TaskPriority = 0 | 1 | 2 | 3 | 4;
-
-/** Menu order for priority pickers. */
-export const TASK_PRIORITIES: readonly TaskPriority[] = [0, 1, 2, 3, 4];
-
 export type TaskAssignee =
   | { kind: "none" }
   | { kind: "human" }
@@ -37,7 +31,6 @@ export type ProjectTask = {
   seq: number;
   title: string;
   status: TaskStatus;
-  priority: TaskPriority;
   assignee: TaskAssignee;
   source: "local";
   externalId: string | null;
@@ -94,14 +87,12 @@ export type ProjectTaskList = {
 export type NewProjectTask = {
   title: string;
   status?: TaskStatus;
-  priority?: TaskPriority;
   assignee?: TaskAssignee;
 };
 
 export type ProjectTaskPatch = {
   title?: string;
   status?: TaskStatus;
-  priority?: TaskPriority;
   assignee?: TaskAssignee;
 };
 
@@ -170,12 +161,7 @@ const KNOWN_ERROR_CODES: ReadonlySet<string> = new Set(TASK_ERROR_CODES);
 
 export type TaskStatusGroup = { status: TaskStatus; tasks: ProjectTask[] };
 
-/** Urgent → low, then no priority. */
-function priorityRank(priority: TaskPriority): number {
-  return priority === 0 ? 5 : priority;
-}
-
-/** Every status in workflow order (empty ones included), tasks sorted by priority then key. */
+/** Every status in workflow order (empty ones included), tasks sorted by key. */
 export function groupTasksByStatus(tasks: readonly ProjectTask[]): TaskStatusGroup[] {
   const groups = TASK_STATUSES.map((status) => ({
     status,
@@ -184,9 +170,7 @@ export function groupTasksByStatus(tasks: readonly ProjectTask[]): TaskStatusGro
   const byStatus = new Map(groups.map((g) => [g.status, g.tasks]));
   for (const task of tasks) byStatus.get(task.status)?.push(task);
   for (const group of groups) {
-    group.tasks.sort(
-      (a, b) => priorityRank(a.priority) - priorityRank(b.priority) || a.seq - b.seq,
-    );
+    group.tasks.sort((a, b) => a.seq - b.seq);
   }
   return groups;
 }
@@ -200,20 +184,8 @@ const STATUS_LABEL_KEYS: Record<TaskStatus, MessageKey> = {
   canceled: "projectTasks.status.canceled",
 };
 
-const PRIORITY_LABEL_KEYS: Record<TaskPriority, MessageKey> = {
-  0: "projectTasks.priority.none",
-  1: "projectTasks.priority.urgent",
-  2: "projectTasks.priority.high",
-  3: "projectTasks.priority.medium",
-  4: "projectTasks.priority.low",
-};
-
 export function taskStatusLabelKey(status: TaskStatus): MessageKey {
   return STATUS_LABEL_KEYS[status] ?? STATUS_LABEL_KEYS.todo;
-}
-
-export function taskPriorityLabelKey(priority: number): MessageKey {
-  return PRIORITY_LABEL_KEYS[priority as TaskPriority] ?? PRIORITY_LABEL_KEYS[0];
 }
 
 type Translate = (key: MessageKey, vars?: Record<string, string>) => string;
@@ -335,11 +307,6 @@ function describeChange(change: TaskFieldChange, tr: Translate): string {
         from: tr(taskStatusLabelKey(from as TaskStatus)),
         to: tr(taskStatusLabelKey(to as TaskStatus)),
       });
-    case "priority":
-      return tr("projectTasks.history.priority", {
-        from: tr(taskPriorityLabelKey(Number(from))),
-        to: tr(taskPriorityLabelKey(Number(to))),
-      });
     case "assignee":
       if (isAssignee(from) && isAssignee(to)) {
         return tr("projectTasks.history.assignee", {
@@ -407,6 +374,20 @@ function describeChange(change: TaskFieldChange, tr: Translate): string {
       break;
   }
   return tr("projectTasks.history.fieldChanged", { field });
+}
+
+/** Fields the store no longer has; history rows written before keep them. */
+const RETIRED_HISTORY_FIELDS: ReadonlySet<string> = new Set(["priority"]);
+
+/** History without changes of retired fields; rows left with none are dropped. */
+export function visibleTaskHistory(entries: readonly TaskHistoryEntry[]): TaskHistoryEntry[] {
+  return entries.flatMap((entry) => {
+    const changes = entry.changes.filter((c) => !RETIRED_HISTORY_FIELDS.has(c.field));
+    if (changes.length === 0 && entry.changes.length > 0 && entry.action === "updated") {
+      return [];
+    }
+    return [changes.length === entry.changes.length ? entry : { ...entry, changes }];
+  });
 }
 
 /** One readable line per change; creation and deletion collapse to one line. */

@@ -20,14 +20,14 @@ import {
   taskActorLabel,
   taskAssigneeLabel,
   taskChildren,
-  taskPriorityLabelKey,
   taskStatusLabelKey,
   type ProjectTask,
+  visibleTaskHistory,
   type TaskHistoryEntry,
 } from "@/lib/projectTasks";
 import { TaskLandBadges } from "./TaskLandBadges";
 
-export type TaskDetailMenu = "status" | "priority" | "parent" | "blocker" | "assign";
+export type TaskDetailMenu = "status" | "parent" | "blocker" | "assign";
 
 export type TaskDetailProps = {
   locale: Locale | string;
@@ -35,7 +35,6 @@ export type TaskDetailProps = {
   task: ProjectTask;
   tasks: readonly ProjectTask[];
   statusIcon: (status: ProjectTask["status"]) => ReactNode;
-  priorityIcon: (priority: ProjectTask["priority"]) => ReactNode;
   onBack: () => void;
   onOpenTask: (id: string) => void;
   onMenu: (kind: TaskDetailMenu, e: ReactMouseEvent<HTMLElement>) => void;
@@ -89,7 +88,6 @@ export function TaskDetail({
   task,
   tasks,
   statusIcon,
-  priorityIcon,
   onBack,
   onOpenTask,
   onMenu,
@@ -126,7 +124,7 @@ export function TaskDetail({
     loadHistory(task.id)
       .then((entries) => {
         if (live) {
-          setHistory({ kind: "ready", taskId: task.id, entries: entries.slice().reverse() });
+          setHistory({ kind: "ready", taskId: task.id, entries: visibleTaskHistory(entries).reverse() });
         }
       })
       .catch(() => {
@@ -177,16 +175,6 @@ export function TaskDetail({
               {statusIcon(task.status)}
             </span>
             {tr(taskStatusLabelKey(task.status))}
-          </button>
-        </dd>
-
-        <dt>{tr("projectTasks.detail.priority")}</dt>
-        <dd>
-          <button type="button" className="sw-tasks__field-btn" onClick={(e) => onMenu("priority", e)}>
-            <span className={`sw-tasks__priority sw-tasks__priority--p${task.priority}`}>
-              {priorityIcon(task.priority)}
-            </span>
-            {tr(taskPriorityLabelKey(task.priority))}
           </button>
         </dd>
 

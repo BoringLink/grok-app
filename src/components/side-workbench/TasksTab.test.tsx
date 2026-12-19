@@ -53,7 +53,6 @@ function task(seq: number, over: Partial<ProjectTask> = {}): ProjectTask {
     seq,
     title: `Task ${seq}`,
     status: "todo",
-    priority: 0,
     assignee: { kind: "none" },
     source: "local",
     externalId: null,
@@ -103,7 +102,7 @@ describe("TasksTab", () => {
       projectKey: "p-1",
       projectPath: PROJECT,
       tasks: [
-        task(1, { status: "in_progress", title: "Wire the store", priority: 1 }),
+        task(1, { status: "in_progress", title: "Wire the store" }),
         task(2, { title: "Write docs" }),
         task(3, { status: "done", title: "Old work" }),
       ],
@@ -123,7 +122,7 @@ describe("TasksTab", () => {
     expect(screen.queryByText("Old work")).toBeNull();
     const row = screen.getByText("Wire the store").closest("li")!;
     expect(within(row).getByText("T-1")).toBeTruthy();
-    expect(within(row).getByTitle("Urgent")).toBeTruthy();
+    expect(within(row).queryByTitle("Urgent")).toBeNull();
     expect(within(row).getByRole("img", { name: "Unassigned" })).toBeTruthy();
   });
 
@@ -175,8 +174,8 @@ describe("TasksTab", () => {
     tasksUpdate.mockRejectedValue({ code: "version_conflict", id: "id-1", expected: 1, actual: 2 });
     render(<TasksTab locale="en" projectPath={PROJECT} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Change priority of T-1" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: /High/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change status of T-1" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /In Progress/ }));
 
     expect(
       (await screen.findByTestId("tasks-error")).textContent,

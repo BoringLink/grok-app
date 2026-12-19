@@ -36,7 +36,6 @@ Vocabulary: `CONTEXT.md` → 任务系统. Code: `src-tauri/src/tasks/`,
 | `key` / `seq` | `T-{seq}`, project-scoped, never reused |
 | `title` | 1–500 characters, trimmed. There is no description field |
 | `status` | see below |
-| `priority` | 0 none, 1 urgent, 2 high, 3 medium, 4 low |
 | `assignee` | `none` · `human` · `session` (`sessionId`). Assignment is not a claim |
 | `parentId` | one level only: a parent has no parent, a child has no children |
 | `blockedBy` | ids of every blocker, finished or not; self-blocks and cycles are refused |
@@ -60,8 +59,9 @@ blockers and shown as a badge.
 A task is **ready** when it is unfinished, not assigned to `human`, and has
 no unfinished blocker. Whether it is claimed is separate: `task_list
 readyOnly` returns ready tasks claimed or not; `task_next` returns the ready
-task with no live claim, most urgent first (priority 1→4, then 0), then
-oldest.
+task with no live claim, oldest first (`createdAt`, then `seq`). Tasks
+have no priority: ready tasks are picked up in parallel as soon as they are
+unblocked.
 
 ## Claims
 
@@ -276,8 +276,8 @@ body), `forbidden` (unknown session, or its project is not trusted),
 | --- | --- | --- |
 | `task_list` | rows; filter `status[]`, `readyOnly` | `invalid_input` (unknown status) |
 | `task_get` | row + `children`, `unblocksOnDone`, `createdAt`, `updatedAt`, newest 10 history rows | — |
-| `task_create` | `title`, `priority?`, `status?` (not done), `parent?`, `blockedBy?` in one transaction | `invalid_input` (title, priority, status done, nested parent) |
-| `task_update` | `version` + `patch{title,status,priority,assignee: none\|me,parent (null clears),addBlockers,removeBlockers}`, `review?`, `started?`; reply `{ task, newlyReady }` | `version_conflict`, `invalid_input`, `not_ready` (assignee change on a task assigned to `human`), `review_required`, `already_claimed`, `ready_unclaimed` |
+| `task_create` | `title`, `status?` (not done), `parent?`, `blockedBy?` in one transaction | `invalid_input` (title, status done, nested parent) |
+| `task_update` | `version` + `patch{title,status,assignee: none\|me,parent (null clears),addBlockers,removeBlockers}`, `review?`, `started?`; reply `{ task, newlyReady }` | `version_conflict`, `invalid_input`, `not_ready` (assignee change on a task assigned to `human`), `review_required`, `already_claimed`, `ready_unclaimed` |
 | `task_claim` | claim for this session (pre-claim applies) | `not_ready`, `already_claimed` |
 | `task_release` | end this session's own claim | `already_claimed` (someone else's) |
 | `task_land` | fast-forward the base to the task branch | `forbidden`, `already_claimed`, `invalid_input`, `main_dirty`, `base_moved`, `conflict` |
@@ -322,7 +322,7 @@ Errors: `{ ok: false, code, message, …fields }`.
 
 ## Tasks tab (user)
 
-Create, rename, status, priority, *Assign to me* / *Unassign* (assignee
+Create, rename, status, *Assign to me* / *Unassign* (assignee
 `human` / `none`), parent, blockers, delete (detaches children and
 dependents, each with a history row; history is kept), *Release claim*,
 *Start session*, *Assign to session…*, *Open session*, history, and the land /

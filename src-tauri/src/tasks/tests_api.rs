@@ -371,11 +371,7 @@ async fn stdio_script_lists_and_calls_tools_against_the_routes() {
     let requests = vec![
         json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
         json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
-        tool_call(
-            3,
-            "task_create",
-            json!({ "title": "From the script", "priority": 2 }),
-        ),
+        tool_call(3, "task_create", json!({ "title": "From the script" })),
         tool_call(4, "task_claim", json!({ "task": "T-1" })),
         tool_call(
             5,
