@@ -27,6 +27,9 @@ struct Fake {
     busy: Mutex<u32>,
     sleeps: Mutex<Vec<Duration>>,
     archived: Mutex<Vec<String>>,
+    /// `collect:<id>` / `archive:<id>` in call order.
+    calls: Mutex<Vec<String>>,
+    fail_collect: Option<String>,
     fail_archive: Option<String>,
     announced: Mutex<usize>,
     /// Runs on the first busy poll (the user reopening the task meanwhile).
@@ -52,11 +55,28 @@ impl FinishSteps for Fake {
         self.sleeps.lock().unwrap().push(delay);
     }
 
-    async fn archive_session(&self, session_id: &str, _wt: &TaskWorktree) -> Result<(), String> {
-        self.archived.lock().unwrap().push(session_id.to_string());
-        match &self.fail_archive {
+    async fn collect_worktree(&self, session_id: &str, _wt: &TaskWorktree) -> Result<(), String> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("collect:{session_id}"));
+        match &self.fail_collect {
             Some(detail) => Err(detail.clone()),
             None => Ok(()),
+        }
+    }
+
+    async fn archive_session(&self, session_id: &str) -> Result<(), String> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("archive:{session_id}"));
+        match &self.fail_archive {
+            Some(detail) => Err(detail.clone()),
+            None => {
+                self.archived.lock().unwrap().push(session_id.to_string());
+                Ok(())
+            }
         }
     }
 
@@ -238,13 +258,57 @@ async fn cancel_with_unlanded_commits_keeps_everything_and_flags_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_failed_archive_keeps_the_task_done_and_flags_cleanup_failed() {
+async fn the_worktree_is_collected_before_the_session_is_archived() {
+    let r = setup("task-finish-order");
+    let task = add(&r.tasks, "Never started");
+    start_in_worktree(&r.tasks, &r.repo, &task, S1, "t-1-never-started");
+    user_cancel(&r.tasks, &task.id);
+    let fake = Arc::new(Fake::default());
+
+    assert_eq!(
+        finish(&fake, &r, &task.id, Actor::User).await,
+        FinishOutcome::Archived
+    );
+    assert_eq!(
+        *fake.calls.lock().unwrap(),
+        [format!("collect:{S1}"), format!("archive:{S1}")]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_archive_that_fails_after_collection_is_flagged_and_retried() {
+    let r = setup("task-finish-archive-failed");
+    let task = add(&r.tasks, "Never started");
+    start_in_worktree(&r.tasks, &r.repo, &task, S1, "t-1-never-started");
+    user_cancel(&r.tasks, &task.id);
+    let fake = Arc::new(Fake {
+        fail_archive: Some("session index locked".into()),
+        ..Fake::default()
+    });
+
+    let outcome = finish(&fake, &r, &task.id, Actor::User).await;
+
+    assert!(
+        matches!(&outcome, FinishOutcome::CleanupFailed(d) if d.contains("not archived: session index locked")),
+        "{outcome:?}"
+    );
+    let after = r.tasks.resolve(&task.id).unwrap();
+    assert_eq!(after.cleanup, Some(CleanupState::Failed));
+    assert!(after.worktree.is_some(), "due again at the next start");
+    assert_eq!(
+        resume_due(&r.tasks).unwrap(),
+        std::slice::from_ref(&task.id)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_collection_keeps_the_session_unarchived_and_flags_cleanup_failed() {
     let r = setup("task-finish-failed");
     let task = add(&r.tasks, "Never started");
     start_in_worktree(&r.tasks, &r.repo, &task, S1, "t-1-never-started");
     user_cancel(&r.tasks, &task.id);
     let fake = Arc::new(Fake {
-        fail_archive: Some("worktree kept at /x: dirty".into()),
+        fail_collect: Some("worktree kept at /x: dirty".into()),
         ..Fake::default()
     });
 
@@ -254,6 +318,12 @@ async fn a_failed_archive_keeps_the_task_done_and_flags_cleanup_failed() {
         outcome,
         FinishOutcome::CleanupFailed("worktree kept at /x: dirty".into())
     );
+    assert_eq!(
+        *fake.calls.lock().unwrap(),
+        [format!("collect:{S1}")],
+        "the session is not archived while its worktree stays"
+    );
+    assert!(fake.archived.lock().unwrap().is_empty());
     let after = r.tasks.resolve(&task.id).unwrap();
     assert_eq!(after.status, TaskStatus::Canceled);
     assert_eq!(after.cleanup, Some(CleanupState::Failed));
@@ -490,7 +560,7 @@ async fn a_resumed_cleanup_that_fails_is_flagged_and_retried_on_the_next_run() {
     let (task, _) = plain_start(&r, "Empty cancel", S1, "t-1-empty");
     user_cancel(&r.tasks, &task.id);
     let failing = Arc::new(Fake {
-        fail_archive: Some("worktree kept at /x: locked".into()),
+        fail_collect: Some("worktree kept at /x: locked".into()),
         ..Fake::default()
     });
 
@@ -565,8 +635,8 @@ impl StartSteps for LocalStart {
     fn announce(&self, _change: &TasksChanged) {}
 }
 
-/// Archive = the session row's archived flag plus the archive's safe
-/// worktree collection; no app handle, no agent to drop.
+/// The archive's safe worktree collection, then the session row's archived
+/// flag; no app handle, no agent to drop.
 struct LocalArchive {
     project_path: String,
 }
@@ -578,10 +648,13 @@ impl FinishSteps for LocalArchive {
 
     async fn sleep(&self, _delay: Duration) {}
 
-    async fn archive_session(&self, session_id: &str, wt: &TaskWorktree) -> Result<(), String> {
-        crate::store::set_session_archived(session_id, true)?;
+    async fn collect_worktree(&self, _session_id: &str, wt: &TaskWorktree) -> Result<(), String> {
         crate::commands::remove_created_worktree(&wt.worktree_path)?;
         leftovers(&self.project_path, wt).map_or(Ok(()), Err)
+    }
+
+    async fn archive_session(&self, session_id: &str) -> Result<(), String> {
+        crate::store::set_session_archived(session_id, true).map(|_| ())
     }
 
     fn announce(&self, _change: &TasksChanged) {}

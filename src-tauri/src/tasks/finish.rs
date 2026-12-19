@@ -3,16 +3,16 @@
 //! Runs after the status write committed, off the store lock, and never
 //! fails the write that triggered it:
 //!
-//! - **done and landed** → once the session's turn is over, archive the
-//!   session and collect its worktree and branch (never forced), release the
-//!   claim and forget the worktree (`archived` history row);
+//! - **done and landed** → once the session's turn is over, collect its
+//!   worktree and branch (never forced), then archive the session, release
+//!   the claim and forget the worktree (`archived` history row);
 //! - **done, not landed** → nothing; the Tasks tab shows *Not landed*;
 //! - **canceled, no commits beyond the base** → same as done and landed;
 //! - **canceled with unlanded commits** → keep worktree, branch, claim and
 //!   session; flag `kept_worktree`.
 //!
-//! A failed archive or collection keeps the task finished and flags
-//! `cleanup = failed` with the reason in history. The session, git and
+//! A failed collection (the session stays un-archived) or archive keeps the
+//! task finished and flags `cleanup = failed` with the reason in history. The session, git and
 //! timing live behind [`FinishSteps`] so the rules are tested with fakes.
 //!
 //! At startup [`resume_cleanup`] runs the same routine for finished tasks
@@ -45,13 +45,15 @@ pub trait FinishSteps: Send + Sync + 'static {
     /// The session is mid-turn (an agent finishing its own task is).
     fn turn_busy(&self, session_id: &str) -> bool;
     fn sleep(&self, delay: Duration) -> impl Future<Output = ()> + Send;
-    /// Archives the session and collects its worktree and branch, never
-    /// forced. `Err` names what was left behind.
-    fn archive_session(
+    /// Collects the session's worktree and branch, never forced. `Err` names
+    /// what was left behind.
+    fn collect_worktree(
         &self,
         session_id: &str,
         worktree: &TaskWorktree,
     ) -> impl Future<Output = Result<(), String>> + Send;
+    /// Archives the session; called only once its worktree is collected.
+    fn archive_session(&self, session_id: &str) -> impl Future<Output = Result<(), String>> + Send;
     fn announce(&self, change: &TasksChanged);
 }
 
@@ -286,20 +288,30 @@ async fn run<S: FinishSteps>(
         _ => return Ok(FinishOutcome::Untouched),
     }
 
-    match steps.archive_session(&worktree.session_id, &worktree).await {
-        Ok(()) => {
-            let (t, a, id, wt) = (
-                tasks.clone(),
-                actor.clone(),
-                task.id.clone(),
-                worktree.clone(),
-            );
-            off_thread(move || t.finish_archived(&a, &id, &wt)).await?;
-            steps.announce(&tasks.changed(vec![task.id.clone()]));
-            Ok(FinishOutcome::Archived)
-        }
-        Err(detail) => failed(steps, tasks, &task.id, actor, detail).await,
+    // The session is archived only once its worktree is gone: a worktree
+    // that stays keeps its session reachable in the sidebar.
+    if let Err(detail) = steps
+        .collect_worktree(&worktree.session_id, &worktree)
+        .await
+    {
+        return failed(steps, tasks, &task.id, actor, detail).await;
     }
+    if let Err(detail) = steps.archive_session(&worktree.session_id).await {
+        let detail = format!(
+            "worktree collected, session {} not archived: {detail}",
+            worktree.session_id
+        );
+        return failed(steps, tasks, &task.id, actor, detail).await;
+    }
+    let (t, a, id, wt) = (
+        tasks.clone(),
+        actor.clone(),
+        task.id.clone(),
+        worktree.clone(),
+    );
+    off_thread(move || t.finish_archived(&a, &id, &wt)).await?;
+    steps.announce(&tasks.changed(vec![task.id.clone()]));
+    Ok(FinishOutcome::Archived)
 }
 
 /// Finished tasks whose cleanup never completed — the app quit while it

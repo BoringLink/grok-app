@@ -214,11 +214,11 @@ recorded, `owned` task worktree (created by `task_start_session`) are touched:
 
 | Finished as | Cleanup | Tasks tab |
 | --- | --- | --- |
-| done, landed | wait for the claimant's turn to end, archive the session, safely collect the worktree and branch, release the claim, forget the worktree, `archived` history row; emits `tasks://changed` and `sessions://changed` | **Landed** |
+| done, landed | wait for the claimant's turn to end, safely collect the worktree and branch, then archive the session, release the claim, forget the worktree, `archived` history row; emits `tasks://changed` and `sessions://changed` | **Landed** |
 | done, not landed | nothing | **Not landed** (hover: branch → base) |
 | canceled, no commits beyond the base | same as done + landed | — |
 | canceled with unlanded commits | keep worktree, branch, claim and session; `cleanup = kept_worktree` | **Worktree kept** (click opens the session) |
-| archive / collection failed, or the turn never ended | task stays finished; `cleanup = failed`, reason in history (`cleanupDetail`) | **Cleanup failed** (click opens the session) |
+| collection failed (the session is not archived), archive failed, or the turn never ended | task stays finished; `cleanup = failed`, reason in history (`cleanupDetail`) | **Cleanup failed** (click opens the session) |
 
 - The turn wait polls `session_turn_busy` from 0.5 s doubling to 15 s, 250
   polls (a bit over an hour), then fails. A task reopened (or re-started)
@@ -245,7 +245,7 @@ The opening prompt and the MCP instructions give the same order:
    `base_moved` merge again; on `main_dirty` the user must commit or stash.
 4. `task_get` → `unblocksOnDone`; `task_start_session` for each.
 5. `task_update` status `done`, `review: "passed"`, `started: [...]`.
-6. The host archives the session and removes the worktree once the turn ends.
+6. Once the turn ends the host removes the worktree, then archives the session.
 
 ## Steps and plan
 

@@ -272,8 +272,8 @@ pub async fn tasks_session_claims(
     .map_err(TaskError::storage)?
 }
 
-/// The real cleanup steps: the session manager's turn state, the sidebar's
-/// archive and the archive's worktree collection.
+/// The real cleanup steps: the session manager's turn state, the archive's
+/// worktree collection and the sidebar's archive flag.
 struct AppFinishSteps {
     app: AppHandle,
     mgr: Arc<SessionManager>,
@@ -289,17 +289,20 @@ impl FinishSteps for AppFinishSteps {
         tokio::time::sleep(delay).await;
     }
 
-    async fn archive_session(
+    async fn collect_worktree(
         &self,
         session_id: &str,
         worktree: &TaskWorktree,
     ) -> Result<(), String> {
         let id = session_id.to_string();
-        let meta =
-            tauri::async_runtime::spawn_blocking(move || store::set_session_archived(&id, true))
-                .await
-                .map_err(|e| e.to_string())??;
-        crate::mirror::notify_sessions_changed(Some(&self.app), "archive", session_id);
+        let meta = tauri::async_runtime::spawn_blocking(move || {
+            store::load_sessions_index()
+                .into_iter()
+                .find(|s| s.id == id)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("session {session_id} not found"))?;
         let events =
             crate::commands::collect_session_worktrees(&self.app, &self.mgr, vec![meta]).await;
         let (project, wt) = (self.project_path.clone(), worktree.clone());
@@ -321,6 +324,15 @@ impl FinishSteps for AppFinishSteps {
                 })
             }
         }
+    }
+
+    async fn archive_session(&self, session_id: &str) -> Result<(), String> {
+        let id = session_id.to_string();
+        tauri::async_runtime::spawn_blocking(move || store::set_session_archived(&id, true))
+            .await
+            .map_err(|e| e.to_string())??;
+        crate::mirror::notify_sessions_changed(Some(&self.app), "archive", session_id);
+        Ok(())
     }
 
     fn announce(&self, change: &crate::tasks::types::TasksChanged) {
