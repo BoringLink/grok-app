@@ -363,8 +363,15 @@ impl TaskStore {
         if current.assignee != assignee {
             changes.push(change("assignee", json!(current.assignee), json!(assignee)));
         }
-        tx.execute("DELETE FROM task_worktrees WHERE task_id = ?1", params![id])?;
+        // A worktree recorded for an earlier claimant (a stale claim taken
+        // over, or a claim ended by reassignment) stays recorded, so its
+        // finish cleanup still finds it; only a new task worktree replaces it,
+        // and the history names the one replaced.
         if let Some(wt) = req.worktree {
+            let replaced = current.worktree.as_ref().map_or(Value::Null, |old| {
+                json!({ "branch": old.branch, "base": old.base_branch, "sessionId": old.session_id })
+            });
+            tx.execute("DELETE FROM task_worktrees WHERE task_id = ?1", params![id])?;
             tx.execute(
                 "INSERT INTO task_worktrees (task_id, session_id, worktree_path, branch, \
                  base_branch, created_at, owned) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -380,7 +387,7 @@ impl TaskStore {
             )?;
             changes.push(change(
                 "branch",
-                Value::Null,
+                replaced,
                 json!({ "branch": wt.branch, "base": wt.base_branch }),
             ));
         }
@@ -1003,8 +1010,9 @@ fn priority_rank(priority: u8) -> u8 {
 /// that claims it, only once that session moved it to `in_review`, and —
 /// when it works in a task worktree — only once its branch is landed, so the
 /// dependent's worktree starts from a base that has the blocker's work. A
-/// finishing agent can thus start the work its task unblocks before it
-/// closes it.
+/// worktree still recorded for an earlier claimant is not the caller's, so
+/// it does not count. A finishing agent can thus start the work its task
+/// unblocks before it closes it.
 pub(super) fn blocker_released_for(blocker: &Task, preclaim_by: Option<&str>) -> bool {
     if blocker.status.is_finished() {
         return true;
@@ -1017,7 +1025,11 @@ pub(super) fn blocker_released_for(blocker: &Task, preclaim_by: Option<&str>) ->
             .claim
             .as_ref()
             .is_some_and(|claim| claim.session_id == caller)
-        && (blocker.worktree.is_none() || blocker.land_state == Some(LandState::Landed))
+        && (blocker
+            .worktree
+            .as_ref()
+            .is_none_or(|wt| wt.session_id != caller)
+            || blocker.land_state == Some(LandState::Landed))
 }
 
 /// Shared by claim and its dry run. `Ok(true)`: `claimant` already holds it.

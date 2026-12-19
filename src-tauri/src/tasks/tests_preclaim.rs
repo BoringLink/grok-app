@@ -310,3 +310,98 @@ fn release_start_undoes_only_its_own_claim() {
     assert_eq!(released.assignee, Assignee::None);
     assert!(store.task_worktree(&task.id).unwrap().is_none());
 }
+
+#[test]
+fn stale_takeover_keeps_the_recorded_worktree_until_a_new_one_replaces_it() {
+    let mut store = TaskStore::open_in_memory().unwrap();
+    let task = add(&mut store, "Add login");
+    let old = worktree();
+    store
+        .claim_with(
+            ClaimRequest {
+                claimant: OTHER,
+                actor: &Actor::User,
+                preclaim_by: None,
+                worktree: Some(&old),
+            },
+            &task.id,
+            &all_live,
+        )
+        .unwrap();
+    let other_dead = |s: &str| s != OTHER;
+
+    let taken = store
+        .claim_with(
+            start_request(&Actor::User, None, None),
+            &task.id,
+            &other_dead,
+        )
+        .unwrap();
+    assert_eq!(taken.claim.unwrap().session_id, NEW);
+    let kept = store.task_worktree(&task.id).unwrap().unwrap();
+    assert_eq!(
+        (
+            kept.session_id.as_str(),
+            kept.worktree_path.as_str(),
+            kept.owned
+        ),
+        (OTHER, old.worktree_path.as_str(), true),
+        "the dead session's worktree is still recorded for its cleanup"
+    );
+
+    let new_dead = |s: &str| s != NEW && s != OTHER;
+    let fresh = NewTaskWorktree {
+        worktree_path: "/repo-t-1-add-login-2".into(),
+        branch: "t-1-add-login-2".into(),
+        base_branch: "main".into(),
+        owned: true,
+    };
+    store
+        .claim_with(
+            ClaimRequest {
+                claimant: ME,
+                actor: &Actor::User,
+                preclaim_by: None,
+                worktree: Some(&fresh),
+            },
+            &task.id,
+            &new_dead,
+        )
+        .unwrap();
+    let replaced = store.task_worktree(&task.id).unwrap().unwrap();
+    assert_eq!(replaced.session_id, ME);
+    assert_eq!(replaced.branch, "t-1-add-login-2");
+    let last = store.history(&task.id).unwrap().pop().unwrap();
+    let branch = last.changes.iter().find(|c| c.field == "branch").unwrap();
+    assert_eq!(
+        branch.from,
+        serde_json::json!({ "branch": old.branch, "base": "main", "sessionId": OTHER }),
+        "history names the worktree that was replaced"
+    );
+}
+
+#[test]
+fn an_earlier_claimants_worktree_does_not_hold_back_preclaim() {
+    let mut store = TaskStore::open_in_memory().unwrap();
+    let blocker = add(&mut store, "Build the API");
+    let dependent = add(&mut store, "Use the API");
+    store
+        .claim_with(
+            ClaimRequest {
+                claimant: OTHER,
+                actor: &Actor::User,
+                preclaim_by: None,
+                worktree: Some(&worktree()),
+            },
+            &blocker.id,
+            &all_live,
+        )
+        .unwrap();
+    let other_dead = |s: &str| s != OTHER;
+    store.agent_claim(ME, &blocker.key, &other_dead).unwrap();
+    block(&mut store, &dependent.key, &blocker.key);
+    set_status(&mut store, ME, &blocker.key, TaskStatus::InReview);
+
+    let row = store.agent_claim(ME, "T-2", &other_dead).unwrap().value;
+    assert_eq!(row.claim.unwrap().session_id, ME);
+}

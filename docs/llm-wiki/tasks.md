@@ -79,6 +79,12 @@ oldest.
   absent and is taken over by the next claim. Until the query is installed
   every session counts as live, so nothing is taken over on missing
   information.
+- A takeover (or any claim) keeps the task worktree recorded for an earlier
+  claimant, so finish cleanup still handles it; only a claim that records a
+  new task worktree (`task_start_session`, *Assign to session…* in a linked
+  worktree) replaces it, and its `branch` history change names the replaced
+  one (`branch`, `base`, `sessionId`). That session and its worktree then stay
+  as ordinary sidebar items.
 - Release: the claimant or the user; another session gets `already_claimed`.
   Releasing clears a session assignee equal to the claimant and forgets that
   session's task worktree record. No claim → no write.
@@ -87,9 +93,10 @@ oldest.
   finished blocker never holds a dependent back. For a claim made on behalf of
   a session (agent claim, agent `task_start_session`), an unfinished blocker
   also counts as released when it is `in_review`, claimed by **that** session,
-  and — if it has a task worktree — already landed. A blocker without a task
-  worktree (assigned through *Assign to session…*) has no branch to land, so
-  `in_review` + own claim suffices. User (UI) claims never pre-claim.
+  and — if it has a task worktree of that session — already landed. A blocker
+  without one (assigned through *Assign to session…* outside a linked
+  worktree, or whose recorded worktree belongs to an earlier claimant) has no
+  branch of the caller to land, so `in_review` + own claim suffices. User (UI) claims never pre-claim.
 
 ## Task session (`task_start_session`)
 
