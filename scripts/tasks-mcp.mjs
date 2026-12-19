@@ -41,7 +41,7 @@ const WORKFLOW =
   "When the work is finished set in_review and run a Reviewer subagent on your changes; fix what it finds. " +
   "Then merge the base branch into your branch, commit, and task_land it (fast-forwards the base branch; never pushes). " +
   "Once landed, call task_start_session for each task that becomes ready once this one is done (task_get → unblocksOnDone): every one must be claimed by a live session before done. " +
-  "Finish with task_update: status done, review \"passed\", and started (the keys you started, [] when none). Done archives your session and removes its worktree once your turn ends. " +
+  "Finish with task_update: status done, review \"passed\", and started (the keys you started, [] when none). Once your turn ends, a task session started by task_start_session has its worktree removed, then is archived. " +
   "Agents cannot delete tasks; set canceled instead. Writes need the task's current version; on version_conflict re-read with task_get and retry.";
 
 function env(name) {
