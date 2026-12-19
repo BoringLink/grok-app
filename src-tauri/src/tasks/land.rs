@@ -280,6 +280,7 @@ pub fn fast_forward(project_path: &str, branch: &str, base: &str) -> Result<Stri
         .position(|w| w.branch.as_deref() == Some(base));
     match holder {
         Some(0) => {
+            main_still_on(&main, base, &base_commit)?;
             git(&main, &["merge", "--ff-only", "--no-edit", &branch_commit])
                 .map_err(LandRefusal::Conflict)?;
         }
@@ -315,6 +316,31 @@ pub fn fast_forward(project_path: &str, branch: &str, base: &str) -> Result<Stri
         )));
     }
     Ok(landed)
+}
+
+/// `merge --ff-only` moves whatever the main checkout has checked out, so
+/// right before it the checkout must still be on `base`, at `base_commit`.
+pub(super) fn main_still_on(main: &str, base: &str, base_commit: &str) -> Result<(), LandRefusal> {
+    let head = git(main, &["symbolic-ref", "-q", "HEAD"]).unwrap_or_default();
+    if head != format!("refs/heads/{base}") {
+        let now = head
+            .strip_prefix("refs/heads/")
+            .unwrap_or("a detached HEAD");
+        return Err(LandRefusal::Conflict(format!(
+            "the main checkout switched from {base} to {now} while landing; nothing was \
+             landed, call task_land again"
+        )));
+    }
+    let at = branch_commit(main, base).unwrap_or_default();
+    if at != base_commit {
+        return Err(LandRefusal::BaseMoved(format!(
+            "{base} moved from {} to {} while landing; merge {base} into your branch, \
+             commit, then call task_land again",
+            short(base_commit),
+            short(&at)
+        )));
+    }
+    Ok(())
 }
 
 fn branch_commit_after(main: &str, base: &str) -> Result<String, LandRefusal> {

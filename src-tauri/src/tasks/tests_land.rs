@@ -203,6 +203,36 @@ async fn land_fast_forwards_the_base_branch_in_the_main_checkout() {
     assert_eq!(last.changes[0].to["base"], "main");
 }
 
+#[test]
+fn the_main_checkout_must_still_be_on_the_base_right_before_the_merge() {
+    let home = TestAppHome::new("task-land-head-recheck");
+    let repo = scratch_repo(&home);
+    let main = repo.to_str().unwrap();
+    let base_commit = git(&repo, &["rev-parse", "main"]);
+    assert_eq!(
+        super::land::main_still_on(main, "main", &base_commit),
+        Ok(())
+    );
+
+    let moved = commit(&repo, "other.txt", "other\n");
+    assert!(matches!(
+        super::land::main_still_on(main, "main", &base_commit),
+        Err(super::land::LandRefusal::BaseMoved(_))
+    ));
+
+    git(&repo, &["checkout", "-q", "-b", "side"]);
+    let err = super::land::main_still_on(main, "main", &moved).unwrap_err();
+    assert!(
+        matches!(&err, super::land::LandRefusal::Conflict(m) if m.contains("switched from main to side")),
+        "{err:?}"
+    );
+    git(&repo, &["checkout", "-q", "--detach"]);
+    assert!(matches!(
+        super::land::main_still_on(main, "main", &moved),
+        Err(super::land::LandRefusal::Conflict(_))
+    ));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn land_refuses_a_main_checkout_with_tracked_changes_but_not_untracked_files() {
     let r = setup("task-land-dirty");

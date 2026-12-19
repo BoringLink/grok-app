@@ -169,8 +169,10 @@ Checks, in the main checkout, in order:
 | `base_moved` | the task branch does not contain the base branch's current HEAD: merge the base into the task branch, commit, call again |
 | `conflict` | the base is checked out in another (non-main) worktree, or git refused (git's message included) |
 
-Then fast-forward only: base checked out in the main checkout → `git merge
---ff-only` there (its files follow); checked out nowhere → `git update-ref`
+Then fast-forward only: base checked out in the main checkout → re-check
+right before the merge that the main checkout is still on the base
+(`symbolic-ref HEAD`; switched → `conflict`) at the checked commit (moved →
+`base_moved`), then `git merge --ff-only` there (its files follow); checked out nowhere → `git update-ref`
 with the old value as guard. Never a push, never a force. The result is
 verified (base == task branch HEAD, else `conflict`).
 
