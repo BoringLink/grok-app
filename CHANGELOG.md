@@ -13,6 +13,18 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+### Added
+- Each project now has a Tasks panel for tracking work with sessions and agents.
+- Agents can start a task session in its own worktree and land finished work locally.
+- Agent steps now show in the chat while a reply is in progress.
+- The Plan panel now shows the plan file itself.
+
+**中文 · 新增**
+- 每个项目新增「任务」面板，可与会话和智能体一起跟踪工作。
+- 智能体可为任务在独立工作树中启动会话，并在本地合入完成的工作。
+- 回复进行中时，聊天里会显示智能体的步骤。
+- 计划面板现在直接显示计划文件。
+
 ### Changed
 - The Agent dashboard is removed. Use the sidebar agent kanban instead.
 - Remote IM now supports Feishu and Lark only. Saved configs for other channels are cleared.
