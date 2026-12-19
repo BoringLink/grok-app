@@ -7,6 +7,7 @@ import {
 } from "@/lib/composerSendKey";
 import {
   DEFAULT_SHORTCUT_CHORDS,
+  UNBOUND_CHORD,
   buildEffectiveChordMap,
   chordMatchesContext,
   effectiveShortcutChord,
@@ -50,6 +51,7 @@ export type ShortcutId =
   | "toggleRightPane"
   | "sideFiles"
   | "sideBrowser"
+  | "sideTasks"
   | "sideTerminal"
   | "closeSideTab"
   | "quit"
@@ -97,6 +99,7 @@ export const SHORTCUT_IDS: readonly ShortcutId[] = [
   "toggleRightPane",
   "sideFiles",
   "sideBrowser",
+  "sideTasks",
   "sideTerminal",
   "closeSideTab",
   "quit",
@@ -214,6 +217,14 @@ export const SHORTCUTS: ShortcutRow[] = [
   {
     id: "sideBrowser",
     labelKey: "shortcuts.sideBrowser",
+    group: "navigation",
+    scope: "global",
+    mac: UNBOUND_CHORD,
+    win: UNBOUND_CHORD,
+  },
+  {
+    id: "sideTasks",
+    labelKey: "shortcuts.sideTasks",
     group: "navigation",
     scope: "global",
     mac: "⌘ T",
@@ -373,6 +384,7 @@ export const GLOBAL_MOD_SHORTCUT_IDS = [
   "toggleRightPane",
   "sideFiles",
   "sideBrowser",
+  "sideTasks",
   "sideTerminal",
 ] as const satisfies readonly ShortcutId[];
 
@@ -423,7 +435,7 @@ function resolveVoiceHotkeyEnabled(explicit?: boolean): boolean {
  *
  * Behavior (mod chords — safe while the composer or other fields own focus):
  * - findInChat / newChat / settings / search / help / doctor / copyLastReply /
- *   liveVoice / toggleSidebar / sideFiles / sideBrowser / sideTerminal all
+ *   liveVoice / toggleSidebar / sideFiles / sideBrowser / sideTasks / sideTerminal all
  *   match while typing (⌘/Ctrl required; does not steal plain keystrokes)
  * - liveVoice is suppressed when {@link shouldFireLiveVoiceHotkey} is false
  * - App still toggles Settings open/closed from the matched id (leave Settings
@@ -704,6 +716,16 @@ export function shortcutsByScope(
     scope,
     rows: rows.filter((s) => s.scope === scope),
   })).filter((g) => g.rows.length > 0);
+}
+
+/** Visible text of a row's keys: localized for the Off and unbound rows. */
+export function shortcutKeysLabel(
+  keys: string,
+  tr: (key: "shortcuts.off" | "shortcuts.unset") => string,
+): string {
+  if (keys === SHORTCUT_KEYS_OFF) return tr("shortcuts.off");
+  if (keys === UNBOUND_CHORD) return tr("shortcuts.unset");
+  return keys;
 }
 
 /** Re-export remap types/helpers used by Settings / App. */

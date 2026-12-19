@@ -11,6 +11,7 @@ import {
   steerShortcutDisplay,
   SHORTCUT_IDS,
   SHORTCUTS,
+  shortcutKeysLabel,
   shortcutScope,
   shortcutsByGroup,
   shortcutsByScope,
@@ -75,13 +76,32 @@ describe("shortcuts catalog", () => {
 
   it("every row has mac and win bindings, a group, and a scope", () => {
     for (const s of SHORTCUTS) {
-      expect(s.mac.trim().length).toBeGreaterThan(0);
-      expect(s.win.trim().length).toBeGreaterThan(0);
+      if (s.id !== "sideBrowser") {
+        expect(s.mac.trim().length).toBeGreaterThan(0);
+        expect(s.win.trim().length).toBeGreaterThan(0);
+      }
       expect(s.labelKey.startsWith("shortcuts.")).toBe(true);
       expect(s.group).toBeTruthy();
       expect(s.scope === "global" || s.scope === "chat-focus").toBe(true);
       expect(shortcutScope(s.id)).toBe(s.scope);
     }
+  });
+
+  it("ships the side browser unbound and shows it as not set", () => {
+    const browser = SHORTCUTS.find((s) => s.id === "sideBrowser")!;
+    const tasks = SHORTCUTS.find((s) => s.id === "sideTasks")!;
+    expect([browser.mac, browser.win]).toEqual(["", ""]);
+    expect([tasks.mac, tasks.win]).toEqual(["⌘ T", "Ctrl T"]);
+    expect(tasks.labelKey).toBe("shortcuts.sideTasks");
+    expect(tasks.scope).toBe("global");
+    const tr = (key: string) => `<${key}>`;
+    expect(shortcutKeysLabel(browser.mac, tr)).toBe("<shortcuts.unset>");
+    expect(shortcutKeysLabel("Off", tr)).toBe("<shortcuts.off>");
+    expect(shortcutKeysLabel("⌘ T", tr)).toBe("⌘ T");
+    expect(formatShortcutHint("sideBrowser", {}, "mac")).toBe("");
+    expect(formatShortcutHint("sideBrowser", { sideBrowser: "mod+shift+b" }, "mac")).toBe(
+      "⌘ ⇧ B",
+    );
   });
 
   it("tags chat-surface actions as chat-focus and shell actions as global", () => {
@@ -286,7 +306,7 @@ describe("matchGlobalShortcut", () => {
       { id: "liveVoice", key: "v", shift: true },
       { id: "toggleSidebar", key: "b" },
       { id: "sideFiles", key: "p" },
-      { id: "sideBrowser", key: "t" },
+      { id: "sideTasks", key: "t" },
       { id: "sideTerminal", key: "`" },
     ];
     for (const c of cases) {
@@ -301,6 +321,14 @@ describe("matchGlobalShortcut", () => {
         ),
       ).toBe(c.id);
     }
+  });
+
+  it("opens the side browser only once the user binds it", () => {
+    expect(GLOBAL_MOD_SHORTCUT_IDS).toContain("sideTasks");
+    expect(
+      matchGlobalShortcut(chord({ key: "b", shift: true }), { sideBrowser: "mod+shift+b" }),
+    ).toBe("sideBrowser");
+    expect(matchGlobalShortcut(chord({ key: "b", shift: true }), noRemaps)).toBeNull();
   });
 
   it("honors user remaps for palette / settings / new chat / sidebar", () => {
@@ -375,7 +403,7 @@ describe("matchGlobalShortcut", () => {
     ).toBe("sideFiles");
     expect(
       matchGlobalShortcut(chord({ key: "t", typing: true }), noRemaps),
-    ).toBe("sideBrowser");
+    ).toBe("sideTasks");
     expect(
       matchGlobalShortcut(chord({ key: "`", typing: true }), noRemaps),
     ).toBe("sideTerminal");

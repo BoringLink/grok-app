@@ -448,7 +448,7 @@ export const ukWorkspace = {
   "side.picker.file": "Файли",
   "side.picker.fileShortcut": "⌘P",
   "side.picker.browser": "Браузер",
-  "side.picker.browserShortcut": "⌘T",
+  "side.picker.tasksShortcut": "⌘T",
   "side.picker.terminal": "Термінал",
   "side.picker.terminalHint": "Завжди відкриває нову оболонку (не повторно використовує наявну вкладку термінала).",
   "side.picker.skills": "Навички",

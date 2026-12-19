@@ -448,7 +448,7 @@ export const deWorkspace = {
   "side.picker.file": "Dateien",
   "side.picker.fileShortcut": "⌘P",
   "side.picker.browser": "Browser",
-  "side.picker.browserShortcut": "⌘T",
+  "side.picker.tasksShortcut": "⌘T",
   "side.picker.terminal": "Terminal",
   "side.picker.terminalHint": "Öffnet immer eine neue Shell (verwendet keinen bestehenden Terminal-Tab).",
   "side.picker.skills": "Skills",

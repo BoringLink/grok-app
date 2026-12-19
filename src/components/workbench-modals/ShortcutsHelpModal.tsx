@@ -11,10 +11,10 @@ import type { ComposerSendKeyPref } from "@/lib/composerSendKey";
 import type { ShortcutRemapMap } from "@/lib/shortcutRemap";
 import {
   filterShortcutGroups,
+  shortcutKeysLabel,
   shortcutsByGroup,
   type ShortcutGroup,
 } from "@/lib/shortcuts";
-import { SHORTCUT_KEYS_OFF } from "@/lib/voiceHotkeyPref";
 
 function groupLabelKey(group: ShortcutGroup): MessageKey {
   return `settings.shortcuts.group.${group}` as MessageKey;
@@ -125,9 +125,7 @@ export function ShortcutsHelpModal(props: {
                         {tr(row.labelKey as MessageKey)}
                       </span>
                       <kbd className="shortcuts-list__keys">
-                        {keys === SHORTCUT_KEYS_OFF
-                          ? tr("shortcuts.off")
-                          : keys}
+                        {shortcutKeysLabel(keys, tr)}
                       </kbd>
                     </li>
                   );

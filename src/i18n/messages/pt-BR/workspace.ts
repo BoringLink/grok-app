@@ -448,7 +448,7 @@ export const ptBRWorkspace = {
   "side.picker.file": "Arquivos",
   "side.picker.fileShortcut": "⌘P",
   "side.picker.browser": "Navegador",
-  "side.picker.browserShortcut": "⌘T",
+  "side.picker.tasksShortcut": "⌘T",
   "side.picker.terminal": "Terminal",
   "side.picker.terminalHint": "Sempre abre um shell novo (não reutiliza uma aba de terminal existente).",
   "side.picker.skills": "Skills",

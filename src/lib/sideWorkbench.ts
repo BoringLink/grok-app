@@ -221,7 +221,19 @@ export const SIDE_PICKER_SHORTCUT_IDS = {
   file: "sideFiles",
   browser: "sideBrowser",
   terminal: "sideTerminal",
+  tasks: "sideTasks",
 } as const;
+
+type SidePickerShortcutId =
+  (typeof SIDE_PICKER_SHORTCUT_IDS)[keyof typeof SIDE_PICKER_SHORTCUT_IDS];
+
+/** Picker kind each side shortcut opens (inverse of {@link SIDE_PICKER_SHORTCUT_IDS}). */
+export const SIDE_PICKER_KIND_BY_SHORTCUT: Record<SidePickerShortcutId, SidePickerKind> = {
+  sideFiles: "file",
+  sideBrowser: "browser",
+  sideTerminal: "terminal",
+  sideTasks: "tasks",
+};
 
 const PICKER_BASE: SidePickerOption[] = [
   {
@@ -232,7 +244,6 @@ const PICKER_BASE: SidePickerOption[] = [
   {
     kind: "browser",
     labelKey: "side.picker.browser",
-    shortcutKey: "side.picker.browserShortcut",
   },
   {
     kind: "terminal",
@@ -241,6 +252,7 @@ const PICKER_BASE: SidePickerOption[] = [
   {
     kind: "tasks",
     labelKey: "side.picker.tasks",
+    shortcutKey: "side.picker.tasksShortcut",
   },
   {
     kind: "skills",

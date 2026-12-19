@@ -448,7 +448,7 @@ export const trWorkspace = {
   "side.picker.file": "Dosyalar",
   "side.picker.fileShortcut": "⌘P",
   "side.picker.browser": "Tarayıcı",
-  "side.picker.browserShortcut": "⌘T",
+  "side.picker.tasksShortcut": "⌘T",
   "side.picker.terminal": "Terminal",
   "side.picker.terminalHint": "Her zaman yeni bir kabuk açar (mevcut bir terminal sekmesini yeniden kullanmaz).",
   "side.picker.skills": "Beceriler",

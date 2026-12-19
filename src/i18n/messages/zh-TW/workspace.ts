@@ -450,7 +450,7 @@ export const zhTWWorkspace = {
   "side.picker.file": "檔案",
   "side.picker.fileShortcut": "⌘P",
   "side.picker.browser": "瀏覽器",
-  "side.picker.browserShortcut": "⌘T",
+  "side.picker.tasksShortcut": "⌘T",
   "side.picker.terminal": "終端機",
   "side.picker.terminalHint": "一律新開 shell（不會重用既有終端機分頁）。",
   "side.picker.skills": "技能",

@@ -563,6 +563,7 @@ import {
 } from "@/lib/providerBalanceFormat";
 import type { ResourceOpenTarget } from "@/components/resource-viewer/types";
 import {
+  SIDE_PICKER_KIND_BY_SHORTCUT,
   adoptTerminalOwner,
   terminalScopeKey,
   type SidePickerKind,
@@ -1514,14 +1515,11 @@ export function AppWorkbench() {
           shortcutHandlersRef.current.toggleRightPane();
           return;
         case "sideFiles":
-          shortcutHandlersRef.current.openSidePicker("file");
-          return;
         case "sideBrowser":
-          shortcutHandlersRef.current.openSidePicker("browser");
-          return;
+        case "sideTasks":
         case "sideTerminal":
-          if (e.repeat) return;
-          shortcutHandlersRef.current.openSidePicker("terminal");
+          if (matched === "sideTerminal" && e.repeat) return;
+          shortcutHandlersRef.current.openSidePicker(SIDE_PICKER_KIND_BY_SHORTCUT[matched]);
           return;
         case "liveVoice":
           // Defense in depth: Settings can disable only this hotkey.

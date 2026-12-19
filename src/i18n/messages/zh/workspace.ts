@@ -450,7 +450,7 @@ export const zhWorkspace = {
   "side.picker.file": "文件",
   "side.picker.fileShortcut": "⌘P",
   "side.picker.browser": "浏览器",
-  "side.picker.browserShortcut": "⌘T",
+  "side.picker.tasksShortcut": "⌘T",
   "side.picker.terminal": "终端",
   "side.picker.terminalHint": "始终新开 shell（不会复用已有终端标签）。",
   "side.picker.skills": "技能",

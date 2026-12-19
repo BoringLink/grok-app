@@ -448,7 +448,7 @@ export const idWorkspace = {
   "side.picker.file": "Berkas",
   "side.picker.fileShortcut": "⌘P",
   "side.picker.browser": "Peramban",
-  "side.picker.browserShortcut": "⌘T",
+  "side.picker.tasksShortcut": "⌘T",
   "side.picker.terminal": "Terminal",
   "side.picker.terminalHint": "Selalu membuka shell baru (tidak memakai ulang tab terminal yang ada).",
   "side.picker.skills": "Skills",

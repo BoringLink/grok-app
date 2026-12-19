@@ -448,7 +448,7 @@ export const filWorkspace = {
   "side.picker.file": "Mga file",
   "side.picker.fileShortcut": "⌘P",
   "side.picker.browser": "Browser",
-  "side.picker.browserShortcut": "⌘T",
+  "side.picker.tasksShortcut": "⌘T",
   "side.picker.terminal": "Terminal",
   "side.picker.terminalHint": "Palaging nagbubukas ng bagong shell (hindi ginagamit ulit ang umiiral na terminal tab).",
   "side.picker.skills": "Mga skill",

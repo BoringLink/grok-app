@@ -448,7 +448,7 @@ export const frWorkspace = {
   "side.picker.file": "Fichiers",
   "side.picker.fileShortcut": "⌘P",
   "side.picker.browser": "Navigateur",
-  "side.picker.browserShortcut": "⌘T",
+  "side.picker.tasksShortcut": "⌘T",
   "side.picker.terminal": "Terminal",
   "side.picker.terminalHint": "Ouvre toujours un nouveau shell (ne réutilise pas un onglet terminal existant).",
   "side.picker.skills": "Skills",

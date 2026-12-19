@@ -450,7 +450,7 @@ export const enWorkspace = {
   "side.picker.file": "Files",
   "side.picker.fileShortcut": "⌘P",
   "side.picker.browser": "Browser",
-  "side.picker.browserShortcut": "⌘T",
+  "side.picker.tasksShortcut": "⌘T",
   "side.picker.terminal": "Terminal",
   "side.picker.terminalHint": "Always opens a new shell (does not reuse an existing terminal tab).",
   "side.picker.skills": "Skills",

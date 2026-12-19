@@ -448,7 +448,7 @@ export const jaWorkspace = {
   "side.picker.file": "ファイル",
   "side.picker.fileShortcut": "⌘P",
   "side.picker.browser": "ブラウザ",
-  "side.picker.browserShortcut": "⌘T",
+  "side.picker.tasksShortcut": "⌘T",
   "side.picker.terminal": "ターミナル",
   "side.picker.terminalHint": "常に新しいシェルを開きます（既存のターミナルタブは再利用しません）。",
   "side.picker.skills": "スキル",

@@ -448,7 +448,7 @@ export const taWorkspace = {
   "side.picker.file": "கோப்புகள்",
   "side.picker.fileShortcut": "⌘P",
   "side.picker.browser": "உலாவி",
-  "side.picker.browserShortcut": "⌘T",
+  "side.picker.tasksShortcut": "⌘T",
   "side.picker.terminal": "முனையம்",
   "side.picker.terminalHint": "எப்போதும் புதிய ஷெல்லைத் திறக்கும் (ஏற்கனவே இருக்கும் டெர்மினல் டேப்பை மீண்டும் பயன்படுத்தாது).",
   "side.picker.skills": "திறன்கள்",

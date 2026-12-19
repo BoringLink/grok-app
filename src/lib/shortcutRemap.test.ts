@@ -7,6 +7,7 @@ import {
   REMAPPABLE_SHORTCUT_IDS,
   SHORTCUT_IGNORE_CROSS_SCOPE_STORAGE_KEY,
   SHORTCUT_REMAP_STORAGE_KEY,
+  UNBOUND_CHORD,
   buildEffectiveChordMap,
   chordFromKeyboardEvent,
   chordMatchesContext,
@@ -95,6 +96,7 @@ describe("parseChord / serializeChord", () => {
 
   it("round-trips serialize", () => {
     for (const chord of Object.values(DEFAULT_SHORTCUT_CHORDS)) {
+      if (chord === UNBOUND_CHORD) continue;
       const p = parseChord(chord);
       expect(p).not.toBeNull();
       expect(serializeChord(p!)).toBe(normalizeChordString(chord));
@@ -640,9 +642,44 @@ describe("REMAPPABLE_SHORTCUT_IDS", () => {
       "toggleSidebar",
       "sideFiles",
       "sideBrowser",
+      "sideTasks",
       "sideTerminal",
     ] as const) {
       expect(REMAPPABLE_SHORTCUT_IDS).toContain(id);
     }
+  });
+});
+
+describe("unbound default (side browser)", () => {
+  it("gives ⌘T to the Tasks tab and leaves the browser without a chord", () => {
+    expect(DEFAULT_SHORTCUT_CHORDS.sideTasks).toBe("mod+t");
+    expect(DEFAULT_SHORTCUT_CHORDS.sideBrowser).toBe(UNBOUND_CHORD);
+    expect(effectiveShortcutChord("sideBrowser", {})).toBe(UNBOUND_CHORD);
+    expect(formatChordDisplay(UNBOUND_CHORD, "mac")).toBe("");
+  });
+
+  it("never matches a key and never conflicts while unbound", () => {
+    for (const key of ["t", "", " "]) {
+      expect(
+        chordMatchesContext(UNBOUND_CHORD, { key, mod: true, shift: false, alt: false }),
+      ).toBe(false);
+    }
+    expect(findChordConflicts({})).toEqual([]);
+    expect(findChordConflict("sideTasks", "mod+t", buildEffectiveChordMap({}))).toBeNull();
+  });
+
+  it("stores a browser remap and flags it when it takes ⌘T back", () => {
+    const storage = memoryStorage();
+    expect(setShortcutRemap("sideBrowser", "mod+shift+t", storage)).toEqual({
+      sideBrowser: "mod+shift+t",
+    });
+    expect(setShortcutRemap("sideBrowser", null, storage)).toEqual({});
+    const remaps = { sideBrowser: "mod+t" };
+    expect(findChordConflicts(remaps)).toEqual([
+      { chord: "mod+t", ids: ["sideBrowser", "sideTasks"] },
+    ]);
+    expect(findChordConflict("sideBrowser", "mod+t", buildEffectiveChordMap({}))).toBe(
+      "sideTasks",
+    );
   });
 });

@@ -19,6 +19,7 @@ import {
   setActiveSideTab,
   sidePickerOptions,
   SIDE_PICKER_SHORTCUT_IDS,
+  SIDE_PICKER_KIND_BY_SHORTCUT,
   SIDE_PICKER_EXCLUDED,
   SIDE_TAB_DEFAULT_NAME_KEYS,
   toggleSideExpanded,
@@ -44,6 +45,18 @@ import {
 describe("sidePickerOptions", () => {
   it("shows the registered terminal shortcut in the picker", () => {
     expect(SIDE_PICKER_SHORTCUT_IDS.terminal).toBe("sideTerminal");
+  });
+
+  it("maps the Tasks tab to its shortcut and back", () => {
+    expect(SIDE_PICKER_SHORTCUT_IDS.tasks).toBe("sideTasks");
+    for (const [kind, id] of Object.entries(SIDE_PICKER_SHORTCUT_IDS)) {
+      expect(SIDE_PICKER_KIND_BY_SHORTCUT[id]).toBe(kind);
+    }
+    const options = sidePickerOptions({ isGitProject: true });
+    expect(options.find((o) => o.kind === "tasks")?.shortcutKey).toBe(
+      "side.picker.tasksShortcut",
+    );
+    expect(options.find((o) => o.kind === "browser")?.shortcutKey).toBeUndefined();
   });
 
   it("excludes plan and side-chat always", () => {

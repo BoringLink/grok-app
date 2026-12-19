@@ -448,7 +448,7 @@ export const ruWorkspace = {
   "side.picker.file": "Файлы",
   "side.picker.fileShortcut": "⌘P",
   "side.picker.browser": "Браузер",
-  "side.picker.browserShortcut": "⌘T",
+  "side.picker.tasksShortcut": "⌘T",
   "side.picker.terminal": "Новый терминал",
   "side.picker.terminalHint": "Всегда открывает новый shell, не переиспользуя существующую вкладку терминала.",
   "side.picker.skills": "Навыки",

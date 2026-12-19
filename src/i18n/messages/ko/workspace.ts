@@ -448,7 +448,7 @@ export const koWorkspace = {
   "side.picker.file": "파일",
   "side.picker.fileShortcut": "⌘P",
   "side.picker.browser": "브라우저",
-  "side.picker.browserShortcut": "⌘T",
+  "side.picker.tasksShortcut": "⌘T",
   "side.picker.terminal": "터미널",
   "side.picker.terminalHint": "항상 새 셸을 엽니다(기존 터미널 탭을 재사용하지 않음).",
   "side.picker.skills": "스킬",

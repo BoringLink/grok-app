@@ -448,7 +448,7 @@ export const esWorkspace = {
   "side.picker.file": "Archivos",
   "side.picker.fileShortcut": "⌘P",
   "side.picker.browser": "Navegador",
-  "side.picker.browserShortcut": "⌘T",
+  "side.picker.tasksShortcut": "⌘T",
   "side.picker.terminal": "Terminal",
   "side.picker.terminalHint": "Siempre abre un shell nuevo (no reutiliza una pestaña de terminal existente).",
   "side.picker.skills": "Skills",

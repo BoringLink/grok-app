@@ -322,6 +322,10 @@ Errors: `{ ok: false, code, message, …fields }`.
 
 ## Tasks tab (user)
 
+⌘T / Ctrl+T (`sideTasks`, remappable in Settings → Shortcuts) opens the
+Tasks tab, or focuses it when it is already open. The side browser has no
+default chord; users can bind one.
+
 Create, rename, status, *Assign to me* / *Unassign* (assignee
 `human` / `none`), parent, blockers, delete (detaches children and
 dependents, each with a history row; history is kept), *Release claim*,
