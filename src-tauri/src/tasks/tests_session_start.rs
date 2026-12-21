@@ -654,6 +654,8 @@ fn scratch_repo(home: &TestAppHome) -> PathBuf {
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["config", "user.email", "test@example.com"]);
     git(&repo, &["config", "user.name", "Test"]);
+    // Windows 默认 core.autocrlf 会把检出内容改成 CRLF，断言的 LF 内容会失配。
+    git(&repo, &["config", "core.autocrlf", "false"]);
     std::fs::write(repo.join("README.md"), "test\n").unwrap();
     git(&repo, &["add", "README.md"]);
     git(
