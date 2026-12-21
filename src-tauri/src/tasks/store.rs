@@ -517,6 +517,15 @@ impl TaskStore {
             let replaced = current.worktree.as_ref().map_or(Value::Null, |old| {
                 json!({ "branch": old.branch, "base": old.base_branch, "sessionId": old.session_id })
             });
+            // The area a previous session declared still describes the task.
+            let declared_area: Option<String> = tx
+                .query_row(
+                    "SELECT declared_area FROM task_worktrees WHERE task_id = ?1",
+                    params![id],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten();
             tx.execute("DELETE FROM task_worktrees WHERE task_id = ?1", params![id])?;
             let (start_seq, base_commit) = match &wt.start {
                 Some(start) => (Some(start.seq), Some(start.base_commit.as_str())),
@@ -525,8 +534,9 @@ impl TaskStore {
             let pinned_spec = super::spec::current_spec_revision_in(&tx)?;
             tx.execute(
                 "INSERT INTO task_worktrees (task_id, session_id, worktree_path, branch, \
-                 base_branch, created_at, owned, start_seq, base_commit, cursor, spec_revision) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8, ?10)",
+                 base_branch, created_at, owned, start_seq, base_commit, cursor, spec_revision, \
+                 declared_area) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8, ?10, ?11)",
                 params![
                     id,
                     session_id,
@@ -538,6 +548,7 @@ impl TaskStore {
                     start_seq,
                     base_commit,
                     pinned_spec,
+                    declared_area,
                 ],
             )?;
             changes.push(change(

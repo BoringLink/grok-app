@@ -249,7 +249,7 @@ fn session_actor(session_id: &str) -> Actor {
     }
 }
 
-fn check_session(session_id: &str) -> Result<&str, TaskError> {
+pub(super) fn check_session(session_id: &str) -> Result<&str, TaskError> {
     let session_id = session_id.trim();
     if session_id.is_empty() {
         return Err(TaskError::invalid("session id must not be empty"));
@@ -258,7 +258,7 @@ fn check_session(session_id: &str) -> Result<&str, TaskError> {
 }
 
 /// id → key for every task, to render relations as keys.
-fn key_index(conn: &Connection) -> Result<HashMap<String, String>, TaskError> {
+pub(super) fn key_index(conn: &Connection) -> Result<HashMap<String, String>, TaskError> {
     let mut stmt = conn.prepare("SELECT id, seq FROM tasks")?;
     let rows = stmt.query_map([], |r| {
         Ok((r.get::<_, String>(0)?, format!("T-{}", r.get::<_, i64>(1)?)))
@@ -298,7 +298,7 @@ fn row(task: &Task, keys: &HashMap<String, String>, me: &str) -> AgentTaskRow {
     }
 }
 
-fn actor_label(actor: &Actor, me: &str) -> String {
+pub(super) fn actor_label(actor: &Actor, me: &str) -> String {
     match actor {
         Actor::User => "user".into(),
         Actor::Session { session_id } if session_id == me => "me".into(),

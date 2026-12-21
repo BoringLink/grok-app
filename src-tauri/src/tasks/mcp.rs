@@ -109,6 +109,9 @@ mod tests {
                 "task_ack_spec",
                 "task_scope",
                 "task_contract",
+                "task_changes",
+                "task_spec",
+                "task_handoff_read",
             ]
         );
         assert!(
@@ -122,6 +125,8 @@ mod tests {
         for route in [
             api::TASKS_ROUTE,
             api::TASKS_NEXT_ROUTE,
+            api::TASKS_CHANGES_ROUTE,
+            api::TASKS_SPEC_ROUTE,
             api::TASK_ROUTE,
             api::TASK_CLAIM_ROUTE,
             api::TASK_RELEASE_ROUTE,

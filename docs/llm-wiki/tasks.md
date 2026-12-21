@@ -117,8 +117,26 @@ One call, all or nothing (`tasks/session_start.rs`):
    the user from the UI) and record `task_worktrees` (path, branch, base) —
    history adds a `branch` change.
 6. Send the opening prompt in the app language (origin `task_session`): the
-   task, that it is claimed, the branch and base, the tasks tools, and the
-   finishing flow.
+   task, that it is claimed, the branch and base, the **context block**, the
+   tasks tools, and the finishing flow.
+
+**Context block** (`tasks/pull.rs`, BOR-243), read right after the claim, so
+it matches the snapshot N the worktree was cut from:
+
+- the spec sections the task cites, quoted (each ≤ 1500 chars; a cited id
+  missing from the recorded spec is named as missing);
+- each blocker as `T-n title (status)`, the contract on that edge, and its
+  handoff as `interfaces` / `decisions` / `followUps` / `summary` / `files`
+  lines (≤ 1200 chars);
+- up to 5 lands at or before N whose touched files hit the declared area
+  (only the files inside it). A fresh task has no area yet; a session that
+  takes over a dead session's claim keeps the area that session declared
+  (a release drops it with the worktree row).
+
+Spec bodies, contracts and handoffs are quoted as written; the headings are
+localized. The block is cut at 6000 chars, then a pull hint names
+`task_spec`, `task_handoff_read` and `task_changes` (after `#N`) instead of
+scanning the repository. Nothing else is indexed or attached.
 
 A failing step undoes the earlier ones in reverse (release the claim, delete
 the session, safely remove the worktree and its branch — never forced); what
@@ -344,6 +362,9 @@ body), `forbidden` (unknown session, or its project is not trusted),
 | `task_ack_spec` | acknowledge the current spec revision: `unaffected` / `adjusted` / `needs_replan` | `version_conflict`, `not_ready`, `invalid_input` |
 | `task_scope` | declare the area (paths, `dir/`, `prefix*`) the task expects to change; replaces the previous one | `not_ready`, `already_claimed`, `invalid_input` |
 | `task_contract` | set (or with no `contract`, clear) what the task expects from one of its blockers; restating the same text is a no-op | `version_conflict`, `invalid_input` (not an edge, over 2000 chars) |
+| `task_changes` | change-record entries after `after` (default: the session's earliest snapshot), `relevant` (default: true when the session runs a task; same rules as notices), `limit` ≤ 200 (default 50); reply `{ head, scannedTo, relevant, entries: [{ seq, kind, task, actor, at, payload }] }`, continue from `scannedTo` (one call reads ≤ 2000 entries) | `invalid_input` (`relevant: true` without a running task) |
+| `task_spec` | no `section`: `{ revision, sections: [ids] }`; with `section`: its text — and the section joins the scope of the session's running tasks | `not_found` (unknown section) |
+| `task_handoff_read` | a task's handoff note, land state, and the contracts its dependents hold it to | — |
 
 There is no delete tool. Rows are compact: relations as keys, `assignee` as
 `none` / `human` / `me` / `session:<id>`, `claim` with `mine` and `stale`,
@@ -361,6 +382,8 @@ Same listener and token as the [session API](./session-api.md)
 | GET | `/v1/tasks?status=a,b&ready_only=` | `task_list` |
 | POST | `/v1/tasks` | `task_create` |
 | GET | `/v1/tasks/next` | `task_next` |
+| GET | `/v1/tasks/changes?after=&relevant=&limit=` | `task_changes` |
+| GET | `/v1/tasks/spec?section=` | `task_spec` |
 | GET | `/v1/tasks/{task}` | `task_get` |
 | PATCH | `/v1/tasks/{task}` | `task_update` |
 | DELETE | `/v1/tasks/{task}` | none — always 403 `forbidden` |
@@ -372,6 +395,7 @@ Same listener and token as the [session API](./session-api.md)
 | POST | `/v1/tasks/{task}/follow-up` | `task_follow_up` |
 | POST | `/v1/tasks/{task}/flag-breakdown` | `task_flag_breakdown` |
 | POST | `/v1/tasks/{task}/handoff` | `task_handoff` |
+| GET | `/v1/tasks/{task}/handoff` | `task_handoff_read` |
 | POST | `/v1/tasks/{task}/ack-spec` | `task_ack_spec` |
 | POST | `/v1/tasks/{task}/scope` | `task_scope` |
 | POST | `/v1/tasks/{task}/contract` | `task_contract` |

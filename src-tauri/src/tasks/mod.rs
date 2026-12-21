@@ -29,6 +29,7 @@ pub mod mcp;
 pub mod notice_i18n;
 pub mod notify;
 pub mod prompt_i18n;
+pub mod pull;
 pub mod relevance;
 pub mod session_start;
 pub mod source;
@@ -50,6 +51,8 @@ mod tests_land;
 mod tests_notify;
 #[cfg(test)]
 mod tests_preclaim;
+#[cfg(test)]
+mod tests_pull;
 #[cfg(test)]
 mod tests_relations;
 #[cfg(test)]
@@ -346,6 +349,35 @@ impl ProjectTasks {
         let live = &self.live;
         self.lock()?
             .agent_scope(session_id, task_ref, input, &|s: &str| live(s))
+    }
+
+    /// What a task session's opening prompt carries (BOR-243).
+    pub fn opening_context(&self, id: &str) -> Result<pull::OpeningContext, TaskError> {
+        self.lock()?.opening_context(id)
+    }
+
+    pub fn agent_changes(
+        &self,
+        session_id: &str,
+        query: pull::AgentChangesQuery,
+    ) -> Result<pull::AgentChanges, TaskError> {
+        self.lock()?.agent_changes(session_id, query)
+    }
+
+    pub fn agent_spec(
+        &self,
+        session_id: &str,
+        section: Option<&str>,
+    ) -> Result<pull::AgentSpec, TaskError> {
+        self.lock()?.agent_spec(session_id, section)
+    }
+
+    pub fn agent_handoff_read(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+    ) -> Result<pull::AgentHandoffRead, TaskError> {
+        self.lock()?.agent_handoff_read(session_id, task_ref)
     }
 
     pub fn record_spec_change(

@@ -26,11 +26,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::agent::{AgentListFilter, AgentNewTask, AgentUpdate, AgentWrite};
+use super::pull::AgentChangesQuery;
 use super::types::{Actor, TaskError, TaskStatus, TasksChanged};
 use super::ProjectTasks;
 
 pub const TASKS_ROUTE: &str = "/v1/tasks";
 pub const TASKS_NEXT_ROUTE: &str = "/v1/tasks/next";
+pub const TASKS_CHANGES_ROUTE: &str = "/v1/tasks/changes";
+pub const TASKS_SPEC_ROUTE: &str = "/v1/tasks/spec";
 pub const TASK_ROUTE: &str = "/v1/tasks/{task}";
 pub const TASK_CLAIM_ROUTE: &str = "/v1/tasks/{task}/claim";
 pub const TASK_RELEASE_ROUTE: &str = "/v1/tasks/{task}/release";
@@ -79,6 +82,8 @@ pub fn router(token: &str, host: Arc<dyn TasksHost>) -> Router {
     Router::new()
         .route(TASKS_ROUTE, get(list_tasks).post(create_task))
         .route(TASKS_NEXT_ROUTE, get(next_task))
+        .route(TASKS_CHANGES_ROUTE, get(list_changes))
+        .route(TASKS_SPEC_ROUTE, get(read_spec))
         .route(
             TASK_ROUTE,
             get(get_task).patch(update_task).delete(delete_task),
@@ -90,7 +95,7 @@ pub fn router(token: &str, host: Arc<dyn TasksHost>) -> Router {
         .route(TASK_SPLIT_ROUTE, post(split_task))
         .route(TASK_FOLLOW_UP_ROUTE, post(follow_up_task))
         .route(TASK_FLAG_BREAKDOWN_ROUTE, post(flag_breakdown_task))
-        .route(TASK_HANDOFF_ROUTE, post(handoff_task))
+        .route(TASK_HANDOFF_ROUTE, get(read_handoff).post(handoff_task))
         .route(TASK_ACK_SPEC_ROUTE, post(ack_spec_task))
         .route(TASK_SCOPE_ROUTE, post(scope_task))
         .route(TASK_CONTRACT_ROUTE, post(contract_task))
@@ -106,6 +111,16 @@ struct SessionQuery {
     status: Option<String>,
     #[serde(default)]
     ready_only: Option<bool>,
+    /// `task_changes`: entries after this sequence number.
+    #[serde(default)]
+    after: Option<i64>,
+    #[serde(default)]
+    relevant: Option<bool>,
+    #[serde(default)]
+    limit: Option<i64>,
+    /// `task_spec`: one section id.
+    #[serde(default)]
+    section: Option<String>,
 }
 
 fn status_of(error: &TaskError) -> StatusCode {
@@ -419,6 +434,46 @@ async fn handoff_task(
     run_write(state, &headers, q.session_id, move |tasks, sid| {
         let input: super::agent::AgentHandoff = parse_body(&body)?;
         tasks.agent_handoff(sid, &task, input)
+    })
+    .await
+}
+
+async fn read_handoff(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(task): Path<String>,
+    Query(q): Query<SessionQuery>,
+) -> Response {
+    run(state, &headers, q.session_id, move |tasks, sid| {
+        Ok((tasks.agent_handoff_read(sid, &task)?, Vec::new()))
+    })
+    .await
+}
+
+async fn list_changes(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Query(q): Query<SessionQuery>,
+) -> Response {
+    let query = AgentChangesQuery {
+        after: q.after,
+        relevant: q.relevant,
+        limit: q.limit,
+    };
+    run(state, &headers, q.session_id, move |tasks, sid| {
+        Ok((tasks.agent_changes(sid, query)?, Vec::new()))
+    })
+    .await
+}
+
+async fn read_spec(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Query(q): Query<SessionQuery>,
+) -> Response {
+    let section = q.section;
+    run(state, &headers, q.session_id, move |tasks, sid| {
+        Ok((tasks.agent_spec(sid, section.as_deref())?, Vec::new()))
     })
     .await
 }

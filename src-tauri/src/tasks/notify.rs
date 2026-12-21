@@ -437,7 +437,6 @@ impl TaskStore {
     }
 
     /// Remembers that the session read a spec section.
-    #[cfg_attr(not(test), allow(dead_code))] // first caller: BOR-243 spec pull tool
     pub fn note_spec_read(&mut self, task_id: &str, section: &str) -> Result<(), TaskError> {
         let tx = self.write_tx()?;
         let raw: Option<Option<String>> = tx

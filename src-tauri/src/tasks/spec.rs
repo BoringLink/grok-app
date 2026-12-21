@@ -150,6 +150,23 @@ pub(super) fn current_spec_revision_in(tx: &rusqlite::Connection) -> Result<i64,
     Ok(rev.unwrap_or(0))
 }
 
+/// The recorded spec: revision (`0` when none) and its sections by id.
+pub(super) fn spec_sections_in(
+    conn: &rusqlite::Connection,
+) -> Result<(i64, BTreeMap<String, String>), TaskError> {
+    let row: Option<(i64, String)> = conn
+        .query_row(
+            "SELECT revision, sections_json FROM spec_state WHERE id = 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    match row {
+        Some((rev, raw)) => Ok((rev, serde_json::from_str(&raw).map_err(TaskError::storage)?)),
+        None => Ok((0, BTreeMap::new())),
+    }
+}
+
 /// Checks whether `task_id`'s recorded worktree has a pinned spec revision
 /// behind the project's current spec revision. Returns `SpecChanged` if so.
 pub(super) fn check_spec_ack_in(tx: &rusqlite::Connection, task_id: &str) -> Result<(), TaskError> {

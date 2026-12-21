@@ -25,6 +25,8 @@ const SESSION_ENV = "GROK_APP_SESSION_ID";
 const ROUTES = {
   tasks: "/v1/tasks",
   next: "/v1/tasks/next",
+  changes: "/v1/tasks/changes",
+  spec: "/v1/tasks/spec",
   task: "/v1/tasks/{task}",
   claim: "/v1/tasks/{task}/claim",
   split: "/v1/tasks/{task}/split",
@@ -380,6 +382,40 @@ const TOOLS = [
       required: ["task", "version", "blocker"],
     },
   },
+  {
+    name: "task_changes",
+    description:
+      "Read the project's change record after a sequence number: task edits, lands (with touched files), contract and spec changes. " +
+      "By default only entries that concern your running task (its edits, its blockers, lands in its scope) and after the snapshot your session started from. " +
+      "Continue from scannedTo. Use this instead of re-reading the repository to learn what changed.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        after: { type: "integer", description: "Entries after this sequence number (default: your session's snapshot)" },
+        relevant: { type: "boolean", description: "Only entries that concern your running task (default true when you have one)" },
+        limit: { type: "integer", description: "At most this many entries (default 50, max 200)" },
+      },
+    },
+  },
+  {
+    name: "task_spec",
+    description:
+      "Read the project's recorded spec (SPEC.md): without section, the revision and every section id; with section, that section's text. " +
+      "Reading a section adds it to your task's scope, so a later change to it reaches you. Fails with not_found for an unknown section.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        section: { type: "string", description: "Section id (heading slug or explicit {#id})" },
+      },
+    },
+  },
+  {
+    name: "task_handoff_read",
+    description:
+      "A task's handoff note (interfaces, decisions, touched files, follow-ups, land commit) and the contracts its dependents hold it to. " +
+      "Cheaper than task_get when you only need what a blocker delivered.",
+    inputSchema: { type: "object", properties: { task: TASK_PROP }, required: ["task"] },
+  },
 ];
 
 function pretty(value) {
@@ -506,6 +542,22 @@ async function runTool(name, args) {
   if (name === "task_scope") {
     const area = Array.isArray(args?.area) ? args.area.map(String) : [];
     return pretty(await call("POST", route(ROUTES.scope, taskArg(args)), { body: { area } }));
+  }
+
+  if (name === "task_changes") {
+    const int = (v) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? Math.trunc(Number(v)) : undefined);
+    const query = { after: int(args?.after), limit: int(args?.limit) };
+    if (typeof args?.relevant === "boolean") query.relevant = String(args.relevant);
+    return pretty(await call("GET", ROUTES.changes, { query }));
+  }
+
+  if (name === "task_spec") {
+    const section = typeof args?.section === "string" ? args.section.trim() : undefined;
+    return pretty(await call("GET", ROUTES.spec, { query: { section } }));
+  }
+
+  if (name === "task_handoff_read") {
+    return pretty(await call("GET", route(ROUTES.handoff, taskArg(args))));
   }
 
   throw new Error(`unknown tool: ${name}`);

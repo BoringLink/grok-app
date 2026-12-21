@@ -15,6 +15,7 @@ use serde::Serialize;
 
 use super::land::read_under_land_lock;
 use super::prompt_i18n::opening_prompt;
+use super::pull::OpeningContext;
 use super::store::{ClaimRequest, NewTaskWorktree, StartPoint};
 use super::types::*;
 use super::ProjectTasks;
@@ -109,6 +110,18 @@ async fn off_thread<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(work)
         .await
         .map_err(TaskError::storage)
+}
+
+/// The opening context; a failed read only drops it from the prompt.
+async fn opening_context(tasks: &ProjectTasks, id: &str) -> Option<OpeningContext> {
+    let (tasks, task_id) = (tasks.clone(), id.to_string());
+    match off_thread(move || tasks.opening_context(&task_id)).await {
+        Ok(Ok(context)) => Some(context),
+        Ok(Err(e)) | Err(e) => {
+            tracing::warn!("task {id}: opening context unavailable: {e}");
+            None
+        }
+    }
 }
 
 fn preclaim_caller(actor: &Actor) -> Option<String> {
@@ -325,11 +338,13 @@ pub async fn start_task_session<S: StartSteps>(
     undo.claimed_for = Some(session_id.clone());
     steps.announce(&tasks.changed(vec![task.id.clone()]));
 
+    let context = opening_context(&tasks, &claimed.id).await;
     let prompt = opening_prompt(
         &steps.locale(),
         &claimed.key,
         &claimed.title,
         Some((&worktree.branch, &worktree.base)),
+        context.as_ref(),
     );
     let outcome = steps.send(&session_id, prompt).await;
     let queued = outcome == SendOutcome::Queued;
@@ -398,7 +413,14 @@ pub async fn assign_task_session<S: StartSteps>(
         (Some((_, branch)), Some(base)) => Some((branch.as_str(), base.as_str())),
         _ => None,
     };
-    let prompt = opening_prompt(&steps.locale(), &claimed.key, &claimed.title, worktree);
+    let context = opening_context(&tasks, &claimed.id).await;
+    let prompt = opening_prompt(
+        &steps.locale(),
+        &claimed.key,
+        &claimed.title,
+        worktree,
+        context.as_ref(),
+    );
     let outcome = steps.send(&target.session_id, prompt).await;
     let queued = outcome == SendOutcome::Queued;
     if let Some(error) = outcome_error(outcome) {
