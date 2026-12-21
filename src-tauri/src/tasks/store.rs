@@ -165,6 +165,31 @@ ALTER TABLE task_blockers ADD COLUMN contract_changed_at TEXT;
     r#"
 ALTER TABLE tasks ADD COLUMN fixes_id TEXT;
 "#,
+    // BOR-248: session mailbox; an intent with files and an expiry is a
+    // soft claim.
+    r#"
+CREATE TABLE task_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    from_session TEXT NOT NULL,
+    from_task_id TEXT,
+    kind TEXT NOT NULL,
+    body TEXT NOT NULL,
+    files TEXT,
+    reply_to INTEGER,
+    broadcast INTEGER NOT NULL DEFAULT 0,
+    dedup TEXT NOT NULL,
+    expires_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX task_messages_from ON task_messages(from_session, created_at);
+CREATE TABLE task_message_recipients (
+    message_id INTEGER NOT NULL REFERENCES task_messages(id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL,
+    task_id TEXT,
+    PRIMARY KEY (message_id, session_id)
+);
+CREATE INDEX task_message_recipients_session ON task_message_recipients(session_id);
+"#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;

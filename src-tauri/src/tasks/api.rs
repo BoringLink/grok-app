@@ -34,6 +34,7 @@ pub const TASKS_ROUTE: &str = "/v1/tasks";
 pub const TASKS_NEXT_ROUTE: &str = "/v1/tasks/next";
 pub const TASKS_CHANGES_ROUTE: &str = "/v1/tasks/changes";
 pub const TASKS_SPEC_ROUTE: &str = "/v1/tasks/spec";
+pub const TASKS_MESSAGES_ROUTE: &str = "/v1/tasks/messages";
 pub const TASK_ROUTE: &str = "/v1/tasks/{task}";
 pub const TASK_CLAIM_ROUTE: &str = "/v1/tasks/{task}/claim";
 pub const TASK_RELEASE_ROUTE: &str = "/v1/tasks/{task}/release";
@@ -101,6 +102,7 @@ pub fn router(token: &str, host: Arc<dyn TasksHost>) -> Router {
         .route(TASK_SCOPE_ROUTE, post(scope_task))
         .route(TASK_CONTRACT_ROUTE, post(contract_task))
         .route(TASK_FIX_ROUTE, post(fix_task))
+        .route(TASKS_MESSAGES_ROUTE, get(read_inbox).post(send_message))
         .with_state(state)
 }
 
@@ -505,6 +507,31 @@ async fn contract_task(
     run_write(state, &headers, q.session_id, move |tasks, sid| {
         let input: super::agent::AgentSetContract = parse_body(&body)?;
         tasks.agent_contract(sid, &task, input)
+    })
+    .await
+}
+
+async fn send_message(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Query(q): Query<SessionQuery>,
+    body: Bytes,
+) -> Response {
+    run_write(state, &headers, q.session_id, move |tasks, sid| {
+        let input: super::mailbox::AgentSend = parse_body(&body)?;
+        tasks.agent_send(sid, input)
+    })
+    .await
+}
+
+async fn read_inbox(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Query(q): Query<SessionQuery>,
+) -> Response {
+    let after = q.after;
+    run(state, &headers, q.session_id, move |tasks, sid| {
+        Ok((tasks.agent_inbox(sid, after)?, Vec::new()))
     })
     .await
 }

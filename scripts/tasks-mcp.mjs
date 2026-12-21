@@ -27,6 +27,7 @@ const ROUTES = {
   next: "/v1/tasks/next",
   changes: "/v1/tasks/changes",
   spec: "/v1/tasks/spec",
+  messages: "/v1/tasks/messages",
   task: "/v1/tasks/{task}",
   claim: "/v1/tasks/{task}/claim",
   split: "/v1/tasks/{task}/split",
@@ -404,6 +405,38 @@ const TOOLS = [
     },
   },
   {
+    name: "task_send",
+    description:
+      "Send a short message to other running task sessions; nobody waits for an answer, it reaches them at their next turn boundary. " +
+      "kind: intent (what you are about to change; with files it is a soft claim others see until it expires — it blocks nothing), notice (something you changed that others should know), question. " +
+      "By default it goes to sessions on a dependency edge with your task and sessions whose scope overlaps yours; or name tasks in to; or set all (strictly rate-limited, last resort); or answer a message with replyTo. " +
+      "Rate-limited per session and deduplicated; put details in your handoff instead of long messages. " +
+      "Fails with invalid_input, not_found (unknown task or message), retry_later (rate limited).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["intent", "notice", "question"], description: "Default notice" },
+        text: { type: "string", description: "At most 1000 characters" },
+        to: { type: "array", items: { type: "string" }, description: "Task keys to address instead of the default routing" },
+        all: { type: "boolean", description: "Every running session of the project (rate-limited)" },
+        replyTo: { type: "integer", description: "Answer this message id; goes to its sender only" },
+        files: { type: "array", items: { type: "string" }, description: "Intent only: files the soft claim covers" },
+        ttlMinutes: { type: "integer", description: "Intent soft claim lifetime (default 30, max 120)" },
+      },
+      required: ["text"],
+    },
+  },
+  {
+    name: "task_inbox",
+    description:
+      "Messages other sessions sent you (oldest first, after a message id) and the project's live soft claims. " +
+      "New messages are also delivered to you at turn boundaries; use this to reread them or to check soft claims before you touch shared files.",
+    inputSchema: {
+      type: "object",
+      properties: { after: { type: "integer", description: "Only messages with a larger id" } },
+    },
+  },
+  {
     name: "task_changes",
     description:
       "Read the project's change record after a sequence number: task edits, lands (with touched files), contract and spec changes. " +
@@ -558,6 +591,28 @@ async function runTool(name, args) {
     const body = { version, blocker: String(args?.blocker ?? "") };
     if (typeof args?.contract === "string") body.contract = args.contract;
     return pretty(await call("POST", route(ROUTES.contract, taskArg(args)), { body }));
+  }
+
+  if (name === "task_send") {
+    const body = { text: String(args?.text ?? "") };
+    if (typeof args?.kind === "string") body.kind = args.kind;
+    if (Array.isArray(args?.to)) body.to = args.to.map(String);
+    if (args?.all === true) body.all = true;
+    if (Number.isFinite(Number(args?.replyTo)) && args?.replyTo !== null && args?.replyTo !== "") {
+      body.replyTo = Math.trunc(Number(args.replyTo));
+    }
+    if (Array.isArray(args?.files)) body.files = args.files.map(String);
+    if (Number.isFinite(Number(args?.ttlMinutes)) && args?.ttlMinutes !== null && args?.ttlMinutes !== "") {
+      body.ttlMinutes = Math.trunc(Number(args.ttlMinutes));
+    }
+    return pretty(await call("POST", ROUTES.messages, { body }));
+  }
+
+  if (name === "task_inbox") {
+    const after = Number(args?.after);
+    const query = {};
+    if (Number.isFinite(after) && args?.after !== null && args?.after !== "") query.after = Math.trunc(after);
+    return pretty(await call("GET", ROUTES.messages, { query }));
   }
 
   if (name === "task_fix") {

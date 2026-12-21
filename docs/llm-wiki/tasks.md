@@ -308,7 +308,7 @@ on its task worktree.
   the session once (`scope_growth`); new files inside another running
   session's scope tell that session once (`scope_overlap`).
 - **Inbox** (`task_inbox`, unique `(session, dedup)`): scope notices, one
-  spec-revision notice per revision, land queue notices, and later mailbox /
+  spec-revision notice per revision, land queue and mailbox notices, and later
   dry-merge notices.
 - **Delivery**: every 6 s the host visits each running task session whose
   process is alive and whose turn is not busy, refreshes its scope, and sends
@@ -343,6 +343,37 @@ inline editor.
   `payload.dependentId`, `previous`, `contract`, `source: set|handoff`), and
   only the dependent's running task session is told (`contract_changed`
   notice). The `contract` history field never triggers a "task edited" notice.
+
+## Session mailbox
+
+`tasks/mailbox.rs` (BOR-248). Running sessions send each other short
+messages through the host; nobody waits for an answer. Kinds: `intent`
+("I will change `addNote` in `src/store.js`"), `notice` (default), `question`.
+Each message is stored (`task_messages` + `task_message_recipients`), becomes
+an inbox line per recipient (delivered by the notice loop at the recipient's
+next turn boundary: `mail_intent` / `mail_notice` / `mail_question` /
+`mail_reply`, text clipped to 400 chars), and the ledger gets a `message`
+entry (task = the sender's task; id, kind, from, to keys, broadcast,
+replyTo, text clipped to 300, files, expiresAt).
+
+- **Default recipients**: live running task sessions on a dependency edge
+  with the sender's running task (either direction), plus those whose
+  effective scope overlaps the sender's (declared areas and observed files;
+  an intent's files count as the sender's). A session that runs no task must
+  address tasks.
+- **`to: [keys]`**: those tasks' running sessions (`not_found` for an unknown
+  key, `invalid_input` when the task has no running session).
+- **`all: true`**: every running session of the project; at most 1 per
+  session per 30 minutes (`retry_later`), recorded with `broadcast`.
+- **`replyTo: id`**: only to the original sender, and only by a recipient of
+  that message (`not_found` otherwise).
+- **Limits**: text ≤ 1000 chars; ≤ 8 messages per session per 10 minutes
+  (`retry_later`); the same kind + text from the same session within 30
+  minutes is not resent (`duplicate: true`, the earlier id).
+- **Soft claims**: an `intent` with `files` (≤ 50) stands for `ttlMinutes`
+  (default 30, 1–120). `task_inbox` lists live soft claims to everyone; one
+  lapses on expiry, when its session dies, or when its task is no longer
+  claimed by that session or is finished. It blocks nothing.
 
 ## Fix tasks
 
@@ -407,6 +438,8 @@ body), `forbidden` (unknown session, or its project is not trusted),
 | `task_scope` | declare the area (paths, `dir/`, `prefix*`) the task expects to change; replaces the previous one | `not_ready`, `already_claimed`, `invalid_input` |
 | `task_contract` | set (or with no `contract`, clear) what the task expects from one of its blockers; restating the same text is a no-op | `version_conflict`, `invalid_input` (not an edge, over 2000 chars) |
 | `task_fix` | open a fix task for a done or landed task (`title?`, `blockDependents?` default true); reply `{ fix, fixes, blocked, told }` | `invalid_input` (task not done or landed) |
+| `task_send` | message other running sessions: `kind` (`intent` / `notice` / `question`), `text`, and `to` / `all` / `replyTo` (or default routing), `files` + `ttlMinutes` for an intent's soft claim; reply `{ id, recipients, broadcast, duplicate, softClaim }` | `invalid_input`, `not_found`, `retry_later` (rate limited) |
+| `task_inbox` | messages to this session after `after` (≤ 50, oldest first) and the project's live soft claims | — |
 | `task_changes` | change-record entries after `after` (default: the session's earliest snapshot), `relevant` (default: true when the session runs a task; same rules as notices), `limit` ≤ 200 (default 50); reply `{ head, scannedTo, relevant, entries: [{ seq, kind, task, actor, at, payload }] }`, continue from `scannedTo` (one call reads ≤ 2000 entries) | `invalid_input` (`relevant: true` without a running task) |
 | `task_spec` | no `section`: `{ revision, sections: [ids] }`; with `section`: its text — and the section joins the scope of the session's running tasks | `not_found` (unknown section) |
 | `task_handoff_read` | a task's handoff note, land state, and the contracts its dependents hold it to | — |
@@ -429,6 +462,8 @@ Same listener and token as the [session API](./session-api.md)
 | GET | `/v1/tasks/next` | `task_next` |
 | GET | `/v1/tasks/changes?after=&relevant=&limit=` | `task_changes` |
 | GET | `/v1/tasks/spec?section=` | `task_spec` |
+| POST | `/v1/tasks/messages` | `task_send` |
+| GET | `/v1/tasks/messages?after=` | `task_inbox` |
 | GET | `/v1/tasks/{task}` | `task_get` |
 | PATCH | `/v1/tasks/{task}` | `task_update` |
 | DELETE | `/v1/tasks/{task}` | none — always 403 `forbidden` |

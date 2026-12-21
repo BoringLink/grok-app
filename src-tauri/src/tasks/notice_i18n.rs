@@ -30,9 +30,13 @@ pub enum NoticeKey {
     LandQueueTurn,
     LandQueueWait,
     LandQueueNext,
+    MailIntent,
+    MailNotice,
+    MailQuestion,
+    MailReply,
 }
 
-pub const ALL_KEYS: [NoticeKey; 19] = [
+pub const ALL_KEYS: [NoticeKey; 23] = [
     NoticeKey::Header,
     NoticeKey::Footer,
     NoticeKey::TaskEdited,
@@ -52,6 +56,10 @@ pub const ALL_KEYS: [NoticeKey; 19] = [
     NoticeKey::LandQueueTurn,
     NoticeKey::LandQueueWait,
     NoticeKey::LandQueueNext,
+    NoticeKey::MailIntent,
+    NoticeKey::MailNotice,
+    NoticeKey::MailQuestion,
+    NoticeKey::MailReply,
 ];
 
 impl NoticeKey {
@@ -76,6 +84,10 @@ impl NoticeKey {
             Self::LandQueueTurn => "land_queue_turn",
             Self::LandQueueWait => "land_queue_wait",
             Self::LandQueueNext => "land_queue_next",
+            Self::MailIntent => "mail_intent",
+            Self::MailNotice => "mail_notice",
+            Self::MailQuestion => "mail_question",
+            Self::MailReply => "mail_reply",
         }
     }
 
@@ -84,7 +96,7 @@ impl NoticeKey {
     }
 }
 
-type Table = [&'static str; 19];
+type Table = [&'static str; 23];
 
 const EN: Table = [
     "[Task update] {key}",
@@ -106,6 +118,10 @@ const EN: Table = [
     "{landed} landed; {base} is now at {commit}. It is your turn to land {key}: merge {base} into your branch, commit, then call task_land again. task_handoff_read {landed} shows what it delivered.",
     "{landed} landed; {base} is now at {commit}. {key} is number {position} in the land queue: merge {base} into your branch and keep working until it is your turn.",
     "It is your turn to land {key}: merge the base branch if it moved, then call task_land again.",
+    "{from} intends to: {text} (files: {files}). If that collides with your work, answer with task_send replyTo {id}.",
+    "Note from {from}: {text}",
+    "{from} asks: {text} Answer with task_send replyTo {id}.",
+    "{from} replied: {text}",
 ];
 
 const DE: Table = [
@@ -128,6 +144,10 @@ const DE: Table = [
     "{landed} wurde gelandet; {base} steht jetzt auf {commit}. Du bist dran, {key} zu landen: Merge {base} in deinen Branch, committe und rufe task_land erneut auf. task_handoff_read {landed} zeigt, was geliefert wurde.",
     "{landed} wurde gelandet; {base} steht jetzt auf {commit}. {key} ist Nummer {position} in der Lande-Warteschlange: Merge {base} in deinen Branch und arbeite weiter, bis du dran bist.",
     "Du bist dran, {key} zu landen: Merge den Basis-Branch, falls er sich bewegt hat, und rufe task_land erneut auf.",
+    "{from} plant: {text} (Dateien: {files}). Wenn das mit deiner Arbeit kollidiert, antworte mit task_send replyTo {id}.",
+    "Hinweis von {from}: {text}",
+    "{from} fragt: {text} Antworte mit task_send replyTo {id}.",
+    "{from} antwortet: {text}",
 ];
 
 const ES: Table = [
@@ -150,6 +170,10 @@ const ES: Table = [
     "{landed} se integró; {base} está ahora en {commit}. Te toca integrar {key}: fusiona {base} en tu rama, haz commit y vuelve a llamar a task_land. task_handoff_read {landed} muestra lo que entregó.",
     "{landed} se integró; {base} está ahora en {commit}. {key} es el número {position} en la cola de integración: fusiona {base} en tu rama y sigue trabajando hasta que sea tu turno.",
     "Te toca integrar {key}: fusiona la rama base si se movió y vuelve a llamar a task_land.",
+    "{from} planea: {text} (archivos: {files}). Si choca con tu trabajo, responde con task_send replyTo {id}.",
+    "Aviso de {from}: {text}",
+    "{from} pregunta: {text} Responde con task_send replyTo {id}.",
+    "{from} respondió: {text}",
 ];
 
 const FIL: Table = [
@@ -172,6 +196,10 @@ const FIL: Table = [
     "Na-land ang {landed}; nasa {commit} na ang {base}. Ikaw na ang magla-land ng {key}: i-merge ang {base} sa branch mo, mag-commit, saka tawagin ulit ang task_land. Ipinapakita ng task_handoff_read {landed} ang inihatid nito.",
     "Na-land ang {landed}; nasa {commit} na ang {base}. Pang-{position} ang {key} sa land queue: i-merge ang {base} sa branch mo at magpatuloy hanggang ikaw na.",
     "Ikaw na ang magla-land ng {key}: i-merge ang base branch kung gumalaw ito, saka tawagin ulit ang task_land.",
+    "Balak ng {from}: {text} (mga file: {files}). Kung bumabangga ito sa trabaho mo, sumagot gamit ang task_send replyTo {id}.",
+    "Paalala mula sa {from}: {text}",
+    "Tanong ng {from}: {text} Sumagot gamit ang task_send replyTo {id}.",
+    "Sagot ng {from}: {text}",
 ];
 
 const FR: Table = [
@@ -194,6 +222,10 @@ const FR: Table = [
     "{landed} a été intégrée ; {base} est maintenant sur {commit}. C'est ton tour d'intégrer {key} : fusionne {base} dans ta branche, commite, puis rappelle task_land. task_handoff_read {landed} montre ce qu'elle a livré.",
     "{landed} a été intégrée ; {base} est maintenant sur {commit}. {key} est en position {position} dans la file d'intégration : fusionne {base} dans ta branche et continue jusqu'à ton tour.",
     "C'est ton tour d'intégrer {key} : fusionne la branche de base si elle a bougé, puis rappelle task_land.",
+    "{from} prévoit : {text} (fichiers : {files}). Si cela entre en conflit avec ton travail, réponds avec task_send replyTo {id}.",
+    "Note de {from} : {text}",
+    "{from} demande : {text} Réponds avec task_send replyTo {id}.",
+    "{from} a répondu : {text}",
 ];
 
 const ID: Table = [
@@ -216,6 +248,10 @@ const ID: Table = [
     "{landed} sudah di-land; {base} sekarang di {commit}. Giliranmu me-land {key}: merge {base} ke branch-mu, commit, lalu panggil task_land lagi. task_handoff_read {landed} menampilkan apa yang dikirimkannya.",
     "{landed} sudah di-land; {base} sekarang di {commit}. {key} berada di urutan {position} dalam antrean land: merge {base} ke branch-mu dan terus bekerja sampai giliranmu.",
     "Giliranmu me-land {key}: merge base branch jika bergerak, lalu panggil task_land lagi.",
+    "{from} berencana: {text} (file: {files}). Jika bentrok dengan pekerjaanmu, balas dengan task_send replyTo {id}.",
+    "Catatan dari {from}: {text}",
+    "{from} bertanya: {text} Jawab dengan task_send replyTo {id}.",
+    "{from} membalas: {text}",
 ];
 
 const IT: Table = [
@@ -238,6 +274,10 @@ const IT: Table = [
     "{landed} è stata integrata; {base} ora è a {commit}. Tocca a te integrare {key}: fai il merge di {base} nel tuo branch, committa e richiama task_land. task_handoff_read {landed} mostra cosa ha consegnato.",
     "{landed} è stata integrata; {base} ora è a {commit}. {key} è al numero {position} nella coda di integrazione: fai il merge di {base} nel tuo branch e continua finché non tocca a te.",
     "Tocca a te integrare {key}: fai il merge del branch base se si è spostato, poi richiama task_land.",
+    "{from} intende: {text} (file: {files}). Se va in conflitto con il tuo lavoro, rispondi con task_send replyTo {id}.",
+    "Nota da {from}: {text}",
+    "{from} chiede: {text} Rispondi con task_send replyTo {id}.",
+    "{from} ha risposto: {text}",
 ];
 
 const JA: Table = [
@@ -260,6 +300,10 @@ const JA: Table = [
     "{landed} がランドされ、{base} は {commit} になりました。{key} をランドする番です。{base} をブランチにマージしてコミットし、task_land を再度呼び出してください。task_handoff_read {landed} で引き渡し内容を確認できます。",
     "{landed} がランドされ、{base} は {commit} になりました。{key} はランド待ちの {position} 番目です。{base} をブランチにマージし、順番が来るまで作業を続けてください。",
     "{key} をランドする番です。ベースブランチが進んでいればマージしてから、task_land を再度呼び出してください。",
+    "{from} の予定: {text}（ファイル: {files}）。作業と衝突する場合は task_send replyTo {id} で返信してください。",
+    "{from} からのお知らせ: {text}",
+    "{from} からの質問: {text} task_send replyTo {id} で回答してください。",
+    "{from} からの返信: {text}",
 ];
 
 const KO: Table = [
@@ -282,6 +326,10 @@ const KO: Table = [
     "{landed}이(가) 랜딩되어 {base}는 이제 {commit}입니다. {key}를 랜딩할 차례입니다. {base}를 브랜치에 병합하고 커밋한 뒤 task_land를 다시 호출하세요. task_handoff_read {landed}로 전달 내용을 볼 수 있습니다.",
     "{landed}이(가) 랜딩되어 {base}는 이제 {commit}입니다. {key}는 랜딩 대기열 {position}번입니다. {base}를 브랜치에 병합하고 차례가 올 때까지 작업을 계속하세요.",
     "{key}를 랜딩할 차례입니다. 기준 브랜치가 움직였다면 병합한 뒤 task_land를 다시 호출하세요.",
+    "{from}의 계획: {text} (파일: {files}). 작업과 충돌하면 task_send replyTo {id}로 답하세요.",
+    "{from}의 알림: {text}",
+    "{from}의 질문: {text} task_send replyTo {id}로 답하세요.",
+    "{from}의 답장: {text}",
 ];
 
 const PT_BR: Table = [
@@ -304,6 +352,10 @@ const PT_BR: Table = [
     "{landed} foi integrada; {base} agora está em {commit}. É sua vez de integrar {key}: faça merge de {base} no seu branch, commit e chame task_land de novo. task_handoff_read {landed} mostra o que ela entregou.",
     "{landed} foi integrada; {base} agora está em {commit}. {key} é o número {position} na fila de integração: faça merge de {base} no seu branch e continue trabalhando até a sua vez.",
     "É sua vez de integrar {key}: faça merge do branch base se ele mudou e chame task_land de novo.",
+    "{from} pretende: {text} (arquivos: {files}). Se isso conflitar com seu trabalho, responda com task_send replyTo {id}.",
+    "Aviso de {from}: {text}",
+    "{from} pergunta: {text} Responda com task_send replyTo {id}.",
+    "{from} respondeu: {text}",
 ];
 
 const RU: Table = [
@@ -326,6 +378,10 @@ const RU: Table = [
     "{landed} влита; {base} теперь на {commit}. Твоя очередь влить {key}: слей {base} в свою ветку, закоммить и снова вызови task_land. task_handoff_read {landed} покажет, что она передала.",
     "{landed} влита; {base} теперь на {commit}. {key} — номер {position} в очереди на вливание: слей {base} в свою ветку и продолжай работать до своей очереди.",
     "Твоя очередь влить {key}: слей базовую ветку, если она сдвинулась, и снова вызови task_land.",
+    "{from} собирается: {text} (файлы: {files}). Если это мешает твоей работе, ответь через task_send replyTo {id}.",
+    "Сообщение от {from}: {text}",
+    "{from} спрашивает: {text} Ответь через task_send replyTo {id}.",
+    "{from} ответила: {text}",
 ];
 
 const TA: Table = [
@@ -348,6 +404,10 @@ const TA: Table = [
     "{landed} land செய்யப்பட்டது; {base} இப்போது {commit} இல் உள்ளது. {key} ஐ land செய்ய உங்கள் முறை: {base} ஐ உங்கள் branch இல் merge செய்து commit செய்து, task_land ஐ மீண்டும் அழையுங்கள். task_handoff_read {landed} அது வழங்கியதைக் காட்டும்.",
     "{landed} land செய்யப்பட்டது; {base} இப்போது {commit} இல் உள்ளது. land வரிசையில் {key} எண் {position}: {base} ஐ உங்கள் branch இல் merge செய்து உங்கள் முறை வரும் வரை வேலையைத் தொடருங்கள்.",
     "{key} ஐ land செய்ய உங்கள் முறை: base branch நகர்ந்திருந்தால் merge செய்து, task_land ஐ மீண்டும் அழையுங்கள்.",
+    "{from} திட்டம்: {text} (கோப்புகள்: {files}). உங்கள் வேலையுடன் மோதினால் task_send replyTo {id} மூலம் பதிலளியுங்கள்.",
+    "{from} இடமிருந்து குறிப்பு: {text}",
+    "{from} கேட்கிறது: {text} task_send replyTo {id} மூலம் பதிலளியுங்கள்.",
+    "{from} பதிலளித்தது: {text}",
 ];
 
 const TR: Table = [
@@ -370,6 +430,10 @@ const TR: Table = [
     "{landed} indirildi; {base} artık {commit} konumunda. {key} görevini indirme sırası sende: {base} dalını kendi dalına birleştir, commit et ve task_land'i yeniden çağır. task_handoff_read {landed} neyi teslim ettiğini gösterir.",
     "{landed} indirildi; {base} artık {commit} konumunda. {key} indirme kuyruğunda {position}. sırada: {base} dalını kendi dalına birleştir ve sıran gelene kadar çalışmaya devam et.",
     "{key} görevini indirme sırası sende: temel dal ilerlediyse birleştir, sonra task_land'i yeniden çağır.",
+    "{from} şunu yapmayı planlıyor: {text} (dosyalar: {files}). Çalışmanla çakışırsa task_send replyTo {id} ile yanıtla.",
+    "{from} notu: {text}",
+    "{from} soruyor: {text} task_send replyTo {id} ile yanıtla.",
+    "{from} yanıtladı: {text}",
 ];
 
 const UK: Table = [
@@ -392,6 +456,10 @@ const UK: Table = [
     "{landed} влито; {base} тепер на {commit}. Твоя черга влити {key}: злий {base} у свою гілку, закоміть і знову виклич task_land. task_handoff_read {landed} покаже, що воно передало.",
     "{landed} влито; {base} тепер на {commit}. {key} — номер {position} у черзі на вливання: злий {base} у свою гілку й працюй далі до своєї черги.",
     "Твоя черга влити {key}: злий базову гілку, якщо вона зрушила, і знову виклич task_land.",
+    "{from} планує: {text} (файли: {files}). Якщо це заважає твоїй роботі, відповідай через task_send replyTo {id}.",
+    "Повідомлення від {from}: {text}",
+    "{from} питає: {text} Відповідай через task_send replyTo {id}.",
+    "{from} відповіло: {text}",
 ];
 
 const ZH: Table = [
@@ -414,6 +482,10 @@ const ZH: Table = [
     "{landed} 已落地；{base} 现在位于 {commit}。轮到你落地 {key}：把 {base} 合入你的分支并提交，然后再次调用 task_land。task_handoff_read {landed} 可查看它交付的内容。",
     "{landed} 已落地；{base} 现在位于 {commit}。{key} 在落地队列中排第 {position} 位：把 {base} 合入你的分支，继续工作直到轮到你。",
     "轮到你落地 {key}：如果基线分支有变化先合入，然后再次调用 task_land。",
+    "{from} 计划：{text}（文件：{files}）。如与你的工作冲突，用 task_send replyTo {id} 回复。",
+    "来自 {from} 的通知：{text}",
+    "{from} 提问：{text} 用 task_send replyTo {id} 回答。",
+    "{from} 回复：{text}",
 ];
 
 const ZH_TW: Table = [
@@ -436,6 +508,10 @@ const ZH_TW: Table = [
     "{landed} 已落地；{base} 現在位於 {commit}。輪到你落地 {key}：把 {base} 合入你的分支並提交，然後再次呼叫 task_land。task_handoff_read {landed} 可查看它交付的內容。",
     "{landed} 已落地；{base} 現在位於 {commit}。{key} 在落地佇列中排第 {position} 位：把 {base} 合入你的分支，繼續工作直到輪到你。",
     "輪到你落地 {key}：如果基線分支有變化先合入，然後再次呼叫 task_land。",
+    "{from} 計畫：{text}（檔案：{files}）。如與你的工作衝突，用 task_send replyTo {id} 回覆。",
+    "來自 {from} 的通知：{text}",
+    "{from} 提問：{text} 用 task_send replyTo {id} 回答。",
+    "{from} 回覆：{text}",
 ];
 
 fn table(locale: Locale) -> &'static Table {

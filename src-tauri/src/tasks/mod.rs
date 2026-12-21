@@ -27,6 +27,7 @@ pub mod fixes;
 pub mod graph;
 pub mod land;
 pub mod land_queue;
+pub mod mailbox;
 pub mod mcp;
 pub mod notice_i18n;
 pub mod notify;
@@ -53,6 +54,8 @@ mod tests_graph;
 mod tests_land;
 #[cfg(test)]
 mod tests_land_queue;
+#[cfg(test)]
+mod tests_mailbox;
 #[cfg(test)]
 mod tests_notify;
 #[cfg(test)]
@@ -344,6 +347,28 @@ impl ProjectTasks {
             .lock()?
             .set_contract(actor, id, expected_version, blocker_id, contract)?;
         Ok(self.with_stale(task))
+    }
+
+    /// `task_send` for `session_id` (BOR-248).
+    pub fn agent_send(
+        &self,
+        session_id: &str,
+        input: mailbox::AgentSend,
+    ) -> Result<agent::AgentWrite<mailbox::AgentSendResult>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_send_at(session_id, input, &|s: &str| live(s), chrono::Utc::now())
+    }
+
+    /// `task_inbox` for `session_id` (BOR-248).
+    pub fn agent_inbox(
+        &self,
+        session_id: &str,
+        after: Option<i64>,
+    ) -> Result<mailbox::AgentInbox, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_inbox_at(session_id, after, &|s: &str| live(s), chrono::Utc::now())
     }
 
     /// `task_fix` for `session_id` (BOR-246).
