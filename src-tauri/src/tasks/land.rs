@@ -140,6 +140,21 @@ impl TaskStore {
     }
 }
 
+/// Runs `read` on a blocking thread while holding the project's land lock.
+/// A land moves the base branch and writes its change-record entry under
+/// this lock, so what `read` sees together (a sequence number and the base
+/// commit it corresponds to) cannot be split by a land (ADR 0010).
+pub(super) async fn read_under_land_lock<T: Send + 'static>(
+    tasks: &ProjectTasks,
+    read: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, TaskError> {
+    let lock = land_lock(&tasks.key);
+    let _held = lock.lock().await;
+    tauri::async_runtime::spawn_blocking(read)
+        .await
+        .map_err(TaskError::storage)
+}
+
 /// `task_land` for `session_id`: check, fast-forward, record. Serialized
 /// per project; the caller announces the change.
 pub async fn land_task(

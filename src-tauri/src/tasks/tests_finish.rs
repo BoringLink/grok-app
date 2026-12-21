@@ -17,7 +17,7 @@ use super::tests_land::{
 };
 use super::types::*;
 use super::{open_project, ProjectTasks};
-use crate::commands::BaseWorktree;
+use crate::commands::{BaseSnapshot, BaseWorktree};
 use crate::session_api::SessionPrefs;
 use crate::test_support::TestAppHome;
 
@@ -422,6 +422,7 @@ fn assign_in_worktree(r: &Repo, task: &Task, session_id: &str, branch: &str) -> 
                     branch: branch.into(),
                     base_branch: "main".into(),
                     owned: false,
+                    start: None,
                 }),
             },
             &task.id,
@@ -597,12 +598,17 @@ struct LocalStart {
 }
 
 impl StartSteps for LocalStart {
-    fn base_branch(&self, project_path: &str) -> Option<String> {
-        crate::commands::main_checkout_base(project_path)
+    fn base_snapshot(&self, project_path: &str) -> Option<BaseSnapshot> {
+        crate::commands::main_checkout_snapshot(project_path)
     }
 
-    fn create_worktree(&self, project_path: &str, seed: &str) -> Result<BaseWorktree, String> {
-        crate::commands::create_worktree_from_main(project_path, seed)
+    fn create_worktree(
+        &self,
+        project_path: &str,
+        seed: &str,
+        base: &BaseSnapshot,
+    ) -> Result<BaseWorktree, String> {
+        crate::commands::create_worktree_at(project_path, seed, base)
     }
 
     fn remove_worktree(&self, path: &str) -> Result<(), String> {

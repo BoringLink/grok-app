@@ -411,9 +411,18 @@ pub fn is_git_work_tree(path: &str) -> bool {
             })
 }
 
-/// 新 worktree 的起点：主检出当前检出的分支；分离 HEAD 时为其提交。
-/// 不是 git 工作树或仓库还没有提交时返回 `None`。
-pub fn main_checkout_base(project_path: &str) -> Option<String> {
+/// The main checkout's base as read at one moment: the branch a task branch
+/// lands on (the commit itself when HEAD is detached) and the commit HEAD
+/// points at. A worktree cut from `commit` does not move when the branch does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BaseSnapshot {
+    pub branch: String,
+    pub commit: String,
+}
+
+/// The main checkout's base snapshot; `None` when the project is not a git
+/// work tree or has no commit yet.
+pub fn main_checkout_snapshot(project_path: &str) -> Option<BaseSnapshot> {
     if !is_git_work_tree(project_path) {
         return None;
     }
@@ -428,21 +437,40 @@ pub fn main_checkout_base(project_path: &str) -> Option<String> {
         (output.status.success() && !value.is_empty()).then_some(value)
     };
     let commit = read(&["rev-parse", "--verify", "-q", "HEAD"])?;
-    read(&["symbolic-ref", "--short", "-q", "HEAD"]).or(Some(commit))
+    let branch = read(&["symbolic-ref", "--short", "-q", "HEAD"]).unwrap_or_else(|| commit.clone());
+    Some(BaseSnapshot { branch, commit })
+}
+
+/// 新 worktree 的起点：主检出当前检出的分支；分离 HEAD 时为其提交。
+/// 不是 git 工作树或仓库还没有提交时返回 `None`。
+#[cfg_attr(not(test), allow(dead_code))] // the start path reads the snapshot
+pub fn main_checkout_base(project_path: &str) -> Option<String> {
+    main_checkout_snapshot(project_path).map(|base| base.branch)
 }
 
 /// 以 `seed` 为名、按当前 `session_data_mode` 的位置，从主检出当前分支
 /// 创建 worktree 并登记（名字冲突追加 `-2`…`-5`）。
 pub fn create_worktree_from_main(project_path: &str, seed: &str) -> Result<BaseWorktree, String> {
-    let base = main_checkout_base(project_path)
+    let base = main_checkout_snapshot(project_path)
         .ok_or_else(|| "project is not a git repository with a commit".to_string())?;
-    let created = create_worktree_core(project_path, seed, Some(&base))?;
+    create_worktree_at(project_path, seed, &base)
+}
+
+/// Creates the worktree from `base.commit`, not from the branch name: a land
+/// that moves the branch after `base` was read does not change the start.
+/// Recorded as based on `base.branch`, which is where it lands.
+pub fn create_worktree_at(
+    project_path: &str,
+    seed: &str,
+    base: &BaseSnapshot,
+) -> Result<BaseWorktree, String> {
+    let created = create_worktree_core(project_path, seed, Some(&base.commit))?;
     Ok(BaseWorktree {
         path: created.path,
         name: created.name,
         branch: created.branch,
         mode: created.mode,
-        base,
+        base: base.branch.clone(),
     })
 }
 

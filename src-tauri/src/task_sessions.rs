@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::commands::BaseWorktree;
+use crate::commands::{BaseSnapshot, BaseWorktree};
 use crate::session_api::{SessionPrefs, TurnResult, TurnStatus};
 use crate::session_manager::SessionManager;
 use crate::store;
@@ -33,15 +33,20 @@ struct AppStartSteps {
 }
 
 impl StartSteps for AppStartSteps {
-    fn base_branch(&self, project_path: &str) -> Option<String> {
+    fn base_snapshot(&self, project_path: &str) -> Option<BaseSnapshot> {
         if self.project.is_ssh_remote() {
             return None;
         }
-        crate::commands::main_checkout_base(project_path)
+        crate::commands::main_checkout_snapshot(project_path)
     }
 
-    fn create_worktree(&self, project_path: &str, seed: &str) -> Result<BaseWorktree, String> {
-        crate::commands::create_worktree_from_main(project_path, seed)
+    fn create_worktree(
+        &self,
+        project_path: &str,
+        seed: &str,
+        base: &BaseSnapshot,
+    ) -> Result<BaseWorktree, String> {
+        crate::commands::create_worktree_at(project_path, seed, base)
     }
 
     fn remove_worktree(&self, path: &str) -> Result<(), String> {

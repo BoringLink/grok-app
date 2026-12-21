@@ -13,11 +13,12 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
+use super::land::read_under_land_lock;
 use super::prompt_i18n::opening_prompt;
-use super::store::{ClaimRequest, NewTaskWorktree};
+use super::store::{ClaimRequest, NewTaskWorktree, StartPoint};
 use super::types::*;
 use super::ProjectTasks;
-use crate::commands::BaseWorktree;
+use crate::commands::{BaseSnapshot, BaseWorktree};
 use crate::session_api::SessionPrefs;
 
 /// Source recorded on task session rows.
@@ -43,10 +44,16 @@ pub struct NewSession<'a> {
 
 /// The side effects of a start. Blocking ones run off the async runtime.
 pub trait StartSteps: Send + Sync + 'static {
-    /// The main checkout's branch a task branch starts from; `None` when the
+    /// The main checkout's base (branch and HEAD commit); `None` when the
     /// project is not a local git repository (or is an SSH remote).
-    fn base_branch(&self, project_path: &str) -> Option<String>;
-    fn create_worktree(&self, project_path: &str, seed: &str) -> Result<BaseWorktree, String>;
+    fn base_snapshot(&self, project_path: &str) -> Option<BaseSnapshot>;
+    /// Creates the worktree from `base.commit` (see `create_worktree_at`).
+    fn create_worktree(
+        &self,
+        project_path: &str,
+        seed: &str,
+        base: &BaseSnapshot,
+    ) -> Result<BaseWorktree, String>;
     /// Safe removal of a worktree this start created, with its branch.
     fn remove_worktree(&self, path: &str) -> Result<(), String>;
     fn create_session(&self, project_path: &str, spec: &NewSession<'_>) -> Result<String, String>;
@@ -202,15 +209,30 @@ pub async fn start_task_session<S: StartSteps>(
         .await??
     };
     let project_path = tasks.project_path.clone();
-    let has_git = {
-        let (steps, path) = (steps.clone(), project_path.clone());
-        off_thread(move || steps.base_branch(&path).is_some()).await?
+    // Sequence N and the base commit C that N corresponds to, read under the
+    // land lock: no land can move the base or write its entry in between.
+    let point = {
+        let (steps, path, reader) = (steps.clone(), project_path.clone(), tasks.clone());
+        read_under_land_lock(&tasks, move || -> Result<_, TaskError> {
+            let Some(base) = steps.base_snapshot(&path) else {
+                return Ok(None);
+            };
+            let seq = reader.ledger_head()?;
+            Ok(Some((
+                StartPoint {
+                    seq,
+                    base_commit: base.commit.clone(),
+                },
+                base,
+            )))
+        })
+        .await??
     };
-    if !has_git {
+    let Some((start, base)) = point else {
         return Err(TaskError::no_git(format!(
             "{project_path} is not a local git repository with a commit; task sessions need one"
         )));
-    }
+    };
 
     let mut undo = Undo {
         steps: steps.clone(),
@@ -224,8 +246,8 @@ pub async fn start_task_session<S: StartSteps>(
 
     let seed = crate::commands::task_worktree_seed(task.seq, &task.title);
     let worktree = {
-        let (steps, path) = (steps.clone(), project_path.clone());
-        off_thread(move || steps.create_worktree(&path, &seed)).await?
+        let (steps, path, base) = (steps.clone(), project_path.clone(), base.clone());
+        off_thread(move || steps.create_worktree(&path, &seed, &base)).await?
     };
     let worktree = match worktree {
         Ok(worktree) => worktree,
@@ -273,6 +295,7 @@ pub async fn start_task_session<S: StartSteps>(
         branch: worktree.branch.clone(),
         base_branch: worktree.base.clone(),
         owned: true,
+        start: Some(start),
     };
     let claimed = {
         let (tasks, actor, sid, id, preclaim) = (
@@ -336,7 +359,7 @@ pub async fn assign_task_session<S: StartSteps>(
     let base = match &target.worktree {
         Some(_) => {
             let (steps, path) = (steps.clone(), tasks.project_path.clone());
-            off_thread(move || steps.base_branch(&path)).await?
+            off_thread(move || steps.base_snapshot(&path).map(|base| base.branch)).await?
         }
         None => None,
     };
@@ -346,6 +369,7 @@ pub async fn assign_task_session<S: StartSteps>(
             branch: branch.clone(),
             base_branch: base.clone(),
             owned: false,
+            start: None,
         }),
         _ => None,
     };

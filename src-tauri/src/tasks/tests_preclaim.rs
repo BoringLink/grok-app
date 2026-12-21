@@ -97,6 +97,7 @@ fn worktree() -> NewTaskWorktree {
         branch: "t-2-use-the-api".into(),
         base_branch: "main".into(),
         owned: true,
+        start: None,
     }
 }
 
@@ -159,6 +160,7 @@ fn preclaim_needs_a_blocker_with_a_task_worktree_to_be_landed() {
         branch: "t-1-build-the-api".into(),
         base_branch: "main".into(),
         owned: true,
+        start: None,
     };
     let request = ClaimRequest {
         claimant: ME,
@@ -355,6 +357,7 @@ fn stale_takeover_keeps_the_recorded_worktree_until_a_new_one_replaces_it() {
         branch: "t-1-add-login-2".into(),
         base_branch: "main".into(),
         owned: true,
+        start: None,
     };
     store
         .claim_with(

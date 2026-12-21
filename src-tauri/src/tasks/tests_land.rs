@@ -102,6 +102,7 @@ pub(super) fn start_in_worktree(
                     branch: branch.into(),
                     base_branch: "main".into(),
                     owned: true,
+                    start: None,
                 }),
             },
             &task.id,

@@ -54,7 +54,7 @@ use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 use tracing::warn;
 
-use store::TaskStore;
+use store::{SessionCursor, TaskStore};
 use types::*;
 
 /// Pushed after every committed write: `{ projectKey, projectPath, taskIds }`.
@@ -252,10 +252,21 @@ impl ProjectTasks {
         self.lock()?.history(id)
     }
 
+    /// Sequence number of the newest change-record entry (ADR 0010).
+    pub fn ledger_head(&self) -> Result<i64, TaskError> {
+        self.lock()?.ledger_head()
+    }
+
     /// Project change record entries after `after` (ADR 0010).
-    #[cfg_attr(not(test), allow(dead_code))] // first callers: BOR-240 / BOR-243
+    #[cfg_attr(not(test), allow(dead_code))] // first callers: BOR-243 / BOR-244
     pub fn ledger_after(&self, after: i64, limit: i64) -> Result<Vec<LedgerEntry>, TaskError> {
         self.lock()?.ledger_after(after, limit)
+    }
+
+    /// A task session's start point and cursor, if it was started from a snapshot.
+    #[cfg_attr(not(test), allow(dead_code))] // first callers: BOR-243 / BOR-244
+    pub fn session_cursor(&self, id: &str) -> Result<Option<SessionCursor>, TaskError> {
+        self.lock()?.session_cursor(id)
     }
 
     /// A task key (`T-12`) or id → the task, with stale claims marked.

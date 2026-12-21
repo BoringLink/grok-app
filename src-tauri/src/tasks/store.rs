@@ -99,6 +99,14 @@ CREATE INDEX ledger_task ON ledger(task_id, seq);
 INSERT INTO ledger (task_id, kind, actor, payload, at)
     SELECT task_id, action, actor, changes, at FROM task_history ORDER BY id;
 "#,
+    // ADR 0010: a task session records where it was cut from (sequence N and
+    // base commit C) and the change-record cursor it has read up to. NULL on
+    // rows that never had a snapshot start (assigned existing sessions).
+    r#"
+ALTER TABLE task_worktrees ADD COLUMN start_seq INTEGER;
+ALTER TABLE task_worktrees ADD COLUMN base_commit TEXT;
+ALTER TABLE task_worktrees ADD COLUMN cursor INTEGER;
+"#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -135,6 +143,25 @@ pub struct NewTaskWorktree {
     /// cleanup may archive and collect them. `false` for an existing session
     /// handed the task (Assign to session…): recorded for land only.
     pub owned: bool,
+    /// Sequence N and base commit C the worktree was cut from; `None` when
+    /// the session was assigned to an existing worktree.
+    pub start: Option<StartPoint>,
+}
+
+/// Where a task session's worktree was cut from: the change-record sequence
+/// N read at start and the base commit C that N corresponds to (ADR 0010).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartPoint {
+    pub seq: i64,
+    pub base_commit: String,
+}
+
+/// A task session's start point and how far it has read the change record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionCursor {
+    pub start: StartPoint,
+    /// Last change-record sequence the session has seen; begins at `start.seq`.
+    pub cursor: i64,
 }
 
 impl TaskStore {
@@ -391,9 +418,14 @@ impl TaskStore {
                 json!({ "branch": old.branch, "base": old.base_branch, "sessionId": old.session_id })
             });
             tx.execute("DELETE FROM task_worktrees WHERE task_id = ?1", params![id])?;
+            let (start_seq, base_commit) = match &wt.start {
+                Some(start) => (Some(start.seq), Some(start.base_commit.as_str())),
+                None => (None, None),
+            };
             tx.execute(
                 "INSERT INTO task_worktrees (task_id, session_id, worktree_path, branch, \
-                 base_branch, created_at, owned) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                 base_branch, created_at, owned, start_seq, base_commit, cursor) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8)",
                 params![
                     id,
                     session_id,
@@ -401,7 +433,9 @@ impl TaskStore {
                     wt.branch,
                     wt.base_branch,
                     now,
-                    wt.owned
+                    wt.owned,
+                    start_seq,
+                    base_commit,
                 ],
             )?;
             changes.push(change(
@@ -547,13 +581,35 @@ impl TaskStore {
     }
 
     /// The sequence number of the newest ledger entry, `0` for an empty record.
-    #[cfg_attr(not(test), allow(dead_code))] // first callers: BOR-240 / BOR-243
     pub fn ledger_head(&self) -> Result<i64, TaskError> {
         Ok(self
             .conn
             .query_row("SELECT COALESCE(MAX(seq), 0) FROM ledger", [], |row| {
                 row.get(0)
             })?)
+    }
+
+    /// The start point and cursor of the task session worktree for `id`;
+    /// `None` when the worktree has no snapshot start.
+    #[cfg_attr(not(test), allow(dead_code))] // first callers: BOR-243 / BOR-244
+    pub fn session_cursor(&self, id: &str) -> Result<Option<SessionCursor>, TaskError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT start_seq, base_commit, cursor FROM task_worktrees \
+                 WHERE task_id = ?1 AND start_seq IS NOT NULL",
+                params![id],
+                |row| {
+                    Ok(SessionCursor {
+                        start: StartPoint {
+                            seq: row.get(0)?,
+                            base_commit: row.get(1)?,
+                        },
+                        cursor: row.get(2)?,
+                    })
+                },
+            )
+            .optional()?)
     }
 
     /// Up to `limit` ledger entries with a sequence number after `after`,

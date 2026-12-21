@@ -7,9 +7,10 @@ use std::sync::{Arc, Mutex};
 
 use super::agent::{AgentPatch, AgentUpdate};
 use super::session_start::*;
+use super::store::StartPoint;
 use super::types::*;
 use super::{open_project, ProjectTasks};
-use crate::commands::BaseWorktree;
+use crate::commands::{BaseSnapshot, BaseWorktree};
 use crate::session_api::SessionPrefs;
 use crate::test_support::TestAppHome;
 
@@ -37,6 +38,13 @@ struct Fake {
     prompts: Mutex<Vec<(String, String)>>,
     prefs: Mutex<Vec<SessionPrefs>>,
     announced: Mutex<usize>,
+    /// The base commit the main checkout's branch points at now.
+    head: Mutex<String>,
+    /// Base commit each worktree was asked to be cut from.
+    created_from: Mutex<Vec<String>>,
+    /// Simulates a land between the start's read and its worktree create:
+    /// the base moves and the land writes its change-record entry.
+    land_before_create: Mutex<bool>,
 }
 
 impl Fake {
@@ -51,6 +59,9 @@ impl Fake {
             prompts: Mutex::new(Vec::new()),
             prefs: Mutex::new(Vec::new()),
             announced: Mutex::new(0),
+            head: Mutex::new("c1".into()),
+            created_from: Mutex::new(Vec::new()),
+            land_before_create: Mutex::new(false),
         })
     }
 
@@ -72,13 +83,27 @@ impl Fake {
 }
 
 impl StartSteps for Fake {
-    fn base_branch(&self, _project_path: &str) -> Option<String> {
+    fn base_snapshot(&self, _project_path: &str) -> Option<BaseSnapshot> {
         self.push("base");
-        (self.fail != FailAt::NoGit).then(|| "main".to_string())
+        (self.fail != FailAt::NoGit).then(|| BaseSnapshot {
+            branch: "main".to_string(),
+            commit: self.head.lock().unwrap().clone(),
+        })
     }
 
-    fn create_worktree(&self, project_path: &str, seed: &str) -> Result<BaseWorktree, String> {
+    fn create_worktree(
+        &self,
+        project_path: &str,
+        seed: &str,
+        base: &BaseSnapshot,
+    ) -> Result<BaseWorktree, String> {
         self.push(format!("worktree {seed}"));
+        self.created_from.lock().unwrap().push(base.commit.clone());
+        if *self.land_before_create.lock().unwrap() {
+            *self.head.lock().unwrap() = "c2".into();
+            let tasks = self.tasks.lock().unwrap().clone().unwrap();
+            add(&tasks, "Landed meanwhile");
+        }
         if self.fail == FailAt::Worktree {
             return Err("disk full".into());
         }
@@ -652,12 +677,17 @@ struct LocalSteps {
 }
 
 impl StartSteps for LocalSteps {
-    fn base_branch(&self, project_path: &str) -> Option<String> {
-        crate::commands::main_checkout_base(project_path)
+    fn base_snapshot(&self, project_path: &str) -> Option<BaseSnapshot> {
+        crate::commands::main_checkout_snapshot(project_path)
     }
 
-    fn create_worktree(&self, project_path: &str, seed: &str) -> Result<BaseWorktree, String> {
-        crate::commands::create_worktree_from_main(project_path, seed)
+    fn create_worktree(
+        &self,
+        project_path: &str,
+        seed: &str,
+        base: &BaseSnapshot,
+    ) -> Result<BaseWorktree, String> {
+        crate::commands::create_worktree_at(project_path, seed, base)
     }
 
     fn remove_worktree(&self, path: &str) -> Result<(), String> {
@@ -688,6 +718,90 @@ impl StartSteps for LocalSteps {
     }
 
     fn announce(&self, _change: &TasksChanged) {}
+}
+
+#[tokio::test]
+async fn start_records_its_sequence_and_base_commit_with_the_cursor_at_the_sequence() {
+    let s = setup("task-start-point");
+    let task = add(&s.tasks, "Add login");
+    let n = s.tasks.ledger_head().unwrap();
+    let fake = Fake::new(FailAt::Nothing, SendOutcome::Started);
+
+    start(&fake, &s.tasks, user_start("T-1")).await.unwrap();
+
+    let cursor = s.tasks.session_cursor(&task.id).unwrap().unwrap();
+    assert_eq!(
+        cursor.start,
+        StartPoint {
+            seq: n,
+            base_commit: "c1".into()
+        }
+    );
+    assert_eq!(cursor.cursor, n);
+    assert_eq!(*fake.created_from.lock().unwrap(), ["c1"]);
+}
+
+#[tokio::test]
+async fn a_land_between_the_read_and_the_create_leaves_the_start_point_unchanged() {
+    let s = setup("task-start-interleave");
+    let task = add(&s.tasks, "Add login");
+    let n = s.tasks.ledger_head().unwrap();
+    let fake = Fake::new(FailAt::Nothing, SendOutcome::Started);
+    *fake.land_before_create.lock().unwrap() = true;
+
+    start(&fake, &s.tasks, user_start("T-1")).await.unwrap();
+
+    // The base moved to c2 and its entry was written after N; the worktree
+    // was still cut from C = c1 and the cursor still starts at N.
+    assert_eq!(*fake.head.lock().unwrap(), "c2");
+    assert_eq!(*fake.created_from.lock().unwrap(), ["c1"]);
+    let cursor = s.tasks.session_cursor(&task.id).unwrap().unwrap();
+    assert_eq!(
+        cursor.start,
+        StartPoint {
+            seq: n,
+            base_commit: "c1".into()
+        }
+    );
+    assert_eq!(cursor.cursor, n);
+    assert!(s.tasks.ledger_head().unwrap() > n);
+}
+
+#[tokio::test]
+async fn real_worktree_is_checked_out_at_the_recorded_base_commit() {
+    let home = TestAppHome::new("task-start-real-commit");
+    independent_mode();
+    let repo = scratch_repo(&home);
+    let project = crate::store::add_project(repo.to_string_lossy().to_string(), true).unwrap();
+    let tasks = open_project(&project.path).unwrap();
+    let task = add(&tasks, "Pin the base");
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    let steps = Arc::new(LocalSteps {
+        project: project.clone(),
+        send: SendOutcome::Started,
+    });
+
+    let started = start_task_session(
+        steps,
+        tasks.clone(),
+        StartRequest {
+            task_ref: "T-1".into(),
+            actor: Actor::User,
+            prefs: SessionPrefs::default(),
+        },
+    )
+    .await
+    .unwrap();
+
+    let cursor = tasks.session_cursor(&task.id).unwrap().unwrap();
+    assert_eq!(cursor.start.base_commit, head);
+    assert_eq!(cursor.cursor, cursor.start.seq);
+    assert_eq!(
+        git(Path::new(&started.worktree_path), &["rev-parse", "HEAD"]),
+        head
+    );
+
+    crate::commands::remove_created_worktree(&started.worktree_path).unwrap();
 }
 
 fn independent_mode() {
