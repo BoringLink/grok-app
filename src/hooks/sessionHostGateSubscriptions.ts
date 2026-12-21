@@ -5,6 +5,12 @@ import {
   shouldShowDesktopNotify,
   showDesktopNotification,
 } from "@/lib/desktopNotify";
+import {
+  buildAskUserNotification,
+  buildPermissionNotification,
+  buildPlanReadyNotification,
+  sessionTitleForNotification,
+} from "@/lib/notifyContent";
 import { mapStoredMessagesToChat } from "@/lib/mapStoredMessages";
 import { planDisplayMarkdown } from "@/lib/planBody";
 import { recordPlanHistory } from "@/lib/planHistory";
@@ -76,12 +82,23 @@ export function registerGateAndMetaSubscriptions(
                   c.notifyPrefsRef.current,
                 )
               ) {
+                const notify = buildPermissionNotification({
+                  tr: c.trRef.current,
+                  sessionId: p.sessionId,
+                  sessionTitle: sessionTitleForNotification(
+                    c.sessionsRef.current,
+                    p.sessionId,
+                  ),
+                  payload: p,
+                });
                 showDesktopNotification({
-                  title: c.trRef.current("notify.permissionTitle"),
-                  body: c.trRef.current("session.backgroundPermission"),
-                  tag: `perm-bg-${p.sessionId || p.rpcId}`,
+                  kind: notify.kind,
+                  title: notify.title,
+                  subtitle: notify.subtitle,
+                  body: notify.body,
+                  tag: notify.tag,
                   force: true,
-                  sessionId: p.sessionId ?? null,
+                  sessionId: notify.sessionId,
                 });
               }
               return;
@@ -90,12 +107,23 @@ export function registerGateAndMetaSubscriptions(
             if (
               shouldShowDesktopNotify("permission", c.notifyPrefsRef.current)
             ) {
+              const notify = buildPermissionNotification({
+                tr: c.trRef.current,
+                sessionId: p.sessionId,
+                sessionTitle: sessionTitleForNotification(
+                  c.sessionsRef.current,
+                  p.sessionId,
+                ),
+                payload: p,
+              });
               showDesktopNotification({
-                title: c.trRef.current("notify.permissionTitle"),
-                body: c.trRef.current("notify.permissionBody"),
-                tag: `perm-${p.sessionId || p.rpcId}`,
+                kind: notify.kind,
+                title: notify.title,
+                subtitle: notify.subtitle,
+                body: notify.body,
+                tag: notify.tag,
                 force: true,
-                sessionId: p.sessionId ?? null,
+                sessionId: notify.sessionId,
               });
             }
           }),
@@ -122,12 +150,23 @@ export function registerGateAndMetaSubscriptions(
               if (
                 shouldShowDesktopNotify("ask_user", c.notifyPrefsRef.current)
               ) {
+                const notify = buildAskUserNotification({
+                  tr: c.trRef.current,
+                  sessionId: p.sessionId,
+                  sessionTitle: sessionTitleForNotification(
+                    c.sessionsRef.current,
+                    p.sessionId,
+                  ),
+                  payload: p,
+                });
                 showDesktopNotification({
-                  title: c.trRef.current("notify.askUserTitle"),
-                  body: c.trRef.current("notify.askUserBody"),
-                  tag: `ask-bg-${p.sessionId || p.rpcId}`,
+                  kind: notify.kind,
+                  title: notify.title,
+                  subtitle: notify.subtitle,
+                  body: notify.body,
+                  tag: notify.tag,
                   force: true,
-                  sessionId: p.sessionId ?? null,
+                  sessionId: notify.sessionId,
                 });
               }
               return;
@@ -137,12 +176,23 @@ export function registerGateAndMetaSubscriptions(
             if (
               shouldShowDesktopNotify("ask_user", c.notifyPrefsRef.current)
             ) {
+              const notify = buildAskUserNotification({
+                tr: c.trRef.current,
+                sessionId: p.sessionId,
+                sessionTitle: sessionTitleForNotification(
+                  c.sessionsRef.current,
+                  p.sessionId,
+                ),
+                payload: p,
+              });
               showDesktopNotification({
-                title: c.trRef.current("notify.askUserTitle"),
-                body: c.trRef.current("notify.askUserBody"),
-                tag: `ask-${p.sessionId || p.rpcId}`,
+                kind: notify.kind,
+                title: notify.title,
+                subtitle: notify.subtitle,
+                body: notify.body,
+                tag: notify.tag,
                 force: true,
-                sessionId: p.sessionId ?? null,
+                sessionId: notify.sessionId,
               });
             }
           }),
@@ -258,16 +308,28 @@ export function registerGateAndMetaSubscriptions(
                 window.setTimeout(() => c.setToast(null), 4200);
                 if (
                   shouldShowDesktopNotify(
-                    "permission",
+                    "plan_ready",
                     c.notifyPrefsRef.current,
                   )
                 ) {
-                  showDesktopNotification({
-                    title: c.trRef.current("plan.ready"),
-                    body: c.trRef.current("session.backgroundPlan"),
-                    tag: `plan-bg-${p.sessionId}-${next.rpcId}`,
-                    force: true,
+                  const notify = buildPlanReadyNotification({
+                    tr: c.trRef.current,
                     sessionId: p.sessionId,
+                    sessionTitle: sessionTitleForNotification(
+                      c.sessionsRef.current,
+                      p.sessionId,
+                    ),
+                    planPreview: planDisplayMarkdown(next.body, next.entries),
+                    rpcId: next.rpcId,
+                  });
+                  showDesktopNotification({
+                    kind: notify.kind,
+                    title: notify.title,
+                    subtitle: notify.subtitle,
+                    body: notify.body,
+                    tag: notify.tag,
+                    force: true,
+                    sessionId: notify.sessionId,
                   });
                 }
               }

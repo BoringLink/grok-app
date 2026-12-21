@@ -15,7 +15,13 @@ import { isQuietHoursActive } from "./notifyQuietHours";
 import { isMuted as isSessionMuted } from "./sessionMute";
 
 export type DesktopNotifyOptions = {
+  /** Event type — used for preferences and native fallbacks. */
+  kind?: DesktopNotifyKind;
+  /** Headline: usually the chat/session title. */
   title: string;
+  /** Event type label rendered as the native notification subtitle. */
+  subtitle?: string;
+  /** Content preview shown under the headline/type. */
   body?: string;
   /** When false, skip if document has focus (default true = always try). */
   force?: boolean;
@@ -78,26 +84,69 @@ export function applyNativeNotifyClick(
   }
 }
 
-/** Subscribe to Host `notify://clicked`. No-op outside Tauri. */
+function installFocusReadCleanup(): () => void {
+  if (typeof window === "undefined") return () => {};
+  const markRead = () => {
+    if (!isTauriHost()) return;
+    void import("@tauri-apps/api/core")
+      .then(({ invoke }) => invoke("desktop_notify_mark_read"))
+      .catch(() => {
+        /* best-effort: host focus event also clears delivered alerts */
+      });
+  };
+  const onVisibility = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "visible") {
+      markRead();
+    }
+  };
+  window.addEventListener("focus", markRead);
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", onVisibility);
+  }
+  return () => {
+    window.removeEventListener("focus", markRead);
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", onVisibility);
+    }
+  };
+}
+
+/**
+ * Subscribe to Host `notify://clicked` and clear delivered alerts when the
+ * WebView regains focus (manual focus counts as reading the notification).
+ * No-op outside Tauri.
+ */
 export async function listenForNativeNotifyClicks(): Promise<() => void> {
   if (!isTauriHost()) return () => {};
+  const stopFocus = installFocusReadCleanup();
   try {
     const { listen } = await import("@tauri-apps/api/event");
-    return await listen<NativeNotifyClickPayload>(
+    const stopClick = await listen<NativeNotifyClickPayload>(
       NATIVE_NOTIFY_CLICK_EVENT,
       (ev) => {
         applyNativeNotifyClick(ev.payload);
       },
     );
+    return () => {
+      stopClick();
+      stopFocus();
+    };
   } catch {
-    return () => {};
+    return stopFocus;
   }
 }
 
 export type NotifyPermission = "granted" | "denied" | "default" | "unsupported";
 
-/** `ask_user` shares the permission toggle (agent is blocked either way). */
-export type DesktopNotifyKind = "turn_done" | "permission" | "ask_user";
+/**
+ * `ask_user` and `plan_ready` share the permission toggle (the agent is blocked
+ * waiting either way).
+ */
+export type DesktopNotifyKind =
+  | "turn_done"
+  | "permission"
+  | "ask_user"
+  | "plan_ready";
 
 export type DesktopNotifyPrefs = {
   notifyOnTurnDone?: boolean;
@@ -107,7 +156,7 @@ export type DesktopNotifyPrefs = {
 /**
  * Whether user prefs allow a desktop notification of this kind.
  * Missing / undefined prefs default to **on** (product default).
- * `permission` and `ask_user` both use `notifyOnPermission`.
+ * `permission`, `ask_user`, and `plan_ready` all use `notifyOnPermission`.
  */
 export function shouldShowDesktopNotify(
   kind: DesktopNotifyKind,
@@ -277,9 +326,11 @@ async function notifyViaTauriPlugin(
       // is not also played on this path (that would double).
       await invoke<string>("desktop_notify_show", {
         title: opts.title,
+        subtitle: opts.subtitle ?? null,
         body: opts.body ?? null,
         sessionId,
         sound: resolveNotifySoundEnabled(opts.sound),
+        notificationId: opts.tag ?? null,
       });
       return true;
     } catch (hostErr) {
@@ -300,7 +351,9 @@ async function notifyViaTauriPlugin(
     // On macOS Sequoia bare binaries it often silently drops — prefer host path.
     await invoke("plugin:notification|notify", {
       options: {
-        title: opts.title,
+        title: opts.subtitle
+          ? `${opts.title} · ${opts.subtitle}`
+          : opts.title,
         body: opts.body,
         silent: false,
         ...(sessionId ? { extra: { sessionId } } : {}),
@@ -364,8 +417,13 @@ function tryShowWebNotification(
       typeof opts.sessionId === "string" && opts.sessionId.trim()
         ? opts.sessionId.trim()
         : null;
+    // Web Notification has no subtitle slot — fold the event type into the
+    // body so the type still shows above the content preview.
+    const body = opts.subtitle
+      ? [opts.subtitle, opts.body].filter(Boolean).join("\n")
+      : opts.body;
     const n = new N(opts.title, {
-      body: opts.body,
+      body,
       tag: opts.tag,
       silent: false,
     });
