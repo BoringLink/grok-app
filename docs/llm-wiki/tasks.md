@@ -203,10 +203,7 @@ dependents for new sessions. On success the history row records `review` and
 `started` (as keys), and the reply carries `newlyReady` with their claims.
 
 The user is not gated: the Tasks tab sets any status. Agents cannot create a
-task as done and cannot delete (they cancel). Done is final for agents: once a
-task is done, any `task_update` that changes its status is refused with
-`not_ready` ("only the user can reopen it"), even from the session that still
-holds the claim. Only the user can move a done task back.
+task as done and cannot delete (they cancel).
 
 ## Finish cleanup and badges
 

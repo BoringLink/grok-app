@@ -201,34 +201,6 @@ fn done_with_nothing_newly_ready_and_empty_started_passes() {
         .any(|c| c.field == "started" && c.to == json!([])));
 }
 
-/// A session that still holds its claim on a finished task must not move it
-/// back to review (seen live: a Done was reverted to In review by the session).
-#[test]
-fn agent_cannot_reopen_a_done_task() {
-    let mut store = TaskStore::open_in_memory().unwrap();
-    let task = add(&mut store, "Finished work");
-    store.agent_claim(ME, &task.key, &all_live).unwrap();
-    let v = version_of(&store, "T-1");
-    store
-        .agent_update(ME, "T-1", done(v, Some("passed"), Some(vec![])), &all_live)
-        .unwrap();
-    let v = version_of(&store, "T-1");
-
-    for status in [TaskStatus::InReview, TaskStatus::InProgress, TaskStatus::Todo] {
-        let err = store
-            .agent_update(ME, "T-1", status_patch(v, status), &all_live)
-            .unwrap_err();
-        assert!(
-            matches!(err, TaskError::NotReady { ref message, .. } if message.contains("only the user can reopen it")),
-            "unexpected error: {err:?}"
-        );
-    }
-
-    let after = store.agent_get(ME, "T-1", &all_live).unwrap().row;
-    assert_eq!(after.status, TaskStatus::Done);
-    assert_eq!(after.version, v);
-}
-
 #[test]
 fn done_without_passed_review_is_review_required() {
     let mut store = TaskStore::open_in_memory().unwrap();

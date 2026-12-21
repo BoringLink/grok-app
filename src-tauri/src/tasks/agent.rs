@@ -369,16 +369,6 @@ impl TaskStore {
                 actual: current.version,
             });
         }
-        // Done is final for agents: a session that still holds a claim on a
-        // task the user (or the Done gate) finished cannot move it back.
-        if current.status == TaskStatus::Done
-            && patch.status.is_some_and(|status| status != TaskStatus::Done)
-        {
-            return Err(TaskError::NotReady {
-                id,
-                message: format!("{} is done; only the user can reopen it", current.key),
-            });
-        }
         // Like a claim: a task assigned to the user is theirs to hand over.
         if patch.assignee.is_some() && current.assignee == Assignee::Human {
             return Err(TaskError::NotReady {
