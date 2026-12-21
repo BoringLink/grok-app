@@ -133,6 +133,7 @@ windows = { version = "0.61", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
+    "UI_Notifications",
 ] }
 # COM `#[implement(IDropTarget)]` for late Windows file-drop (#1017).
 windows-core = "0.61"

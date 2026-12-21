@@ -846,10 +846,12 @@ export function SettingsPage({
       try {
         const { invoke } = await import("@tauri-apps/api/core");
         const path = await invoke<string>("desktop_notify_show", {
-          title: t("settings.notify.honesty.test"),
+          title: t("app.name"),
+          subtitle: t("settings.notify.honesty.test"),
           body: t("settings.notify.honesty.testOk"),
           sessionId: null,
           sound: resolveNotifySoundEnabled(notifySound),
+          notificationId: "settings-test",
         });
         // Honest path-specific copy: bare tauri dev → Script Editor; .app → Grok.
         if (path === "osascript") {

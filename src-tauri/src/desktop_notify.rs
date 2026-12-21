@@ -30,7 +30,137 @@ const APP_BUNDLE_ID: &str = "com.grokapp.desktop";
 /// Frontend listens for this after a native notification body click.
 pub const NOTIFY_CLICKED_EVENT: &str = "notify://clicked";
 
+/// Every request id we hand to the OS starts with this prefix so focus
+/// cleanup can find delivered alerts (including ones from earlier runs).
+pub const NOTIFICATION_ID_PREFIX: &str = "grok-notify:";
+
+/// Delivered macOS notification ids we have shown this run. Focus cleanup
+/// removes them from Notification Center (the OS equivalent of "read").
+#[cfg(target_os = "macos")]
+static DELIVERED_MAC_IDS: parking_lot::Mutex<Vec<String>> = parking_lot::Mutex::new(Vec::new());
+
+/// Flatten notification text: control characters become spaces, runs of
+/// whitespace collapse, and long previews stay readable on every OS surface.
+fn sanitize_notification_text(raw: Option<&str>, max_chars: usize) -> String {
+    let flat: String = raw
+        .unwrap_or("")
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let collapsed = flat.split_whitespace().collect::<Vec<_>>().join(" ");
+    collapsed.chars().take(max_chars).collect()
+}
+
+/// Stable per-event request id used to replace an older alert from the same
+/// chat/kind and to remove delivered alerts when the app gains focus.
+fn notification_identifier(
+    requested: Option<&str>,
+    session_id: Option<&str>,
+    kind: &str,
+) -> String {
+    let requested = requested.map(str::trim).filter(|s| !s.is_empty());
+    let core = match requested {
+        Some(value) => value.to_string(),
+        None => {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            format!("{}-{}-{}", kind, session_id.unwrap_or("app"), nanos)
+        }
+    };
+    let clean: String = core
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .take(120)
+        .collect();
+    format!("{NOTIFICATION_ID_PREFIX}{clean}")
+}
+
+/// Mark delivered desktop notifications as read when the user focuses the app
+/// by hand (or clicks a notification). Best-effort per platform: macOS removes
+/// our delivered notifications from Notification Center, Windows clears the
+/// app's toast history, and Linux has no portable remove API in notify-rust.
+pub fn mark_delivered_read(app: &AppHandle) {
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        // Bare dev binaries must never touch UNUserNotificationCenter — it
+        // aborts the process when there is no app bundle proxy.
+        if !is_real_app_bundle() {
+            tracing::debug!(
+                target: "desktop_notify",
+                "mark read skipped: dev bare binary uses osascript"
+            );
+            return;
+        }
+        let tracked: Vec<String> = {
+            let mut guard = DELIVERED_MAC_IDS.lock();
+            std::mem::take(&mut *guard)
+        };
+        for id in tracked {
+            mac_usernotifications::blocking::close_delivered(&id);
+        }
+        // Sweep alerts delivered by an earlier app run too — they stay in
+        // Notification Center across restarts and share our id prefix.
+        tauri::async_runtime::spawn(async {
+            let ids = mac_usernotifications::get_delivered_notification_ids().await;
+            for id in ids {
+                if id.starts_with(NOTIFICATION_ID_PREFIX) {
+                    mac_usernotifications::close_delivered(&id).await;
+                }
+            }
+        });
+        tracing::info!(target: "desktop_notify", "delivered notifications marked read");
+    }
+    #[cfg(windows)]
+    {
+        use windows::core::HSTRING;
+        use windows::UI::Notifications::ToastNotificationManager;
+        match ToastNotificationManager::History() {
+            Ok(history) => {
+                let id = HSTRING::from(&app.config().identifier);
+                if let Err(e) = history.ClearWithId(&id) {
+                    tracing::debug!(
+                        target: "desktop_notify",
+                        error = %e,
+                        "clear toast history failed"
+                    );
+                } else {
+                    tracing::info!(target: "desktop_notify", "toast history cleared");
+                }
+            }
+            Err(e) => {
+                tracing::debug!(
+                    target: "desktop_notify",
+                    error = %e,
+                    "toast history unavailable"
+                );
+            }
+        }
+    }
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
+    {
+        tracing::debug!(
+            target: "desktop_notify",
+            "mark read is a no-op on this platform"
+        );
+    }
+}
+
 /// Show a system notification.
+///
+/// Structured content: `title` is the chat/session headline, `subtitle` is
+/// the localized event type, and `body` is the content preview. The host
+/// clamps all three so callers cannot overflow OS banner limits.
 ///
 /// On success returns a short path id:
 /// - `unusernotification` — modern API, real `.app`
@@ -43,28 +173,36 @@ pub const NOTIFY_CLICKED_EVENT: &str = "notify://clicked";
 pub fn desktop_notify_show(
     app: AppHandle,
     title: String,
+    subtitle: Option<String>,
     body: Option<String>,
     session_id: Option<String>,
     // `Some(true)` when Settings "Play a sound with notifications" is on.
     // Missing / false stays silent (the pref defaults off).
     sound: Option<bool>,
+    notification_id: Option<String>,
 ) -> Result<String, String> {
-    let title = title.trim().to_string();
+    let title = sanitize_notification_text(Some(&title), 120);
     if title.is_empty() {
         return Err("notification title is empty".into());
     }
-    let body = body
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("")
-        .to_string();
+    let subtitle = sanitize_notification_text(subtitle.as_deref(), 64);
+    let body = sanitize_notification_text(body.as_deref(), 320);
     let session_id = sanitize_session_id(session_id.as_deref());
     let sound = notify_sound_enabled(sound);
+    let notification_id =
+        notification_identifier(notification_id.as_deref(), session_id.as_deref(), "desktop");
 
     #[cfg(target_os = "macos")]
     {
-        match show_macos(&app, &title, &body, session_id.as_deref(), sound) {
+        match show_macos(
+            &app,
+            &title,
+            &subtitle,
+            &body,
+            session_id.as_deref(),
+            sound,
+            &notification_id,
+        ) {
             Ok(path) => {
                 tracing::info!(
                     target: "desktop_notify",
@@ -88,7 +226,7 @@ pub fn desktop_notify_show(
 
     #[cfg(windows)]
     {
-        match show_via_winrt(&app, &title, &body, session_id.as_deref(), sound) {
+        match show_via_winrt(&app, &title, &subtitle, &body, session_id.as_deref(), sound) {
             Ok(()) => {
                 tracing::info!(
                     target: "desktop_notify",
@@ -110,7 +248,7 @@ pub fn desktop_notify_show(
 
     #[cfg(target_os = "linux")]
     {
-        match show_via_notify_rust(&app, &title, &body, session_id.as_deref(), sound) {
+        match show_via_notify_rust(&app, &title, &subtitle, &body, session_id.as_deref(), sound) {
             Ok(()) => {
                 tracing::info!(
                     target: "desktop_notify",
@@ -132,7 +270,7 @@ pub fn desktop_notify_show(
 
     #[cfg(not(target_os = "macos"))]
     {
-        show_via_plugin(&app, &title, &body, session_id.as_deref())?;
+        show_via_plugin(&app, &title, &subtitle, &body, session_id.as_deref())?;
         tracing::info!(
             target: "desktop_notify",
             title = %title,
@@ -146,6 +284,13 @@ pub fn desktop_notify_show(
 #[tauri::command]
 pub fn desktop_notify_available() -> bool {
     true
+}
+
+/// Mark delivered notifications read (called when the WebView regains focus,
+/// complementing the Host's own window-focus transition).
+#[tauri::command]
+pub fn desktop_notify_mark_read(app: AppHandle) {
+    mark_delivered_read(&app);
 }
 
 /// Startup hook: request UN auth only inside a real `.app`.
@@ -209,6 +354,7 @@ fn dispatch_notification_click(app: &AppHandle, session_id: Option<&str>) {
         let sid = sid.clone();
         move || {
             crate::tray::show_main_window(&app);
+            mark_delivered_read(&app);
             let _ = app.emit(NOTIFY_CLICKED_EVENT, notify_click_payload(sid.as_deref()));
             tracing::info!(
                 target: "desktop_notify",
@@ -224,6 +370,7 @@ fn dispatch_notification_click(app: &AppHandle, session_id: Option<&str>) {
             "run_on_main_thread failed; dispatching inline"
         );
         crate::tray::show_main_window(&app);
+        mark_delivered_read(&app);
         let _ = app.emit(NOTIFY_CLICKED_EVENT, notify_click_payload(sid.as_deref()));
     }
 }
@@ -232,9 +379,17 @@ fn dispatch_notification_click(app: &AppHandle, session_id: Option<&str>) {
 fn show_via_plugin(
     app: &AppHandle,
     title: &str,
+    subtitle: &str,
     body: &str,
     session_id: Option<&str>,
 ) -> Result<(), String> {
+    // The plugin fallback has no subtitle slot; fold the type into the title
+    // so the alert still says what happened.
+    let title = if subtitle.is_empty() {
+        title.to_string()
+    } else {
+        format!("{title} · {subtitle}")
+    };
     let mut builder = app.notification().builder().title(title);
     if !body.is_empty() {
         builder = builder.body(body);
@@ -249,6 +404,7 @@ fn show_via_plugin(
 fn show_via_winrt(
     app: &AppHandle,
     title: &str,
+    subtitle: &str,
     body: &str,
     session_id: Option<&str>,
     sound: bool,
@@ -258,8 +414,18 @@ fn show_via_winrt(
     let app_click = app.clone();
     let sid = session_id.map(|s| s.to_string());
     let mut toast = Toast::new(&app.config().identifier).title(title);
-    if !body.is_empty() {
-        toast = toast.text1(body);
+    // Windows toasts have two content lines: type on line 1, preview on line 2.
+    match (subtitle.is_empty(), body.is_empty()) {
+        (false, false) => {
+            toast = toast.text1(subtitle).text2(body);
+        }
+        (false, true) => {
+            toast = toast.text1(subtitle);
+        }
+        (true, false) => {
+            toast = toast.text1(body);
+        }
+        (true, true) => {}
     }
     // Empty `<audio>` is the default toast ding. `sound(None)` is `silent="true"`.
     if !sound {
@@ -278,14 +444,22 @@ fn show_via_winrt(
 fn show_via_notify_rust(
     app: &AppHandle,
     title: &str,
+    subtitle: &str,
     body: &str,
     session_id: Option<&str>,
     sound: bool,
 ) -> Result<(), String> {
     let mut n = notify_rust::Notification::new();
     n.summary(title);
-    if !body.is_empty() {
-        n.body(body);
+    // XDG has no subtitle; lead the body with the event type.
+    let combined = match (subtitle.is_empty(), body.is_empty()) {
+        (false, false) => format!("{subtitle}\n{body}"),
+        (false, true) => subtitle.to_string(),
+        (true, false) => body.to_string(),
+        (true, true) => String::new(),
+    };
+    if !combined.is_empty() {
+        n.body(&combined);
     }
     if sound {
         n.sound_name("message-new-instant");
@@ -334,9 +508,11 @@ fn is_real_app_bundle() -> bool {
 fn show_macos(
     app: &AppHandle,
     title: &str,
+    subtitle: &str,
     body: &str,
     session_id: Option<&str>,
     sound: bool,
+    notification_id: &str,
 ) -> Result<&'static str, String> {
     // Host beep is the audible path. UNNotificationSound.soundNamed only
     // looks inside the app bundle, and AppleScript `sound name "default"`
@@ -347,7 +523,14 @@ fn show_macos(
 
     if is_real_app_bundle() {
         // Packaged app: modern UN first (real Grok identity + System Settings entry).
-        match show_via_usernotifications(title, body, payload_sound) {
+        match show_via_usernotifications(
+            title,
+            subtitle,
+            body,
+            payload_sound,
+            notification_id,
+            session_id,
+        ) {
             Ok(handle) => {
                 watch_macos_click(app.clone(), handle, session_id.map(|s| s.to_string()));
                 return Ok("unusernotification");
@@ -362,7 +545,7 @@ fn show_macos(
         }
         // Packaged fallback: NS with our product id. Click may activate the
         // bundle, but this crate path cannot carry sessionId.
-        match show_via_nsusernotification(title, body, payload_sound) {
+        match show_via_nsusernotification(title, subtitle, body, payload_sound) {
             Ok(()) => return Ok("nsusernotification"),
             Err(e) => {
                 tracing::debug!(
@@ -372,14 +555,14 @@ fn show_macos(
                 );
             }
         }
-        return show_via_osascript(title, body, payload_sound).map(|_| "osascript");
+        return show_via_osascript(title, subtitle, body, payload_sound).map(|_| "osascript");
     }
 
     // Bare `tauri dev` binary on Sequoia:
     // - UN → process crash (never call)
     // - NS / notify-rust → often Ok with zero visible delivery
     // - osascript → lands in Notification Center under Script Editor (verified)
-    show_via_osascript(title, body, payload_sound).map(|_| "osascript")
+    show_via_osascript(title, subtitle, body, payload_sound).map(|_| "osascript")
 }
 
 #[cfg(target_os = "macos")]
@@ -423,8 +606,11 @@ fn request_macos_auth() -> Result<bool, String> {
 #[cfg(target_os = "macos")]
 fn show_via_usernotifications(
     title: &str,
+    subtitle: &str,
     body: &str,
     sound: bool,
+    notification_id: &str,
+    session_id: Option<&str>,
 ) -> Result<mac_usernotifications::NotificationHandle, String> {
     if !is_real_app_bundle() {
         return Err("not a real .app bundle".into());
@@ -434,16 +620,32 @@ fn show_via_usernotifications(
     if !granted {
         return Err("user denied notification authorization".into());
     }
-    let mut n = mac_usernotifications::Notification::new().title(title);
+    let mut n = mac_usernotifications::Notification::new()
+        .title(title)
+        .id(notification_id);
+    if !subtitle.is_empty() {
+        n = n.subtitle(subtitle);
+    }
     if !body.is_empty() {
         n = n.message(body);
+    }
+    if let Some(sid) = session_id {
+        n = n.thread_id(format!("session:{sid}"));
     }
     // Only when the host beep could not be scheduled. `default_sound()` is
     // the crate's best effort; the normal path plays the WAV via NSSound.
     if sound {
         n = n.default_sound();
     }
-    n.send_blocking().map_err(|e| e.to_string())
+    let handle = n.send_blocking().map_err(|e| e.to_string())?;
+    {
+        let id = handle.notification_id().to_string();
+        let mut delivered = DELIVERED_MAC_IDS.lock();
+        if !delivered.contains(&id) {
+            delivered.push(id);
+        }
+    }
+    Ok(handle)
 }
 
 #[cfg(target_os = "macos")]
@@ -457,25 +659,35 @@ fn pin_ns_application() -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
-fn show_via_nsusernotification(title: &str, body: &str, sound: bool) -> Result<(), String> {
+fn show_via_nsusernotification(
+    title: &str,
+    subtitle: &str,
+    body: &str,
+    sound: bool,
+) -> Result<(), String> {
     pin_ns_application()?;
+    let subtitle = if subtitle.is_empty() {
+        None
+    } else {
+        Some(subtitle)
+    };
     if sound {
         let mut opts = mac_notification_sys::Notification::new();
         opts.default_sound();
-        mac_notification_sys::send_notification(title, None, body, Some(&opts))
+        mac_notification_sys::send_notification(title, subtitle, body, Some(&opts))
             .map_err(|e| e.to_string())?;
     } else {
-        mac_notification_sys::send_notification(title, None, body, None)
+        mac_notification_sys::send_notification(title, subtitle, body, None)
             .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
 #[cfg(target_os = "macos")]
-fn show_via_osascript(title: &str, body: &str, sound: bool) -> Result<(), String> {
+fn show_via_osascript(title: &str, subtitle: &str, body: &str, sound: bool) -> Result<(), String> {
     use std::process::Command;
 
-    let script = osascript_notification_script(title, body, sound);
+    let script = osascript_notification_script(title, subtitle, body, sound);
     let out = Command::new("osascript")
         .arg("-e")
         .arg(&script)
@@ -507,7 +719,7 @@ fn apple_script_literal(s: &str) -> String {
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     let flat = flat.split_whitespace().collect::<Vec<_>>().join(" ");
-    let truncated: String = flat.chars().take(200).collect();
+    let truncated: String = flat.chars().take(320).collect();
     truncated.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
@@ -518,17 +730,24 @@ fn apple_script_literal(s: &str) -> String {
 const OSASCRIPT_SOUND_NAME: &str = "Tink";
 
 #[cfg(any(target_os = "macos", test))]
-/// `display notification` script. Sound clause is omitted when `sound` is false
-/// so a disabled pref does not ding via Script Editor.
-fn osascript_notification_script(title: &str, body: &str, sound: bool) -> String {
+/// `display notification` script. `subtitle` carries the event type; the
+/// sound clause is omitted when `sound` is false so a disabled pref does not
+/// ding via Script Editor.
+fn osascript_notification_script(title: &str, subtitle: &str, body: &str, sound: bool) -> String {
     let title = apple_script_literal(title);
+    let subtitle = apple_script_literal(subtitle);
     let body = apple_script_literal(body);
+    let subtitle_clause = if subtitle.is_empty() {
+        String::new()
+    } else {
+        format!(" subtitle \"{subtitle}\"")
+    };
     if sound {
         format!(
-            "display notification \"{body}\" with title \"{title}\" sound name \"{OSASCRIPT_SOUND_NAME}\""
+            "display notification \"{body}\" with title \"{title}\"{subtitle_clause} sound name \"{OSASCRIPT_SOUND_NAME}\""
         )
     } else {
-        format!("display notification \"{body}\" with title \"{title}\"")
+        format!("display notification \"{body}\" with title \"{title}\"{subtitle_clause}")
     }
 }
 
@@ -648,9 +867,29 @@ fn play_soft_beep_now() -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        notify_click_payload, notify_sound_enabled, osascript_notification_script,
-        sanitize_session_id, soft_notify_beep_wav, BEEP_SAMPLE_COUNT,
+        notification_identifier, notify_click_payload, notify_sound_enabled,
+        osascript_notification_script, sanitize_notification_text, sanitize_session_id,
+        soft_notify_beep_wav, BEEP_SAMPLE_COUNT, NOTIFICATION_ID_PREFIX,
     };
+
+    #[test]
+    fn sanitize_notification_text_collapses_controls_and_caps_length() {
+        assert_eq!(
+            sanitize_notification_text(Some("  line one\n\tline   two  "), 64),
+            "line one line two"
+        );
+        assert_eq!(sanitize_notification_text(None, 64), "");
+        assert_eq!(sanitize_notification_text(Some("abcdef"), 3), "abc");
+    }
+
+    #[test]
+    fn notification_identifier_prefixes_and_sanitizes_tag() {
+        let id = notification_identifier(Some("turn-done/sess 1"), None, "turn_done");
+        assert!(id.starts_with(NOTIFICATION_ID_PREFIX));
+        assert_eq!(id, "grok-notify:turn-done-sess-1");
+        let generated = notification_identifier(None, Some("sess-2"), "permission");
+        assert!(generated.starts_with("grok-notify:permission-sess-2-"));
+    }
 
     #[test]
     fn sanitize_session_id_trims_and_drops_empty() {
@@ -682,20 +921,28 @@ mod tests {
 
     #[test]
     fn osascript_script_adds_tink_only_when_sound_is_on() {
-        let on = osascript_notification_script("Hello", "Body text", true);
+        let on = osascript_notification_script("Hello", "Turn complete", "Body text", true);
         assert!(on.contains("sound name \"Tink\""));
         assert!(on.contains("with title \"Hello\""));
+        assert!(on.contains("subtitle \"Turn complete\""));
         assert!(on.contains("display notification \"Body text\""));
         assert!(!on.contains("default"));
 
-        let off = osascript_notification_script("Hello", "Body text", false);
+        let off = osascript_notification_script("Hello", "Turn complete", "Body text", false);
         assert!(!off.contains("sound name"));
         assert!(off.contains("with title \"Hello\""));
+        assert!(off.contains("subtitle \"Turn complete\""));
+    }
+
+    #[test]
+    fn osascript_script_omits_empty_subtitle() {
+        let script = osascript_notification_script("Hello", "", "Body text", false);
+        assert!(!script.contains("subtitle"));
     }
 
     #[test]
     fn osascript_script_escapes_quotes_and_strips_controls() {
-        let script = osascript_notification_script("a\"b\\c", "line\n\t two", false);
+        let script = osascript_notification_script("a\"b\\c", "", "line\n\t two", false);
         assert!(script.contains("a\\\"b\\\\c"));
         assert!(script.contains("line two"));
         assert!(!script.contains('\n'));

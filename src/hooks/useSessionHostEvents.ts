@@ -86,6 +86,10 @@ import {
   showDesktopNotification,
 } from "@/lib/desktopNotify";
 import {
+  buildTurnDoneNotification,
+  sessionTitleForNotification,
+} from "@/lib/notifyContent";
+import {
   mergeSessionChange,
 } from "@/lib/sessionChanges";
 import {
@@ -695,11 +699,23 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
                   c.notifyPrefsRef.current,
                 )
               ) {
-                showDesktopNotification({
-                  title: c.trRef.current("notify.turnDoneTitle"),
-                  body: c.trRef.current("notify.turnDoneBody"),
-                  tag: `turn-done-${s.sessionId}`,
+                const notify = buildTurnDoneNotification({
+                  tr: c.trRef.current,
                   sessionId: s.sessionId,
+                  sessionTitle: sessionTitleForNotification(
+                    c.sessionsRef.current,
+                    s.sessionId,
+                    s.title,
+                  ),
+                  messages: c.messagesBySessionRef.current.get(s.sessionId),
+                });
+                showDesktopNotification({
+                  kind: notify.kind,
+                  title: notify.title,
+                  subtitle: notify.subtitle,
+                  body: notify.body,
+                  tag: notify.tag,
+                  sessionId: notify.sessionId,
                   force: background,
                 });
               }
@@ -840,11 +856,23 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
                   c.notifyPrefsRef.current,
                 )
               ) {
-                showDesktopNotification({
-                  title: c.trRef.current("notify.turnDoneTitle"),
-                  body: c.trRef.current("notify.turnDoneBody"),
-                  tag: `turn-done-${s.sessionId}`,
+                const notify = buildTurnDoneNotification({
+                  tr: c.trRef.current,
                   sessionId: s.sessionId,
+                  sessionTitle: sessionTitleForNotification(
+                    c.sessionsRef.current,
+                    s.sessionId,
+                    s.title,
+                  ),
+                  messages: c.messagesBySessionRef.current.get(s.sessionId),
+                });
+                showDesktopNotification({
+                  kind: notify.kind,
+                  title: notify.title,
+                  subtitle: notify.subtitle,
+                  body: notify.body,
+                  tag: notify.tag,
+                  sessionId: notify.sessionId,
                   force: background,
                 });
               }
