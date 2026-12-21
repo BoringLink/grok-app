@@ -236,4 +236,10 @@ export const ruTasks = {
   "projectTasks.error.startFailed": "Не удалось запустить сессию задачи. Всё, что она создала, удалено.",
   "projectTasks.error.forbidden": "Запускать сессии могут только доверенные проекты.",
   "projectTasks.sessionChip": "Задача: {tasks}",
+  "projectTasks.detail.handoff": "Передача",
+  "projectTasks.detail.handoffCommit": "Коммит {commit}",
+  "projectTasks.detail.handoffInterfaces": "Интерфейсы",
+  "projectTasks.detail.handoffDecisions": "Решения",
+  "projectTasks.detail.handoffFiles": "Файлы",
+  "projectTasks.detail.handoffFollowUps": "Дальнейшие шаги",
 };

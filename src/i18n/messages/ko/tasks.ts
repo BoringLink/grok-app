@@ -236,4 +236,10 @@ export const koTasks = {
   "projectTasks.error.startFailed": "작업 세션을 시작하지 못했습니다. 만들어진 항목은 모두 제거되었습니다.",
   "projectTasks.error.forbidden": "신뢰할 수 있는 프로젝트만 세션을 시작할 수 있습니다.",
   "projectTasks.sessionChip": "작업: {tasks}",
+  "projectTasks.detail.handoff": "인수인계",
+  "projectTasks.detail.handoffCommit": "커밋 {commit}",
+  "projectTasks.detail.handoffInterfaces": "인터페이스",
+  "projectTasks.detail.handoffDecisions": "결정 사항",
+  "projectTasks.detail.handoffFiles": "변경 파일",
+  "projectTasks.detail.handoffFollowUps": "후속 작업",
 };

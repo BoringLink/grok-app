@@ -328,6 +328,53 @@ export function TaskDetail({
         </section>
       ) : null}
 
+      {task.handoffNote ? (
+        <section className="sw-tasks__section" data-testid="tasks-handoff">
+          <div className="sw-tasks__section-head">
+            <span>{tr("projectTasks.detail.handoff")}</span>
+            {task.handoffNote.commit ? (
+              <span className="sw-tasks__muted">
+                {tr("projectTasks.detail.handoffCommit", {
+                  commit: task.handoffNote.commit.slice(0, 8),
+                })}
+              </span>
+            ) : null}
+          </div>
+          <dl className="sw-tasks__fields">
+            {task.handoffNote.interfaces ? (
+              <>
+                <dt>{tr("projectTasks.detail.handoffInterfaces")}</dt>
+                <dd>{task.handoffNote.interfaces}</dd>
+              </>
+            ) : null}
+            {task.handoffNote.decisions ? (
+              <>
+                <dt>{tr("projectTasks.detail.handoffDecisions")}</dt>
+                <dd>{task.handoffNote.decisions}</dd>
+              </>
+            ) : null}
+            {task.handoffNote.touchedFiles.length > 0 ? (
+              <>
+                <dt>{tr("projectTasks.detail.handoffFiles")}</dt>
+                <dd>{task.handoffNote.touchedFiles.join(", ")}</dd>
+              </>
+            ) : null}
+            {task.handoffNote.followUps ? (
+              <>
+                <dt>{tr("projectTasks.detail.handoffFollowUps")}</dt>
+                <dd>{task.handoffNote.followUps}</dd>
+              </>
+            ) : null}
+            {task.handoffNote.summary ? (
+              <>
+                <dt>{tr("projectTasks.detail.handoff")}</dt>
+                <dd>{task.handoffNote.summary}</dd>
+              </>
+            ) : null}
+          </dl>
+        </section>
+      ) : null}
+
       <section className="sw-tasks__section">
         <div className="sw-tasks__section-head">
           <span className="sw-tasks__section-title">

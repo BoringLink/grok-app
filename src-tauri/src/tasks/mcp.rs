@@ -105,6 +105,7 @@ mod tests {
                 "task_split",
                 "task_follow_up",
                 "task_flag_breakdown",
+                "task_handoff",
             ]
         );
         assert!(
@@ -126,6 +127,7 @@ mod tests {
             api::TASK_SPLIT_ROUTE,
             api::TASK_FOLLOW_UP_ROUTE,
             api::TASK_FLAG_BREAKDOWN_ROUTE,
+            api::TASK_HANDOFF_ROUTE,
         ] {
             assert!(
                 TASKS_MCP_SCRIPT.contains(&format!("\"{route}\"")),
@@ -194,6 +196,7 @@ mod tests {
             claim: None,
             land_state: None,
             breakdown_flag: None,
+            handoff_note: None,
             version: 1,
         };
         let reply = serde_json::to_value(AgentUpdateResult {

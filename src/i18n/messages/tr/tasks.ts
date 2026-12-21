@@ -236,4 +236,10 @@ export const trTasks = {
   "projectTasks.error.startFailed": "Görev oturumu başlatılamadı. Oluşturduğu her şey kaldırıldı.",
   "projectTasks.error.forbidden": "Yalnızca güvenilen projeler oturum başlatabilir.",
   "projectTasks.sessionChip": "Görev: {tasks}",
+  "projectTasks.detail.handoff": "Devir",
+  "projectTasks.detail.handoffCommit": "Commit {commit}",
+  "projectTasks.detail.handoffInterfaces": "Arayüzler",
+  "projectTasks.detail.handoffDecisions": "Kararlar",
+  "projectTasks.detail.handoffFiles": "Dosyalar",
+  "projectTasks.detail.handoffFollowUps": "Takipler",
 };

@@ -236,4 +236,10 @@ export const taTasks = {
   "projectTasks.error.startFailed": "பணி அமர்வைத் தொடங்க முடியவில்லை. அது உருவாக்கிய அனைத்தும் அகற்றப்பட்டன.",
   "projectTasks.error.forbidden": "நம்பகமான திட்டங்கள் மட்டுமே அமர்வுகளைத் தொடங்க முடியும்.",
   "projectTasks.sessionChip": "பணி: {tasks}",
+  "projectTasks.detail.handoff": "கையளிப்பு",
+  "projectTasks.detail.handoffCommit": "கமிட் {commit}",
+  "projectTasks.detail.handoffInterfaces": "இடைமுகங்கள்",
+  "projectTasks.detail.handoffDecisions": "முடிவுகள்",
+  "projectTasks.detail.handoffFiles": "கோப்புகள்",
+  "projectTasks.detail.handoffFollowUps": "தொடர் பணிகள்",
 };

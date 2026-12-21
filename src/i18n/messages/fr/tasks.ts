@@ -236,4 +236,10 @@ export const frTasks = {
   "projectTasks.error.startFailed": "La session de tâche n’a pas pu démarrer. Tout ce qu’elle avait créé a été supprimé.",
   "projectTasks.error.forbidden": "Seuls les projets de confiance peuvent démarrer des sessions.",
   "projectTasks.sessionChip": "Tâche : {tasks}",
+  "projectTasks.detail.handoff": "Passation",
+  "projectTasks.detail.handoffCommit": "Commit {commit}",
+  "projectTasks.detail.handoffInterfaces": "Interfaces",
+  "projectTasks.detail.handoffDecisions": "Décisions",
+  "projectTasks.detail.handoffFiles": "Fichiers",
+  "projectTasks.detail.handoffFollowUps": "Suites",
 };

@@ -236,4 +236,10 @@ export const esTasks = {
   "projectTasks.error.startFailed": "No se pudo iniciar la sesión de tarea. Se eliminó todo lo que había creado.",
   "projectTasks.error.forbidden": "Solo los proyectos de confianza pueden iniciar sesiones.",
   "projectTasks.sessionChip": "Tarea: {tasks}",
+  "projectTasks.detail.handoff": "Entrega",
+  "projectTasks.detail.handoffCommit": "Commit {commit}",
+  "projectTasks.detail.handoffInterfaces": "Interfaces",
+  "projectTasks.detail.handoffDecisions": "Decisiones",
+  "projectTasks.detail.handoffFiles": "Archivos",
+  "projectTasks.detail.handoffFollowUps": "Seguimientos",
 };

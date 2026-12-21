@@ -283,6 +283,17 @@ impl ProjectTasks {
             .agent_flag_breakdown(session_id, task_ref, input, &|s: &str| live(s))
     }
 
+    pub fn agent_handoff(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        input: agent::AgentHandoff,
+    ) -> Result<agent::AgentWrite<agent::AgentTaskRow>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_handoff(session_id, task_ref, input, &|s: &str| live(s))
+    }
+
     pub fn release(&self, actor: &Actor, id: &str) -> Result<Task, TaskError> {
         self.lock()?.release(actor, id).map(|t| self.with_stale(t))
     }
@@ -366,9 +377,10 @@ impl ProjectTasks {
         id: &str,
         commit: &str,
         worktree: &TaskWorktree,
+        touched_files: &[String],
     ) -> Result<Task, TaskError> {
         self.lock()?
-            .mark_landed(actor, id, commit, worktree)
+            .mark_landed(actor, id, commit, worktree, touched_files)
             .map(|t| self.with_stale(t))
     }
 

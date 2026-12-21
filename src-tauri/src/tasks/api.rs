@@ -39,6 +39,7 @@ pub const TASK_LAND_ROUTE: &str = "/v1/tasks/{task}/land";
 pub const TASK_SPLIT_ROUTE: &str = "/v1/tasks/{task}/split";
 pub const TASK_FOLLOW_UP_ROUTE: &str = "/v1/tasks/{task}/follow-up";
 pub const TASK_FLAG_BREAKDOWN_ROUTE: &str = "/v1/tasks/{task}/flag-breakdown";
+pub const TASK_HANDOFF_ROUTE: &str = "/v1/tasks/{task}/handoff";
 
 /// What the routes need from the running app.
 pub trait TasksHost: Send + Sync + 'static {
@@ -86,6 +87,7 @@ pub fn router(token: &str, host: Arc<dyn TasksHost>) -> Router {
         .route(TASK_SPLIT_ROUTE, post(split_task))
         .route(TASK_FOLLOW_UP_ROUTE, post(follow_up_task))
         .route(TASK_FLAG_BREAKDOWN_ROUTE, post(flag_breakdown_task))
+        .route(TASK_HANDOFF_ROUTE, post(handoff_task))
         .with_state(state)
 }
 
@@ -365,6 +367,20 @@ async fn flag_breakdown_task(
     run_write(state, &headers, q.session_id, move |tasks, sid| {
         let input: super::agent::AgentFlagBreakdown = parse_body(&body)?;
         tasks.agent_flag_breakdown(sid, &task, input)
+    })
+    .await
+}
+
+async fn handoff_task(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(task): Path<String>,
+    Query(q): Query<SessionQuery>,
+    body: Bytes,
+) -> Response {
+    run_write(state, &headers, q.session_id, move |tasks, sid| {
+        let input: super::agent::AgentHandoff = parse_body(&body)?;
+        tasks.agent_handoff(sid, &task, input)
     })
     .await
 }

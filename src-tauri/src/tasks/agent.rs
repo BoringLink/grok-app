@@ -123,6 +123,8 @@ pub struct AgentTaskRow {
     pub land_state: Option<LandState>,
     /// A session said this task's breakdown is wrong; the re-plan task is `replan_key`.
     pub breakdown_flag: Option<BreakdownFlag>,
+    /// Handoff note written at land time (BOR-239).
+    pub handoff_note: Option<HandoffNote>,
     pub version: i64,
 }
 
@@ -279,6 +281,7 @@ fn row(task: &Task, keys: &HashMap<String, String>, me: &str) -> AgentTaskRow {
         }),
         land_state: task.land_state,
         breakdown_flag: task.breakdown_flag.clone(),
+        handoff_note: task.handoff_note.clone(),
         version: task.version,
     }
 }
@@ -597,6 +600,19 @@ impl TaskStore {
                     session_id: claim.session_id.clone(),
                 });
             }
+            if current.worktree.is_some()
+                && current.land_state == Some(LandState::Landed)
+                && current.handoff_note.is_none()
+            {
+                return Err(TaskError::NotReady {
+                    id,
+                    message: format!(
+                        "{} landed from a worktree and has no handoff note; call task_handoff \
+                         before marking it done",
+                        current.key
+                    ),
+                });
+            }
             let keys = key_index(&tx)?;
             let started_keys: Vec<String> = resolve_all(&tx, &started)?
                 .iter()
@@ -752,4 +768,95 @@ impl TaskStore {
             finished: Vec::new(),
         })
     }
+
+    /// Writes a handoff note for the caller's own claimed task (BOR-239).
+    /// `commit` and `touched_files` are filled in by the host from the
+    /// recorded land diff.
+    pub fn agent_handoff(
+        &mut self,
+        session_id: &str,
+        task_ref: &str,
+        input: AgentHandoff,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentTaskRow>, TaskError> {
+        let me = check_session(session_id)?.to_string();
+        let actor = session_actor(&me);
+        let interfaces = input.interfaces.trim().to_string();
+        let decisions = input.decisions.trim().to_string();
+        let follow_ups = input.follow_ups.trim().to_string();
+        let summary = input.summary.trim().to_string();
+        if interfaces.is_empty()
+            && decisions.is_empty()
+            && follow_ups.is_empty()
+            && summary.is_empty()
+        {
+            return Err(TaskError::invalid(
+                "handoff note cannot be empty: provide at least one of interfaces, decisions, \
+                 followUps or summary",
+            ));
+        }
+
+        let tx = self.write_tx()?;
+        let id = store::resolve_ref(&tx, task_ref)?;
+        let current = load_live(&tx, &id, live)?;
+        require_own_claim(&current, &me)?;
+        store::check_version(&current, input.version)?;
+
+        let (land_commit, land_touched_raw): (Option<String>, Option<String>) = tx.query_row(
+            "SELECT land_commit, land_touched_files FROM tasks WHERE id = ?1",
+            rusqlite::params![&id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let touched_files: Vec<String> = land_touched_raw
+            .map(|raw| serde_json::from_str(&raw).map_err(TaskError::storage))
+            .transpose()?
+            .unwrap_or_default();
+
+        let now = store::now();
+        let note = HandoffNote {
+            commit: land_commit,
+            interfaces,
+            decisions,
+            touched_files,
+            follow_ups,
+            summary,
+            at: now.clone(),
+        };
+        let note_json = serde_json::to_string(&note).map_err(TaskError::storage)?;
+        tx.execute(
+            "UPDATE tasks SET handoff_note = ?2, updated_at = ?3, version = version + 1 WHERE id = ?1",
+            rusqlite::params![&id, note_json, now],
+        )?;
+        let changes = [store::change(
+            "handoff",
+            current
+                .handoff_note
+                .as_ref()
+                .map_or(Value::Null, |h| json!(h)),
+            json!(&note),
+        )];
+        store::append_history(&tx, &id, HistoryAction::Updated, &actor, &changes, &now)?;
+        let updated = load_live(&tx, &id, live)?;
+        let keys = key_index(&tx)?;
+        tx.commit()?;
+        Ok(AgentWrite {
+            value: row(&updated, &keys, &me),
+            changed: vec![id],
+            finished: Vec::new(),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentHandoff {
+    pub version: i64,
+    #[serde(default)]
+    pub interfaces: String,
+    #[serde(default)]
+    pub decisions: String,
+    #[serde(default)]
+    pub follow_ups: String,
+    #[serde(default)]
+    pub summary: String,
 }

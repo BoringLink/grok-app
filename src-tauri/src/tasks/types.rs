@@ -127,6 +127,29 @@ pub struct Task {
     pub worktree: Option<TaskBranch>,
     /// A session's statement that this task's breakdown is wrong (BOR-241).
     pub breakdown_flag: Option<BreakdownFlag>,
+    /// Handoff note written at land time (BOR-239).
+    pub handoff_note: Option<HandoffNote>,
+}
+
+/// A handoff note written by the finishing session at land time (BOR-239).
+/// `commit` and `touched_files` are filled in by the host from the actual land
+/// diff when the task lands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HandoffNote {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    #[serde(default)]
+    pub interfaces: String,
+    #[serde(default)]
+    pub decisions: String,
+    #[serde(default)]
+    pub touched_files: Vec<String>,
+    #[serde(default)]
+    pub follow_ups: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub summary: String,
+    pub at: String,
 }
 
 /// A flagged breakdown: why it is wrong, and the re-plan task the flag

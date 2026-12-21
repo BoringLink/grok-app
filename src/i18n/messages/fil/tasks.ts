@@ -236,4 +236,10 @@ export const filTasks = {
   "projectTasks.error.startFailed": "Hindi nasimulan ang task session. Inalis ang lahat ng ginawa nito.",
   "projectTasks.error.forbidden": "Mga pinagkakatiwalaang proyekto lang ang puwedeng magsimula ng session.",
   "projectTasks.sessionChip": "Task: {tasks}",
+  "projectTasks.detail.handoff": "Handoff",
+  "projectTasks.detail.handoffCommit": "Commit {commit}",
+  "projectTasks.detail.handoffInterfaces": "Mga interface",
+  "projectTasks.detail.handoffDecisions": "Mga desisyon",
+  "projectTasks.detail.handoffFiles": "Mga file",
+  "projectTasks.detail.handoffFollowUps": "Mga follow-up",
 };

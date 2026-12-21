@@ -236,4 +236,10 @@ export const jaTasks = {
   "projectTasks.error.startFailed": "タスクセッションを開始できませんでした。作成されたものはすべて削除されました。",
   "projectTasks.error.forbidden": "セッションを開始できるのは信頼済みのプロジェクトだけです。",
   "projectTasks.sessionChip": "タスク: {tasks}",
+  "projectTasks.detail.handoff": "引き継ぎ",
+  "projectTasks.detail.handoffCommit": "コミット {commit}",
+  "projectTasks.detail.handoffInterfaces": "インターフェース",
+  "projectTasks.detail.handoffDecisions": "決定事項",
+  "projectTasks.detail.handoffFiles": "変更ファイル",
+  "projectTasks.detail.handoffFollowUps": "フォローアップ",
 };

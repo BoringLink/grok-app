@@ -236,4 +236,10 @@ export const deTasks = {
   "projectTasks.error.startFailed": "Die Aufgabensitzung konnte nicht gestartet werden. Alles, was dabei angelegt wurde, ist entfernt.",
   "projectTasks.error.forbidden": "Nur vertrauenswürdige Projekte können Sitzungen starten.",
   "projectTasks.sessionChip": "Aufgabe: {tasks}",
+  "projectTasks.detail.handoff": "Übergabe",
+  "projectTasks.detail.handoffCommit": "Commit {commit}",
+  "projectTasks.detail.handoffInterfaces": "Schnittstellen",
+  "projectTasks.detail.handoffDecisions": "Entscheidungen",
+  "projectTasks.detail.handoffFiles": "Dateien",
+  "projectTasks.detail.handoffFollowUps": "Folgeaufgaben",
 };

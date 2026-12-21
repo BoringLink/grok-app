@@ -183,7 +183,7 @@ fn preclaim_needs_a_blocker_with_a_task_worktree_to_be_landed() {
         session_id: ME.into(),
     };
     store
-        .mark_landed(&me, &blocker.id, "abc123", &recorded)
+        .mark_landed(&me, &blocker.id, "abc123", &recorded, &[])
         .unwrap();
     let row = store.agent_claim(ME, "T-2", &all_live).unwrap().value;
     assert_eq!(row.claim.unwrap().session_id, ME);

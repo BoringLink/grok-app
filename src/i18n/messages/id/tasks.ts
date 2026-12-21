@@ -236,4 +236,10 @@ export const idTasks = {
   "projectTasks.error.startFailed": "Sesi tugas tidak dapat dimulai. Semua yang dibuatnya telah dihapus.",
   "projectTasks.error.forbidden": "Hanya proyek tepercaya yang dapat memulai sesi.",
   "projectTasks.sessionChip": "Tugas: {tasks}",
+  "projectTasks.detail.handoff": "Serah terima",
+  "projectTasks.detail.handoffCommit": "Commit {commit}",
+  "projectTasks.detail.handoffInterfaces": "Antarmuka",
+  "projectTasks.detail.handoffDecisions": "Keputusan",
+  "projectTasks.detail.handoffFiles": "Berkas",
+  "projectTasks.detail.handoffFollowUps": "Tindak lanjut",
 };

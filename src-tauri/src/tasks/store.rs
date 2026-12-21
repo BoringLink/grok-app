@@ -112,6 +112,13 @@ ALTER TABLE task_worktrees ADD COLUMN cursor INTEGER;
     r#"
 ALTER TABLE tasks ADD COLUMN breakdown_flag TEXT;
 "#,
+    // BOR-239: handoff note written at land time, plus the host-recorded land
+    // commit and touched files from the actual land diff.
+    r#"
+ALTER TABLE tasks ADD COLUMN handoff_note TEXT;
+ALTER TABLE tasks ADD COLUMN land_commit TEXT;
+ALTER TABLE tasks ADD COLUMN land_touched_files TEXT;
+"#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -121,7 +128,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const TASK_COLUMNS: &str = "t.id, t.seq, t.title, t.status, t.assignee_kind, \
      t.assignee_session_id, t.source, t.external_id, t.created_by, t.created_at, t.updated_at, \
      t.version, t.parent_id, t.claim_session_id, t.claim_at, t.land_state, t.cleanup, \
-     w.session_id, w.branch, w.base_branch, t.breakdown_flag";
+     w.session_id, w.branch, w.base_branch, t.breakdown_flag, t.handoff_note";
 
 /// Tasks with their recorded task worktree, if any.
 const TASK_FROM: &str = "tasks t LEFT JOIN task_worktrees w ON w.task_id = t.id";
@@ -1356,6 +1363,7 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
     let worktree_branch: Option<String> = row.get(18)?;
     let worktree_base: Option<String> = row.get(19)?;
     let breakdown_flag: Option<String> = row.get(20)?;
+    let handoff_note: Option<String> = row.get(21)?;
     let decode = || -> Result<Task, TaskError> {
         Ok(Task {
             id: row.get(0)?,
@@ -1406,6 +1414,9 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
                 _ => None,
             },
             breakdown_flag: breakdown_flag
+                .map(|raw| serde_json::from_str(&raw).map_err(TaskError::storage))
+                .transpose()?,
+            handoff_note: handoff_note
                 .map(|raw| serde_json::from_str(&raw).map_err(TaskError::storage))
                 .transpose()?,
         })

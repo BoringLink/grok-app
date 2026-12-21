@@ -132,7 +132,24 @@ pub(super) fn set_status(tasks: &ProjectTasks, session_id: &str, key: &str, stat
 }
 
 pub(super) fn finish_done(tasks: &ProjectTasks, session_id: &str, key: &str, started: &[&str]) {
-    let version = tasks.agent_get(session_id, key).unwrap().row.version;
+    let row = tasks.agent_get(session_id, key).unwrap().row;
+    let version = if row.land_state == Some(LandState::Landed) && row.handoff_note.is_none() {
+        tasks
+            .agent_handoff(
+                session_id,
+                key,
+                super::agent::AgentHandoff {
+                    version: row.version,
+                    summary: "landed".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .value
+            .version
+    } else {
+        row.version
+    };
     tasks
         .agent_update(
             session_id,
@@ -428,6 +445,20 @@ async fn finishing_flow_lands_before_it_preclaims_then_done_passes_the_gate() {
     );
 
     land_task(&r.tasks, S1, "T-1").await.unwrap();
+    let landed = r.tasks.resolve(&blocker.id).unwrap();
+    r.tasks
+        .agent_handoff(
+            S1,
+            "T-1",
+            super::agent::AgentHandoff {
+                version: landed.version,
+                interfaces: "login()".into(),
+                decisions: "JWT".into(),
+                follow_ups: String::new(),
+                summary: String::new(),
+            },
+        )
+        .unwrap();
     r.tasks
         .claim_with(
             ClaimRequest {
@@ -444,4 +475,102 @@ async fn finishing_flow_lands_before_it_preclaims_then_done_passes_the_gate() {
     let done = r.tasks.resolve(&blocker.id).unwrap();
     assert_eq!(done.status, TaskStatus::Done);
     assert_eq!(done.land_state, Some(LandState::Landed));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn handoff_note_fills_touched_files_from_land_diff_and_gates_done() {
+    let r = setup("task-land-handoff");
+    let (task, _wt, head) = reviewed_task(&r);
+
+    let landed = land_task(&r.tasks, S1, "T-1").await.unwrap();
+    assert_eq!(landed.commit, head);
+    assert_eq!(landed.touched_files, vec!["login.txt".to_string()]);
+
+    // Done is refused while no handoff note exists on a landed worktree task.
+    let before_done = r.tasks.resolve(&task.id).unwrap();
+    let err = r
+        .tasks
+        .agent_update(
+            S1,
+            "T-1",
+            AgentUpdate {
+                version: before_done.version,
+                patch: AgentPatch {
+                    status: Some(TaskStatus::Done),
+                    ..Default::default()
+                },
+                review: Some("passed".into()),
+                started: Some(Vec::new()),
+            },
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), "not_ready");
+    assert!(err.to_string().contains("task_handoff"), "{err}");
+
+    // Blank handoff is refused.
+    let err = r
+        .tasks
+        .agent_handoff(
+            S1,
+            "T-1",
+            super::agent::AgentHandoff {
+                version: before_done.version,
+                interfaces: "   ".into(),
+                decisions: String::new(),
+                follow_ups: String::new(),
+                summary: String::new(),
+            },
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), "invalid_input");
+
+    // Non-claimant cannot write the handoff.
+    let err = r
+        .tasks
+        .agent_handoff(
+            S2,
+            "T-1",
+            super::agent::AgentHandoff {
+                version: before_done.version,
+                interfaces: "nope".into(),
+                decisions: String::new(),
+                follow_ups: String::new(),
+                summary: String::new(),
+            },
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), "already_claimed");
+
+    let ledger_before = r.tasks.ledger_head().unwrap();
+    let written = r
+        .tasks
+        .agent_handoff(
+            S1,
+            "T-1",
+            super::agent::AgentHandoff {
+                version: before_done.version,
+                interfaces: "POST /login".into(),
+                decisions: "Use short-lived token".into(),
+                follow_ups: "Add refresh endpoint".into(),
+                summary: String::new(),
+            },
+        )
+        .unwrap();
+    let note = written.value.handoff_note.expect("handoff note returned");
+    assert_eq!(note.commit.as_deref(), Some(head.as_str()));
+    assert_eq!(note.touched_files, vec!["login.txt".to_string()]);
+    assert_eq!(note.interfaces, "POST /login");
+    assert_eq!(note.decisions, "Use short-lived token");
+    assert_eq!(note.follow_ups, "Add refresh endpoint");
+
+    // Readable via task_get and recorded in the change record.
+    let detail = r.tasks.agent_get(S1, "T-1").unwrap();
+    assert_eq!(detail.row.handoff_note.as_ref(), Some(&note));
+    let entries = r.tasks.ledger_after(ledger_before, 10).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert!(entries[0].payload.to_string().contains("\"handoff\""));
+
+    // Now Done passes the gate.
+    finish_done(&r.tasks, S1, "T-1", &[]);
+    assert_eq!(r.tasks.resolve(&task.id).unwrap().status, TaskStatus::Done);
 }

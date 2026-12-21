@@ -236,4 +236,10 @@ export const ukTasks = {
   "projectTasks.error.startFailed": "Не вдалося запустити сесію задачі. Усе, що вона створила, видалено.",
   "projectTasks.error.forbidden": "Запускати сесії можуть лише довірені проєкти.",
   "projectTasks.sessionChip": "Задача: {tasks}",
+  "projectTasks.detail.handoff": "Передача",
+  "projectTasks.detail.handoffCommit": "Коміт {commit}",
+  "projectTasks.detail.handoffInterfaces": "Інтерфейси",
+  "projectTasks.detail.handoffDecisions": "Рішення",
+  "projectTasks.detail.handoffFiles": "Файли",
+  "projectTasks.detail.handoffFollowUps": "Подальші кроки",
 };

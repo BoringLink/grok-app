@@ -236,4 +236,10 @@ export const zhTWTasks = {
   "projectTasks.error.startFailed": "任務工作階段無法啟動，它建立的內容已全部移除。",
   "projectTasks.error.forbidden": "只有受信任的專案才能啟動工作階段。",
   "projectTasks.sessionChip": "任務：{tasks}",
+  "projectTasks.detail.handoff": "交接說明",
+  "projectTasks.detail.handoffCommit": "提交 {commit}",
+  "projectTasks.detail.handoffInterfaces": "介面與契約",
+  "projectTasks.detail.handoffDecisions": "關鍵決策",
+  "projectTasks.detail.handoffFiles": "變更檔案",
+  "projectTasks.detail.handoffFollowUps": "後續事項",
 };

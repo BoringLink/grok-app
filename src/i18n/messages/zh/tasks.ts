@@ -236,4 +236,10 @@ export const zhTasks = {
   "projectTasks.error.startFailed": "任务会话未能启动，它创建的内容已全部移除。",
   "projectTasks.error.forbidden": "只有受信任的项目才能启动会话。",
   "projectTasks.sessionChip": "任务：{tasks}",
+  "projectTasks.detail.handoff": "交接说明",
+  "projectTasks.detail.handoffCommit": "提交 {commit}",
+  "projectTasks.detail.handoffInterfaces": "接口与契约",
+  "projectTasks.detail.handoffDecisions": "关键决策",
+  "projectTasks.detail.handoffFiles": "改动文件",
+  "projectTasks.detail.handoffFollowUps": "后续事项",
 };

@@ -30,6 +30,7 @@ const ROUTES = {
   split: "/v1/tasks/{task}/split",
   followUp: "/v1/tasks/{task}/follow-up",
   flagBreakdown: "/v1/tasks/{task}/flag-breakdown",
+  handoff: "/v1/tasks/{task}/handoff",
   release: "/v1/tasks/{task}/release",
   land: "/v1/tasks/{task}/land",
   session: "/v1/tasks/{task}/session",
@@ -287,6 +288,25 @@ const TOOLS = [
       required: ["task", "version", "reason"],
     },
   },
+  {
+    name: "task_handoff",
+    description:
+      "Write the handoff note for your claimed task (interfaces/contracts added or changed, decisions made, known follow-ups, summary). " +
+      "The host fills in the merged commit and touched files from the actual land diff. Required before marking a landed worktree task done. " +
+      "Fails with not_ready (no live claim), version_conflict or invalid_input (all fields empty).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task: TASK_PROP,
+        version: { type: "integer", description: "The task's current version" },
+        interfaces: { type: "string", description: "Interfaces and contracts added or changed" },
+        decisions: { type: "string", description: "Key decisions made" },
+        followUps: { type: "string", description: "Known follow-ups left for later tasks" },
+        summary: { type: "string", description: "Optional extra notes" },
+      },
+      required: ["task", "version"],
+    },
+  },
 ];
 
 function pretty(value) {
@@ -365,6 +385,19 @@ async function runTool(name, args) {
           ? { version, title: String(args?.title ?? "") }
           : { version, reason: String(args?.reason ?? "") };
     return pretty(await call("POST", route(routeFor, taskArg(args)), { body }));
+  }
+
+  if (name === "task_handoff") {
+    const version = Math.trunc(Number(args?.version));
+    if (!Number.isFinite(version)) {
+      throw new Error("version is required: read it with task_get or task_list");
+    }
+    const body = { version };
+    if (args?.interfaces !== undefined) body.interfaces = String(args.interfaces);
+    if (args?.decisions !== undefined) body.decisions = String(args.decisions);
+    if (args?.followUps !== undefined) body.followUps = String(args.followUps);
+    if (args?.summary !== undefined) body.summary = String(args.summary);
+    return pretty(await call("POST", route(ROUTES.handoff, taskArg(args)), { body }));
   }
 
   throw new Error(`unknown tool: ${name}`);

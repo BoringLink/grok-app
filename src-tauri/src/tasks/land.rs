@@ -39,6 +39,7 @@ pub struct Landed {
     pub commit: String,
     pub branch: String,
     pub base_branch: String,
+    pub touched_files: Vec<String>,
 }
 
 /// Why git would not fast-forward; the task id is added by the caller.
@@ -108,21 +109,42 @@ impl TaskStore {
         Ok((task, worktree))
     }
 
-    /// Records a land: `land_state = landed` and a `landed` history row with
-    /// the landed commit.
+    /// Records a land: `land_state = landed`, the landed commit and diff's
+    /// touched files, and a `landed` history row. If a handoff note already
+    /// exists, its commit and touched files are updated from the land diff.
     pub fn mark_landed(
         &mut self,
         actor: &Actor,
         id: &str,
         commit: &str,
         worktree: &TaskWorktree,
+        touched_files: &[String],
     ) -> Result<Task, TaskError> {
         let tx = self.write_tx()?;
         let current = store::load_task(&tx, id)?;
         let now = store::now();
+        let touched_json = serde_json::to_string(touched_files).map_err(TaskError::storage)?;
+        let updated_handoff = current
+            .handoff_note
+            .clone()
+            .map(|mut note| {
+                note.commit = Some(commit.to_string());
+                note.touched_files = touched_files.to_vec();
+                serde_json::to_string(&note).map_err(TaskError::storage)
+            })
+            .transpose()?;
         tx.execute(
-            "UPDATE tasks SET land_state = ?2, updated_at = ?3, version = version + 1 WHERE id = ?1",
-            params![id, LandState::Landed.as_str(), now],
+            "UPDATE tasks SET land_state = ?2, land_commit = ?3, land_touched_files = ?4, \
+             handoff_note = COALESCE(?5, handoff_note), updated_at = ?6, version = version + 1 \
+             WHERE id = ?1",
+            params![
+                id,
+                LandState::Landed.as_str(),
+                commit,
+                touched_json,
+                updated_handoff,
+                now
+            ],
         )?;
         let changes = [store::change(
             "land",
@@ -131,6 +153,7 @@ impl TaskStore {
                 "commit": commit,
                 "branch": worktree.branch,
                 "base": worktree.base_branch,
+                "touchedFiles": touched_files,
             }),
         )];
         store::append_history(&tx, id, HistoryAction::Landed, actor, &changes, &now)?;
@@ -171,15 +194,17 @@ pub async fn land_task(
     );
     tauri::async_runtime::spawn_blocking(move || {
         let (task, worktree) = tasks.land_target(&session_id, &task_ref)?;
-        let commit = fast_forward(&tasks.project_path, &worktree.branch, &worktree.base_branch)
-            .map_err(|refusal| refusal.into_error(&task.id))?;
+        let (commit, touched_files) =
+            fast_forward(&tasks.project_path, &worktree.branch, &worktree.base_branch)
+                .map_err(|refusal| refusal.into_error(&task.id))?;
         let actor = Actor::Session { session_id };
-        let task = tasks.mark_landed(&actor, &task.id, &commit, &worktree)?;
+        let task = tasks.mark_landed(&actor, &task.id, &commit, &worktree, &touched_files)?;
         Ok(Landed {
             task,
             commit,
             branch: worktree.branch,
             base_branch: worktree.base_branch,
+            touched_files,
         })
     })
     .await
@@ -235,7 +260,11 @@ fn short(sha: &str) -> &str {
 /// checkout the fast-forward runs there (`merge --ff-only`) so its files
 /// follow; when it is checked out nowhere the ref moves with an old-value
 /// guard; when another worktree has it checked out the land is refused.
-pub fn fast_forward(project_path: &str, branch: &str, base: &str) -> Result<String, LandRefusal> {
+pub fn fast_forward(
+    project_path: &str,
+    branch: &str,
+    base: &str,
+) -> Result<(String, Vec<String>), LandRefusal> {
     let listed = git(project_path, &["worktree", "list", "--porcelain"])
         .map_err(|e| LandRefusal::Conflict(format!("not a git repository: {e}")))?;
     let worktrees = crate::commands::parse_worktree_porcelain(&listed);
@@ -290,6 +319,7 @@ pub fn fast_forward(project_path: &str, branch: &str, base: &str) -> Result<Stri
         }
     }
 
+    let touched_files = diff_files(&main, &base_commit, &branch_commit);
     let holder = worktrees
         .iter()
         .position(|w| w.branch.as_deref() == Some(base));
@@ -330,7 +360,23 @@ pub fn fast_forward(project_path: &str, branch: &str, base: &str) -> Result<Stri
             short(&branch_commit)
         )));
     }
-    Ok(landed)
+    Ok((landed, touched_files))
+}
+
+/// Files changed between `from` and `to` (sorted, deduplicated, empty on equal commits).
+fn diff_files(repo: &str, from: &str, to: &str) -> Vec<String> {
+    if from == to {
+        return Vec::new();
+    }
+    let range = format!("{from}..{to}");
+    let Ok(out) = git(repo, &["diff", "--name-only", &range]) else {
+        return Vec::new();
+    };
+    out.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect()
 }
 
 /// `merge --ff-only` moves whatever the main checkout has checked out, so

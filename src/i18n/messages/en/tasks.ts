@@ -236,4 +236,10 @@ export const enTasks = {
   "projectTasks.error.startFailed": "The task session could not be started. Everything it created was removed.",
   "projectTasks.error.forbidden": "Only trusted projects can start sessions.",
   "projectTasks.sessionChip": "Task: {tasks}",
+  "projectTasks.detail.handoff": "Handoff",
+  "projectTasks.detail.handoffCommit": "Commit {commit}",
+  "projectTasks.detail.handoffInterfaces": "Interfaces",
+  "projectTasks.detail.handoffDecisions": "Decisions",
+  "projectTasks.detail.handoffFiles": "Files",
+  "projectTasks.detail.handoffFollowUps": "Follow-ups",
 } as const;

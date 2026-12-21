@@ -236,4 +236,10 @@ export const itTasks = {
   "projectTasks.error.startFailed": "Impossibile avviare la sessione di attività. Tutto ciò che aveva creato è stato rimosso.",
   "projectTasks.error.forbidden": "Solo i progetti attendibili possono avviare sessioni.",
   "projectTasks.sessionChip": "Attività: {tasks}",
+  "projectTasks.detail.handoff": "Passaggio",
+  "projectTasks.detail.handoffCommit": "Commit {commit}",
+  "projectTasks.detail.handoffInterfaces": "Interfacce",
+  "projectTasks.detail.handoffDecisions": "Decisioni",
+  "projectTasks.detail.handoffFiles": "File",
+  "projectTasks.detail.handoffFollowUps": "Seguiti",
 };

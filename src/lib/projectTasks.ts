@@ -51,6 +51,18 @@ export type ProjectTask = {
   cleanup: "kept_worktree" | "failed" | null;
   /** The task session's worktree branch, while one is recorded. */
   worktree: TaskWorktreeBranch | null;
+  /** Handoff note written at land time (BOR-239). */
+  handoffNote?: TaskHandoffNote | null;
+};
+
+export type TaskHandoffNote = {
+  commit?: string | null;
+  interfaces: string;
+  decisions: string;
+  touchedFiles: string[];
+  followUps: string;
+  summary?: string;
+  at: string;
 };
 
 /** The session executing a task. `stale`: that session's agent process is gone. */

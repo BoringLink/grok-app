@@ -236,4 +236,10 @@ export const ptBRTasks = {
   "projectTasks.error.startFailed": "Não foi possível iniciar a sessão da tarefa. Tudo o que ela criou foi removido.",
   "projectTasks.error.forbidden": "Somente projetos confiáveis podem iniciar sessões.",
   "projectTasks.sessionChip": "Tarefa: {tasks}",
+  "projectTasks.detail.handoff": "Entrega",
+  "projectTasks.detail.handoffCommit": "Commit {commit}",
+  "projectTasks.detail.handoffInterfaces": "Interfaces",
+  "projectTasks.detail.handoffDecisions": "Decisões",
+  "projectTasks.detail.handoffFiles": "Arquivos",
+  "projectTasks.detail.handoffFollowUps": "Próximos passos",
 };
