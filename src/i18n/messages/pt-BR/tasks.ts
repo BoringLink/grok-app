@@ -242,4 +242,5 @@ export const ptBRTasks = {
   "projectTasks.detail.handoffDecisions": "Decisões",
   "projectTasks.detail.handoffFiles": "Arquivos",
   "projectTasks.detail.handoffFollowUps": "Próximos passos",
+  "projectTasks.badge.specDrift": "Desvio de spec — uma seção citada em SPEC.md mudou",
 };

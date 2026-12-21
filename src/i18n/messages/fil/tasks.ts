@@ -242,4 +242,5 @@ export const filTasks = {
   "projectTasks.detail.handoffDecisions": "Mga desisyon",
   "projectTasks.detail.handoffFiles": "Mga file",
   "projectTasks.detail.handoffFollowUps": "Mga follow-up",
+  "projectTasks.badge.specDrift": "Spec drift — nagbago ang binanggit na seksyon sa SPEC.md",
 };

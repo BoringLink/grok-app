@@ -242,4 +242,5 @@ export const idTasks = {
   "projectTasks.detail.handoffDecisions": "Keputusan",
   "projectTasks.detail.handoffFiles": "Berkas",
   "projectTasks.detail.handoffFollowUps": "Tindak lanjut",
+  "projectTasks.badge.specDrift": "Spec drift — bagian yang dirujuk di SPEC.md berubah",
 };

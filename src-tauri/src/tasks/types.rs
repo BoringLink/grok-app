@@ -129,6 +129,14 @@ pub struct Task {
     pub breakdown_flag: Option<BreakdownFlag>,
     /// Handoff note written at land time (BOR-239).
     pub handoff_note: Option<HandoffNote>,
+    /// Spec section ids this task cites (BOR-238).
+    #[serde(default)]
+    pub spec_refs: Vec<String>,
+    /// Spec revision this task was written against or last acknowledged.
+    pub spec_revision: Option<i64>,
+    /// True when a landed spec change modified a section cited by `spec_refs`.
+    #[serde(default)]
+    pub spec_drift: bool,
 }
 
 /// A handoff note written by the finishing session at land time (BOR-239).
@@ -258,6 +266,10 @@ pub struct NewTask {
     pub status: Option<TaskStatus>,
     #[serde(default)]
     pub assignee: Option<Assignee>,
+    #[serde(default)]
+    pub spec_refs: Option<Vec<String>>,
+    #[serde(default)]
+    pub spec_revision: Option<i64>,
 }
 
 /// Fields to change; `None` leaves the field as is.
@@ -270,6 +282,10 @@ pub struct TaskPatch {
     pub status: Option<TaskStatus>,
     #[serde(default)]
     pub assignee: Option<Assignee>,
+    #[serde(default)]
+    pub spec_refs: Option<Vec<String>>,
+    #[serde(default)]
+    pub spec_revision: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -444,6 +460,13 @@ pub enum TaskError {
         id: String,
         message: String,
     },
+    /// The project spec moved past the session's pinned revision; acknowledge
+    /// with `task_ack_spec` before landing or marking done (BOR-238).
+    SpecChanged {
+        id: String,
+        pinned: i64,
+        current: i64,
+    },
 }
 
 impl TaskError {
@@ -466,6 +489,7 @@ impl TaskError {
             Self::MainDirty { .. } => "main_dirty",
             Self::BaseMoved { .. } => "base_moved",
             Self::Conflict { .. } => "conflict",
+            Self::SpecChanged { .. } => "spec_changed",
         }
     }
 
@@ -570,6 +594,13 @@ impl fmt::Display for TaskError {
             Self::MainDirty { message, .. } => write!(f, "not landed (main_dirty): {message}"),
             Self::BaseMoved { message, .. } => write!(f, "not landed (base_moved): {message}"),
             Self::Conflict { message, .. } => write!(f, "not landed (conflict): {message}"),
+            Self::SpecChanged {
+                pinned, current, ..
+            } => write!(
+                f,
+                "spec moved from revision {pinned} to {current}; call task_ack_spec with a \
+                 verdict before landing or marking done"
+            ),
         }
     }
 }
@@ -604,7 +635,8 @@ mod tests {
                 | TaskError::StartFailed { .. }
                 | TaskError::MainDirty { .. }
                 | TaskError::BaseMoved { .. }
-                | TaskError::Conflict { .. } => {}
+                | TaskError::Conflict { .. }
+                | TaskError::SpecChanged { .. } => {}
             }
         }
         let id = || "a".to_string();
@@ -651,6 +683,11 @@ mod tests {
                 id: id(),
                 message: m(),
             },
+            TaskError::SpecChanged {
+                id: id(),
+                pinned: 1,
+                current: 2,
+            },
         ]
         .iter()
         .map(|error| {
@@ -693,7 +730,8 @@ mod tests {
                 "ready_unclaimed",
                 "main_dirty",
                 "base_moved",
-                "conflict"
+                "conflict",
+                "spec_changed"
             ],
             "a new host code must be added to TASK_ERROR_CODES (and the Tasks tab) or listed here"
         );

@@ -181,8 +181,7 @@ pub(super) fn flag_breakdown_in(
         actor,
         NewTask {
             title: format!("Re-plan {}", current.key),
-            status: None,
-            assignee: None,
+            ..Default::default()
         },
     )?;
     let dependents = ids_where(

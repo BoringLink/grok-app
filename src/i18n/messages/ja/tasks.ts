@@ -242,4 +242,5 @@ export const jaTasks = {
   "projectTasks.detail.handoffDecisions": "決定事項",
   "projectTasks.detail.handoffFiles": "変更ファイル",
   "projectTasks.detail.handoffFollowUps": "フォローアップ",
+  "projectTasks.badge.specDrift": "仕様ドリフト — SPEC.md の参照セクションが変更されました",
 };

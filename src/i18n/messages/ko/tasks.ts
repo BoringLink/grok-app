@@ -242,4 +242,5 @@ export const koTasks = {
   "projectTasks.detail.handoffDecisions": "결정 사항",
   "projectTasks.detail.handoffFiles": "변경 파일",
   "projectTasks.detail.handoffFollowUps": "후속 작업",
+  "projectTasks.badge.specDrift": "스펙 드리프트 — SPEC.md의 참조 섹션이 변경되었습니다",
 };

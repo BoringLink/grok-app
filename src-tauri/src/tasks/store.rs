@@ -119,6 +119,22 @@ ALTER TABLE tasks ADD COLUMN handoff_note TEXT;
 ALTER TABLE tasks ADD COLUMN land_commit TEXT;
 ALTER TABLE tasks ADD COLUMN land_touched_files TEXT;
 "#,
+    // BOR-238: project spec state, task spec references & drift flag, and
+    // per-session pinned spec revision (also closes BOR-240's spec pin).
+    r#"
+CREATE TABLE spec_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    revision INTEGER NOT NULL,
+    sections_json TEXT NOT NULL,
+    last_changed_sections TEXT NOT NULL,
+    last_summary TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+ALTER TABLE tasks ADD COLUMN spec_refs TEXT;
+ALTER TABLE tasks ADD COLUMN spec_revision INTEGER;
+ALTER TABLE tasks ADD COLUMN spec_drift INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE task_worktrees ADD COLUMN spec_revision INTEGER;
+"#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -128,7 +144,8 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const TASK_COLUMNS: &str = "t.id, t.seq, t.title, t.status, t.assignee_kind, \
      t.assignee_session_id, t.source, t.external_id, t.created_by, t.created_at, t.updated_at, \
      t.version, t.parent_id, t.claim_session_id, t.claim_at, t.land_state, t.cleanup, \
-     w.session_id, w.branch, w.base_branch, t.breakdown_flag, t.handoff_note";
+     w.session_id, w.branch, w.base_branch, t.breakdown_flag, t.handoff_note, \
+     t.spec_refs, t.spec_revision, t.spec_drift";
 
 /// Tasks with their recorded task worktree, if any.
 const TASK_FROM: &str = "tasks t LEFT JOIN task_worktrees w ON w.task_id = t.id";
@@ -479,10 +496,16 @@ impl TaskStore {
                 Some(start) => (Some(start.seq), Some(start.base_commit.as_str())),
                 None => (None, None),
             };
+            let pinned_spec = super::spec::current_spec_revision_in(&tx)?;
+            let pinned_spec = if pinned_spec > 0 {
+                Some(pinned_spec)
+            } else {
+                None
+            };
             tx.execute(
                 "INSERT INTO task_worktrees (task_id, session_id, worktree_path, branch, \
-                 base_branch, created_at, owned, start_seq, base_commit, cursor) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8)",
+                 base_branch, created_at, owned, start_seq, base_commit, cursor, spec_revision) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8, ?10)",
                 params![
                     id,
                     session_id,
@@ -493,6 +516,7 @@ impl TaskStore {
                     wt.owned,
                     start_seq,
                     base_commit,
+                    pinned_spec,
                 ],
             )?;
             changes.push(change(
@@ -760,10 +784,18 @@ pub(super) fn create_in(
         "UPDATE meta SET value = ?1 WHERE key = 'next_seq'",
         params![seq + 1],
     )?;
+    let spec_refs_json = input
+        .spec_refs
+        .as_ref()
+        .filter(|r| !r.is_empty())
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(TaskError::storage)?;
     tx.execute(
         "INSERT INTO tasks (id, seq, title, status, assignee_kind, \
-         assignee_session_id, source, external_id, created_by, created_at, updated_at, version) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?9, ?9, 1)",
+         assignee_session_id, source, external_id, created_by, created_at, updated_at, version, \
+         spec_refs, spec_revision) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?9, ?9, 1, ?10, ?11)",
         params![
             id,
             seq,
@@ -774,6 +806,8 @@ pub(super) fn create_in(
             TaskSource::Local.as_str(),
             created_by,
             now,
+            spec_refs_json,
+            input.spec_revision,
         ],
     )?;
     let changes = vec![
@@ -1364,6 +1398,9 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
     let worktree_base: Option<String> = row.get(19)?;
     let breakdown_flag: Option<String> = row.get(20)?;
     let handoff_note: Option<String> = row.get(21)?;
+    let spec_refs: Option<String> = row.get(22)?;
+    let spec_revision: Option<i64> = row.get(23)?;
+    let spec_drift: bool = row.get::<_, i64>(24)? != 0;
     let decode = || -> Result<Task, TaskError> {
         Ok(Task {
             id: row.get(0)?,
@@ -1419,6 +1456,12 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
             handoff_note: handoff_note
                 .map(|raw| serde_json::from_str(&raw).map_err(TaskError::storage))
                 .transpose()?,
+            spec_refs: spec_refs
+                .map(|raw| serde_json::from_str(&raw).map_err(TaskError::storage))
+                .transpose()?
+                .unwrap_or_default(),
+            spec_revision,
+            spec_drift,
         })
     };
     Ok(decode())

@@ -242,4 +242,5 @@ export const ukTasks = {
   "projectTasks.detail.handoffDecisions": "Рішення",
   "projectTasks.detail.handoffFiles": "Файли",
   "projectTasks.detail.handoffFollowUps": "Подальші кроки",
+  "projectTasks.badge.specDrift": "Розбіжність зі специфікацією — змінено розділ у SPEC.md",
 };

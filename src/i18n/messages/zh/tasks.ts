@@ -242,4 +242,5 @@ export const zhTasks = {
   "projectTasks.detail.handoffDecisions": "关键决策",
   "projectTasks.detail.handoffFiles": "改动文件",
   "projectTasks.detail.handoffFollowUps": "后续事项",
+  "projectTasks.badge.specDrift": "规格偏移 — SPEC.md 中引用的章节已变更",
 };

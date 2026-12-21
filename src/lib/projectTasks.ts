@@ -53,6 +53,12 @@ export type ProjectTask = {
   worktree: TaskWorktreeBranch | null;
   /** Handoff note written at land time (BOR-239). */
   handoffNote?: TaskHandoffNote | null;
+  /** Spec section ids this task cites (BOR-238). */
+  specRefs?: string[];
+  /** Spec revision this task was written against or last acknowledged. */
+  specRevision?: number | null;
+  /** True when a landed spec change modified a cited section. */
+  specDrift?: boolean;
 };
 
 export type TaskHandoffNote = {

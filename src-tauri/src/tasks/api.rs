@@ -40,6 +40,7 @@ pub const TASK_SPLIT_ROUTE: &str = "/v1/tasks/{task}/split";
 pub const TASK_FOLLOW_UP_ROUTE: &str = "/v1/tasks/{task}/follow-up";
 pub const TASK_FLAG_BREAKDOWN_ROUTE: &str = "/v1/tasks/{task}/flag-breakdown";
 pub const TASK_HANDOFF_ROUTE: &str = "/v1/tasks/{task}/handoff";
+pub const TASK_ACK_SPEC_ROUTE: &str = "/v1/tasks/{task}/ack-spec";
 
 /// What the routes need from the running app.
 pub trait TasksHost: Send + Sync + 'static {
@@ -88,6 +89,7 @@ pub fn router(token: &str, host: Arc<dyn TasksHost>) -> Router {
         .route(TASK_FOLLOW_UP_ROUTE, post(follow_up_task))
         .route(TASK_FLAG_BREAKDOWN_ROUTE, post(flag_breakdown_task))
         .route(TASK_HANDOFF_ROUTE, post(handoff_task))
+        .route(TASK_ACK_SPEC_ROUTE, post(ack_spec_task))
         .with_state(state)
 }
 
@@ -116,7 +118,8 @@ fn status_of(error: &TaskError) -> StatusCode {
         | TaskError::NoGit { .. }
         | TaskError::MainDirty { .. }
         | TaskError::BaseMoved { .. }
-        | TaskError::Conflict { .. } => StatusCode::CONFLICT,
+        | TaskError::Conflict { .. }
+        | TaskError::SpecChanged { .. } => StatusCode::CONFLICT,
         TaskError::RetryLater { .. } => StatusCode::SERVICE_UNAVAILABLE,
         TaskError::StartFailed { .. } => StatusCode::INTERNAL_SERVER_ERROR,
     }
@@ -381,6 +384,20 @@ async fn handoff_task(
     run_write(state, &headers, q.session_id, move |tasks, sid| {
         let input: super::agent::AgentHandoff = parse_body(&body)?;
         tasks.agent_handoff(sid, &task, input)
+    })
+    .await
+}
+
+async fn ack_spec_task(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(task): Path<String>,
+    Query(q): Query<SessionQuery>,
+    body: Bytes,
+) -> Response {
+    run_write(state, &headers, q.session_id, move |tasks, sid| {
+        let input: super::agent::AgentAckSpec = parse_body(&body)?;
+        tasks.agent_ack_spec(sid, &task, input)
     })
     .await
 }

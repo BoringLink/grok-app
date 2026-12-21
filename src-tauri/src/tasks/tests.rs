@@ -86,6 +86,7 @@ fn create_keeps_explicit_fields() {
                 assignee: Some(Assignee::Session {
                     session_id: "s-1".into(),
                 }),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -145,6 +146,7 @@ fn update_changes_fields_bumps_version_and_records_history() {
                 title: Some("Final".into()),
                 status: Some(TaskStatus::InProgress),
                 assignee: Some(Assignee::Human),
+                ..Default::default()
             },
         )
         .unwrap();

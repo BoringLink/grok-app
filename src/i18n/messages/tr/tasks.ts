@@ -242,4 +242,5 @@ export const trTasks = {
   "projectTasks.detail.handoffDecisions": "Kararlar",
   "projectTasks.detail.handoffFiles": "Dosyalar",
   "projectTasks.detail.handoffFollowUps": "Takipler",
+  "projectTasks.badge.specDrift": "Spec sapması — SPEC.md içindeki ilgili bölüm değişti",
 };

@@ -242,4 +242,5 @@ export const enTasks = {
   "projectTasks.detail.handoffDecisions": "Decisions",
   "projectTasks.detail.handoffFiles": "Files",
   "projectTasks.detail.handoffFollowUps": "Follow-ups",
+  "projectTasks.badge.specDrift": "Spec drift — a cited section in SPEC.md changed",
 } as const;

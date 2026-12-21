@@ -28,6 +28,7 @@ pub mod mcp;
 pub mod prompt_i18n;
 pub mod session_start;
 pub mod source;
+pub mod spec;
 pub mod store;
 #[cfg(test)]
 mod tests;
@@ -292,6 +293,39 @@ impl ProjectTasks {
         let live = &self.live;
         self.lock()?
             .agent_handoff(session_id, task_ref, input, &|s: &str| live(s))
+    }
+
+    pub fn agent_ack_spec(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        input: agent::AgentAckSpec,
+    ) -> Result<agent::AgentWrite<agent::AgentTaskRow>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_ack_spec(session_id, task_ref, input, &|s: &str| live(s))
+    }
+
+    pub fn record_spec_change(
+        &self,
+        actor: &Actor,
+        markdown: &str,
+        summary: Option<&str>,
+    ) -> Result<Option<spec::SpecChange>, TaskError> {
+        self.lock()?.record_spec_change(actor, markdown, summary)
+    }
+
+    #[allow(dead_code)]
+    pub fn current_spec_revision(&self) -> Result<i64, TaskError> {
+        self.lock()?.current_spec_revision()
+    }
+
+    #[allow(dead_code)]
+    pub fn pending_spec_notice(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<spec::SpecNotice>, TaskError> {
+        self.lock()?.pending_spec_notice(session_id)
     }
 
     pub fn release(&self, actor: &Actor, id: &str) -> Result<Task, TaskError> {

@@ -242,4 +242,5 @@ export const ruTasks = {
   "projectTasks.detail.handoffDecisions": "Решения",
   "projectTasks.detail.handoffFiles": "Файлы",
   "projectTasks.detail.handoffFollowUps": "Дальнейшие шаги",
+  "projectTasks.badge.specDrift": "Расхождение со спецификацией — изменён раздел в SPEC.md",
 };

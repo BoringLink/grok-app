@@ -242,4 +242,5 @@ export const zhTWTasks = {
   "projectTasks.detail.handoffDecisions": "關鍵決策",
   "projectTasks.detail.handoffFiles": "變更檔案",
   "projectTasks.detail.handoffFollowUps": "後續事項",
+  "projectTasks.badge.specDrift": "規格偏移 — SPEC.md 中引用的章節已變更",
 };

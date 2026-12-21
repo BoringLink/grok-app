@@ -106,6 +106,7 @@ mod tests {
                 "task_follow_up",
                 "task_flag_breakdown",
                 "task_handoff",
+                "task_ack_spec",
             ]
         );
         assert!(
@@ -128,6 +129,7 @@ mod tests {
             api::TASK_FOLLOW_UP_ROUTE,
             api::TASK_FLAG_BREAKDOWN_ROUTE,
             api::TASK_HANDOFF_ROUTE,
+            api::TASK_ACK_SPEC_ROUTE,
         ] {
             assert!(
                 TASKS_MCP_SCRIPT.contains(&format!("\"{route}\"")),
@@ -197,6 +199,9 @@ mod tests {
             land_state: None,
             breakdown_flag: None,
             handoff_note: None,
+            spec_refs: Vec::new(),
+            spec_revision: None,
+            spec_drift: false,
             version: 1,
         };
         let reply = serde_json::to_value(AgentUpdateResult {

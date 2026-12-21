@@ -31,6 +31,7 @@ const ROUTES = {
   followUp: "/v1/tasks/{task}/follow-up",
   flagBreakdown: "/v1/tasks/{task}/flag-breakdown",
   handoff: "/v1/tasks/{task}/handoff",
+  ackSpec: "/v1/tasks/{task}/ack-spec",
   release: "/v1/tasks/{task}/release",
   land: "/v1/tasks/{task}/land",
   session: "/v1/tasks/{task}/session",
@@ -307,6 +308,28 @@ const TOOLS = [
       required: ["task", "version"],
     },
   },
+  {
+    name: "task_ack_spec",
+    description:
+      "Acknowledge the project's current spec revision for your claimed task with a verdict: unaffected, adjusted (work and declared scope updated), or needs_replan (flags the breakdown on the task). " +
+      "Required before landing or marking done whenever the spec moved past your session's pinned revision (spec_changed). " +
+      "Fails with not_ready (no live claim), version_conflict or invalid_input.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task: TASK_PROP,
+        version: { type: "integer", description: "The task's current version" },
+        revision: { type: "integer", description: "The current spec revision being acknowledged" },
+        verdict: {
+          type: "string",
+          enum: ["unaffected", "adjusted", "needs_replan"],
+          description: "Effect of the spec change on this task",
+        },
+        reason: { type: "string", description: "Optional reason (used when verdict is needs_replan)" },
+      },
+      required: ["task", "version", "revision", "verdict"],
+    },
+  },
 ];
 
 function pretty(value) {
@@ -398,6 +421,17 @@ async function runTool(name, args) {
     if (args?.followUps !== undefined) body.followUps = String(args.followUps);
     if (args?.summary !== undefined) body.summary = String(args.summary);
     return pretty(await call("POST", route(ROUTES.handoff, taskArg(args)), { body }));
+  }
+
+  if (name === "task_ack_spec") {
+    const version = Math.trunc(Number(args?.version));
+    const revision = Math.trunc(Number(args?.revision));
+    if (!Number.isFinite(version) || !Number.isFinite(revision)) {
+      throw new Error("version and revision are required");
+    }
+    const body = { version, revision, verdict: String(args?.verdict ?? "") };
+    if (args?.reason !== undefined) body.reason = String(args.reason);
+    return pretty(await call("POST", route(ROUTES.ackSpec, taskArg(args)), { body }));
   }
 
   throw new Error(`unknown tool: ${name}`);

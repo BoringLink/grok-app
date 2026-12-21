@@ -242,4 +242,5 @@ export const itTasks = {
   "projectTasks.detail.handoffDecisions": "Decisioni",
   "projectTasks.detail.handoffFiles": "File",
   "projectTasks.detail.handoffFollowUps": "Seguiti",
+  "projectTasks.badge.specDrift": "Deriva spec — una sezione citata in SPEC.md è cambiata",
 };

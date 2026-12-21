@@ -242,4 +242,5 @@ export const deTasks = {
   "projectTasks.detail.handoffDecisions": "Entscheidungen",
   "projectTasks.detail.handoffFiles": "Dateien",
   "projectTasks.detail.handoffFollowUps": "Folgeaufgaben",
+  "projectTasks.badge.specDrift": "Spec-Drift — ein zitierter Abschnitt in SPEC.md wurde geändert",
 };

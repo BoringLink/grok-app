@@ -328,6 +328,12 @@ export function TaskDetail({
         </section>
       ) : null}
 
+      {task.specDrift ? (
+        <div className="sw-tasks__banner sw-tasks__banner--warn" data-testid="tasks-spec-drift">
+          {tr("projectTasks.badge.specDrift")}
+        </div>
+      ) : null}
+
       {task.handoffNote ? (
         <section className="sw-tasks__section" data-testid="tasks-handoff">
           <div className="sw-tasks__section-head">

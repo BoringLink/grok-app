@@ -106,6 +106,7 @@ impl TaskStore {
                     task.key
                 ))
             })?;
+        super::spec::check_spec_ack_in(self.conn(), &id)?;
         Ok((task, worktree))
     }
 
@@ -199,6 +200,16 @@ pub async fn land_task(
                 .map_err(|refusal| refusal.into_error(&task.id))?;
         let actor = Actor::Session { session_id };
         let task = tasks.mark_landed(&actor, &task.id, &commit, &worktree, &touched_files)?;
+        if touched_files
+            .iter()
+            .any(|f| f == super::spec::SPEC_FILE_NAME)
+        {
+            let spec_path =
+                std::path::Path::new(&tasks.project_path).join(super::spec::SPEC_FILE_NAME);
+            if let Ok(markdown) = std::fs::read_to_string(&spec_path) {
+                let _ = tasks.record_spec_change(&actor, &markdown, None);
+            }
+        }
         Ok(Landed {
             task,
             commit,

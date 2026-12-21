@@ -125,6 +125,12 @@ pub struct AgentTaskRow {
     pub breakdown_flag: Option<BreakdownFlag>,
     /// Handoff note written at land time (BOR-239).
     pub handoff_note: Option<HandoffNote>,
+    /// Spec section ids this task cites (BOR-238).
+    pub spec_refs: Vec<String>,
+    /// Spec revision this task was written against or last acknowledged.
+    pub spec_revision: Option<i64>,
+    /// True when a landed spec change modified a cited section.
+    pub spec_drift: bool,
     pub version: i64,
 }
 
@@ -282,6 +288,9 @@ fn row(task: &Task, keys: &HashMap<String, String>, me: &str) -> AgentTaskRow {
         land_state: task.land_state,
         breakdown_flag: task.breakdown_flag.clone(),
         handoff_note: task.handoff_note.clone(),
+        spec_refs: task.spec_refs.clone(),
+        spec_revision: task.spec_revision,
+        spec_drift: task.spec_drift,
         version: task.version,
     }
 }
@@ -395,6 +404,7 @@ impl TaskStore {
                 title: input.title,
                 status: input.status,
                 assignee: None,
+                ..Default::default()
             },
         )?;
         if let Some(parent) = parent.as_deref() {
@@ -432,8 +442,7 @@ impl TaskStore {
             .into_iter()
             .map(|title| NewTask {
                 title,
-                status: None,
-                assignee: None,
+                ..Default::default()
             })
             .collect();
         let split = graph::split_in(&tx, &actor, &id, input.version, subtasks)?;
@@ -478,8 +487,7 @@ impl TaskStore {
             input.version,
             NewTask {
                 title: input.title,
-                status: None,
-                assignee: None,
+                ..Default::default()
             },
         )?;
         let keys = key_index(&tx)?;
@@ -600,6 +608,7 @@ impl TaskStore {
                     session_id: claim.session_id.clone(),
                 });
             }
+            super::spec::check_spec_ack_in(&tx, &id)?;
             if current.worktree.is_some()
                 && current.land_state == Some(LandState::Landed)
                 && current.handoff_note.is_none()
@@ -670,6 +679,7 @@ impl TaskStore {
                     session_id: me.clone(),
                 },
             }),
+            ..Default::default()
         };
         store::update_with_record(&tx, &actor, &id, None, fields, record)?;
 
@@ -859,4 +869,59 @@ pub struct AgentHandoff {
     pub follow_ups: String,
     #[serde(default)]
     pub summary: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAckSpec {
+    pub version: i64,
+    pub revision: i64,
+    pub verdict: super::spec::SpecVerdict,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+impl Default for AgentAckSpec {
+    fn default() -> Self {
+        Self {
+            version: 0,
+            revision: 0,
+            verdict: super::spec::SpecVerdict::Unaffected,
+            reason: None,
+        }
+    }
+}
+
+impl TaskStore {
+    pub fn agent_ack_spec(
+        &mut self,
+        session_id: &str,
+        task_ref: &str,
+        input: AgentAckSpec,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentTaskRow>, TaskError> {
+        let me = check_session(session_id)?.to_string();
+        let actor = session_actor(&me);
+        let tx = self.write_tx()?;
+        let id = store::resolve_ref(&tx, task_ref)?;
+        let current = load_live(&tx, &id, live)?;
+        require_own_claim(&current, &me)?;
+        let (_task, changed) = super::spec::ack_spec_in(
+            &tx,
+            &actor,
+            &id,
+            input.version,
+            input.revision,
+            input.verdict,
+            input.reason.as_deref(),
+        )?;
+        let updated = load_live(&tx, &id, live)?;
+        let keys = key_index(&tx)?;
+        tx.commit()?;
+        Ok(AgentWrite {
+            value: row(&updated, &keys, &me),
+            changed,
+            finished: Vec::new(),
+        })
+    }
 }

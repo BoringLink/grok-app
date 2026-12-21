@@ -242,4 +242,5 @@ export const esTasks = {
   "projectTasks.detail.handoffDecisions": "Decisiones",
   "projectTasks.detail.handoffFiles": "Archivos",
   "projectTasks.detail.handoffFollowUps": "Seguimientos",
+  "projectTasks.badge.specDrift": "Desviación de spec — cambió una sección citada en SPEC.md",
 };
