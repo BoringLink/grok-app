@@ -70,14 +70,27 @@ pub struct Recipient<'a> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Trigger {
-    TaskEdited { fields: Vec<String> },
+    TaskEdited {
+        fields: Vec<String>,
+    },
     TaskCanceled,
     TaskDeleted,
     TaskSplit,
     TaskReleased,
-    BlockersChanged { blocker_id: Option<String> },
-    ContractChanged { blocker_id: String },
-    LandOverlap { task_id: String, files: Vec<String> },
+    BlockersChanged {
+        blocker_id: Option<String>,
+    },
+    ContractChanged {
+        blocker_id: String,
+    },
+    /// A fix task was opened for one of the recipient's blockers (BOR-246).
+    FixOpened {
+        blocker_id: String,
+    },
+    LandOverlap {
+        task_id: String,
+        files: Vec<String>,
+    },
 }
 
 /// Fields of a history change that never invalidate the claimant's work.
@@ -92,6 +105,9 @@ const QUIET_FIELDS: &[&str] = &[
     "claim",
     // Its own `contract_changed` entry is the trigger.
     "contract",
+    // The `fix_opened` entry on the fixed task is the trigger.
+    "fixedBy",
+    "fixes",
 ];
 
 fn changed_fields(payload: &Value) -> Vec<(String, Value)> {
@@ -164,6 +180,14 @@ pub fn relevance(entry: &LedgerEntry, to: &Recipient<'_>) -> Option<Trigger> {
             }
             _ => None,
         };
+    }
+
+    if entry.kind == "fix_opened" {
+        return on
+            .filter(|id| to.blockers.iter().any(|b| b == id))
+            .map(|id| Trigger::FixOpened {
+                blocker_id: id.to_string(),
+            });
     }
 
     if let Some(blocker) = on.filter(|id| to.blockers.iter().any(|b| b == id)) {
@@ -382,6 +406,27 @@ mod tests {
             ..e
         };
         assert_eq!(check(&elsewhere, &s), None);
+    }
+
+    #[test]
+    fn a_fix_for_a_blocker_tells_the_dependent_and_nobody_else() {
+        let s = EffectiveScope::default();
+        let e = LedgerEntry {
+            kind: "fix_opened".into(),
+            payload: json!({ "fix": "T-9", "fixed": "T-1" }),
+            ..entry("t-blocker", "", other(), json!(null))
+        };
+        assert_eq!(
+            check(&e, &s),
+            Some(Trigger::FixOpened {
+                blocker_id: "t-blocker".into()
+            })
+        );
+        let unrelated = LedgerEntry {
+            task_id: Some("t-unrelated".into()),
+            ..e
+        };
+        assert_eq!(check(&unrelated, &s), None);
     }
 
     #[test]

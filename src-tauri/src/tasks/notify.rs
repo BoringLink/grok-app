@@ -172,6 +172,24 @@ fn trigger_line(
                 ],
             )
         }
+        Trigger::FixOpened { blocker_id } => {
+            let text = |name: &str| {
+                entry
+                    .payload
+                    .get(name)
+                    .and_then(Value::as_str)
+                    .unwrap_or("—")
+                    .to_string()
+            };
+            NoticeLine::new(
+                NoticeKey::FixOpened,
+                &[
+                    ("fix", &text("fix")),
+                    ("blocker", &key_of(conn, &blocker_id)?),
+                    ("title", &text("title")),
+                ],
+            )
+        }
         Trigger::LandOverlap { task_id, files } => NoticeLine::new(
             NoticeKey::LandOverlap,
             &[

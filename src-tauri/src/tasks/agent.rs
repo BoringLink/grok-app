@@ -133,6 +133,8 @@ pub struct AgentTaskRow {
     pub spec_revision: Option<i64>,
     /// True when a landed spec change modified a cited section.
     pub spec_drift: bool,
+    /// Key of the done task this one fixes (BOR-246).
+    pub fixes: Option<String>,
     pub version: i64,
 }
 
@@ -155,6 +157,8 @@ pub struct AgentTaskDetail {
     /// Keys of the tasks that become ready once this one is done; each must
     /// be claimed by a live session before the Done gate lets it finish.
     pub unblocks_on_done: Vec<String>,
+    /// Keys of the fix tasks opened for this one (BOR-246).
+    pub fixed_by: Vec<String>,
     pub created_at: String,
     pub updated_at: String,
     /// Newest last, at most [`HISTORY_TAIL`] rows.
@@ -266,7 +270,7 @@ pub(super) fn key_index(conn: &Connection) -> Result<HashMap<String, String>, Ta
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-fn row(task: &Task, keys: &HashMap<String, String>, me: &str) -> AgentTaskRow {
+pub(super) fn row(task: &Task, keys: &HashMap<String, String>, me: &str) -> AgentTaskRow {
     let key_of = |id: &String| keys.get(id).cloned().unwrap_or_else(|| id.clone());
     AgentTaskRow {
         key: task.key.clone(),
@@ -294,6 +298,7 @@ fn row(task: &Task, keys: &HashMap<String, String>, me: &str) -> AgentTaskRow {
         spec_refs: task.spec_refs.clone(),
         spec_revision: task.spec_revision,
         spec_drift: task.spec_drift,
+        fixes: task.fixes.as_ref().map(key_of),
         version: task.version,
     }
 }
@@ -353,6 +358,12 @@ impl TaskStore {
             let rows = stmt.query_map([&id], |r| Ok(format!("T-{}", r.get::<_, i64>(0)?)))?;
             rows.collect::<Result<Vec<_>, _>>()?
         };
+        let fixed_by = {
+            let mut stmt =
+                conn.prepare("SELECT seq FROM tasks WHERE fixes_id = ?1 ORDER BY seq")?;
+            let rows = stmt.query_map([&id], |r| Ok(format!("T-{}", r.get::<_, i64>(0)?)))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
         let unblocks_on_done = store::ready_after(conn, &id)?
             .into_iter()
             .map(|t| t.key)
@@ -363,6 +374,7 @@ impl TaskStore {
             row: row(&task, &keys, me),
             children,
             unblocks_on_done,
+            fixed_by,
             created_at: task.created_at.clone(),
             updated_at: task.updated_at.clone(),
             history: history

@@ -161,6 +161,10 @@ ALTER TABLE task_worktrees ADD COLUMN scope_noticed TEXT;
 ALTER TABLE task_blockers ADD COLUMN contract TEXT;
 ALTER TABLE task_blockers ADD COLUMN contract_changed_at TEXT;
 "#,
+    // BOR-246: a fix task names the done task it fixes (`fixes: T-n`).
+    r#"
+ALTER TABLE tasks ADD COLUMN fixes_id TEXT;
+"#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -171,7 +175,7 @@ const TASK_COLUMNS: &str = "t.id, t.seq, t.title, t.status, t.assignee_kind, \
      t.assignee_session_id, t.source, t.external_id, t.created_by, t.created_at, t.updated_at, \
      t.version, t.parent_id, t.claim_session_id, t.claim_at, t.land_state, t.cleanup, \
      w.session_id, w.branch, w.base_branch, t.breakdown_flag, t.handoff_note, \
-     t.spec_refs, t.spec_revision, t.spec_drift";
+     t.spec_refs, t.spec_revision, t.spec_drift, t.fixes_id";
 
 /// Tasks with their recorded task worktree, if any.
 const TASK_FROM: &str = "tasks t LEFT JOIN task_worktrees w ON w.task_id = t.id";
@@ -1187,7 +1191,7 @@ pub(super) fn assignee_columns(assignee: &Assignee) -> (&'static str, Option<&st
     }
 }
 
-fn actor_json(actor: &Actor) -> Result<String, TaskError> {
+pub(super) fn actor_json(actor: &Actor) -> Result<String, TaskError> {
     serde_json::to_string(actor).map_err(TaskError::storage)
 }
 
@@ -1442,6 +1446,7 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
     let spec_refs: Option<String> = row.get(22)?;
     let spec_revision: Option<i64> = row.get(23)?;
     let spec_drift: bool = row.get::<_, i64>(24)? != 0;
+    let fixes: Option<String> = row.get(25)?;
     let decode = || -> Result<Task, TaskError> {
         Ok(Task {
             id: row.get(0)?,
@@ -1504,6 +1509,7 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
                 .unwrap_or_default(),
             spec_revision,
             spec_drift,
+            fixes,
         })
     };
     Ok(decode())

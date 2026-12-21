@@ -254,4 +254,11 @@ export const zhTWTasks = {
   "projectTasks.detail.contractChangedHint": "{key} 的工作階段於 {time} 變更了此約定",
   "projectTasks.history.contractSet": "與 {key} 的約定：{contract}",
   "projectTasks.history.contractCleared": "清除了與 {key} 的約定",
+  "projectTasks.menu.openFix": "新建修復任務",
+  "projectTasks.menu.openingFix": "正在新建修復任務…",
+  "projectTasks.detail.fixes": "修復對象",
+  "projectTasks.detail.fixedBy": "修復任務",
+  "projectTasks.detail.openFixHint": "已完成的任務不會重新開啟：修復任務記錄它修復的對象，並阻擋尚未開始的相依任務",
+  "projectTasks.history.fixes": "作為 {key} 的修復任務新建",
+  "projectTasks.history.fixedBy": "已新建修復任務 {key}",
 };

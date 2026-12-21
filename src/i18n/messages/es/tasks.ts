@@ -254,4 +254,11 @@ export const esTasks = {
   "projectTasks.detail.contractChangedHint": "La sesión de {key} cambió este contrato el {time}",
   "projectTasks.history.contractSet": "Contrato con {key}: {contract}",
   "projectTasks.history.contractCleared": "Se borró el contrato con {key}",
+  "projectTasks.menu.openFix": "Nueva tarea de corrección",
+  "projectTasks.menu.openingFix": "Creando tarea de corrección…",
+  "projectTasks.detail.fixes": "Corrige",
+  "projectTasks.detail.fixedBy": "Corregida por",
+  "projectTasks.detail.openFixHint": "Las tareas hechas nunca se reabren: una tarea de corrección registra qué corrige y bloquea las dependientes que aún no empezaron",
+  "projectTasks.history.fixes": "Creada como corrección de {key}",
+  "projectTasks.history.fixedBy": "Se creó la tarea de corrección {key}",
 };

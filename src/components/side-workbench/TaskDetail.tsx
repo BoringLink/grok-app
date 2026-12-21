@@ -19,6 +19,7 @@ import {
   shortSessionId,
   taskActorLabel,
   taskAssigneeLabel,
+  canOpenFix,
   taskChildren,
   taskStatusLabelKey,
   type ProjectTask,
@@ -52,6 +53,9 @@ export type TaskDetailProps = {
   /** Blank clears. Resolves false when the write failed (the tab shows why). */
   onSetContract: (blockerId: string, contract: string | null) => Promise<boolean>;
   onClearParent: () => void;
+  /** Opens a fix task for this done task (BOR-246); `fixing` while it is in flight. */
+  onOpenFix: () => void;
+  fixing: boolean;
   loadHistory: (taskId: string) => Promise<TaskHistoryEntry[]>;
 };
 
@@ -198,6 +202,8 @@ export function TaskDetail({
   onRemoveBlocker,
   onSetContract,
   onClearParent,
+  onOpenFix,
+  fixing,
   loadHistory,
 }: TaskDetailProps) {
   const [history, setHistory] = useState<HistoryState>({ kind: "loading" });
@@ -209,6 +215,8 @@ export function TaskDetail({
     .map((id) => byId.get(id))
     .filter((t): t is ProjectTask => !!t);
   const children = taskChildren(task, tasks);
+  const fixesTask = task.fixes ? tasks.find((t) => t.id === task.fixes) ?? null : null;
+  const fixedBy = tasks.filter((t) => t.fixes === task.id);
   const timeFormat = useMemo(
     () => new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "medium", timeStyle: "short" }),
     [locale],
@@ -462,6 +470,47 @@ export function TaskDetail({
               <TaskLink key={c.id} task={c} statusIcon={statusIcon} onOpen={() => onOpenTask(c.id)} />
             ))}
           </ul>
+        </section>
+      ) : null}
+
+      {fixesTask ? (
+        <section className="sw-tasks__section" data-testid="tasks-detail-fixes">
+          <div className="sw-tasks__section-head">
+            <span>{tr("projectTasks.detail.fixes")}</span>
+          </div>
+          <ul className="sw-tasks__links">
+            <TaskLink task={fixesTask} statusIcon={statusIcon} onOpen={() => onOpenTask(fixesTask.id)} />
+          </ul>
+        </section>
+      ) : null}
+
+      {fixedBy.length > 0 || canOpenFix(task) ? (
+        <section className="sw-tasks__section" data-testid="tasks-detail-fixed-by">
+          <div className="sw-tasks__section-head">
+            <span>{tr("projectTasks.detail.fixedBy")}</span>
+            {canOpenFix(task) ? (
+              <button
+                type="button"
+                className="sw-tasks__text-btn"
+                data-testid="tasks-detail-open-fix"
+                disabled={fixing}
+                title={tr("projectTasks.detail.openFixHint")}
+                onClick={onOpenFix}
+              >
+                <IconPlus size={12} />
+                {tr(fixing ? "projectTasks.menu.openingFix" : "projectTasks.menu.openFix")}
+              </button>
+            ) : null}
+          </div>
+          {fixedBy.length > 0 ? (
+            <ul className="sw-tasks__links">
+              {fixedBy.map((f) => (
+                <TaskLink key={f.id} task={f} statusIcon={statusIcon} onOpen={() => onOpenTask(f.id)} />
+              ))}
+            </ul>
+          ) : (
+            <div className="sw-tasks__muted">{tr("projectTasks.detail.none")}</div>
+          )}
         </section>
       ) : null}
 

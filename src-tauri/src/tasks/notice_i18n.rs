@@ -26,9 +26,10 @@ pub enum NoticeKey {
     ScopeGrowth,
     ScopeOverlap,
     More,
+    FixOpened,
 }
 
-pub const ALL_KEYS: [NoticeKey; 15] = [
+pub const ALL_KEYS: [NoticeKey; 16] = [
     NoticeKey::Header,
     NoticeKey::Footer,
     NoticeKey::TaskEdited,
@@ -44,6 +45,7 @@ pub const ALL_KEYS: [NoticeKey; 15] = [
     NoticeKey::ScopeGrowth,
     NoticeKey::ScopeOverlap,
     NoticeKey::More,
+    NoticeKey::FixOpened,
 ];
 
 impl NoticeKey {
@@ -64,6 +66,7 @@ impl NoticeKey {
             Self::ScopeGrowth => "scope_growth",
             Self::ScopeOverlap => "scope_overlap",
             Self::More => "more",
+            Self::FixOpened => "fix_opened",
         }
     }
 
@@ -72,7 +75,7 @@ impl NoticeKey {
     }
 }
 
-type Table = [&'static str; 15];
+type Table = [&'static str; 16];
 
 const EN: Table = [
     "[Task update] {key}",
@@ -90,6 +93,7 @@ const EN: Table = [
     "You are changing files outside the area you declared: {files}. Widen it with task_scope or stay inside it.",
     "{task} started changing files in your scope: {files}.",
     "…and {count} more. Use task_changes to read them.",
+    "{fix} was opened to fix {blocker}, which your task depends on: {title}. Check whether your work relies on the defect; task_get {fix} shows it.",
 ];
 
 const DE: Table = [
@@ -108,6 +112,7 @@ const DE: Table = [
     "Du änderst Dateien außerhalb deines deklarierten Bereichs: {files}. Erweitere ihn mit task_scope oder bleib darin.",
     "{task} ändert jetzt Dateien in deinem Bereich: {files}.",
     "…und {count} weitere. Lies sie mit task_changes.",
+    "{fix} wurde geöffnet, um {blocker} zu beheben, von dem deine Aufgabe abhängt: {title}. Prüfe, ob deine Arbeit auf dem Fehler aufbaut; task_get {fix} zeigt ihn.",
 ];
 
 const ES: Table = [
@@ -126,6 +131,7 @@ const ES: Table = [
     "Estás cambiando archivos fuera del área que declaraste: {files}. Amplíala con task_scope o quédate dentro.",
     "{task} empezó a cambiar archivos de tu ámbito: {files}.",
     "…y {count} más. Léelos con task_changes.",
+    "Se abrió {fix} para corregir {blocker}, del que depende tu tarea: {title}. Comprueba si tu trabajo se apoya en el defecto; task_get {fix} lo muestra.",
 ];
 
 const FIL: Table = [
@@ -144,6 +150,7 @@ const FIL: Table = [
     "Binabago mo ang mga file sa labas ng idineklara mong saklaw: {files}. Palawakin ito gamit ang task_scope o manatili sa loob.",
     "Nagsimulang baguhin ng {task} ang mga file sa saklaw mo: {files}.",
     "…at {count} pa. Basahin ang mga ito gamit ang task_changes.",
+    "Binuksan ang {fix} para ayusin ang {blocker}, na inaasahan ng gawain mo: {title}. Tingnan kung umaasa ang trabaho mo sa depekto; ipinapakita ito ng task_get {fix}.",
 ];
 
 const FR: Table = [
@@ -162,6 +169,7 @@ const FR: Table = [
     "Tu modifies des fichiers hors de la zone déclarée : {files}. Élargis-la avec task_scope ou reste dedans.",
     "{task} a commencé à modifier des fichiers de ton périmètre : {files}.",
     "…et {count} de plus. Lis-les avec task_changes.",
+    "{fix} a été ouverte pour corriger {blocker}, dont dépend ta tâche : {title}. Vérifie si ton travail repose sur le défaut ; task_get {fix} le montre.",
 ];
 
 const ID: Table = [
@@ -180,6 +188,7 @@ const ID: Table = [
     "Kamu mengubah file di luar area yang kamu deklarasikan: {files}. Perluas dengan task_scope atau tetap di dalamnya.",
     "{task} mulai mengubah file dalam cakupanmu: {files}.",
     "…dan {count} lagi. Baca dengan task_changes.",
+    "{fix} dibuka untuk memperbaiki {blocker}, yang menjadi dependensi tugasmu: {title}. Periksa apakah pekerjaanmu bergantung pada cacat itu; task_get {fix} menampilkannya.",
 ];
 
 const IT: Table = [
@@ -198,6 +207,7 @@ const IT: Table = [
     "Stai modificando file fuori dall’area dichiarata: {files}. Allargala con task_scope o resta al suo interno.",
     "{task} ha iniziato a modificare file del tuo ambito: {files}.",
     "…e altre {count}. Leggile con task_changes.",
+    "È stata aperta {fix} per correggere {blocker}, da cui dipende la tua attività: {title}. Verifica se il tuo lavoro si basa sul difetto; task_get {fix} lo mostra.",
 ];
 
 const JA: Table = [
@@ -216,6 +226,7 @@ const JA: Table = [
     "宣言した範囲の外のファイルを変更しています: {files}。task_scope で範囲を広げるか、範囲内にとどめてください。",
     "{task} があなたの範囲のファイルを変更し始めました: {files}。",
     "…ほか {count} 件。task_changes で確認してください。",
+    "あなたのタスクが依存する {blocker} を修正するため {fix} が作成されました: {title}。作業がその欠陥に依存していないか確認してください。task_get {fix} で確認できます。",
 ];
 
 const KO: Table = [
@@ -234,6 +245,7 @@ const KO: Table = [
     "선언한 범위 밖의 파일을 변경하고 있습니다: {files}. task_scope로 범위를 넓히거나 범위 안에 머무르세요.",
     "{task}이(가) 내 범위의 파일을 변경하기 시작했습니다: {files}.",
     "…외 {count}건. task_changes로 확인하세요.",
+    "작업이 의존하는 {blocker}를 고치기 위해 {fix}가 열렸습니다: {title}. 작업이 그 결함에 기대고 있는지 확인하세요. task_get {fix}로 볼 수 있습니다.",
 ];
 
 const PT_BR: Table = [
@@ -252,6 +264,7 @@ const PT_BR: Table = [
     "Você está alterando arquivos fora da área declarada: {files}. Amplie-a com task_scope ou fique dentro dela.",
     "{task} começou a alterar arquivos do seu escopo: {files}.",
     "…e mais {count}. Leia-as com task_changes.",
+    "{fix} foi aberta para corrigir {blocker}, do qual sua tarefa depende: {title}. Verifique se seu trabalho depende do defeito; task_get {fix} o mostra.",
 ];
 
 const RU: Table = [
@@ -270,6 +283,7 @@ const RU: Table = [
     "Вы меняете файлы вне заявленной области: {files}. Расширьте её через task_scope или оставайтесь внутри.",
     "{task} начала менять файлы в вашей области: {files}.",
     "…и ещё {count}. Прочитайте их через task_changes.",
+    "Открыта {fix} для исправления {blocker}, от которой зависит твоя задача: {title}. Проверь, не опирается ли твоя работа на дефект; task_get {fix} покажет его.",
 ];
 
 const TA: Table = [
@@ -288,6 +302,7 @@ const TA: Table = [
     "நீங்கள் அறிவித்த பகுதிக்கு வெளியே கோப்புகளை மாற்றுகிறீர்கள்: {files}. task_scope மூலம் விரிவாக்கவும் அல்லது அதற்குள் இருக்கவும்.",
     "{task} உங்கள் வரம்பிலுள்ள கோப்புகளை மாற்றத் தொடங்கியது: {files}.",
     "…மேலும் {count}. task_changes மூலம் படிக்கவும்.",
+    "உங்கள் பணி சார்ந்திருக்கும் {blocker} ஐச் சரிசெய்ய {fix} திறக்கப்பட்டது: {title}. உங்கள் வேலை அந்தக் குறைபாட்டைச் சார்ந்திருக்கிறதா எனச் சரிபாருங்கள்; task_get {fix} அதைக் காட்டும்.",
 ];
 
 const TR: Table = [
@@ -306,6 +321,7 @@ const TR: Table = [
     "Bildirdiğin alanın dışındaki dosyaları değiştiriyorsun: {files}. task_scope ile genişlet veya alanın içinde kal.",
     "{task} kapsamındaki dosyaları değiştirmeye başladı: {files}.",
     "…ve {count} tane daha. task_changes ile oku.",
+    "Görevinin bağlı olduğu {blocker} görevini düzeltmek için {fix} açıldı: {title}. Çalışmanın bu kusura dayanıp dayanmadığını kontrol et; task_get {fix} onu gösterir.",
 ];
 
 const UK: Table = [
@@ -324,6 +340,7 @@ const UK: Table = [
     "Ви змінюєте файли поза заявленою областю: {files}. Розширте її через task_scope або залишайтеся в її межах.",
     "{task} почало змінювати файли у вашій області: {files}.",
     "…і ще {count}. Прочитайте їх через task_changes.",
+    "Відкрито {fix} для виправлення {blocker}, від якого залежить твоє завдання: {title}. Перевір, чи не спирається твоя робота на дефект; task_get {fix} покаже його.",
 ];
 
 const ZH: Table = [
@@ -342,6 +359,7 @@ const ZH: Table = [
     "你正在修改声明范围之外的文件：{files}。请用 task_scope 扩大范围，或留在范围内。",
     "{task} 开始修改你范围内的文件：{files}。",
     "……另有 {count} 条。请用 task_changes 查看。",
+    "已新建 {fix} 修复你的任务所依赖的 {blocker}：{title}。检查你的工作是否依赖该缺陷；task_get {fix} 可查看。",
 ];
 
 const ZH_TW: Table = [
@@ -360,6 +378,7 @@ const ZH_TW: Table = [
     "你正在修改宣告範圍之外的檔案：{files}。請用 task_scope 擴大範圍，或留在範圍內。",
     "{task} 開始修改你範圍內的檔案：{files}。",
     "……另有 {count} 條。請用 task_changes 查看。",
+    "已新建 {fix} 修復你的任務所依賴的 {blocker}：{title}。檢查你的工作是否依賴該缺陷；task_get {fix} 可查看。",
 ];
 
 fn table(locale: Locale) -> &'static Table {

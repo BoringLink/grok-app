@@ -36,6 +36,7 @@ const ROUTES = {
   ackSpec: "/v1/tasks/{task}/ack-spec",
   scope: "/v1/tasks/{task}/scope",
   contract: "/v1/tasks/{task}/contract",
+  fix: "/v1/tasks/{task}/fix",
   release: "/v1/tasks/{task}/release",
   land: "/v1/tasks/{task}/land",
   session: "/v1/tasks/{task}/session",
@@ -383,6 +384,25 @@ const TOOLS = [
     },
   },
   {
+    name: "task_fix",
+    description:
+      "Open a fix task for a done or landed task that turned out to be defective; done tasks are never reopened. " +
+      "The fix records which task it fixes, blocks that task's unstarted dependents by default, and tells the sessions of started dependents. " +
+      "Fails with invalid_input when the task is not done or landed.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task: { ...TASK_PROP, description: "The defective done task (key or id)" },
+        title: { type: "string", description: "The fix task's title (default: Fix T-n: <title>)" },
+        blockDependents: {
+          type: "boolean",
+          description: "Block the defective task's unstarted dependents on the fix (default true)",
+        },
+      },
+      required: ["task"],
+    },
+  },
+  {
     name: "task_changes",
     description:
       "Read the project's change record after a sequence number: task edits, lands (with touched files), contract and spec changes. " +
@@ -537,6 +557,13 @@ async function runTool(name, args) {
     const body = { version, blocker: String(args?.blocker ?? "") };
     if (typeof args?.contract === "string") body.contract = args.contract;
     return pretty(await call("POST", route(ROUTES.contract, taskArg(args)), { body }));
+  }
+
+  if (name === "task_fix") {
+    const body = {};
+    if (typeof args?.title === "string") body.title = args.title;
+    if (typeof args?.blockDependents === "boolean") body.blockDependents = args.blockDependents;
+    return pretty(await call("POST", route(ROUTES.fix, taskArg(args)), { body }));
   }
 
   if (name === "task_scope") {

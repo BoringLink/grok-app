@@ -50,6 +50,7 @@ import * as api from "@/lib/api";
 import {
   TASK_STATUSES,
   blockerCandidates,
+  canOpenFix,
   canStartTaskSession,
   groupTasksByStatus,
   parentCandidates,
@@ -134,6 +135,7 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
     removeBlocker,
     setContract,
     setParent,
+    createFix,
     release,
     startSession,
     assignSession,
@@ -153,6 +155,8 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
   const [detailId, setDetailId] = useState<string | null>(null);
   /** Tasks whose session start is in flight (one start per task at a time). */
   const [starting, setStarting] = useState<ReadonlySet<string>>(() => new Set());
+  /** A fix task is being opened (one at a time). */
+  const [fixing, setFixing] = useState(false);
   /** `null` while the picker list loads. */
   const [sessions, setSessions] = useState<TaskSessionOption[] | null>(null);
   const sessionsSeq = useRef(0);
@@ -191,6 +195,17 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
         next.delete(task.id);
         return next;
       });
+    }
+  };
+
+  const openFix = async (task: ProjectTask) => {
+    if (fixing) return;
+    setFixing(true);
+    try {
+      const fix = await createFix(task);
+      if (fix) setDetailId(fix.id);
+    } finally {
+      setFixing(false);
     }
   };
 
@@ -401,6 +416,17 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
         icon: <IconLink size={14} />,
         children: blockerItems(menuTask),
       },
+      ...(canOpenFix(menuTask)
+        ? [
+            {
+              id: "fix",
+              label: tr(fixing ? "projectTasks.menu.openingFix" : "projectTasks.menu.openFix"),
+              icon: <IconPlus size={14} />,
+              disabled: fixing,
+              onClick: () => void openFix(menuTask),
+            },
+          ]
+        : []),
       { separator: true },
       {
         id: "rename",
@@ -510,6 +536,8 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
         onOpenSession={openSession}
         onRemoveBlocker={(blockerId) => void removeBlocker(detailTask, blockerId)}
         onSetContract={(blockerId, contract) => setContract(detailTask, blockerId, contract)}
+        onOpenFix={() => void openFix(detailTask)}
+        fixing={fixing}
         onClearParent={() => void setParent(detailTask, null)}
         loadHistory={history}
       />

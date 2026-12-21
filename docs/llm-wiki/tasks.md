@@ -276,7 +276,8 @@ on its task worktree.
 - **Relevant** (never the session's own writes): its task edited (not
   `review` / `started` / `handoff` / spec ack fields), canceled, deleted,
   split or released; its blocker set changed, or a blocker changed status,
-  landed or was deleted; a contract on one of its edges changed; another
+  landed or was deleted; a contract on one of its edges changed; a fix task
+  was opened for one of its blockers (`fix_opened`); another
   session's land touched its **effective scope**. Anything else is no push.
 - **Effective scope** = declared area (`task_scope`) ∪ files the worktree
   changed since its start commit plus untracked files (refreshed at each turn
@@ -320,6 +321,26 @@ inline editor.
   only the dependent's running task session is told (`contract_changed`
   notice). The `contract` history field never triggers a "task edited" notice.
 
+## Fix tasks
+
+`tasks/fixes.rs`. A done task is never reopened. A defect found after it
+finished (status `done`, or `landState: landed`) gets a **fix task** whose
+`fixes` column names the defective task. Opened by the user (Tasks tab:
+*New fix task* in the row menu or the detail's *Fixed by* section,
+`tasks_create_fix`) or any session (`task_fix`), in one transaction:
+
+- The fix is created in `todo`, titled `Fix T-n: <title>` unless a title is
+  given, with a `fixes` history row.
+- With `blockDependents` (default true) the fix becomes a blocker of the
+  defective task's **unstarted** dependents (`backlog`/`todo`, no claim), so
+  they wait for the fix.
+- Started dependents are not touched. The ledger gets a `fix_opened` entry
+  (task = the defective task, `payload.fix`, `fixed`, `title`, `blocked`,
+  `started`), and every running dependent session is told (`fix_opened`
+  notice).
+- The defective task is bumped with a `fixedBy` history row (quiet: never a
+  "task edited" notice). `task_get` lists `fixedBy` keys; rows carry `fixes`.
+
 ## Steps and plan
 
 - **Steps** are the agent's own ACP `plan` entries, never tasks. The chat
@@ -347,7 +368,7 @@ body), `forbidden` (unknown session, or its project is not trusted),
 | Tool | Does | Specific errors |
 | --- | --- | --- |
 | `task_list` | rows; filter `status[]`, `readyOnly` | `invalid_input` (unknown status) |
-| `task_get` | row + `children`, `unblocksOnDone`, `createdAt`, `updatedAt`, newest 10 history rows | — |
+| `task_get` | row + `children`, `unblocksOnDone`, `fixedBy`, `createdAt`, `updatedAt`, newest 10 history rows | — |
 | `task_create` | `title`, `status?` (not done), `parent?`, `blockedBy?` in one transaction | `invalid_input` (title, status done, nested parent) |
 | `task_update` | `version` + `patch{title,status,assignee: none\|me,parent (null clears),addBlockers,removeBlockers}`, `review?`, `started?`; reply `{ task, newlyReady }` | `version_conflict`, `invalid_input`, `not_ready` (assignee change on a task assigned to `human`), `review_required`, `already_claimed`, `ready_unclaimed` |
 | `task_claim` | claim for this session (pre-claim applies) | `not_ready`, `already_claimed` |
@@ -362,6 +383,7 @@ body), `forbidden` (unknown session, or its project is not trusted),
 | `task_ack_spec` | acknowledge the current spec revision: `unaffected` / `adjusted` / `needs_replan` | `version_conflict`, `not_ready`, `invalid_input` |
 | `task_scope` | declare the area (paths, `dir/`, `prefix*`) the task expects to change; replaces the previous one | `not_ready`, `already_claimed`, `invalid_input` |
 | `task_contract` | set (or with no `contract`, clear) what the task expects from one of its blockers; restating the same text is a no-op | `version_conflict`, `invalid_input` (not an edge, over 2000 chars) |
+| `task_fix` | open a fix task for a done or landed task (`title?`, `blockDependents?` default true); reply `{ fix, fixes, blocked, told }` | `invalid_input` (task not done or landed) |
 | `task_changes` | change-record entries after `after` (default: the session's earliest snapshot), `relevant` (default: true when the session runs a task; same rules as notices), `limit` ≤ 200 (default 50); reply `{ head, scannedTo, relevant, entries: [{ seq, kind, task, actor, at, payload }] }`, continue from `scannedTo` (one call reads ≤ 2000 entries) | `invalid_input` (`relevant: true` without a running task) |
 | `task_spec` | no `section`: `{ revision, sections: [ids] }`; with `section`: its text — and the section joins the scope of the session's running tasks | `not_found` (unknown section) |
 | `task_handoff_read` | a task's handoff note, land state, and the contracts its dependents hold it to | — |
@@ -399,6 +421,7 @@ Same listener and token as the [session API](./session-api.md)
 | POST | `/v1/tasks/{task}/ack-spec` | `task_ack_spec` |
 | POST | `/v1/tasks/{task}/scope` | `task_scope` |
 | POST | `/v1/tasks/{task}/contract` | `task_contract` |
+| POST | `/v1/tasks/{task}/fix` | `task_fix` |
 
 Errors: `{ ok: false, code, message, …fields }`.
 

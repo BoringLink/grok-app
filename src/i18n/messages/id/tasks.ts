@@ -254,4 +254,11 @@ export const idTasks = {
   "projectTasks.detail.contractChangedHint": "Sesi {key} mengubah kontrak ini pada {time}",
   "projectTasks.history.contractSet": "Kontrak dengan {key}: {contract}",
   "projectTasks.history.contractCleared": "Kontrak dengan {key} dihapus",
+  "projectTasks.menu.openFix": "Tugas perbaikan baru",
+  "projectTasks.menu.openingFix": "Membuat tugas perbaikan…",
+  "projectTasks.detail.fixes": "Memperbaiki",
+  "projectTasks.detail.fixedBy": "Diperbaiki oleh",
+  "projectTasks.detail.openFixHint": "Tugas selesai tidak pernah dibuka ulang: tugas perbaikan mencatat apa yang diperbaikinya dan memblokir dependen yang belum dimulai",
+  "projectTasks.history.fixes": "Dibuat sebagai perbaikan untuk {key}",
+  "projectTasks.history.fixedBy": "Tugas perbaikan {key} dibuat",
 };

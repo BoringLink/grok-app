@@ -254,4 +254,11 @@ export const frTasks = {
   "projectTasks.detail.contractChangedHint": "La session de {key} a modifié ce contrat le {time}",
   "projectTasks.history.contractSet": "Contrat avec {key} : {contract}",
   "projectTasks.history.contractCleared": "Contrat avec {key} effacé",
+  "projectTasks.menu.openFix": "Nouvelle tâche de correction",
+  "projectTasks.menu.openingFix": "Création de la tâche de correction…",
+  "projectTasks.detail.fixes": "Corrige",
+  "projectTasks.detail.fixedBy": "Corrigée par",
+  "projectTasks.detail.openFixHint": "Une tâche terminée n'est jamais rouverte : une tâche de correction indique ce qu'elle corrige et bloque les dépendantes pas encore commencées",
+  "projectTasks.history.fixes": "Créée pour corriger {key}",
+  "projectTasks.history.fixedBy": "Tâche de correction {key} créée",
 };

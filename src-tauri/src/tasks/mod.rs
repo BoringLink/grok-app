@@ -23,6 +23,7 @@ pub mod agent;
 pub mod api;
 pub mod contracts;
 pub mod finish;
+pub mod fixes;
 pub mod graph;
 pub mod land;
 pub mod mcp;
@@ -43,6 +44,8 @@ mod tests_agent;
 mod tests_api;
 #[cfg(test)]
 mod tests_finish;
+#[cfg(test)]
+mod tests_fixes;
 #[cfg(test)]
 mod tests_graph;
 #[cfg(test)]
@@ -338,6 +341,27 @@ impl ProjectTasks {
             .lock()?
             .set_contract(actor, id, expected_version, blocker_id, contract)?;
         Ok(self.with_stale(task))
+    }
+
+    /// `task_fix` for `session_id` (BOR-246).
+    pub fn agent_fix(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        input: fixes::AgentFix,
+    ) -> Result<agent::AgentWrite<fixes::AgentFixResult>, TaskError> {
+        self.lock()?.agent_fix(session_id, task_ref, input)
+    }
+
+    pub fn open_fix(
+        &self,
+        actor: &Actor,
+        fixed_id: &str,
+        title: Option<&str>,
+        block_dependents: bool,
+    ) -> Result<fixes::OpenedFix, TaskError> {
+        self.lock()?
+            .open_fix(actor, fixed_id, title, block_dependents)
     }
 
     pub fn agent_scope(
@@ -805,6 +829,31 @@ pub async fn tasks_set_contract(
         )
     })
     .await
+}
+
+/// The user opens a fix task for done `id` (BOR-246); returns the fix.
+#[tauri::command]
+pub async fn tasks_create_fix(
+    app: AppHandle,
+    project_path: String,
+    id: String,
+    title: Option<String>,
+    block_dependents: Option<bool>,
+) -> Result<Task, TaskError> {
+    let (fix, change) = blocking(move || {
+        let tasks = open_project(&project_path)?;
+        let opened = tasks.open_fix(
+            &Actor::User,
+            &id,
+            title.as_deref(),
+            block_dependents.unwrap_or(true),
+        )?;
+        let change = tasks.changed(opened.changed());
+        Ok((tasks.with_stale(opened.fix), change))
+    })
+    .await?;
+    emit_changed(&app, &change);
+    Ok(fix)
 }
 
 #[tauri::command]

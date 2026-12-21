@@ -254,4 +254,11 @@ export const koTasks = {
   "projectTasks.detail.contractChangedHint": "{key}의 세션이 {time}에 이 계약을 변경했습니다",
   "projectTasks.history.contractSet": "{key}와의 계약: {contract}",
   "projectTasks.history.contractCleared": "{key}와의 계약을 지웠습니다",
+  "projectTasks.menu.openFix": "새 수정 작업",
+  "projectTasks.menu.openingFix": "수정 작업 여는 중…",
+  "projectTasks.detail.fixes": "수정 대상",
+  "projectTasks.detail.fixedBy": "수정 작업",
+  "projectTasks.detail.openFixHint": "완료된 작업은 다시 열지 않습니다. 수정 작업은 무엇을 고치는지 기록하고 아직 시작하지 않은 종속 작업을 막습니다",
+  "projectTasks.history.fixes": "{key}의 수정 작업으로 생성됨",
+  "projectTasks.history.fixedBy": "수정 작업 {key} 생성됨",
 };

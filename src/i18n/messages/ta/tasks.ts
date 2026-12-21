@@ -254,4 +254,11 @@ export const taTasks = {
   "projectTasks.detail.contractChangedHint": "{key} இன் அமர்வு {time} அன்று இந்த ஒப்பந்தத்தை மாற்றியது",
   "projectTasks.history.contractSet": "{key} உடனான ஒப்பந்தம்: {contract}",
   "projectTasks.history.contractCleared": "{key} உடனான ஒப்பந்தம் அழிக்கப்பட்டது",
+  "projectTasks.menu.openFix": "புதிய திருத்தப் பணி",
+  "projectTasks.menu.openingFix": "திருத்தப் பணி திறக்கப்படுகிறது…",
+  "projectTasks.detail.fixes": "திருத்துவது",
+  "projectTasks.detail.fixedBy": "திருத்தியது",
+  "projectTasks.detail.openFixHint": "முடிந்த பணிகள் மீண்டும் திறக்கப்படாது: திருத்தப் பணி எதைத் திருத்துகிறது என்பதைப் பதிவுசெய்து, தொடங்காத சார்புப் பணிகளைத் தடுக்கும்",
+  "projectTasks.history.fixes": "{key} க்கான திருத்தமாகத் திறக்கப்பட்டது",
+  "projectTasks.history.fixedBy": "திருத்தப் பணி {key} திறக்கப்பட்டது",
 };

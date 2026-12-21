@@ -254,4 +254,11 @@ export const enTasks = {
   "projectTasks.detail.contractChangedHint": "{key}'s session changed this contract on {time}",
   "projectTasks.history.contractSet": "Contract with {key}: {contract}",
   "projectTasks.history.contractCleared": "Cleared the contract with {key}",
+  "projectTasks.menu.openFix": "New fix task",
+  "projectTasks.menu.openingFix": "Opening fix task…",
+  "projectTasks.detail.fixes": "Fixes",
+  "projectTasks.detail.fixedBy": "Fixed by",
+  "projectTasks.detail.openFixHint": "Done tasks are never reopened: a fix task records what it fixes and blocks this task's unstarted dependents",
+  "projectTasks.history.fixes": "Opened as a fix for {key}",
+  "projectTasks.history.fixedBy": "Fix task {key} opened",
 } as const;

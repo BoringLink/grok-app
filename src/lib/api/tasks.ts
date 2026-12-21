@@ -121,6 +121,25 @@ export async function tasksSetContract(
   });
 }
 
+/**
+ * Opens a fix task for done (or landed) `id`; returns the fix. By default the
+ * fix blocks `id`'s unstarted dependents. Rejects with `invalid_input` when
+ * `id` is not done.
+ */
+export async function tasksCreateFix(
+  projectPath: string,
+  id: string,
+  title?: string,
+): Promise<ProjectTask> {
+  requireDesktop("tasks_create_fix");
+  return invoke<ProjectTask>("tasks_create_fix", {
+    projectPath,
+    id,
+    title: title ?? null,
+    blockDependents: true,
+  });
+}
+
 /** `parentId: null` clears. Rejects with `invalid_input` past one level. */
 export async function tasksSetParent(
   projectPath: string,

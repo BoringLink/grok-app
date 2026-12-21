@@ -254,4 +254,11 @@ export const ptBRTasks = {
   "projectTasks.detail.contractChangedHint": "A sessão de {key} alterou este contrato em {time}",
   "projectTasks.history.contractSet": "Contrato com {key}: {contract}",
   "projectTasks.history.contractCleared": "Contrato com {key} removido",
+  "projectTasks.menu.openFix": "Nova tarefa de correção",
+  "projectTasks.menu.openingFix": "Criando tarefa de correção…",
+  "projectTasks.detail.fixes": "Corrige",
+  "projectTasks.detail.fixedBy": "Corrigida por",
+  "projectTasks.detail.openFixHint": "Tarefas concluídas nunca são reabertas: uma tarefa de correção registra o que corrige e bloqueia as dependentes ainda não iniciadas",
+  "projectTasks.history.fixes": "Criada como correção de {key}",
+  "projectTasks.history.fixedBy": "Tarefa de correção {key} criada",
 };

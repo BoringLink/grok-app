@@ -254,4 +254,11 @@ export const zhTasks = {
   "projectTasks.detail.contractChangedHint": "{key} 的会话于 {time} 变更了此约定",
   "projectTasks.history.contractSet": "与 {key} 的约定：{contract}",
   "projectTasks.history.contractCleared": "清除了与 {key} 的约定",
+  "projectTasks.menu.openFix": "新建修复任务",
+  "projectTasks.menu.openingFix": "正在新建修复任务…",
+  "projectTasks.detail.fixes": "修复对象",
+  "projectTasks.detail.fixedBy": "修复任务",
+  "projectTasks.detail.openFixHint": "已完成的任务不会重新打开：修复任务记录它修复的对象，并阻塞尚未开始的依赖任务",
+  "projectTasks.history.fixes": "作为 {key} 的修复任务新建",
+  "projectTasks.history.fixedBy": "已新建修复任务 {key}",
 };

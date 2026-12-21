@@ -426,6 +426,7 @@ async fn stdio_script_lists_and_calls_tools_against_the_routes() {
         tool_call(18, "task_handoff_read", json!({ "task": "T-404" })),
         tool_call(19, "task_spec", json!({ "section": "nope" })),
         tool_call(20, "task_changes", json!({ "after": 0, "limit": 2 })),
+        tool_call(21, "task_fix", json!({ "task": "T-404" })),
     ];
     let home_path = home.path().to_path_buf();
     let replies = tokio::task::spawn_blocking(move || run_script(&home_path, &url, &requests))
@@ -461,6 +462,7 @@ async fn stdio_script_lists_and_calls_tools_against_the_routes() {
             "task_ack_spec",
             "task_scope",
             "task_contract",
+            "task_fix",
             "task_changes",
             "task_spec",
             "task_handoff_read"
@@ -497,6 +499,8 @@ async fn stdio_script_lists_and_calls_tools_against_the_routes() {
         !is_error && text.contains("\"relevant\": false") && text.contains("\"seq\": 1"),
         "{text}"
     );
+    let (is_error, text) = tool_text(&replies[20]);
+    assert!(is_error && text.starts_with("not_found:"), "{text}");
     assert_eq!(s.change_count(), 3);
 }
 

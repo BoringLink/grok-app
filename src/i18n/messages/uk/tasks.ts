@@ -254,4 +254,11 @@ export const ukTasks = {
   "projectTasks.detail.contractChangedHint": "Сесія {key} змінила цей контракт {time}",
   "projectTasks.history.contractSet": "Контракт із {key}: {contract}",
   "projectTasks.history.contractCleared": "Контракт із {key} видалено",
+  "projectTasks.menu.openFix": "Нове завдання-виправлення",
+  "projectTasks.menu.openingFix": "Створення завдання-виправлення…",
+  "projectTasks.detail.fixes": "Виправляє",
+  "projectTasks.detail.fixedBy": "Виправлено в",
+  "projectTasks.detail.openFixHint": "Виконані завдання не відкриваються знову: завдання-виправлення фіксує, що воно виправляє, і блокує ще не розпочаті залежні завдання",
+  "projectTasks.history.fixes": "Створено як виправлення {key}",
+  "projectTasks.history.fixedBy": "Створено завдання-виправлення {key}",
 };

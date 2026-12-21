@@ -254,4 +254,11 @@ export const trTasks = {
   "projectTasks.detail.contractChangedHint": "{key} oturumu bu sözleşmeyi {time} tarihinde değiştirdi",
   "projectTasks.history.contractSet": "{key} ile sözleşme: {contract}",
   "projectTasks.history.contractCleared": "{key} ile sözleşme temizlendi",
+  "projectTasks.menu.openFix": "Yeni düzeltme görevi",
+  "projectTasks.menu.openingFix": "Düzeltme görevi açılıyor…",
+  "projectTasks.detail.fixes": "Düzelttiği",
+  "projectTasks.detail.fixedBy": "Düzelten",
+  "projectTasks.detail.openFixHint": "Tamamlanan görevler yeniden açılmaz: düzeltme görevi neyi düzelttiğini kaydeder ve henüz başlamamış bağımlı görevleri engeller",
+  "projectTasks.history.fixes": "{key} için düzeltme olarak açıldı",
+  "projectTasks.history.fixedBy": "{key} düzeltme görevi açıldı",
 };

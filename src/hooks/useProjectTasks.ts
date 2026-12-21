@@ -43,6 +43,8 @@ export type UseProjectTasksResult = {
   /** `contract: null` (or blank) clears the edge's contract. */
   setContract: (task: ProjectTask, blockerId: string, contract: string | null) => Promise<boolean>;
   setParent: (task: ProjectTask, parentId: string | null) => Promise<boolean>;
+  /** Opens a fix task for a done task; resolves to the fix, or null on failure. */
+  createFix: (task: ProjectTask) => Promise<ProjectTask | null>;
   release: (task: ProjectTask) => Promise<boolean>;
   /** New worktree + session for the task; the failure code lands in {@link error}. */
   startSession: (task: ProjectTask) => Promise<boolean>;
@@ -195,6 +197,22 @@ export function useProjectTasks(projectPath: string | null): UseProjectTasksResu
     [write],
   );
 
+  const createFix = useCallback(
+    async (task: ProjectTask) => {
+      if (!available || !path) return null;
+      try {
+        const fix = await api.tasksCreateFix(path, task.id);
+        setTasks((prev) => upsert(prev, fix));
+        setError(null);
+        return fix;
+      } catch (e) {
+        fail(e);
+        return null;
+      }
+    },
+    [available, fail, path],
+  );
+
   const release = useCallback(
     (task: ProjectTask) => write((p) => api.tasksRelease(p, task.id)),
     [write],
@@ -258,6 +276,7 @@ export function useProjectTasks(projectPath: string | null): UseProjectTasksResu
     removeBlocker,
     setContract,
     setParent,
+    createFix,
     release,
     startSession,
     assignSession,

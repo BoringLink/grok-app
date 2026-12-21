@@ -17,6 +17,7 @@ const tasksAddBlocker = vi.hoisted(() => vi.fn());
 const tasksRemoveBlocker = vi.hoisted(() => vi.fn());
 const tasksSetParent = vi.hoisted(() => vi.fn());
 const tasksSetContract = vi.hoisted(() => vi.fn());
+const tasksCreateFix = vi.hoisted(() => vi.fn());
 const tasksRelease = vi.hoisted(() => vi.fn());
 const tasksStartSession = vi.hoisted(() => vi.fn());
 const tasksAssignSession = vi.hoisted(() => vi.fn());
@@ -39,6 +40,7 @@ vi.mock("@/lib/api", () => ({
   tasksRemoveBlocker,
   tasksSetParent,
   tasksSetContract,
+  tasksCreateFix,
   tasksRelease,
   onTasksChanged,
   isDesktopHost,
@@ -230,6 +232,55 @@ describe("TasksTab", () => {
     fireEvent.click(within(banner).getByRole("button", { name: "Re-plan task T-2" }));
     expect(await screen.findByRole("button", { name: "Back to tasks" })).toBeTruthy();
     expect(screen.getByText("Re-plan T-1")).toBeTruthy();
+  });
+
+  it("opens a fix task for a landed task and links the two both ways", async () => {
+    const fixed = task(1, { title: "Parser", status: "in_review", landState: "landed" });
+    tasksList.mockResolvedValue(listing([fixed]));
+    tasksHistory.mockResolvedValue([]);
+    let resolveFix: (t: ProjectTask) => void = () => {};
+    tasksCreateFix.mockReturnValue(new Promise<ProjectTask>((r) => (resolveFix = r)));
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    await screen.findByText("Parser");
+    fireEvent.click(screen.getByRole("button", { name: "Open details of T-1" }));
+    const section = await screen.findByTestId("tasks-detail-fixed-by");
+    fireEvent.click(within(section).getByTestId("tasks-detail-open-fix"));
+    const busy = within(section).getByTestId("tasks-detail-open-fix") as HTMLButtonElement;
+    expect(busy.disabled).toBe(true);
+    expect(busy.textContent).toBe("Opening fix task…");
+    expect(tasksCreateFix).toHaveBeenCalledWith(PROJECT, "id-1");
+
+    resolveFix(task(2, { title: "Fix T-1: Parser", fixes: "id-1" }));
+    const fixes = await screen.findByTestId("tasks-detail-fixes");
+    expect(screen.getByText("Fix T-1: Parser")).toBeTruthy();
+    fireEvent.click(within(fixes).getByText("Parser"));
+    const fixedBy = await screen.findByTestId("tasks-detail-fixed-by");
+    expect(within(fixedBy).getByText("Fix T-1: Parser")).toBeTruthy();
+  });
+
+  it("offers a fix only for finished work and keeps the detail when the host refuses", async () => {
+    tasksList.mockResolvedValue(
+      listing([task(1, { title: "Open work" }), task(2, { title: "Landed work", status: "in_review", landState: "landed" })]),
+    );
+    tasksHistory.mockResolvedValue([]);
+    tasksCreateFix.mockRejectedValue({ code: "invalid_input", message: "not done" });
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    await screen.findByText("Open work");
+    fireEvent.click(screen.getByRole("button", { name: "Open details of T-1" }));
+    await screen.findByRole("button", { name: "Back to tasks" });
+    expect(screen.queryByTestId("tasks-detail-fixed-by")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open details of T-2" }));
+    const section = await screen.findByTestId("tasks-detail-fixed-by");
+    fireEvent.click(within(section).getByTestId("tasks-detail-open-fix"));
+    await waitFor(() =>
+      expect((within(section).getByTestId("tasks-detail-open-fix") as HTMLButtonElement).disabled).toBe(false),
+    );
+    expect(screen.queryByTestId("tasks-detail-fixes")).toBeNull();
+    expect(screen.getByText("Landed work")).toBeTruthy();
   });
 
   it("badges land and cleanup states and opens the session of a kept worktree", async () => {

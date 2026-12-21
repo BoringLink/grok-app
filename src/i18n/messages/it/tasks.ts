@@ -254,4 +254,11 @@ export const itTasks = {
   "projectTasks.detail.contractChangedHint": "La sessione di {key} ha modificato questo contratto il {time}",
   "projectTasks.history.contractSet": "Contratto con {key}: {contract}",
   "projectTasks.history.contractCleared": "Contratto con {key} rimosso",
+  "projectTasks.menu.openFix": "Nuova attività di correzione",
+  "projectTasks.menu.openingFix": "Creazione dell'attività di correzione…",
+  "projectTasks.detail.fixes": "Corregge",
+  "projectTasks.detail.fixedBy": "Corretta da",
+  "projectTasks.detail.openFixHint": "Le attività completate non vengono mai riaperte: un'attività di correzione registra cosa corregge e blocca le dipendenti non ancora avviate",
+  "projectTasks.history.fixes": "Creata come correzione di {key}",
+  "projectTasks.history.fixedBy": "Creata l'attività di correzione {key}",
 };

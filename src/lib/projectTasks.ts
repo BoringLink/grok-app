@@ -63,7 +63,14 @@ export type ProjectTask = {
   breakdownFlag?: TaskBreakdownFlag | null;
   /** What this task expects from each blocker that has a contract (BOR-242). */
   contracts?: TaskEdgeContract[];
+  /** Id of the done task this one fixes (BOR-246). */
+  fixes?: string | null;
 };
+
+/** A defect in a done (or landed) task gets a fix task; done tasks are never reopened (BOR-246). */
+export function canOpenFix(task: ProjectTask): boolean {
+  return task.status === "done" || task.landState === "landed";
+}
 
 export type TaskEdgeContract = {
   blockerId: string;
@@ -416,6 +423,12 @@ function describeChange(change: TaskFieldChange, tr: Translate): string {
           ? tr("projectTasks.history.contractSet", { key: asText(blocker), contract: text })
           : tr("projectTasks.history.contractCleared", { key: asText(blocker) });
       }
+      break;
+    case "fixes":
+      if (to) return tr("projectTasks.history.fixes", { key: asText(to) });
+      break;
+    case "fixedBy":
+      if (to) return tr("projectTasks.history.fixedBy", { key: asText(to) });
       break;
   }
   return tr("projectTasks.history.fieldChanged", { field });

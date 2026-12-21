@@ -109,6 +109,7 @@ mod tests {
                 "task_ack_spec",
                 "task_scope",
                 "task_contract",
+                "task_fix",
                 "task_changes",
                 "task_spec",
                 "task_handoff_read",
@@ -139,6 +140,7 @@ mod tests {
             api::TASK_ACK_SPEC_ROUTE,
             api::TASK_SCOPE_ROUTE,
             api::TASK_CONTRACT_ROUTE,
+            api::TASK_FIX_ROUTE,
         ] {
             assert!(
                 TASKS_MCP_SCRIPT.contains(&format!("\"{route}\"")),
@@ -212,6 +214,7 @@ mod tests {
             spec_refs: Vec::new(),
             spec_revision: None,
             spec_drift: false,
+            fixes: None,
             version: 1,
         };
         let reply = serde_json::to_value(AgentUpdateResult {

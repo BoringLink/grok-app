@@ -140,6 +140,9 @@ pub struct Task {
     /// True when a landed spec change modified a section cited by `spec_refs`.
     #[serde(default)]
     pub spec_drift: bool,
+    /// The done task this one fixes (BOR-246); done tasks are never reopened.
+    #[serde(default)]
+    pub fixes: Option<String>,
 }
 
 /// What a task expects from one of its blockers: an interface, a file

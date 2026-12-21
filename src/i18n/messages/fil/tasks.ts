@@ -254,4 +254,11 @@ export const filTasks = {
   "projectTasks.detail.contractChangedHint": "Binago ng session ng {key} ang kontratang ito noong {time}",
   "projectTasks.history.contractSet": "Kontrata sa {key}: {contract}",
   "projectTasks.history.contractCleared": "Inalis ang kontrata sa {key}",
+  "projectTasks.menu.openFix": "Bagong fix task",
+  "projectTasks.menu.openingFix": "Binubuksan ang fix task…",
+  "projectTasks.detail.fixes": "Inaayos",
+  "projectTasks.detail.fixedBy": "Inayos ng",
+  "projectTasks.detail.openFixHint": "Hindi na binubuksan muli ang mga tapos na gawain: itinatala ng fix task ang inaayos nito at hinaharangan ang mga dependent na hindi pa nagsisimula",
+  "projectTasks.history.fixes": "Binuksan bilang fix para sa {key}",
+  "projectTasks.history.fixedBy": "Binuksan ang fix task na {key}",
 };

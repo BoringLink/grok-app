@@ -254,4 +254,11 @@ export const ruTasks = {
   "projectTasks.detail.contractChangedHint": "Сессия {key} изменила этот контракт {time}",
   "projectTasks.history.contractSet": "Контракт с {key}: {contract}",
   "projectTasks.history.contractCleared": "Контракт с {key} удалён",
+  "projectTasks.menu.openFix": "Новая задача-исправление",
+  "projectTasks.menu.openingFix": "Создание задачи-исправления…",
+  "projectTasks.detail.fixes": "Исправляет",
+  "projectTasks.detail.fixedBy": "Исправлена в",
+  "projectTasks.detail.openFixHint": "Выполненные задачи не открываются заново: задача-исправление фиксирует, что она исправляет, и блокирует ещё не начатые зависимые задачи",
+  "projectTasks.history.fixes": "Создана как исправление {key}",
+  "projectTasks.history.fixedBy": "Создана задача-исправление {key}",
 };

@@ -254,4 +254,11 @@ export const jaTasks = {
   "projectTasks.detail.contractChangedHint": "{key} のセッションが {time} にこの契約を変更しました",
   "projectTasks.history.contractSet": "{key} との契約: {contract}",
   "projectTasks.history.contractCleared": "{key} との契約をクリアしました",
+  "projectTasks.menu.openFix": "修正タスクを作成",
+  "projectTasks.menu.openingFix": "修正タスクを作成中…",
+  "projectTasks.detail.fixes": "修正対象",
+  "projectTasks.detail.fixedBy": "修正タスク",
+  "projectTasks.detail.openFixHint": "完了したタスクは再オープンしません。修正タスクは修正対象を記録し、未着手の依存タスクをブロックします",
+  "projectTasks.history.fixes": "{key} の修正として作成",
+  "projectTasks.history.fixedBy": "修正タスク {key} を作成",
 };

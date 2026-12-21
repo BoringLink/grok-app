@@ -254,4 +254,11 @@ export const deTasks = {
   "projectTasks.detail.contractChangedHint": "Die Sitzung von {key} hat diesen Vertrag am {time} geändert",
   "projectTasks.history.contractSet": "Vertrag mit {key}: {contract}",
   "projectTasks.history.contractCleared": "Vertrag mit {key} entfernt",
+  "projectTasks.menu.openFix": "Neue Fix-Aufgabe",
+  "projectTasks.menu.openingFix": "Fix-Aufgabe wird erstellt…",
+  "projectTasks.detail.fixes": "Behebt",
+  "projectTasks.detail.fixedBy": "Behoben durch",
+  "projectTasks.detail.openFixHint": "Erledigte Aufgaben werden nie wieder geöffnet: Eine Fix-Aufgabe hält fest, was sie behebt, und blockiert die noch nicht begonnenen abhängigen Aufgaben",
+  "projectTasks.history.fixes": "Als Fix für {key} erstellt",
+  "projectTasks.history.fixedBy": "Fix-Aufgabe {key} erstellt",
 };
