@@ -22,6 +22,7 @@
 pub mod agent;
 pub mod api;
 pub mod contracts;
+pub mod dry_merge;
 pub mod finish;
 pub mod fixes;
 pub mod graph;
@@ -44,6 +45,8 @@ mod tests;
 mod tests_agent;
 #[cfg(test)]
 mod tests_api;
+#[cfg(test)]
+mod tests_dry_merge;
 #[cfg(test)]
 mod tests_finish;
 #[cfg(test)]

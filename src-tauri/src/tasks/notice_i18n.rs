@@ -34,9 +34,11 @@ pub enum NoticeKey {
     MailNotice,
     MailQuestion,
     MailReply,
+    DryMergePair,
+    DryMergeBase,
 }
 
-pub const ALL_KEYS: [NoticeKey; 23] = [
+pub const ALL_KEYS: [NoticeKey; 25] = [
     NoticeKey::Header,
     NoticeKey::Footer,
     NoticeKey::TaskEdited,
@@ -60,6 +62,8 @@ pub const ALL_KEYS: [NoticeKey; 23] = [
     NoticeKey::MailNotice,
     NoticeKey::MailQuestion,
     NoticeKey::MailReply,
+    NoticeKey::DryMergePair,
+    NoticeKey::DryMergeBase,
 ];
 
 impl NoticeKey {
@@ -88,6 +92,8 @@ impl NoticeKey {
             Self::MailNotice => "mail_notice",
             Self::MailQuestion => "mail_question",
             Self::MailReply => "mail_reply",
+            Self::DryMergePair => "dry_merge_pair",
+            Self::DryMergeBase => "dry_merge_base",
         }
     }
 
@@ -96,7 +102,7 @@ impl NoticeKey {
     }
 }
 
-type Table = [&'static str; 23];
+type Table = [&'static str; 25];
 
 const EN: Table = [
     "[Task update] {key}",
@@ -122,6 +128,8 @@ const EN: Table = [
     "Note from {from}: {text}",
     "{from} asks: {text} Answer with task_send replyTo {id}.",
     "{from} replied: {text}",
+    "Your branch and {task}'s branch would conflict in {files}. Agree on who changes what with task_send before either of you lands.",
+    "{key}'s branch would conflict with {base} in {files}. Merge {base} into your branch and resolve it before you land.",
 ];
 
 const DE: Table = [
@@ -148,6 +156,8 @@ const DE: Table = [
     "Hinweis von {from}: {text}",
     "{from} fragt: {text} Antworte mit task_send replyTo {id}.",
     "{from} antwortet: {text}",
+    "Dein Branch und der Branch von {task} würden in {files} kollidieren. Stimmt mit task_send ab, wer was ändert, bevor einer von euch landet.",
+    "Der Branch von {key} würde mit {base} in {files} kollidieren. Merge {base} in deinen Branch und löse den Konflikt, bevor du landest.",
 ];
 
 const ES: Table = [
@@ -174,6 +184,8 @@ const ES: Table = [
     "Aviso de {from}: {text}",
     "{from} pregunta: {text} Responde con task_send replyTo {id}.",
     "{from} respondió: {text}",
+    "Tu rama y la de {task} entrarían en conflicto en {files}. Acordad con task_send quién cambia qué antes de que alguno integre.",
+    "La rama de {key} entraría en conflicto con {base} en {files}. Fusiona {base} en tu rama y resuélvelo antes de integrar.",
 ];
 
 const FIL: Table = [
@@ -200,6 +212,8 @@ const FIL: Table = [
     "Paalala mula sa {from}: {text}",
     "Tanong ng {from}: {text} Sumagot gamit ang task_send replyTo {id}.",
     "Sagot ng {from}: {text}",
+    "Magkakasalungat ang branch mo at ang branch ng {task} sa {files}. Magkasundo gamit ang task_send kung sino ang magbabago ng ano bago mag-land ang alinman sa inyo.",
+    "Sasalungat ang branch ng {key} sa {base} sa {files}. I-merge ang {base} sa branch mo at ayusin ito bago ka mag-land.",
 ];
 
 const FR: Table = [
@@ -226,6 +240,8 @@ const FR: Table = [
     "Note de {from} : {text}",
     "{from} demande : {text} Réponds avec task_send replyTo {id}.",
     "{from} a répondu : {text}",
+    "Ta branche et celle de {task} entreraient en conflit dans {files}. Mettez-vous d'accord avec task_send sur qui change quoi avant que l'un de vous n'intègre.",
+    "La branche de {key} entrerait en conflit avec {base} dans {files}. Fusionne {base} dans ta branche et résous-le avant d'intégrer.",
 ];
 
 const ID: Table = [
@@ -252,6 +268,8 @@ const ID: Table = [
     "Catatan dari {from}: {text}",
     "{from} bertanya: {text} Jawab dengan task_send replyTo {id}.",
     "{from} membalas: {text}",
+    "Branch-mu dan branch {task} akan konflik di {files}. Sepakati dengan task_send siapa mengubah apa sebelum salah satu dari kalian me-land.",
+    "Branch {key} akan konflik dengan {base} di {files}. Merge {base} ke branch-mu dan selesaikan sebelum me-land.",
 ];
 
 const IT: Table = [
@@ -278,6 +296,8 @@ const IT: Table = [
     "Nota da {from}: {text}",
     "{from} chiede: {text} Rispondi con task_send replyTo {id}.",
     "{from} ha risposto: {text}",
+    "Il tuo branch e quello di {task} andrebbero in conflitto in {files}. Accordatevi con task_send su chi cambia cosa prima che uno di voi integri.",
+    "Il branch di {key} andrebbe in conflitto con {base} in {files}. Fai il merge di {base} nel tuo branch e risolvi prima di integrare.",
 ];
 
 const JA: Table = [
@@ -304,6 +324,8 @@ const JA: Table = [
     "{from} からのお知らせ: {text}",
     "{from} からの質問: {text} task_send replyTo {id} で回答してください。",
     "{from} からの返信: {text}",
+    "あなたのブランチと {task} のブランチは {files} で衝突します。どちらかがランドする前に、task_send で誰が何を変更するか調整してください。",
+    "{key} のブランチは {base} と {files} で衝突します。ランドする前に {base} をブランチにマージして解決してください。",
 ];
 
 const KO: Table = [
@@ -330,6 +352,8 @@ const KO: Table = [
     "{from}의 알림: {text}",
     "{from}의 질문: {text} task_send replyTo {id}로 답하세요.",
     "{from}의 답장: {text}",
+    "내 브랜치와 {task}의 브랜치가 {files}에서 충돌합니다. 누구든 랜딩하기 전에 task_send로 누가 무엇을 바꿀지 조율하세요.",
+    "{key}의 브랜치가 {base}와 {files}에서 충돌합니다. 랜딩 전에 {base}를 브랜치에 병합하고 해결하세요.",
 ];
 
 const PT_BR: Table = [
@@ -356,6 +380,8 @@ const PT_BR: Table = [
     "Aviso de {from}: {text}",
     "{from} pergunta: {text} Responda com task_send replyTo {id}.",
     "{from} respondeu: {text}",
+    "Seu branch e o de {task} entrariam em conflito em {files}. Combinem com task_send quem muda o quê antes que qualquer um integre.",
+    "O branch de {key} entraria em conflito com {base} em {files}. Faça merge de {base} no seu branch e resolva antes de integrar.",
 ];
 
 const RU: Table = [
@@ -382,6 +408,8 @@ const RU: Table = [
     "Сообщение от {from}: {text}",
     "{from} спрашивает: {text} Ответь через task_send replyTo {id}.",
     "{from} ответила: {text}",
+    "Твоя ветка и ветка {task} конфликтуют в {files}. Договоритесь через task_send, кто что меняет, прежде чем кто-то из вас вольёт.",
+    "Ветка {key} конфликтует с {base} в {files}. Слей {base} в свою ветку и разреши конфликт до вливания.",
 ];
 
 const TA: Table = [
@@ -408,6 +436,8 @@ const TA: Table = [
     "{from} இடமிருந்து குறிப்பு: {text}",
     "{from} கேட்கிறது: {text} task_send replyTo {id} மூலம் பதிலளியுங்கள்.",
     "{from} பதிலளித்தது: {text}",
+    "உங்கள் branch உம் {task} இன் branch உம் {files} இல் மோதும். உங்களில் யாராவது land செய்யும் முன், யார் எதை மாற்றுவது என்று task_send மூலம் ஒப்புக்கொள்ளுங்கள்.",
+    "{key} இன் branch {base} உடன் {files} இல் மோதும். land செய்யும் முன் {base} ஐ உங்கள் branch இல் merge செய்து தீர்த்துக்கொள்ளுங்கள்.",
 ];
 
 const TR: Table = [
@@ -434,6 +464,8 @@ const TR: Table = [
     "{from} notu: {text}",
     "{from} soruyor: {text} task_send replyTo {id} ile yanıtla.",
     "{from} yanıtladı: {text}",
+    "Dalın ile {task} dalı {files} içinde çakışacak. Biriniz indirmeden önce kimin neyi değiştireceğini task_send ile kararlaştırın.",
+    "{key} dalı {base} ile {files} içinde çakışacak. İndirmeden önce {base} dalını kendi dalına birleştir ve çakışmayı çöz.",
 ];
 
 const UK: Table = [
@@ -460,6 +492,8 @@ const UK: Table = [
     "Повідомлення від {from}: {text}",
     "{from} питає: {text} Відповідай через task_send replyTo {id}.",
     "{from} відповіло: {text}",
+    "Твоя гілка та гілка {task} конфліктують у {files}. Домовтеся через task_send, хто що змінює, перш ніж хтось із вас уллє.",
+    "Гілка {key} конфліктує з {base} у {files}. Злий {base} у свою гілку та розв'яжи конфлікт до вливання.",
 ];
 
 const ZH: Table = [
@@ -486,6 +520,8 @@ const ZH: Table = [
     "来自 {from} 的通知：{text}",
     "{from} 提问：{text} 用 task_send replyTo {id} 回答。",
     "{from} 回复：{text}",
+    "你的分支与 {task} 的分支会在 {files} 冲突。在任一方落地前，用 task_send 商定谁改哪里。",
+    "{key} 的分支会与 {base} 在 {files} 冲突。落地前先把 {base} 合入你的分支并解决冲突。",
 ];
 
 const ZH_TW: Table = [
@@ -512,6 +548,8 @@ const ZH_TW: Table = [
     "來自 {from} 的通知：{text}",
     "{from} 提問：{text} 用 task_send replyTo {id} 回答。",
     "{from} 回覆：{text}",
+    "你的分支與 {task} 的分支會在 {files} 衝突。在任一方落地前，用 task_send 商定誰改哪裡。",
+    "{key} 的分支會與 {base} 在 {files} 衝突。落地前先把 {base} 合入你的分支並解決衝突。",
 ];
 
 fn table(locale: Locale) -> &'static Table {

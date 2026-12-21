@@ -179,6 +179,9 @@ pub fn start(app: AppHandle) {
                     if let Err(error) = list.sweep_land_queue() {
                         warn!(target: "task_notices", "land queue of {} not swept: {error}", list.project_path);
                     }
+                    if let Err(error) = list.dry_merge_pass(Instant::now()) {
+                        warn!(target: "task_notices", "dry merge of {} failed: {error}", list.project_path);
+                    }
                     list.running_task_sessions()
                 })
                         .await

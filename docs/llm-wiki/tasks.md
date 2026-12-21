@@ -222,6 +222,23 @@ worktree / spec checks is admitted or queued at once — it never blocks:
   The notice loop sweeps each project every tick, so a dead head never
   stalls the line.
 
+## Dry merges
+
+`tasks/dry_merge.rs` (BOR-249). From the notice loop, the host merges the
+committed heads of running task branches with `git merge-tree --write-tree`
+(no checkout is touched): each branch against its base branch, then each
+pair. It catches conflicts neither session declared in its scope.
+
+- **Told before landing**: a pair that conflicts tells both sessions
+  `dry_merge_pair` (the other task and the files); a branch that conflicts
+  with its base tells its session `dry_merge_base`. The ledger gets one
+  `dry_merge_conflict` (task, other or null, files) per new conflict.
+- **Bounded**: at most one pass per project per 60 s, at most 40 merges per
+  pass, and a pair (or branch and base) is merged again only after one of
+  its heads moved. The same conflict (pair and files) is told once.
+- **Scope**: only running sessions with a live process and a task worktree;
+  uncommitted edits are not seen until they are committed.
+
 ## Done gate (agents only)
 
 `task_update` with `patch.status = done` (from any other status), checked in
