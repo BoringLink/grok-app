@@ -27,6 +27,9 @@ const ROUTES = {
   next: "/v1/tasks/next",
   task: "/v1/tasks/{task}",
   claim: "/v1/tasks/{task}/claim",
+  split: "/v1/tasks/{task}/split",
+  followUp: "/v1/tasks/{task}/follow-up",
+  flagBreakdown: "/v1/tasks/{task}/flag-breakdown",
   release: "/v1/tasks/{task}/release",
   land: "/v1/tasks/{task}/land",
   session: "/v1/tasks/{task}/session",
@@ -240,6 +243,50 @@ const TOOLS = [
       "Fails with not_ready, already_claimed, no_git (the project is not a local git repository) or retry_later (no free agent process; nothing was left behind, try again later).",
     inputSchema: { type: "object", properties: { task: TASK_PROP }, required: ["task"] },
   },
+  {
+    name: "task_split",
+    description:
+      "Split your claimed task into subtasks at its current version. The task keeps its claim, its blockers and the tasks that wait on it; each subtask becomes its child and inherits the task's unfinished blockers. " +
+      "Fails with not_ready (you do not hold a live claim), version_conflict, invalid_input (no subtasks, a subtask, or a finished task). Nothing is written on failure.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task: TASK_PROP,
+        version: { type: "integer", description: "The task's current version" },
+        subtasks: { type: "array", items: { type: "string" }, description: "Titles of the subtasks" },
+      },
+      required: ["task", "version", "subtasks"],
+    },
+  },
+  {
+    name: "task_follow_up",
+    description:
+      "Create a follow-up task that waits for your claimed task: it becomes claimable only after your task is done or canceled. Fails with not_ready (no live claim), version_conflict or invalid_input. Nothing is written on failure.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task: TASK_PROP,
+        version: { type: "integer", description: "The task's current version" },
+        title: { type: "string", description: "Short requirement title of the follow-up" },
+      },
+      required: ["task", "version", "title"],
+    },
+  },
+  {
+    name: "task_flag_breakdown",
+    description:
+      "Say your claimed task's breakdown is wrong, with a reason. The host creates a re-plan task that blocks the unstarted dependents of your task (started ones are not blocked and are told through their claims). The flag stays on the task and shows in the Tasks tab. " +
+      "Fails with not_ready (no live claim), version_conflict or invalid_input (blank or over 500 characters, or already flagged). Nothing is written on failure.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task: TASK_PROP,
+        version: { type: "integer", description: "The task's current version" },
+        reason: { type: "string", description: "Why the breakdown is wrong" },
+      },
+      required: ["task", "version", "reason"],
+    },
+  },
 ];
 
 function pretty(value) {
@@ -299,6 +346,25 @@ async function runTool(name, args) {
 
   if (name === "task_start_session") {
     return pretty(await call("POST", route(ROUTES.session, taskArg(args))));
+  }
+
+  if (name === "task_split" || name === "task_follow_up" || name === "task_flag_breakdown") {
+    const version = Math.trunc(Number(args?.version));
+    if (!Number.isFinite(version)) {
+      throw new Error("version is required: read it with task_get or task_list");
+    }
+    const routeFor = {
+      task_split: ROUTES.split,
+      task_follow_up: ROUTES.followUp,
+      task_flag_breakdown: ROUTES.flagBreakdown,
+    }[name];
+    const body =
+      name === "task_split"
+        ? { version, subtasks: args?.subtasks ?? [] }
+        : name === "task_follow_up"
+          ? { version, title: String(args?.title ?? "") }
+          : { version, reason: String(args?.reason ?? "") };
+    return pretty(await call("POST", route(routeFor, taskArg(args)), { body }));
   }
 
   throw new Error(`unknown tool: ${name}`);

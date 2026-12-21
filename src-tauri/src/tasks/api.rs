@@ -36,6 +36,9 @@ pub const TASK_CLAIM_ROUTE: &str = "/v1/tasks/{task}/claim";
 pub const TASK_RELEASE_ROUTE: &str = "/v1/tasks/{task}/release";
 pub const TASK_SESSION_ROUTE: &str = "/v1/tasks/{task}/session";
 pub const TASK_LAND_ROUTE: &str = "/v1/tasks/{task}/land";
+pub const TASK_SPLIT_ROUTE: &str = "/v1/tasks/{task}/split";
+pub const TASK_FOLLOW_UP_ROUTE: &str = "/v1/tasks/{task}/follow-up";
+pub const TASK_FLAG_BREAKDOWN_ROUTE: &str = "/v1/tasks/{task}/flag-breakdown";
 
 /// What the routes need from the running app.
 pub trait TasksHost: Send + Sync + 'static {
@@ -80,6 +83,9 @@ pub fn router(token: &str, host: Arc<dyn TasksHost>) -> Router {
         .route(TASK_RELEASE_ROUTE, post(release_task))
         .route(TASK_SESSION_ROUTE, post(start_task_session))
         .route(TASK_LAND_ROUTE, post(land_task))
+        .route(TASK_SPLIT_ROUTE, post(split_task))
+        .route(TASK_FOLLOW_UP_ROUTE, post(follow_up_task))
+        .route(TASK_FLAG_BREAKDOWN_ROUTE, post(flag_breakdown_task))
         .with_state(state)
 }
 
@@ -314,6 +320,51 @@ async fn claim_task(
 ) -> Response {
     run_write(state, &headers, q.session_id, move |tasks, sid| {
         tasks.agent_claim(sid, &task)
+    })
+    .await
+}
+
+/// `task_split`: the caller's claimed task becomes the parent of new subtasks.
+async fn split_task(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(task): Path<String>,
+    Query(q): Query<SessionQuery>,
+    body: Bytes,
+) -> Response {
+    run_write(state, &headers, q.session_id, move |tasks, sid| {
+        let input: super::agent::AgentSplit = parse_body(&body)?;
+        tasks.agent_split(sid, &task, input)
+    })
+    .await
+}
+
+/// `task_follow_up`: a new task that waits for the caller's claimed task.
+async fn follow_up_task(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(task): Path<String>,
+    Query(q): Query<SessionQuery>,
+    body: Bytes,
+) -> Response {
+    run_write(state, &headers, q.session_id, move |tasks, sid| {
+        let input: super::agent::AgentFollowUp = parse_body(&body)?;
+        tasks.agent_follow_up(sid, &task, input)
+    })
+    .await
+}
+
+/// `task_flag_breakdown`: the caller's claimed task gets a re-plan task.
+async fn flag_breakdown_task(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(task): Path<String>,
+    Query(q): Query<SessionQuery>,
+    body: Bytes,
+) -> Response {
+    run_write(state, &headers, q.session_id, move |tasks, sid| {
+        let input: super::agent::AgentFlagBreakdown = parse_body(&body)?;
+        tasks.agent_flag_breakdown(sid, &task, input)
     })
     .await
 }

@@ -102,6 +102,9 @@ mod tests {
                 "task_land",
                 "task_next",
                 "task_start_session",
+                "task_split",
+                "task_follow_up",
+                "task_flag_breakdown",
             ]
         );
         assert!(
@@ -120,6 +123,9 @@ mod tests {
             api::TASK_RELEASE_ROUTE,
             api::TASK_LAND_ROUTE,
             api::TASK_SESSION_ROUTE,
+            api::TASK_SPLIT_ROUTE,
+            api::TASK_FOLLOW_UP_ROUTE,
+            api::TASK_FLAG_BREAKDOWN_ROUTE,
         ] {
             assert!(
                 TASKS_MCP_SCRIPT.contains(&format!("\"{route}\"")),
@@ -187,6 +193,7 @@ mod tests {
             parent: None,
             claim: None,
             land_state: None,
+            breakdown_flag: None,
             version: 1,
         };
         let reply = serde_json::to_value(AgentUpdateResult {

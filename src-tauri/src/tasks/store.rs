@@ -12,6 +12,7 @@ use chrono::{SecondsFormat, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 
+use super::graph;
 use super::types::*;
 
 /// Ordered schema steps; `PRAGMA user_version` records how many have run.
@@ -107,6 +108,10 @@ ALTER TABLE task_worktrees ADD COLUMN start_seq INTEGER;
 ALTER TABLE task_worktrees ADD COLUMN base_commit TEXT;
 ALTER TABLE task_worktrees ADD COLUMN cursor INTEGER;
 "#,
+    // BOR-241: a flagged breakdown (JSON `BreakdownFlag`), NULL when none.
+    r#"
+ALTER TABLE tasks ADD COLUMN breakdown_flag TEXT;
+"#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -116,7 +121,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const TASK_COLUMNS: &str = "t.id, t.seq, t.title, t.status, t.assignee_kind, \
      t.assignee_session_id, t.source, t.external_id, t.created_by, t.created_at, t.updated_at, \
      t.version, t.parent_id, t.claim_session_id, t.claim_at, t.land_state, t.cleanup, \
-     w.session_id, w.branch, w.base_branch";
+     w.session_id, w.branch, w.base_branch, t.breakdown_flag";
 
 /// Tasks with their recorded task worktree, if any.
 const TASK_FROM: &str = "tasks t LEFT JOIN task_worktrees w ON w.task_id = t.id";
@@ -338,6 +343,51 @@ impl TaskStore {
         let task = set_parent_in(&tx, actor, id, Some(expected_version), parent_id)?;
         tx.commit()?;
         Ok(task)
+    }
+
+    /// Splits an open top-level task into subtasks (BOR-241).
+    #[cfg_attr(not(test), allow(dead_code))] // the agent path calls graph::*_in in its own transaction
+    pub fn split(
+        &mut self,
+        actor: &Actor,
+        id: &str,
+        expected_version: i64,
+        subtasks: Vec<NewTask>,
+    ) -> Result<graph::Split, TaskError> {
+        let tx = self.write_tx()?;
+        let out = graph::split_in(&tx, actor, id, expected_version, subtasks)?;
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// Creates a task that waits for `id` (BOR-241).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn follow_up(
+        &mut self,
+        actor: &Actor,
+        id: &str,
+        expected_version: i64,
+        input: NewTask,
+    ) -> Result<graph::FollowUp, TaskError> {
+        let tx = self.write_tx()?;
+        let out = graph::follow_up_in(&tx, actor, id, expected_version, input)?;
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// Flags `id`'s breakdown as wrong and creates its re-plan task (BOR-241).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn flag_breakdown(
+        &mut self,
+        actor: &Actor,
+        id: &str,
+        expected_version: i64,
+        reason: &str,
+    ) -> Result<graph::FlaggedBreakdown, TaskError> {
+        let tx = self.write_tx()?;
+        let out = graph::flag_breakdown_in(&tx, actor, id, expected_version, reason)?;
+        tx.commit()?;
+        Ok(out)
     }
 
     /// Makes `session_id` the task's one executing session and assignee.
@@ -1017,7 +1067,7 @@ pub(super) fn change(field: &str, from: Value, to: Value) -> FieldChange {
     }
 }
 
-fn check_version(task: &Task, expected: i64) -> Result<(), TaskError> {
+pub(super) fn check_version(task: &Task, expected: i64) -> Result<(), TaskError> {
     if task.version == expected {
         return Ok(());
     }
@@ -1211,7 +1261,7 @@ pub(super) fn bump(conn: &Connection, id: &str, now: &str) -> Result<(), TaskErr
     Ok(())
 }
 
-fn ids_where(conn: &Connection, sql: &str, id: &str) -> Result<Vec<String>, TaskError> {
+pub(super) fn ids_where(conn: &Connection, sql: &str, id: &str) -> Result<Vec<String>, TaskError> {
     let mut stmt = conn.prepare(sql)?;
     let rows = stmt.query_map(params![id], |r| r.get::<_, String>(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -1305,6 +1355,7 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
     let worktree_session: Option<String> = row.get(17)?;
     let worktree_branch: Option<String> = row.get(18)?;
     let worktree_base: Option<String> = row.get(19)?;
+    let breakdown_flag: Option<String> = row.get(20)?;
     let decode = || -> Result<Task, TaskError> {
         Ok(Task {
             id: row.get(0)?,
@@ -1354,6 +1405,9 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
                 }),
                 _ => None,
             },
+            breakdown_flag: breakdown_flag
+                .map(|raw| serde_json::from_str(&raw).map_err(TaskError::storage))
+                .transpose()?,
         })
     };
     Ok(decode())

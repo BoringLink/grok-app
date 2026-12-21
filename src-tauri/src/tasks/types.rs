@@ -125,6 +125,19 @@ pub struct Task {
     pub cleanup: Option<CleanupState>,
     /// The task session's worktree branch, while one is recorded.
     pub worktree: Option<TaskBranch>,
+    /// A session's statement that this task's breakdown is wrong (BOR-241).
+    pub breakdown_flag: Option<BreakdownFlag>,
+}
+
+/// A flagged breakdown: why it is wrong, and the re-plan task the flag
+/// created (which blocks the task's unstarted dependents).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BreakdownFlag {
+    pub reason: String,
+    /// Key of the re-plan task (`T-n`).
+    pub replan_key: String,
+    pub at: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

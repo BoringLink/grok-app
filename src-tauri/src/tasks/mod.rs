@@ -22,6 +22,7 @@
 pub mod agent;
 pub mod api;
 pub mod finish;
+pub mod graph;
 pub mod land;
 pub mod mcp;
 pub mod prompt_i18n;
@@ -36,6 +37,8 @@ mod tests_agent;
 mod tests_api;
 #[cfg(test)]
 mod tests_finish;
+#[cfg(test)]
+mod tests_graph;
 #[cfg(test)]
 mod tests_land;
 #[cfg(test)]
@@ -242,6 +245,42 @@ impl ProjectTasks {
         self.lock()?
             .set_parent(actor, id, expected_version, parent_id)
             .map(|t| self.with_stale(t))
+    }
+
+    /// `task_split` for `session_id` (BOR-241). The caller announces the change.
+    pub fn agent_split(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        input: agent::AgentSplit,
+    ) -> Result<agent::AgentWrite<agent::AgentSplitResult>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_split(session_id, task_ref, input, &|s: &str| live(s))
+    }
+
+    /// `task_follow_up` for `session_id` (BOR-241).
+    pub fn agent_follow_up(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        input: agent::AgentFollowUp,
+    ) -> Result<agent::AgentWrite<agent::AgentFollowUpResult>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_follow_up(session_id, task_ref, input, &|s: &str| live(s))
+    }
+
+    /// `task_flag_breakdown` for `session_id` (BOR-241).
+    pub fn agent_flag_breakdown(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        input: agent::AgentFlagBreakdown,
+    ) -> Result<agent::AgentWrite<agent::AgentFlagResult>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_flag_breakdown(session_id, task_ref, input, &|s: &str| live(s))
     }
 
     pub fn release(&self, actor: &Actor, id: &str) -> Result<Task, TaskError> {

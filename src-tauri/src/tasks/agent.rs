@@ -17,6 +17,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 
+use super::graph;
 use super::store::{self, annotate_stale, TaskStore};
 use super::types::*;
 
@@ -120,6 +121,8 @@ pub struct AgentTaskRow {
     pub claim: Option<AgentClaim>,
     /// `landed` once `task_land` fast-forwarded the base branch.
     pub land_state: Option<LandState>,
+    /// A session said this task's breakdown is wrong; the re-plan task is `replan_key`.
+    pub breakdown_flag: Option<BreakdownFlag>,
     pub version: i64,
 }
 
@@ -163,6 +166,71 @@ pub struct AgentWrite<T> {
     pub value: T,
     pub changed: Vec<String>,
     pub finished: Vec<String>,
+}
+
+/// `task_split` request: subtask titles, at the task's current version.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSplit {
+    pub version: i64,
+    pub subtasks: Vec<String>,
+}
+
+/// `task_follow_up` request: the follow-up's title, at the current version.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentFollowUp {
+    pub version: i64,
+    pub title: String,
+}
+
+/// `task_flag_breakdown` request: why the breakdown is wrong.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentFlagBreakdown {
+    pub version: i64,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSplitResult {
+    pub parent: AgentTaskRow,
+    pub children: Vec<AgentTaskRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentFollowUpResult {
+    pub follows: AgentTaskRow,
+    pub task: AgentTaskRow,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentFlagResult {
+    pub task: AgentTaskRow,
+    pub replan: AgentTaskRow,
+    pub blocked: Vec<AgentTaskRow>,
+}
+
+/// Split, follow-up and flag change the claimant's own task (ADR 0010): the
+/// caller must hold a live claim on it.
+fn require_own_claim(task: &Task, me: &str) -> Result<(), TaskError> {
+    match &task.claim {
+        Some(claim) if claim.session_id == me && !claim.stale => Ok(()),
+        Some(claim) if !claim.stale => Err(TaskError::AlreadyClaimed {
+            id: task.id.clone(),
+            session_id: claim.session_id.clone(),
+        }),
+        _ => Err(TaskError::NotReady {
+            id: task.id.clone(),
+            message: format!(
+                "{} is not claimed by this session; claim it first",
+                task.key
+            ),
+        }),
+    }
 }
 
 fn session_actor(session_id: &str) -> Actor {
@@ -210,6 +278,7 @@ fn row(task: &Task, keys: &HashMap<String, String>, me: &str) -> AgentTaskRow {
             stale: c.stale,
         }),
         land_state: task.land_state,
+        breakdown_flag: task.breakdown_flag.clone(),
         version: task.version,
     }
 }
@@ -337,6 +406,129 @@ impl TaskStore {
         Ok(AgentWrite {
             value: row(&task, &keys, &me),
             changed: vec![task.id],
+            finished: Vec::new(),
+        })
+    }
+
+    /// `task_split`: the caller's own task becomes the parent of new subtasks
+    /// (BOR-241). One transaction; the claim and the blockers it keeps stay.
+    pub fn agent_split(
+        &mut self,
+        session_id: &str,
+        task_ref: &str,
+        input: AgentSplit,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentSplitResult>, TaskError> {
+        let me = check_session(session_id)?.to_string();
+        let actor = session_actor(&me);
+        let tx = self.write_tx()?;
+        let id = store::resolve_ref(&tx, task_ref)?;
+        require_own_claim(&load_live(&tx, &id, live)?, &me)?;
+        let subtasks = input
+            .subtasks
+            .into_iter()
+            .map(|title| NewTask {
+                title,
+                status: None,
+                assignee: None,
+            })
+            .collect();
+        let split = graph::split_in(&tx, &actor, &id, input.version, subtasks)?;
+        let keys = key_index(&tx)?;
+        let parent = load_live(&tx, &split.parent.id, live)?;
+        let mut changed = vec![parent.id.clone()];
+        let mut children = Vec::new();
+        for child in &split.children {
+            let task = load_live(&tx, &child.id, live)?;
+            children.push(row(&task, &keys, &me));
+            changed.push(task.id);
+        }
+        let value = AgentSplitResult {
+            parent: row(&parent, &keys, &me),
+            children,
+        };
+        tx.commit()?;
+        Ok(AgentWrite {
+            value,
+            changed,
+            finished: Vec::new(),
+        })
+    }
+
+    /// `task_follow_up`: a new task that waits for the caller's task (BOR-241).
+    pub fn agent_follow_up(
+        &mut self,
+        session_id: &str,
+        task_ref: &str,
+        input: AgentFollowUp,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentFollowUpResult>, TaskError> {
+        let me = check_session(session_id)?.to_string();
+        let actor = session_actor(&me);
+        let tx = self.write_tx()?;
+        let id = store::resolve_ref(&tx, task_ref)?;
+        require_own_claim(&load_live(&tx, &id, live)?, &me)?;
+        let follow = graph::follow_up_in(
+            &tx,
+            &actor,
+            &id,
+            input.version,
+            NewTask {
+                title: input.title,
+                status: None,
+                assignee: None,
+            },
+        )?;
+        let keys = key_index(&tx)?;
+        let follows = load_live(&tx, &follow.follows.id, live)?;
+        let task = load_live(&tx, &follow.task.id, live)?;
+        let value = AgentFollowUpResult {
+            follows: row(&follows, &keys, &me),
+            task: row(&task, &keys, &me),
+        };
+        let changed = vec![follows.id, task.id];
+        tx.commit()?;
+        Ok(AgentWrite {
+            value,
+            changed,
+            finished: Vec::new(),
+        })
+    }
+
+    /// `task_flag_breakdown`: the caller says its breakdown is wrong; the
+    /// re-plan task it creates blocks the unstarted dependents (BOR-241).
+    pub fn agent_flag_breakdown(
+        &mut self,
+        session_id: &str,
+        task_ref: &str,
+        input: AgentFlagBreakdown,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentFlagResult>, TaskError> {
+        let me = check_session(session_id)?.to_string();
+        let actor = session_actor(&me);
+        let tx = self.write_tx()?;
+        let id = store::resolve_ref(&tx, task_ref)?;
+        require_own_claim(&load_live(&tx, &id, live)?, &me)?;
+        let flagged = graph::flag_breakdown_in(&tx, &actor, &id, input.version, &input.reason)?;
+        let keys = key_index(&tx)?;
+        let task = load_live(&tx, &id, live)?;
+        let replan = load_live(&tx, &flagged.replan.id, live)?;
+        let mut changed = vec![task.id.clone(), replan.id.clone()];
+        let mut blocked = Vec::new();
+        for dependent in &flagged.blocked {
+            let dependent = load_live(&tx, &dependent.id, live)?;
+            blocked.push(row(&dependent, &keys, &me));
+            changed.push(dependent.id);
+        }
+        let value = AgentFlagResult {
+            task: row(&task, &keys, &me),
+            replan: row(&replan, &keys, &me),
+            blocked,
+        };
+        tx.commit()?;
+        Ok(AgentWrite {
+            value,
+            changed,
             finished: Vec::new(),
         })
     }

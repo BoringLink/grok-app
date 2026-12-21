@@ -697,9 +697,12 @@ fn migration_backfills_existing_history_into_the_ledger() {
     use super::store::MIGRATIONS;
 
     let (_dir, path) = temp_db("ledger-backfill");
-    // The ledger is the second-to-last migration; later ones (session start
-    // point columns) must not change the backfill.
-    let before_ledger = MIGRATIONS.len() - 2;
+    // Later migrations (session start point columns, breakdown flag) must not
+    // change the backfill, so the step is found by its content, not its index.
+    let before_ledger = MIGRATIONS
+        .iter()
+        .position(|step| step.contains("CREATE TABLE ledger"))
+        .expect("the ledger migration exists");
     {
         let conn = rusqlite::Connection::open(&path).unwrap();
         for step in &MIGRATIONS[..before_ledger] {
