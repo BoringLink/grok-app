@@ -817,7 +817,18 @@
 /* Error state: no loud chrome — only red step dots / title count */
 
 /* Agent steps card at the live end of the thread — grok-act rows with state
- * markers; the header is a static label, not a fold toggle. */
+ * markers; the header is a static label, not a fold toggle. The card sits
+ * inside a light frame so the live steps read as one block. */
+.step-card {
+  box-sizing: border-box;
+  width: calc(100% - 4px);
+  margin: 4px 0 10px;
+  padding: 8px 10px 6px;
+  border: 1px solid color-mix(in srgb, var(--chat-border, #e5e5e5) 72%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--chat-text-2, #737373) 3.5%, transparent);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--chat-border, #e5e5e5) 35%, transparent);
+}
 .step-card__header {
   cursor: default;
 }
