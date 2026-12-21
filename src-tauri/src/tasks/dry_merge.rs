@@ -7,8 +7,8 @@
 //!
 //! Bounded: a project is merged at most once per [`PASS_INTERVAL`], a pair
 //! is merged again only when one of its heads moved, and a pass runs at most
-//! [`MAX_MERGES_PER_PASS`] merges (the rest wait for the next pass). The same
-//! conflict (pair and files) is told once.
+//! [`MAX_MERGES_PER_PASS`] merges (the rest wait for the next pass). A
+//! conflict is told once per pair of heads: again only after a branch moved.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -113,18 +113,20 @@ fn files_arg(files: &[String]) -> String {
 }
 
 impl TaskStore {
-    /// Tells the sessions of `conflict` and records it; `false` when this
-    /// exact conflict was told before.
+    /// Tells the sessions of `conflict` and records it; `false` when it was
+    /// already told at these `heads`.
     fn record_dry_conflict(
         &mut self,
         conflict: &DryConflict,
+        heads: &(String, String),
         sessions: &[(&str, &str, NoticeLine)],
     ) -> Result<bool, TaskError> {
         let dedup = format!(
-            "dry:{}:{}:{}",
+            "dry:{}:{}:{}:{}",
             conflict.task_id,
             conflict.other_task_id.as_deref().unwrap_or("base"),
-            conflict.files.join("\n")
+            heads.0,
+            heads.1
         );
         let tx = self.write_tx()?;
         let mut told = false;
@@ -220,7 +222,7 @@ impl ProjectTasks {
                 if state.merged.get(&pair) == Some(&heads) {
                     continue;
                 }
-                state.merged.insert(pair, heads);
+                state.merged.insert(pair, heads.clone());
             }
             report.merges += 1;
             let files = match merge_conflicts(&self.project_path, &a.head, &other_head) {
@@ -288,7 +290,10 @@ impl ProjectTasks {
                     (conflict, lines)
                 }
             };
-            if self.lock()?.record_dry_conflict(&conflict, &lines)? {
+            if self
+                .lock()?
+                .record_dry_conflict(&conflict, &heads, &lines)?
+            {
                 report.told.push(conflict);
             }
         }

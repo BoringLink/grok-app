@@ -235,7 +235,8 @@ pair. It catches conflicts neither session declared in its scope.
   `dry_merge_conflict` (task, other or null, files) per new conflict.
 - **Bounded**: at most one pass per project per 60 s, at most 40 merges per
   pass, and a pair (or branch and base) is merged again only after one of
-  its heads moved. The same conflict (pair and files) is told once.
+  its heads moved. A conflict is told once per pair of heads, and again
+  after either branch moves while it still conflicts.
 - **Scope**: only running sessions with a live process and a task worktree;
   uncommitted edits are not seen until they are committed.
 

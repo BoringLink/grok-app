@@ -49,16 +49,36 @@ fn conflicts_recorded(tasks: &ProjectTasks) -> usize {
 fn merge_tree_names_the_conflicting_files_and_nothing_for_clean_merges() {
     let home = TestAppHome::new("task-dry-merge-git");
     let repo = scratch_repo(&home);
+    commit(&repo, "lines.txt", "1\n2\n3\n4\n5\n6\n7\n8\n");
     git(&repo, &["switch", "-q", "-c", "a"]);
     commit(&repo, "f.txt", "one\n");
+    commit(&repo, "lines.txt", "first\n2\n3\n4\n5\n6\n7\n8\n");
     git(&repo, &["switch", "-q", "main"]);
     git(&repo, &["switch", "-q", "-c", "b"]);
     commit(&repo, "f.txt", "two\n");
+    git(&repo, &["switch", "-q", "main"]);
+    git(&repo, &["switch", "-q", "-c", "c"]);
+    commit(&repo, "lines.txt", "1\n2\n3\n4\n5\n6\n7\nlast\n");
     let path = repo.to_string_lossy();
+    let refs = git(&repo, &["for-each-ref"]);
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    let status = git(&repo, &["status", "--porcelain", "--ignored"]);
 
     assert_eq!(merge_conflicts(&path, "a", "b").unwrap(), ["f.txt"]);
     assert!(merge_conflicts(&path, "a", "main").unwrap().is_empty());
+    assert!(
+        merge_conflicts(&path, "a", "c").unwrap().is_empty(),
+        "same file, different lines"
+    );
     assert!(merge_conflicts(&path, "a", "nope").is_err());
+
+    assert_eq!(git(&repo, &["for-each-ref"]), refs, "no ref written");
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+    assert_eq!(
+        git(&repo, &["status", "--porcelain", "--ignored"]),
+        status,
+        "worktree and index untouched"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -117,12 +137,13 @@ async fn conflicting_branches_are_told_once_and_passes_are_bounded() {
         "nothing moved, nothing merged"
     );
 
-    // T-2 moves on without resolving: its merges rerun, the same conflict is not retold.
+    // T-2 moves on without resolving: its merges rerun and the conflict is told again.
     commit(&worktrees[1], "more.txt", "more\n");
     let report = tasks.dry_merge_pass(t0 + PASS_INTERVAL * 2).unwrap();
     assert_eq!(report.merges, 3, "T-2 against the base, T-1 and T-3");
-    assert!(report.told.is_empty());
-    assert_eq!(conflicts_recorded(&tasks), 2);
+    assert_eq!(report.told.len(), 1);
+    assert_eq!(report.told[0].other.as_deref(), Some("T-2"));
+    assert_eq!(conflicts_recorded(&tasks), 3);
 
     // A dead session's branch is left out.
     let tasks = tasks.with_liveness(Arc::new(|s: &str| s != S1));
