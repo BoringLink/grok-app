@@ -236,7 +236,7 @@ export const filSettings = {
   "settings.reopenLastSession": "Buksan ulit ang huling chat sa startup",
   "settings.reopenLastSessionDesc": "Naka-off bilang default (magsimula sa bagong chat). Kapag naka-on, buksan ang chat na huli mong tiningnan kung nandito pa ito at hindi naka-archive.",
   "settings.stopAllSkipConfirm": "Laktawan ang kumpirmasyon kapag hinuhinto lahat",
-  "settings.stopAllSkipConfirmDesc": "Kapag naka-on, tumatakbo agad ang Ihinto lahat ng abalang session (app-wide) sa Tasks panel nang walang confirmation dialog. Hindi apektado ang composer Stop (kasalukuyang chat lang). Naka-off bilang default.",
+  "settings.stopAllSkipConfirmDesc": "Kapag naka-on, tumatakbo agad ang Ihinto lahat ng abalang session (app-wide) sa command palette nang walang confirmation dialog. Hindi apektado ang composer Stop (kasalukuyang chat lang). Naka-off bilang default.",
   "settings.alwaysQuitWithoutAsking": "Palaging umalis nang hindi nagtatanong",
   "settings.alwaysQuitWithoutAskingDesc": "Kapag naka-on, agad umalis kahit abala pa ang mga agent (pagsara ng window na naka-off ang close-to-tray, o Umalis mula sa tray). Naka-off bilang default — makakakuha ka ng dialog ng kumpirmasyon habang tumatakbo ang mga session.",
   "settings.composerMinRows": "Taas ng composer",

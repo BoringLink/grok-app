@@ -1,0 +1,378 @@
+#!/usr/bin/env node
+/**
+ * Tasks MCP — the Agent's handle on the project's task store (stdio).
+ *
+ * The Host owns the store (one SQLite file per project, ADR 0009) and serves
+ * it on the loopback session API under `/v1/tasks`. This server turns those
+ * routes into the `task_*` tools. The Host resolves the calling session to its
+ * project (the project root, also from a worktree) and records every write as
+ * that session; the Tasks tab updates live.
+ *
+ * The Host injects this script per session (see `tasks/mcp.rs`) and passes:
+ *   GROK_APP_TASKS_ENDPOINT  path to `session-api.json` ({url, token, pid})
+ *   GROK_APP_SESSION_ID      the app session these tools act as
+ *
+ * No dependencies: plain stdio JSON-RPC, same shape as pr-monitor-mcp.mjs.
+ */
+
+import { readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+
+const ENDPOINT_ENV = "GROK_APP_TASKS_ENDPOINT";
+const SESSION_ENV = "GROK_APP_SESSION_ID";
+
+/** Mirrors the route constants in `src-tauri/src/tasks/api.rs`. */
+const ROUTES = {
+  tasks: "/v1/tasks",
+  next: "/v1/tasks/next",
+  task: "/v1/tasks/{task}",
+  claim: "/v1/tasks/{task}/claim",
+  release: "/v1/tasks/{task}/release",
+  land: "/v1/tasks/{task}/land",
+  session: "/v1/tasks/{task}/session",
+};
+
+const STATUSES = ["backlog", "todo", "in_progress", "in_review", "done", "canceled"];
+
+const WORKFLOW =
+  "Tasks are this project's requirements, shared with the user and other sessions (keys like T-12; every tool accepts a key or an id). " +
+  "Steps are your own plan for the current work: never create tasks for them. " +
+  "Workflow: find work (task_next, or task_list with readyOnly), task_claim it before working, set in_progress. " +
+  "When the work is finished set in_review and run a Reviewer subagent on your changes; fix what it finds. " +
+  "Then merge the base branch into your branch, commit, and task_land it (fast-forwards the base branch; never pushes). " +
+  "Once landed, call task_start_session for each task that becomes ready once this one is done (task_get → unblocksOnDone): every one must be claimed by a live session before done. " +
+  "Finish with task_update: status done, review \"passed\", and started (the keys you started, [] when none). Once your turn ends, a task session started by task_start_session has its worktree removed, then is archived. " +
+  "Agents cannot delete tasks; set canceled instead. Writes need the task's current version; on version_conflict re-read with task_get and retry.";
+
+function env(name) {
+  return String(process.env[name] ?? "").trim();
+}
+
+/** `{url, token}` from the endpoint file the Host wrote (0600, same user). */
+function endpoint() {
+  const file = env(ENDPOINT_ENV);
+  if (!file) {
+    throw new Error(
+      `${ENDPOINT_ENV} is not set: this session has no Grok App host to talk to`,
+    );
+  }
+  let raw;
+  try {
+    raw = JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    throw new Error(`cannot read the host endpoint file (${file}): ${e.message}`);
+  }
+  const url = String(raw?.url ?? "").trim().replace(/\/+$/, "");
+  const token = String(raw?.token ?? "").trim();
+  if (!url || !token) {
+    throw new Error(`host endpoint file (${file}) has no url/token`);
+  }
+  return { url, token };
+}
+
+function sessionId() {
+  const sid = env(SESSION_ENV);
+  if (!sid) {
+    throw new Error(`${SESSION_ENV} is not set: cannot tell which session is acting`);
+  }
+  return sid;
+}
+
+function taskArg(args) {
+  const task = String(args?.task ?? "").trim();
+  if (!task) throw new Error("task is required: a key like T-12, or a task id");
+  return task;
+}
+
+function route(template, task) {
+  return template.replace("{task}", encodeURIComponent(task));
+}
+
+/** Host error body → `code: message`, with the keys of a ready_unclaimed refusal. */
+function hostError(status, json, text) {
+  const code = json?.code ? String(json.code) : `http_${status}`;
+  const message = json?.message ? String(json.message) : text.trim() || `HTTP ${status}`;
+  let out = `${code}: ${message}`;
+  if (code === "ready_unclaimed" && Array.isArray(json?.keys)) {
+    out += `\nready_unclaimed: ${JSON.stringify(json.keys)}`;
+  }
+  return new Error(out);
+}
+
+/** One loopback call as this session. Returns parsed JSON or throws the typed error. */
+async function call(method, path, { query = {}, body } = {}) {
+  const { url, token } = endpoint();
+  const params = new URLSearchParams({ session_id: sessionId() });
+  for (const [k, v] of Object.entries(query)) {
+    if (v !== undefined && v !== null && v !== "") params.set(k, String(v));
+  }
+  const res = await fetch(`${url}${path}?${params}`, {
+    method,
+    headers: { "content-type": "application/json", "x-grok-token": token },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  if (!res.ok) throw hostError(res.status, json, text);
+  return json;
+}
+
+const TASK_PROP = {
+  type: "string",
+  description: "Task key (e.g. T-12) or task id",
+};
+const STATUS_PROP = { type: "string", enum: STATUSES };
+
+const TOOLS = [
+  {
+    name: "task_list",
+    description:
+      "List this project's tasks as compact rows (key, id, title, status, assignee, blocked, blockedBy keys, parent key, claim with `mine`/`stale`, version). Filter by status and/or readyOnly (not done/canceled, not assigned to the user, no unfinished blocker). " +
+      WORKFLOW,
+    inputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "array", items: STATUS_PROP, description: "Only these statuses" },
+        readyOnly: { type: "boolean", description: "Only ready tasks" },
+      },
+    },
+  },
+  {
+    name: "task_get",
+    description:
+      "One task with its children, unblocksOnDone (tasks that become ready once it is done) and the newest history rows.",
+    inputSchema: { type: "object", properties: { task: TASK_PROP }, required: ["task"] },
+  },
+  {
+    name: "task_create",
+    description:
+      "Create a project task (a requirement, not one of your own steps). Optional parent (one level deep) and blockedBy tasks. A task cannot be created as done.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Short requirement title" },
+        status: { ...STATUS_PROP, description: "Defaults to todo" },
+        parent: { type: "string", description: "Parent task key or id" },
+        blockedBy: {
+          type: "array",
+          items: { type: "string" },
+          description: "Keys or ids of tasks that must finish first",
+        },
+      },
+      required: ["title"],
+    },
+  },
+  {
+    name: "task_update",
+    description:
+      "Change a task at its current version. Patch fields: title, status, assignee (none | me), parent (key, or null to clear), addBlockers, removeBlockers. " +
+      "A task assigned to the user (assignee human) keeps its assignee: changing it fails with not_ready. " +
+      "Setting status to done is gated: pass review \"passed\" (after a Reviewer subagent approved the work) and started (keys of the tasks you started sessions for, [] when none). " +
+      "Every task that becomes ready once this one is done must already be claimed by a live session, or the call fails with ready_unclaimed and the task stays as it was: start or ensure a session claims each listed task, then retry. " +
+      "The reply lists newlyReady tasks with their claims. To drop a task, set canceled (agents cannot delete).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task: TASK_PROP,
+        version: { type: "integer", description: "The task's current version" },
+        patch: {
+          type: "object",
+          properties: {
+            title: { type: "string" },
+            status: STATUS_PROP,
+                assignee: { type: "string", enum: ["none", "me"] },
+            parent: { type: ["string", "null"], description: "Parent key or id; null clears" },
+            addBlockers: { type: "array", items: { type: "string" } },
+            removeBlockers: { type: "array", items: { type: "string" } },
+          },
+        },
+        review: {
+          type: "string",
+          enum: ["passed"],
+          description: "Required when setting done",
+        },
+        started: {
+          type: "array",
+          items: { type: "string" },
+          description: "Required when setting done; may be empty",
+        },
+      },
+      required: ["task", "version", "patch"],
+    },
+  },
+  {
+    name: "task_claim",
+    description:
+      "Claim a ready task for this session before working on it: you become its one executing session and assignee. Fails with not_ready (blocked, finished, or assigned to the user) or already_claimed (another live session has it). A claim whose session is gone is taken over. " +
+      "A task whose only unfinished blockers are your own claimed tasks in in_review that you already landed can be claimed too (pre-claim).",
+    inputSchema: { type: "object", properties: { task: TASK_PROP }, required: ["task"] },
+  },
+  {
+    name: "task_release",
+    description:
+      "Give up this session's claim on a task (for example when you stop working on it without finishing). Only your own claim can be released.",
+    inputSchema: { type: "object", properties: { task: TASK_PROP }, required: ["task"] },
+  },
+  {
+    name: "task_land",
+    description:
+      "Land your claimed in_review task: fast-forward its base branch to your task branch, in the main checkout when the base branch is checked out there. Never pushes, never forces; the task stays in_review and is marked landed. " +
+      "Before calling, merge the base branch into your branch and commit. " +
+      "Fails with main_dirty (the main checkout has uncommitted tracked changes; the user must commit or stash them), base_moved (the base branch has commits your branch lacks: merge it in, commit, retry) or conflict (the base branch cannot be fast-forwarded, e.g. it is checked out in another worktree).",
+    inputSchema: { type: "object", properties: { task: TASK_PROP }, required: ["task"] },
+  },
+  {
+    name: "task_next",
+    description:
+      "The ready task to pick up next: unclaimed (or claimed by a gone session), oldest first. Read only — claim it with task_claim.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "task_start_session",
+    description:
+      "Start a new session that works on a ready task: the host creates a git worktree on a new branch (from the main checkout's branch), opens a session there with your model, effort and permission mode, claims the task for it and sends it the task's opening prompt. All or nothing. " +
+      "Use it for every task that becomes ready when your task is done (pre-claim applies: your own landed in_review blockers count as released). " +
+      "Fails with not_ready, already_claimed, no_git (the project is not a local git repository) or retry_later (no free agent process; nothing was left behind, try again later).",
+    inputSchema: { type: "object", properties: { task: TASK_PROP }, required: ["task"] },
+  },
+];
+
+function pretty(value) {
+  return JSON.stringify(value, null, 1);
+}
+
+async function runTool(name, args) {
+  if (name === "task_list") {
+    const status = Array.isArray(args?.status) ? args.status.join(",") : undefined;
+    const result = await call("GET", ROUTES.tasks, {
+      query: { status, ready_only: args?.readyOnly ? "true" : undefined },
+    });
+    const tasks = Array.isArray(result?.tasks) ? result.tasks : [];
+    return tasks.length === 0 ? "No tasks match." : pretty(tasks);
+  }
+
+  if (name === "task_get") {
+    return pretty(await call("GET", route(ROUTES.task, taskArg(args))));
+  }
+
+  if (name === "task_create") {
+    const body = { title: String(args?.title ?? "") };
+    if (args?.status !== undefined) body.status = args.status;
+    if (args?.parent !== undefined) body.parent = args.parent;
+    if (args?.blockedBy !== undefined) body.blockedBy = args.blockedBy;
+    return pretty(await call("POST", ROUTES.tasks, { body }));
+  }
+
+  if (name === "task_update") {
+    const version = Math.trunc(Number(args?.version));
+    if (!Number.isFinite(version)) {
+      throw new Error("version is required: read it with task_get or task_list");
+    }
+    const body = { version, patch: args?.patch ?? {} };
+    if (args?.review !== undefined) body.review = args.review;
+    if (args?.started !== undefined) body.started = args.started;
+    const result = await call("PATCH", route(ROUTES.task, taskArg(args)), { body });
+    return pretty({ task: result?.task ?? null, newlyReady: result?.newlyReady ?? [] });
+  }
+
+  if (name === "task_claim") {
+    return pretty(await call("POST", route(ROUTES.claim, taskArg(args))));
+  }
+
+  if (name === "task_release") {
+    return pretty(await call("POST", route(ROUTES.release, taskArg(args))));
+  }
+
+  if (name === "task_land") {
+    return pretty(await call("POST", route(ROUTES.land, taskArg(args))));
+  }
+
+  if (name === "task_next") {
+    const result = await call("GET", ROUTES.next);
+    return result?.task ? pretty(result.task) : "No ready, unclaimed task.";
+  }
+
+  if (name === "task_start_session") {
+    return pretty(await call("POST", route(ROUTES.session, taskArg(args))));
+  }
+
+  throw new Error(`unknown tool: ${name}`);
+}
+
+function send(msg) {
+  process.stdout.write(JSON.stringify(msg) + "\n");
+}
+
+function toolResult(id, text, isError) {
+  send({
+    jsonrpc: "2.0",
+    id,
+    result: { content: [{ type: "text", text: String(text) }], isError },
+  });
+}
+
+async function handle(msg) {
+  if (!msg || typeof msg !== "object") return;
+  const { id, method, params } = msg;
+
+  if (method === "initialize") {
+    send({
+      jsonrpc: "2.0",
+      id,
+      result: {
+        protocolVersion: params?.protocolVersion || "2024-11-05",
+        capabilities: { tools: {} },
+        serverInfo: { name: "tasks", version: "1.0.0" },
+        instructions: WORKFLOW,
+      },
+    });
+    return;
+  }
+
+  if (method === "notifications/initialized" || method === "initialized") {
+    return;
+  }
+
+  if (method === "tools/list") {
+    send({ jsonrpc: "2.0", id, result: { tools: TOOLS } });
+    return;
+  }
+
+  if (method === "tools/call") {
+    try {
+      toolResult(id, await runTool(params?.name, params?.arguments || {}), false);
+    } catch (e) {
+      toolResult(id, e?.message || String(e), true);
+    }
+    return;
+  }
+
+  if (method === "ping") {
+    send({ jsonrpc: "2.0", id, result: {} });
+    return;
+  }
+
+  if (id !== undefined && id !== null) {
+    send({
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32601, message: `Method not found: ${method}` },
+    });
+  }
+}
+
+const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on("line", (line) => {
+  const trimmed = line.trim();
+  if (!trimmed) return;
+  try {
+    void handle(JSON.parse(trimmed));
+  } catch {
+    // Ignore malformed input; the transport stays alive.
+  }
+});

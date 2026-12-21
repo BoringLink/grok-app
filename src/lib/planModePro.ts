@@ -210,9 +210,36 @@ export function shouldExitComposerPlanModeAfterDecision(input: {
 }
 
 /**
+ * Whether the session has a plan for the Plan tab: a plan body (plan mode's
+ * plan) or a review gate, live or awaiting resume. ACP steps alone are not a
+ * plan — the thread's step card shows them — even though they make the plan
+ * state visible.
+ */
+export function hasReviewablePlan(
+  plan:
+    | {
+        visible: boolean;
+        body?: string | null;
+        rpcId?: number | null;
+        gateStale?: boolean;
+        awaitingAgentApproval?: boolean;
+      }
+    | null
+    | undefined,
+): boolean {
+  if (!plan?.visible) return false;
+  return (
+    !!(plan.body ?? "").trim() ||
+    plan.rpcId != null ||
+    !!plan.gateStale ||
+    !!plan.awaitingAgentApproval
+  );
+}
+
+/**
  * Side Workbench / Resources: open or focus the Plan tab.
- * Live plan visibility auto-opens; planFocusKey bumps open even when the
- * plan is not yet visible (bare plan-mode chip → open-in-resources empty).
+ * A plan to review ({@link hasReviewablePlan}) auto-opens; planFocusKey bumps
+ * open even without one (bare plan-mode chip → open-in-resources empty).
  *
  * `focusKey` is a monotonic bump starting at 0. The unused initial 0 is
  * not a request — treating 0 vs `lastFocusKey === null` as a bump would
@@ -220,7 +247,7 @@ export function shouldExitComposerPlanModeAfterDecision(input: {
  */
 export function shouldOpenPlanSideTab(input: {
   autoOpenEnabled: boolean;
-  planVisible: boolean;
+  hasPlan: boolean;
   focusKey: number | null | undefined;
   lastFocusKey: number | null;
 }): { open: boolean; nextLastFocusKey: number | null } {
@@ -235,7 +262,7 @@ export function shouldOpenPlanSideTab(input: {
     focusBump = input.focusKey !== 0;
   }
   return {
-    open: !!input.planVisible || focusBump,
+    open: input.hasPlan || focusBump,
     nextLastFocusKey: nextLast,
   };
 }

@@ -1,13 +1,19 @@
 /**
- * Process-only Plan tab body — PlanReviewPanel when live; contextual empty
- * states (parity with ResourceViewer plan empty) otherwise.
+ * Process-only Plan tab body — renders plan mode's `plan.md` from its real
+ * path (polled through the host), PlanReviewPanel when a review is live, and
+ * contextual empty states (parity with ResourceViewer plan empty) otherwise.
  */
 
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { createT, type Locale } from "@/i18n";
+import { MarkdownBody } from "@/components/MarkdownBody";
+import { OverlayScroll } from "@/components/OverlayScroll";
 import { PlanReviewPanel } from "@/components/PlanReviewPanel";
+import { PlanFileHeader } from "@/components/side-workbench/PlanFileHeader";
+import { usePlanFile } from "@/hooks/usePlanFile";
 import type { PlanReviewState } from "@/lib/planBody";
-import { resolvePlanResourceEmptyState } from "@/lib/planModePro";
+import { resolvePlanFileView } from "@/lib/planFile";
+import { hasReviewablePlan, resolvePlanResourceEmptyState } from "@/lib/planModePro";
 
 export type PlanTabChrome = {
   /** Composer access mode (`plan` | `agent` | …). */
@@ -22,6 +28,8 @@ export type PlanTabChrome = {
 
 export type PlanTabProps = {
   locale: Locale | string;
+  /** App session whose plan file the panel renders. */
+  sessionId?: string | null;
   plan?: PlanReviewState | null;
   planFocusKey?: number | null;
   /** PLAN-MODE-PRO empty-state context. */
@@ -35,6 +43,7 @@ export type PlanTabProps = {
 
 export function PlanTab({
   locale,
+  sessionId = null,
   plan = null,
   planFocusKey = null,
   planChrome = null,
@@ -44,18 +53,21 @@ export function PlanTab({
   onOpenPlanHistory,
 }: PlanTabProps) {
   const tr = useMemo(() => createT(locale as Locale), [locale]);
+  // Steps alone are the thread's step card; here they get the empty state,
+  // not a review header for a plan that does not exist.
+  const hasPlan = hasReviewablePlan(plan);
 
   const planResourceEmpty = useMemo(
     () =>
       resolvePlanResourceEmptyState({
-        planVisible: !!plan?.visible,
+        planVisible: hasPlan,
         planEnabled: planChrome?.planEnabled !== false,
         userClosed: !!planChrome?.userClosed,
         composerMode: planChrome?.composerMode ?? "agent",
         hasHistory: !!planChrome?.hasHistory,
       }),
     [
-      plan?.visible,
+      hasPlan,
       planChrome?.planEnabled,
       planChrome?.userClosed,
       planChrome?.composerMode,
@@ -63,7 +75,81 @@ export function PlanTab({
     ],
   );
 
-  if (!plan?.visible) {
+  const planFile = usePlanFile(sessionId);
+  const fileView = resolvePlanFileView({
+    file: planFile.file,
+    fileBody: planFile.fileBody,
+    memoryBody: plan?.body,
+    sawFile: planFile.sawFile,
+  });
+  const filePath = planFile.file?.path ?? null;
+  const fileReadable = planFile.file?.status === "ok";
+  const showHeader =
+    !!filePath && (fileView.source !== "none" || fileView.reason !== "noPlan");
+
+  const header: ReactNode = showHeader ? (
+    <PlanFileHeader
+      path={filePath!}
+      displayPath={planFile.file?.displayPath}
+      canReveal={fileReadable || planFile.file?.status === "unreadable"}
+      tr={tr}
+    />
+  ) : null;
+  const memoryNote: ReactNode =
+    planFile.file && fileView.source === "memory" ? (
+      <div className="sw-plan__note" role="status" data-testid="plan-file-memory-note">
+        {tr("plan.file.memoryFallback")}
+      </div>
+    ) : null;
+
+  if (!hasPlan && fileView.source !== "none" && planFile.file) {
+    return (
+      <div className="sw-plan" data-testid="side-plan-tab">
+        {header}
+        {memoryNote}
+        <OverlayScroll className="plan-review__scroll">
+          <div
+            className="plan-review__body sw-plan__doc"
+            data-testid="plan-file-body"
+            data-source={fileView.source}
+          >
+            <div className="plan-review__md">
+              <MarkdownBody locale={locale as Locale}>{fileView.markdown}</MarkdownBody>
+            </div>
+          </div>
+        </OverlayScroll>
+      </div>
+    );
+  }
+
+  if (!hasPlan && fileView.source === "none" && fileView.reason !== "noPlan") {
+    const missing = fileView.reason === "missing";
+    return (
+      <div className="sw-plan" data-testid="side-plan-tab">
+        {header}
+        <div
+          className="rp__empty-state plan-resource-empty"
+          data-testid="plan-resource-empty"
+          data-empty-kind={missing ? "file_missing" : "file_unreadable"}
+          role="status"
+        >
+          <div className="rp__empty-title plan-resource-empty__title">
+            {tr(missing ? "plan.file.missingTitle" : "plan.file.unreadableTitle")}
+          </div>
+          <div className="rp__empty-desc plan-resource-empty__hint">
+            {tr(missing ? "plan.file.missingHint" : "plan.file.unreadableHint")}
+          </div>
+          {!missing && planFile.file?.error ? (
+            <div className="rp__empty-desc plan-resource-empty__hint sw-plan__error-detail">
+              {planFile.file.error}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  if (!hasPlan || !plan) {
     return (
       <div className="sw-plan" data-testid="side-plan-tab">
         <div
@@ -98,8 +184,10 @@ export function PlanTab({
 
   return (
     <div className="sw-plan" data-testid="side-plan-tab">
+      {header}
+      {memoryNote}
       <PlanReviewPanel
-        plan={plan}
+        plan={fileView.source === "file" ? { ...plan, body: fileView.markdown } : plan}
         forceExpandKey={planFocusKey}
         labels={{
           ready: tr("plan.ready"),

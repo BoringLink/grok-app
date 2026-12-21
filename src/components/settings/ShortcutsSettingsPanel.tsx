@@ -13,6 +13,7 @@ import {
   detectShortcutPlatform,
   filterShortcutGroups,
   shortcutScope,
+  shortcutKeysLabel,
   shortcutsByGroup,
   type ShortcutGroup,
   type ShortcutId,
@@ -53,7 +54,6 @@ import {
   type ComposerSendKeyPref,
 } from "@/lib/composerSendKey";
 import {
-  SHORTCUT_KEYS_OFF,
   VOICE_HOTKEY_CHANGED_EVENT,
   VOICE_HOTKEY_STORAGE_KEY,
   loadVoiceHotkeyEnabled,
@@ -507,9 +507,7 @@ export function ShortcutsSettingsPanel({
                         >
                           {isRecording
                             ? t("settings.shortcuts.pressKeys")
-                            : row.mac === SHORTCUT_KEYS_OFF
-                              ? t("shortcuts.off")
-                              : row.mac}
+                            : shortcutKeysLabel(row.mac, t)}
                         </kbd>
                       </td>
                       <td>
@@ -522,9 +520,7 @@ export function ShortcutsSettingsPanel({
                         >
                           {isRecording
                             ? t("settings.shortcuts.pressKeys")
-                            : row.win === SHORTCUT_KEYS_OFF
-                              ? t("shortcuts.off")
-                              : row.win}
+                            : shortcutKeysLabel(row.win, t)}
                         </kbd>
                       </td>
                       <td className="settings-shortcuts-col-actions">

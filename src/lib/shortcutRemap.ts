@@ -59,6 +59,13 @@ export type ParsedChord = {
   alt: boolean;
 };
 
+/**
+ * Default of a shortcut that ships without a chord. It never parses, so it
+ * never matches a key and never takes part in a conflict; Settings shows
+ * "Not set" until the user records one.
+ */
+export const UNBOUND_CHORD: ChordString = "";
+
 /** Catalog defaults as unified chords (send / steer are composer-owned). */
 export const DEFAULT_SHORTCUT_CHORDS: Record<ShortcutId, ChordString> = {
   search: "mod+k",
@@ -74,9 +81,10 @@ export const DEFAULT_SHORTCUT_CHORDS: Record<ShortcutId, ChordString> = {
   toggleSidebar: "mod+b",
   /** Right Side Workbench show/hide (Codex ⌥⌘B). */
   toggleRightPane: "mod+alt+b",
-  /** Side Workbench: Files / Browser / Terminal (picker chords). */
+  /** Side Workbench: Files / Browser / Tasks / Terminal (picker chords). */
   sideFiles: "mod+p",
-  sideBrowser: "mod+t",
+  sideBrowser: UNBOUND_CHORD,
+  sideTasks: "mod+t",
   /** Terminal — common editor binding (VS Code / Cursor). */
   sideTerminal: "mod+`",
   /** Close active side tab when open; otherwise window close (host). Display-only. */
@@ -115,6 +123,7 @@ export const REMAPPABLE_SHORTCUT_IDS = [
   "toggleRightPane",
   "sideFiles",
   "sideBrowser",
+  "sideTasks",
   "sideTerminal",
 ] as const satisfies readonly ShortcutId[];
 

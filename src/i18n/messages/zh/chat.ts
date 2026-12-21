@@ -100,6 +100,12 @@ export const zhChat = {
   /** 进行中工作阶段 + 计时。 */
   "chat.workingFor": "工作中 {duration}",
   "chat.working": "工作中",
+  "chat.steps.title": "Agent 步骤",
+  "chat.steps.count": "{done}/{total}",
+  "chat.steps.pending": "待处理",
+  "chat.steps.inProgress": "进行中",
+  "chat.steps.completed": "已完成",
+  "chat.steps.cancelled": "已取消",
   "chat.duration.seconds": "{n}秒",
   "chat.duration.minutes": "{n}分",
   "chat.duration.minutesSeconds": "{m}分{s}秒",

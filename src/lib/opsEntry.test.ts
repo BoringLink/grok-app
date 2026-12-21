@@ -10,14 +10,14 @@ import {
   opsEntryPaletteActionId,
   resolveOpsEntryEmptyBanner,
   resolveOpsEntryMeta,
+  resolveOpsEntryRoute,
   type OpsEntryCounts,
 } from "./opsEntry";
 
 const idle: OpsEntryCounts = {
   busySessionCount: 0,
   sessionCount: 3,
-  hasActiveSession: true,
-  tasksRunningCount: 0,
+  hasActiveProject: true,
 };
 
 describe("opsEntry catalog", () => {
@@ -42,8 +42,8 @@ describe("opsEntry catalog", () => {
   });
 
   it("uses stable label/hint keys per destination", () => {
-    expect(opsEntryLabelKey("tasks")).toBe("ops.dest.tasks");
-    expect(opsEntryHintKey("tasks")).toBe("ops.dest.tasksHint");
+    expect(opsEntryLabelKey("tasks")).toBe("ops.dest.projectTasks");
+    expect(opsEntryHintKey("tasks")).toBe("ops.dest.projectTasksHint");
     expect(opsEntryLabelKey("task_board")).toBe("ops.dest.taskBoard");
     expect(opsEntryHintKey("task_board")).toBe("ops.dest.taskBoardHint");
     expect(opsEntryLabelKey("batch_agents")).toBe("ops.dest.batchAgents");
@@ -51,44 +51,59 @@ describe("opsEntry catalog", () => {
   });
 });
 
+describe("resolveOpsEntryRoute", () => {
+  it("opens the Tasks side tab for the hub tasks row", () => {
+    expect(resolveOpsEntryRoute("tasks")).toEqual({
+      kind: "side",
+      sideKind: "tasks",
+    });
+  });
+
+  it("opens the Tasks side tab for the palette open-tasks action", () => {
+    const dest = opsEntryIdFromPaletteAction("open-tasks");
+    expect(dest).not.toBeNull();
+    expect(resolveOpsEntryRoute(dest!)).toEqual({
+      kind: "side",
+      sideKind: "tasks",
+    });
+  });
+
+  it("keeps the board and batch dispatch as modals", () => {
+    expect(resolveOpsEntryRoute("task_board")).toEqual({
+      kind: "modal",
+      modal: "task_board",
+    });
+    expect(resolveOpsEntryRoute("batch_agents")).toEqual({
+      kind: "modal",
+      modal: "batch_agents",
+    });
+  });
+});
+
 describe("resolveOpsEntryMeta", () => {
-  it("tasks: no session is empty honesty", () => {
+  it("tasks: no project is empty honesty", () => {
     const meta = resolveOpsEntryMeta("tasks", {
       ...idle,
-      hasActiveSession: false,
+      hasActiveProject: false,
     });
-    expect(meta.kind).toBe("tasks_no_session");
-    expect(meta.empty).toBe(true);
-    expect(meta.labelKey).toBe("ops.meta.tasksNoSession");
-  });
-
-  it("tasks: running count when known", () => {
-    const meta = resolveOpsEntryMeta("tasks", {
-      ...idle,
-      tasksRunningCount: 2,
-    });
-    expect(meta).toMatchObject({
-      kind: "tasks_running",
-      empty: false,
-      vars: { n: 2 },
+    expect(meta).toEqual({
+      kind: "tasks_no_project",
+      labelKey: "ops.meta.tasksNoProject",
+      empty: true,
     });
   });
 
-  it("tasks: idle when open chat has explicit zero running tools", () => {
-    const meta = resolveOpsEntryMeta("tasks", idle);
-    expect(meta.kind).toBe("tasks_idle");
-    expect(meta.empty).toBe(true);
-  });
-
-  it("tasks: ready when count is unknown (do not invent idle)", () => {
+  it("tasks: ready for the active project without a chat", () => {
     const meta = resolveOpsEntryMeta("tasks", {
       busySessionCount: 0,
-      sessionCount: 1,
-      hasActiveSession: true,
-      tasksRunningCount: null,
+      sessionCount: 0,
+      hasActiveProject: true,
     });
-    expect(meta.kind).toBe("tasks_ready");
-    expect(meta.empty).toBe(false);
+    expect(meta).toEqual({
+      kind: "tasks_ready",
+      labelKey: "ops.meta.tasksProject",
+      empty: false,
+    });
   });
 
   it("board: empty vs ready", () => {
@@ -114,11 +129,9 @@ describe("resolveOpsEntryMeta", () => {
     const counts: OpsEntryCounts = {
       busySessionCount: -3,
       sessionCount: Number.NaN,
-      hasActiveSession: true,
-      tasksRunningCount: -1,
+      hasActiveProject: true,
     };
     expect(resolveOpsEntryMeta("task_board", counts).kind).toBe("board_empty");
-    expect(resolveOpsEntryMeta("tasks", counts).kind).toBe("tasks_idle");
   });
 });
 
@@ -145,7 +158,7 @@ describe("resolveOpsEntryEmptyBanner", () => {
       resolveOpsEntryEmptyBanner({
         busySessionCount: 0,
         sessionCount: 0,
-        hasActiveSession: false,
+        hasActiveProject: false,
       }),
     ).toEqual({
       kind: "no_sessions",

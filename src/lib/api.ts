@@ -14,6 +14,7 @@ export * from "./api/project";
 export * from "./api/workspace";
 export * from "./api/git";
 export * from "./api/prMonitor";
+export * from "./api/tasks";
 export * from "./api/fs";
 export * from "./api/settings";
 export * from "./api/extensions";

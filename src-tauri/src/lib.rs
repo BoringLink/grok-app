@@ -242,6 +242,10 @@ mod supergrok_quota;
 
 mod support_bundle;
 
+mod task_sessions;
+
+mod tasks;
+
 mod tool_heartbeat;
 
 mod tray;
@@ -329,6 +333,13 @@ pub fn run() {
     win_shell::set_process_app_user_model_id(&context.config().identifier);
 
     let session_mgr = Arc::new(SessionManager::new());
+    {
+        let mgr = Arc::downgrade(&session_mgr);
+        tasks::install_liveness(move |session_id| {
+            mgr.upgrade()
+                .is_some_and(|mgr| mgr.session_process_alive(session_id))
+        });
+    }
 
     let mirror_host = Arc::new(MirrorHost::from_env());
 
@@ -858,6 +869,9 @@ pub fn run() {
 
             // Editors / terminals / git GUIs: non-blocking background scan + cache.
             editors::start_background_scan_on_launch(app.handle().clone());
+
+            // Task cleanups (archive + worktree collection) the last run did not finish.
+            task_sessions::spawn_resume_cleanup(app.handle());
 
             // Media HTTP + relay proxy: never block setup/show. Frontend uses
             // try_state / soft-fail until ready (ensureMediaEndpoint retries).

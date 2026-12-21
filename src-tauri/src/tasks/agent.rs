@@ -1,0 +1,563 @@
+//! Agent-side task operations behind the `tasks` MCP tools (ADR 0009).
+//!
+//! Same store, same transactions as the UI commands, with three differences:
+//! the actor is always the calling session, tasks are addressed by key
+//! (`T-12`) or id, and finishing a task goes through the Done gate — the
+//! agent must declare `review: "passed"` and the tasks it `started`, and every
+//! task this one unblocks must already be claimed by a live session. The gate
+//! and the status write share one IMMEDIATE transaction, so a rejected call
+//! leaves the task exactly as it was. Agents cannot delete (the route refuses).
+//!
+//! Replies are compact rows meant for a model to read: relations are keys,
+//! the assignee is a short string and a claim says whether it is `mine`.
+
+use std::collections::HashMap;
+
+use rusqlite::Connection;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{json, Value};
+
+use super::store::{self, annotate_stale, TaskStore};
+use super::types::*;
+
+/// How many of the newest history rows `task_get` returns.
+pub const HISTORY_TAIL: usize = 10;
+
+/// The only `review` value the Done gate accepts.
+pub const REVIEW_PASSED: &str = "passed";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentAssignee {
+    None,
+    Me,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentNewTask {
+    pub title: String,
+    #[serde(default)]
+    pub status: Option<TaskStatus>,
+    /// Parent key or id.
+    #[serde(default)]
+    pub parent: Option<String>,
+    /// Blocker keys or ids.
+    #[serde(default)]
+    pub blocked_by: Vec<String>,
+}
+
+/// Fields to change; absent fields stay. `parent: null` clears the parent.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentPatch {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub status: Option<TaskStatus>,
+    #[serde(default)]
+    pub assignee: Option<AgentAssignee>,
+    #[serde(default, deserialize_with = "present")]
+    pub parent: Option<Option<String>>,
+    #[serde(default)]
+    pub add_blockers: Vec<String>,
+    #[serde(default)]
+    pub remove_blockers: Vec<String>,
+}
+
+/// `task_update`: a version-checked patch plus the Done-gate declaration.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentUpdate {
+    pub version: i64,
+    #[serde(default)]
+    pub patch: AgentPatch,
+    /// Required (`"passed"`) when the patch sets status to done.
+    #[serde(default)]
+    pub review: Option<String>,
+    /// Required when the patch sets status to done: keys or ids of the tasks
+    /// this session started sessions for. May be empty.
+    #[serde(default)]
+    pub started: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AgentListFilter {
+    pub statuses: Vec<TaskStatus>,
+    pub ready_only: bool,
+}
+
+/// Distinguishes `"parent": null` (clear) from an absent `parent` (keep).
+fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentClaim {
+    pub session_id: String,
+    /// The claim belongs to the calling session.
+    pub mine: bool,
+    /// The claiming session's agent process is gone; anyone may take over.
+    pub stale: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentTaskRow {
+    pub key: String,
+    pub id: String,
+    pub title: String,
+    pub status: TaskStatus,
+    /// `none`, `human`, `me` or `session:<id>`.
+    pub assignee: String,
+    /// Some blocker is neither done nor canceled.
+    pub blocked: bool,
+    /// Keys of every blocker, finished or not.
+    pub blocked_by: Vec<String>,
+    /// Parent key.
+    pub parent: Option<String>,
+    pub claim: Option<AgentClaim>,
+    /// `landed` once `task_land` fast-forwarded the base branch.
+    pub land_state: Option<LandState>,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentHistoryRow {
+    pub action: HistoryAction,
+    /// `user`, `me` or `session:<id>`.
+    pub actor: String,
+    pub changes: Vec<FieldChange>,
+    pub at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentTaskDetail {
+    #[serde(flatten)]
+    pub row: AgentTaskRow,
+    pub children: Vec<String>,
+    /// Keys of the tasks that become ready once this one is done; each must
+    /// be claimed by a live session before the Done gate lets it finish.
+    pub unblocks_on_done: Vec<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    /// Newest last, at most [`HISTORY_TAIL`] rows.
+    pub history: Vec<AgentHistoryRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentUpdateResult {
+    pub task: AgentTaskRow,
+    /// Tasks that became ready because this one is now done, with their claims.
+    pub newly_ready: Vec<AgentTaskRow>,
+}
+
+/// An agent write's reply plus the task ids it committed (empty: no write)
+/// and those it moved to done or canceled (their finish cleanup is due).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentWrite<T> {
+    pub value: T,
+    pub changed: Vec<String>,
+    pub finished: Vec<String>,
+}
+
+fn session_actor(session_id: &str) -> Actor {
+    Actor::Session {
+        session_id: session_id.to_string(),
+    }
+}
+
+fn check_session(session_id: &str) -> Result<&str, TaskError> {
+    let session_id = session_id.trim();
+    if session_id.is_empty() {
+        return Err(TaskError::invalid("session id must not be empty"));
+    }
+    Ok(session_id)
+}
+
+/// id → key for every task, to render relations as keys.
+fn key_index(conn: &Connection) -> Result<HashMap<String, String>, TaskError> {
+    let mut stmt = conn.prepare("SELECT id, seq FROM tasks")?;
+    let rows = stmt.query_map([], |r| {
+        Ok((r.get::<_, String>(0)?, format!("T-{}", r.get::<_, i64>(1)?)))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+fn row(task: &Task, keys: &HashMap<String, String>, me: &str) -> AgentTaskRow {
+    let key_of = |id: &String| keys.get(id).cloned().unwrap_or_else(|| id.clone());
+    AgentTaskRow {
+        key: task.key.clone(),
+        id: task.id.clone(),
+        title: task.title.clone(),
+        status: task.status,
+        assignee: match &task.assignee {
+            Assignee::None => "none".into(),
+            Assignee::Human => "human".into(),
+            Assignee::Session { session_id } if session_id == me => "me".into(),
+            Assignee::Session { session_id } => format!("session:{session_id}"),
+        },
+        blocked: task.blocked,
+        blocked_by: task.blocked_by.iter().map(key_of).collect(),
+        parent: task.parent_id.as_ref().map(key_of),
+        claim: task.claim.as_ref().map(|c| AgentClaim {
+            session_id: c.session_id.clone(),
+            mine: c.session_id == me,
+            stale: c.stale,
+        }),
+        land_state: task.land_state,
+        version: task.version,
+    }
+}
+
+fn actor_label(actor: &Actor, me: &str) -> String {
+    match actor {
+        Actor::User => "user".into(),
+        Actor::Session { session_id } if session_id == me => "me".into(),
+        Actor::Session { session_id } => format!("session:{session_id}"),
+    }
+}
+
+fn load_live(conn: &Connection, id: &str, live: &dyn SessionLiveness) -> Result<Task, TaskError> {
+    let mut one = [store::load_task(conn, id)?];
+    annotate_stale(&mut one, live);
+    let [task] = one;
+    Ok(task)
+}
+
+fn resolve_all(conn: &Connection, refs: &[String]) -> Result<Vec<String>, TaskError> {
+    refs.iter().map(|r| store::resolve_ref(conn, r)).collect()
+}
+
+impl TaskStore {
+    pub fn agent_list(
+        &self,
+        session_id: &str,
+        filter: &AgentListFilter,
+        live: &dyn SessionLiveness,
+    ) -> Result<Vec<AgentTaskRow>, TaskError> {
+        let me = check_session(session_id)?;
+        let mut tasks = self.list()?;
+        annotate_stale(&mut tasks, live);
+        let keys = key_index(self.conn())?;
+        Ok(tasks
+            .iter()
+            .filter(|t| filter.statuses.is_empty() || filter.statuses.contains(&t.status))
+            .filter(|t| !filter.ready_only || t.is_ready())
+            .map(|t| row(t, &keys, me))
+            .collect())
+    }
+
+    pub fn agent_get(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentTaskDetail, TaskError> {
+        let me = check_session(session_id)?;
+        let conn = self.conn();
+        let id = store::resolve_ref(conn, task_ref)?;
+        let task = load_live(conn, &id, live)?;
+        let keys = key_index(conn)?;
+        let children = {
+            let mut stmt =
+                conn.prepare("SELECT seq FROM tasks WHERE parent_id = ?1 ORDER BY seq")?;
+            let rows = stmt.query_map([&id], |r| Ok(format!("T-{}", r.get::<_, i64>(0)?)))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let unblocks_on_done = store::ready_after(conn, &id)?
+            .into_iter()
+            .map(|t| t.key)
+            .collect();
+        let history = self.history(&id)?;
+        let skip = history.len().saturating_sub(HISTORY_TAIL);
+        Ok(AgentTaskDetail {
+            row: row(&task, &keys, me),
+            children,
+            unblocks_on_done,
+            created_at: task.created_at.clone(),
+            updated_at: task.updated_at.clone(),
+            history: history
+                .into_iter()
+                .skip(skip)
+                .map(|h| AgentHistoryRow {
+                    action: h.action,
+                    actor: actor_label(&h.actor, me),
+                    changes: h.changes,
+                    at: h.at,
+                })
+                .collect(),
+        })
+    }
+
+    /// Creates a task with its parent and blockers in one transaction. An
+    /// agent cannot create a task as done: that would skip the Done gate.
+    pub fn agent_create(
+        &mut self,
+        session_id: &str,
+        input: AgentNewTask,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentTaskRow>, TaskError> {
+        let me = check_session(session_id)?.to_string();
+        if input.status == Some(TaskStatus::Done) {
+            return Err(TaskError::invalid(
+                "a task cannot be created as done; create it, then finish it with task_update",
+            ));
+        }
+        let actor = session_actor(&me);
+        let tx = self.write_tx()?;
+        let parent = input
+            .parent
+            .as_deref()
+            .map(|p| store::resolve_ref(&tx, p))
+            .transpose()?;
+        let blockers = resolve_all(&tx, &input.blocked_by)?;
+        let created = store::create_in(
+            &tx,
+            &actor,
+            NewTask {
+                title: input.title,
+                status: input.status,
+                assignee: None,
+            },
+        )?;
+        if let Some(parent) = parent.as_deref() {
+            store::set_parent_in(&tx, &actor, &created.id, None, Some(parent))?;
+        }
+        for blocker in &blockers {
+            store::add_blocker_in(&tx, &actor, &created.id, None, blocker)?;
+        }
+        let task = load_live(&tx, &created.id, live)?;
+        let keys = key_index(&tx)?;
+        tx.commit()?;
+        Ok(AgentWrite {
+            value: row(&task, &keys, &me),
+            changed: vec![task.id],
+            finished: Vec::new(),
+        })
+    }
+
+    /// Applies a patch (relations, then fields) in one transaction. Setting
+    /// status to done runs the Done gate inside that same transaction.
+    pub fn agent_update(
+        &mut self,
+        session_id: &str,
+        task_ref: &str,
+        update: AgentUpdate,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentUpdateResult>, TaskError> {
+        let me = check_session(session_id)?.to_string();
+        let actor = session_actor(&me);
+        let AgentUpdate {
+            version,
+            patch,
+            review,
+            started,
+        } = update;
+
+        let tx = self.write_tx()?;
+        let id = store::resolve_ref(&tx, task_ref)?;
+        let current = load_live(&tx, &id, live)?;
+        if current.version != version {
+            return Err(TaskError::VersionConflict {
+                id,
+                expected: version,
+                actual: current.version,
+            });
+        }
+        // Like a claim: a task assigned to the user is theirs to hand over.
+        if patch.assignee.is_some() && current.assignee == Assignee::Human {
+            return Err(TaskError::NotReady {
+                id,
+                message: format!(
+                    "{} is assigned to the user; only the user can reassign it",
+                    current.key
+                ),
+            });
+        }
+        let finishing =
+            patch.status == Some(TaskStatus::Done) && current.status != TaskStatus::Done;
+        let mut record = Vec::new();
+        if finishing {
+            if review.as_deref().map(str::trim) != Some(REVIEW_PASSED) {
+                return Err(TaskError::ReviewRequired {
+                    id,
+                    key: current.key,
+                });
+            }
+            let Some(started) = started else {
+                return Err(TaskError::invalid(
+                    "started is required when setting status to done: list the tasks you \
+                     started sessions for, or [] when none",
+                ));
+            };
+            if let Some(claim) = current
+                .claim
+                .as_ref()
+                .filter(|c| c.session_id != me && !c.stale)
+            {
+                return Err(TaskError::AlreadyClaimed {
+                    id,
+                    session_id: claim.session_id.clone(),
+                });
+            }
+            let keys = key_index(&tx)?;
+            let started_keys: Vec<String> = resolve_all(&tx, &started)?
+                .iter()
+                .map(|id| keys.get(id).cloned().unwrap_or_else(|| id.clone()))
+                .collect();
+            record.push(store::change("review", Value::Null, json!(REVIEW_PASSED)));
+            record.push(store::change("started", Value::Null, json!(started_keys)));
+        } else if review.is_some() || started.is_some() {
+            return Err(TaskError::invalid(
+                "review and started only apply when the patch sets status to done",
+            ));
+        }
+
+        if let Some(parent) = &patch.parent {
+            let parent = parent
+                .as_deref()
+                .map(|p| store::resolve_ref(&tx, p))
+                .transpose()?;
+            store::set_parent_in(&tx, &actor, &id, None, parent.as_deref())?;
+        }
+        for blocker in resolve_all(&tx, &patch.add_blockers)? {
+            store::add_blocker_in(&tx, &actor, &id, None, &blocker)?;
+        }
+        for blocker in resolve_all(&tx, &patch.remove_blockers)? {
+            store::remove_blocker_in(&tx, &actor, &id, None, &blocker)?;
+        }
+
+        // Judged before the status write: the dependents this task still blocks.
+        let newly_ready_ids: Vec<String> = if finishing {
+            let mut ready = store::ready_after(&tx, &id)?;
+            annotate_stale(&mut ready, live);
+            let unclaimed: Vec<String> = ready
+                .iter()
+                .filter(|t| t.claim.as_ref().is_none_or(|c| c.stale))
+                .map(|t| t.key.clone())
+                .collect();
+            if !unclaimed.is_empty() {
+                return Err(TaskError::ReadyUnclaimed {
+                    id,
+                    key: current.key,
+                    keys: unclaimed,
+                });
+            }
+            ready.into_iter().map(|t| t.id).collect()
+        } else {
+            Vec::new()
+        };
+
+        let fields = TaskPatch {
+            title: patch.title,
+            status: patch.status,
+            assignee: patch.assignee.map(|a| match a {
+                AgentAssignee::None => Assignee::None,
+                AgentAssignee::Me => Assignee::Session {
+                    session_id: me.clone(),
+                },
+            }),
+        };
+        store::update_with_record(&tx, &actor, &id, None, fields, record)?;
+
+        let task = load_live(&tx, &id, live)?;
+        let newly_ready = newly_ready_ids
+            .iter()
+            .map(|r| load_live(&tx, r, live))
+            .collect::<Result<Vec<_>, _>>()?;
+        let keys = key_index(&tx)?;
+        tx.commit()?;
+        let changed = if task.version != current.version {
+            vec![task.id.clone()]
+        } else {
+            Vec::new()
+        };
+        let finished = if task.status.is_finished() && task.status != current.status {
+            vec![task.id.clone()]
+        } else {
+            Vec::new()
+        };
+        Ok(AgentWrite {
+            value: AgentUpdateResult {
+                task: row(&task, &keys, &me),
+                newly_ready: newly_ready.iter().map(|t| row(t, &keys, &me)).collect(),
+            },
+            changed,
+            finished,
+        })
+    }
+
+    pub fn agent_claim(
+        &mut self,
+        session_id: &str,
+        task_ref: &str,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentTaskRow>, TaskError> {
+        let me = check_session(session_id)?.to_string();
+        let id = store::resolve_ref(self.conn(), task_ref)?;
+        let before = store::load_task(self.conn(), &id)?.version;
+        let claimed = self.claim_with(
+            store::ClaimRequest {
+                claimant: &me,
+                actor: &session_actor(&me),
+                preclaim_by: Some(&me),
+                worktree: None,
+            },
+            &id,
+            live,
+        )?;
+        self.agent_written(&me, claimed, before, live)
+    }
+
+    /// Ends this session's own claim; another session's claim is refused.
+    pub fn agent_release(
+        &mut self,
+        session_id: &str,
+        task_ref: &str,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentTaskRow>, TaskError> {
+        let me = check_session(session_id)?.to_string();
+        let id = store::resolve_ref(self.conn(), task_ref)?;
+        let before = store::load_task(self.conn(), &id)?.version;
+        let released = self.release(&session_actor(&me), &id)?;
+        self.agent_written(&me, released, before, live)
+    }
+
+    pub fn agent_next(
+        &self,
+        session_id: &str,
+        live: &dyn SessionLiveness,
+    ) -> Result<Option<AgentTaskRow>, TaskError> {
+        let me = check_session(session_id)?;
+        let keys = key_index(self.conn())?;
+        Ok(self.next(live)?.map(|t| row(&t, &keys, me)))
+    }
+
+    fn agent_written(
+        &self,
+        me: &str,
+        task: Task,
+        before: i64,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentTaskRow>, TaskError> {
+        let mut one = [task];
+        annotate_stale(&mut one, live);
+        let [task] = one;
+        let keys = key_index(self.conn())?;
+        let changed = if task.version != before {
+            vec![task.id.clone()]
+        } else {
+            Vec::new()
+        };
+        Ok(AgentWrite {
+            value: row(&task, &keys, me),
+            changed,
+            finished: Vec::new(),
+        })
+    }
+}

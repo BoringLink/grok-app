@@ -2,7 +2,7 @@
  * Ops unified entry — pure destination catalog, routing keys, and honesty meta.
  *
  * Surfaces already on main:
- * - Tasks panel (per-chat tools)
+ * - Project Tasks (Side Workbench tab)
  * - Session task board
  * - Batch agents (dispatch)
  *
@@ -74,12 +74,12 @@ export function isOpsPaletteActionId(actionId: string): boolean {
 export function opsEntryLabelKey(
   id: OpsEntryDestinationId,
 ):
-  | "ops.dest.tasks"
+  | "ops.dest.projectTasks"
   | "ops.dest.taskBoard"
   | "ops.dest.batchAgents" {
   switch (id) {
     case "tasks":
-      return "ops.dest.tasks";
+      return "ops.dest.projectTasks";
     case "task_board":
       return "ops.dest.taskBoard";
     case "batch_agents":
@@ -91,16 +91,33 @@ export function opsEntryLabelKey(
 export function opsEntryHintKey(
   id: OpsEntryDestinationId,
 ):
-  | "ops.dest.tasksHint"
+  | "ops.dest.projectTasksHint"
   | "ops.dest.taskBoardHint"
   | "ops.dest.batchAgentsHint" {
   switch (id) {
     case "tasks":
-      return "ops.dest.tasksHint";
+      return "ops.dest.projectTasksHint";
     case "task_board":
       return "ops.dest.taskBoardHint";
     case "batch_agents":
       return "ops.dest.batchAgentsHint";
+  }
+}
+
+/** Where a destination opens: a Side Workbench tab or a workbench modal. */
+export type OpsEntryRoute =
+  | { kind: "side"; sideKind: "tasks" }
+  | { kind: "modal"; modal: "task_board" | "batch_agents" };
+
+/** Project Tasks never need an open chat; the tab shows its own no-project state. */
+export function resolveOpsEntryRoute(id: OpsEntryDestinationId): OpsEntryRoute {
+  switch (id) {
+    case "tasks":
+      return { kind: "side", sideKind: "tasks" };
+    case "task_board":
+      return { kind: "modal", modal: "task_board" };
+    case "batch_agents":
+      return { kind: "modal", modal: "batch_agents" };
   }
 }
 
@@ -110,18 +127,14 @@ export type OpsEntryCounts = {
   busySessionCount: number;
   /** Total sessions considered by the board (non-negative). */
   sessionCount: number;
-  /** Current chat is open (tasks panel needs a session id). */
-  hasActiveSession: boolean;
-  /** Running tool rows in the focused chat when known; omit when unknown. */
-  tasksRunningCount?: number | null;
+  /** A project is open (its Tasks are listed in the Tasks tab). */
+  hasActiveProject: boolean;
 };
 
 /** Per-row meta chip for empty / busy honesty. */
 export type OpsEntryMetaKind =
-  | "tasks_no_session"
+  | "tasks_no_project"
   | "tasks_ready"
-  | "tasks_idle"
-  | "tasks_running"
   | "board_empty"
   | "board_ready"
   | "batch_ready";
@@ -130,10 +143,8 @@ export type OpsEntryMeta = {
   kind: OpsEntryMetaKind;
   /** i18n key for the meta line. */
   labelKey:
-    | "ops.meta.tasksNoSession"
-    | "ops.meta.tasksReady"
-    | "ops.meta.tasksIdle"
-    | "ops.meta.tasksRunning"
+    | "ops.meta.tasksNoProject"
+    | "ops.meta.tasksProject"
     | "ops.meta.boardEmpty"
     | "ops.meta.boardReady"
     | "ops.meta.batchReady";
@@ -149,46 +160,19 @@ function nonNeg(n: number | null | undefined): number {
 
 /**
  * Honesty meta for one destination row.
- * Counts come from App/host only — never invent busy sessions or tools.
+ * Counts come from App/host only — never invent busy sessions.
  */
 export function resolveOpsEntryMeta(
   id: OpsEntryDestinationId,
   counts: OpsEntryCounts,
 ): OpsEntryMeta {
   const sessions = nonNeg(counts.sessionCount);
-  const running = nonNeg(counts.tasksRunningCount);
 
   switch (id) {
-    case "tasks": {
-      if (!counts.hasActiveSession) {
-        return {
-          kind: "tasks_no_session",
-          labelKey: "ops.meta.tasksNoSession",
-          empty: true,
-        };
-      }
-      // Only claim idle/running when App passed an explicit count.
-      if (counts.tasksRunningCount == null) {
-        return {
-          kind: "tasks_ready",
-          labelKey: "ops.meta.tasksReady",
-          empty: false,
-        };
-      }
-      if (running > 0) {
-        return {
-          kind: "tasks_running",
-          labelKey: "ops.meta.tasksRunning",
-          vars: { n: running },
-          empty: false,
-        };
-      }
-      return {
-        kind: "tasks_idle",
-        labelKey: "ops.meta.tasksIdle",
-        empty: true,
-      };
-    }
+    case "tasks":
+      return counts.hasActiveProject
+        ? { kind: "tasks_ready", labelKey: "ops.meta.tasksProject", empty: false }
+        : { kind: "tasks_no_project", labelKey: "ops.meta.tasksNoProject", empty: true };
     case "task_board": {
       if (sessions <= 0) {
         return {

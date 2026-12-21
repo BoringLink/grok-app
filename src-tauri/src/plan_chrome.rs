@@ -267,23 +267,21 @@ fn entries_empty(v: &Value) -> bool {
     }
 }
 
-/// Read agent-side `plan_mode.json` + `plan.md` for resume UI.
-pub fn load_agent_plan_snapshot(session_id: &str) -> AgentPlanSnapshot {
-    let mut out = AgentPlanSnapshot::default();
+/// Agent session id + on-disk agent session dir for an app session.
+fn resolve_agent_session(session_id: &str) -> (Option<String>, Option<PathBuf>) {
     if session_id.trim().is_empty() {
-        return out;
+        return (None, None);
     }
     let meta = load_sessions_index()
         .into_iter()
         .find(|s| s.id == session_id);
     let Some(meta) = meta else {
-        return out;
+        return (None, None);
     };
     let agent_id = match meta.agent_session_id.as_ref() {
         Some(a) if !a.is_empty() => a.clone(),
-        _ => return out,
+        _ => return (None, None),
     };
-    out.agent_session_id = Some(agent_id.clone());
 
     let settings = load_settings();
     let projects = load_projects();
@@ -294,11 +292,141 @@ pub fn load_agent_plan_snapshot(session_id: &str) -> AgentPlanSnapshot {
             .map(|p| p.path.clone())
     });
 
-    let Some(dir) = find_agent_session_dir(
+    let dir = find_agent_session_dir(
         &agent_id,
         project_path.as_deref(),
         &settings.session_data_mode,
-    ) else {
+    );
+    (Some(agent_id), dir)
+}
+
+/// Largest plan file the Plan panel will read.
+pub const PLAN_FILE_READ_MAX_BYTES: u64 = 4 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PlanFileStatus {
+    /// No agent session dir resolved for this app session yet.
+    NoSession,
+    /// Agent session dir exists but holds no `plan.md`.
+    Missing,
+    /// `plan.md` exists but is not a regular file, too large, or failed to read.
+    Unreadable,
+    Ok,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanFileRead {
+    pub status: PlanFileStatus,
+    pub path: Option<String>,
+    /// `path` with the user's home folded to `~`.
+    pub display_path: Option<String>,
+    /// Omitted when `changed` is false.
+    pub body: Option<String>,
+    /// Modification time + size; pass back to skip re-reading an unchanged file.
+    pub fingerprint: Option<String>,
+    pub changed: bool,
+    pub error: Option<String>,
+}
+
+fn tilde_display(path: &std::path::Path, home: &std::path::Path) -> String {
+    if !home.as_os_str().is_empty() {
+        if let Ok(rest) = path.strip_prefix(home) {
+            let rest = rest.display().to_string();
+            return if rest.is_empty() {
+                "~".into()
+            } else {
+                format!("~{}{}", std::path::MAIN_SEPARATOR, rest)
+            };
+        }
+    }
+    path.display().to_string()
+}
+
+fn read_plan_file_in(dir: Option<&std::path::Path>, known: Option<&str>) -> PlanFileRead {
+    let mut out = PlanFileRead {
+        status: PlanFileStatus::NoSession,
+        path: None,
+        display_path: None,
+        body: None,
+        fingerprint: None,
+        changed: false,
+        error: None,
+    };
+    let Some(dir) = dir else {
+        return out;
+    };
+    let path = dir.join("plan.md");
+    out.path = Some(path.display().to_string());
+    out.display_path = Some(tilde_display(&path, &crate::process_util::user_home()));
+
+    // The agent writes plan.md itself; never follow a link out of its session dir.
+    let meta = match fs::symlink_metadata(&path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            out.status = PlanFileStatus::Missing;
+            return out;
+        }
+        Err(e) => {
+            out.status = PlanFileStatus::Unreadable;
+            out.error = Some(e.to_string());
+            return out;
+        }
+    };
+    if !meta.file_type().is_file() {
+        out.status = PlanFileStatus::Unreadable;
+        out.error = Some("not a regular file".into());
+        return out;
+    }
+    if meta.len() > PLAN_FILE_READ_MAX_BYTES {
+        out.status = PlanFileStatus::Unreadable;
+        out.error = Some("file too large".into());
+        return out;
+    }
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let fingerprint = format!("{mtime}:{}", meta.len());
+    if known == Some(fingerprint.as_str()) {
+        out.status = PlanFileStatus::Ok;
+        out.fingerprint = Some(fingerprint);
+        return out;
+    }
+    match fs::read(&path) {
+        Ok(bytes) => {
+            out.status = PlanFileStatus::Ok;
+            out.body = Some(cap_body(&String::from_utf8_lossy(&bytes)));
+            out.fingerprint = Some(fingerprint);
+            out.changed = true;
+        }
+        Err(e) => {
+            out.status = PlanFileStatus::Unreadable;
+            out.error = Some(e.to_string());
+        }
+    }
+    out
+}
+
+/// Read the session's `plan.md` — only the path the host resolves for that session.
+/// `known_fingerprint` from the previous read skips the body when nothing changed.
+pub fn read_plan_file(session_id: &str, known_fingerprint: Option<&str>) -> PlanFileRead {
+    let (_, dir) = resolve_agent_session(session_id);
+    read_plan_file_in(dir.as_deref(), known_fingerprint)
+}
+
+/// Read agent-side `plan_mode.json` + `plan.md` for resume UI.
+pub fn load_agent_plan_snapshot(session_id: &str) -> AgentPlanSnapshot {
+    let mut out = AgentPlanSnapshot::default();
+    let (agent_id, dir) = resolve_agent_session(session_id);
+    let Some(agent_id) = agent_id else {
+        return out;
+    };
+    out.agent_session_id = Some(agent_id);
+    let Some(dir) = dir else {
         return out;
     };
     out.found = true;
@@ -384,5 +512,99 @@ mod tests {
         assert!(stale.rpc_id.is_none());
         assert!(stale.gate_stale);
         assert!(stale.body.contains("Plan"));
+    }
+
+    fn temp_plan_dir(tag: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("grok-plan-file-{tag}-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn plan_file_without_session_dir_is_no_session() {
+        let r = read_plan_file_in(None, None);
+        assert_eq!(r.status, PlanFileStatus::NoSession);
+        assert!(r.path.is_none());
+        assert!(r.body.is_none());
+    }
+
+    #[test]
+    fn plan_file_absent_is_missing_with_path() {
+        let dir = temp_plan_dir("missing");
+        let r = read_plan_file_in(Some(&dir), None);
+        assert_eq!(r.status, PlanFileStatus::Missing);
+        assert_eq!(
+            r.path.as_deref(),
+            Some(dir.join("plan.md").display().to_string().as_str())
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn plan_file_reads_body_and_skips_unchanged_fingerprint() {
+        let dir = temp_plan_dir("read");
+        fs::write(dir.join("plan.md"), "# Plan\n1. Do it\n").unwrap();
+        let first = read_plan_file_in(Some(&dir), None);
+        assert_eq!(first.status, PlanFileStatus::Ok);
+        assert!(first.changed);
+        assert_eq!(first.body.as_deref(), Some("# Plan\n1. Do it\n"));
+        let fp = first.fingerprint.clone().expect("fingerprint");
+
+        let again = read_plan_file_in(Some(&dir), Some(&fp));
+        assert_eq!(again.status, PlanFileStatus::Ok);
+        assert!(!again.changed);
+        assert!(again.body.is_none());
+
+        fs::write(dir.join("plan.md"), "# Plan\n1. Do it\n2. Then this\n").unwrap();
+        let changed = read_plan_file_in(Some(&dir), Some(&fp));
+        assert!(changed.changed);
+        assert_ne!(changed.fingerprint.as_deref(), Some(fp.as_str()));
+        assert!(changed.body.unwrap().contains("Then this"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn plan_file_directory_in_place_is_unreadable() {
+        let dir = temp_plan_dir("dir");
+        fs::create_dir_all(dir.join("plan.md")).unwrap();
+        let r = read_plan_file_in(Some(&dir), None);
+        assert_eq!(r.status, PlanFileStatus::Unreadable);
+        assert!(r.body.is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn plan_file_symlink_is_not_followed() {
+        let dir = temp_plan_dir("link");
+        let outside = dir.join("secret.txt");
+        fs::write(&outside, "not a plan").unwrap();
+        std::os::unix::fs::symlink(&outside, dir.join("plan.md")).unwrap();
+        let r = read_plan_file_in(Some(&dir), None);
+        assert_eq!(r.status, PlanFileStatus::Unreadable);
+        assert!(r.body.is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn plan_file_display_path_uses_tilde_for_home() {
+        let home = PathBuf::from("/Users/me");
+        assert_eq!(
+            tilde_display(&home.join(".grok/sessions/a/plan.md"), &home),
+            "~/.grok/sessions/a/plan.md"
+        );
+        assert_eq!(
+            tilde_display(&PathBuf::from("/tmp/plan.md"), &home),
+            "/tmp/plan.md"
+        );
+    }
+
+    #[test]
+    fn plan_file_for_unknown_session_is_no_session() {
+        let _home = crate::test_support::TestAppHome::new("plan-file");
+        let r = read_plan_file("no-such-session", None);
+        assert_eq!(r.status, PlanFileStatus::NoSession);
     }
 }

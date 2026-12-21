@@ -7,8 +7,7 @@
  * {@link SubagentRun} per `subagentId`, keeping spawn order.
  *
  * Pure so it can be unit-tested: it renders nothing and performs no I/O.
- * Missing fields stay `undefined` — never fabricated (honesty convention, see
- * {@link ./taskTreeHonesty}).
+ * Missing fields stay `undefined` — never fabricated.
  *
  * The header entry and the side viewer render what the CLI supplies. Other CLI
  * fields such as `parent_session_id` and `tools_used` are intentionally not

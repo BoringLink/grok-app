@@ -1444,6 +1444,18 @@ pub fn build_session_mcp_servers_with_opts(
             ),
         }
     }
+
+    // The Agent's own handle on its project's tasks (`task_*`). The host
+    // resolves the project from the session, so only the chat id is needed.
+    if let Some(sid) = app_session_id {
+        match crate::tasks::mcp::mcp_server_acp_entry(sid) {
+            Some(entry) => arr.push(entry),
+            None => tracing::warn!(
+                target: "mcp_inject",
+                "tasks MCP entry unavailable (script) — agent cannot manage project tasks"
+            ),
+        }
+    }
     Value::Array(arr)
 }
 

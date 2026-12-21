@@ -121,8 +121,12 @@ pub enum ApiSessionPhase {
 
 /// `POST /v1/sessions` body. `worktreePath`, when set, is the cwd of the new
 /// chat. It must already be a worktree of the trusted project (or that
-/// project's own root). This route never creates a worktree or a project.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// project's own root). `createWorktree` instead asks the host to create a
+/// new worktree (branch off the main checkout's branch) for the chat; the two
+/// are mutually exclusive. `model` / `effort` / `permissionMode` /
+/// `providerId` become the new chat's own settings (absent → project / app
+/// defaults). This route never creates a project.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateSessionBody {
     #[serde(default)]
@@ -138,6 +142,62 @@ pub struct CreateSessionBody {
     pub source: Option<String>,
     #[serde(default)]
     pub worktree_path: Option<String>,
+    #[serde(default)]
+    pub create_worktree: bool,
+    /// Name (and branch) of the created worktree; needs `createWorktree`.
+    #[serde(default)]
+    pub worktree_name: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
+    #[serde(default)]
+    pub permission_mode: Option<String>,
+    #[serde(default)]
+    pub provider_id: Option<String>,
+}
+
+/// A new session's own composer settings; `None` fields follow the project /
+/// app defaults.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionPrefs {
+    pub model_id: Option<String>,
+    pub provider_id: Option<String>,
+    pub effort: Option<String>,
+    pub permission_policy: Option<String>,
+}
+
+impl SessionPrefs {
+    /// The effective settings of `session_id` (its own, else project / app),
+    /// for a session started on its behalf.
+    pub fn inherited_from(session_id: &str) -> Self {
+        let prefs = store::resolve_composer_prefs(None, Some(session_id));
+        Self {
+            model_id: Some(prefs.model_id),
+            provider_id: prefs.provider_id,
+            effort: Some(prefs.effort),
+            permission_policy: Some(prefs.permission_policy),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn apply(&self, meta: &mut SessionMeta) {
+        if let Some(model) = &self.model_id {
+            meta.model_id = Some(model.clone());
+        }
+        if let Some(provider) = &self.provider_id {
+            meta.provider_id = Some(provider.clone());
+        }
+        if let Some(effort) = &self.effort {
+            meta.effort = Some(effort.clone());
+        }
+        if let Some(policy) = &self.permission_policy {
+            meta.permission_policy = Some(policy.clone());
+        }
+    }
 }
 
 /// `GET /v1/sessions/{id}`. Token and cost are omitted: the host has no
@@ -820,7 +880,7 @@ fn random_token() -> String {
     hex::encode(bytes)
 }
 
-fn token_ok(headers: &HeaderMap, expected: &str) -> bool {
+pub(crate) fn token_ok(headers: &HeaderMap, expected: &str) -> bool {
     if let Some(v) = headers
         .get(header::AUTHORIZATION)
         .and_then(|h| h.to_str().ok())
@@ -1162,6 +1222,9 @@ struct ParsedCreate {
     source: Option<String>,
     /// Canonical worktree directory plus the branch name from porcelain, when known.
     worktree: Option<ResolvedWorktree>,
+    /// `createWorktree`: the worktree name to create before the session row.
+    create_worktree: Option<String>,
+    prefs: SessionPrefs,
 }
 
 struct ResolvedWorktree {
@@ -1308,6 +1371,24 @@ fn parse_create_body(body: &CreateSessionBody) -> Result<ParsedCreate, Box<TurnR
         Ok(path) => path,
         Err(err) => return Err(Box::new(fail_create(err))),
     };
+    let prefs = match parse_create_prefs(body) {
+        Ok(prefs) => prefs,
+        Err(err) => return Err(Box::new(fail_create(err))),
+    };
+    let worktree_name = non_empty(body.worktree_name.as_deref());
+    if body.create_worktree && canonical.is_some() {
+        return Err(Box::new(fail_create(
+            "createWorktree and worktreePath are mutually exclusive",
+        )));
+    }
+    if worktree_name.is_some() && !body.create_worktree {
+        return Err(Box::new(fail_create("worktreeName needs createWorktree")));
+    }
+    if worktree_name.is_some_and(|name| !crate::commands::valid_worktree_seed(name)) {
+        return Err(Box::new(fail_create(
+            "worktreeName must be a valid git branch name without spaces",
+        )));
+    }
     let project = match resolve_trusted_project(
         non_empty(body.project_id.as_deref()),
         non_empty(body.project_path.as_deref()),
@@ -1322,13 +1403,84 @@ fn parse_create_body(body: &CreateSessionBody) -> Result<ParsedCreate, Box<TurnR
         },
         None => None,
     };
+    let title = non_empty(body.title.as_deref()).map(str::to_string);
+    let create_worktree = if body.create_worktree {
+        if project.is_ssh_remote() {
+            return Err(Box::new(fail_create(
+                "createWorktree is not supported for SSH projects",
+            )));
+        }
+        if !crate::commands::is_git_work_tree(&project.path) {
+            return Err(Box::new(fail_create(
+                "createWorktree needs a git repository",
+            )));
+        }
+        let seed_title = title
+            .clone()
+            .unwrap_or_else(|| crate::session_title::heuristic_title(prompt));
+        Some(crate::commands::session_worktree_seed(
+            worktree_name,
+            &seed_title,
+            &uuid::Uuid::new_v4().to_string(),
+        ))
+    } else {
+        None
+    };
     Ok(ParsedCreate {
         project,
-        title: non_empty(body.title.as_deref()).map(str::to_string),
+        title,
         prompt: prompt.to_string(),
         idempotency_key: non_empty(body.idempotency_key.as_deref()).map(str::to_string),
         source,
         worktree,
+        create_worktree,
+        prefs,
+    })
+}
+
+/// `model` / `effort` / `permissionMode` / `providerId` shape checks. Values
+/// are stored as the chat's own settings, so unknown permission modes are
+/// refused instead of silently becoming `default`.
+fn parse_create_prefs(body: &CreateSessionBody) -> Result<SessionPrefs, String> {
+    fn token(field: &str, raw: Option<&str>, max: usize) -> Result<Option<String>, String> {
+        let Some(value) = non_empty(raw) else {
+            return Ok(None);
+        };
+        let ok = value.len() <= max
+            && value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'));
+        if !ok {
+            return Err(format!(
+                "{field} must be 1–{max} characters of [A-Za-z0-9_.:-]"
+            ));
+        }
+        Ok(Some(value.to_string()))
+    }
+    let model = match non_empty(body.model.as_deref()) {
+        Some(model) if model.chars().count() > 200 || model.chars().any(char::is_control) => {
+            return Err("model must be at most 200 characters without control characters".into());
+        }
+        other => other.map(str::to_string),
+    };
+    let permission_policy = match non_empty(body.permission_mode.as_deref()) {
+        Some(mode) if crate::permission::PermissionPolicy::from_canonical(mode).is_none() => {
+            let valid: Vec<&str> = crate::permission::PermissionPolicy::ALL
+                .iter()
+                .map(|p| p.as_str())
+                .collect();
+            return Err(format!(
+                "permissionMode must be one of {}",
+                valid.join(", ")
+            ));
+        }
+        other => other.map(str::to_string),
+    };
+    Ok(SessionPrefs {
+        model_id: model,
+        provider_id: token("providerId", body.provider_id.as_deref(), 128)?,
+        effort: token("effort", body.effort.as_deref(), 64)?,
+        permission_policy,
     })
 }
 
@@ -1470,8 +1622,11 @@ fn materialize_session(parsed: &ParsedCreate) -> Result<SessionMeta, (Option<Str
         .map_err(|err| (None, err))?;
     let mut meta =
         crate::workspace_store::bind_default_workspace_if_unbound(&meta.id).unwrap_or(meta);
-    if let Some(source) = parsed.source.clone() {
-        meta.source = Some(source);
+    if parsed.source.is_some() || !parsed.prefs.is_empty() {
+        if let Some(source) = parsed.source.clone() {
+            meta.source = Some(source);
+        }
+        parsed.prefs.apply(&mut meta);
         if let Err(err) = store::update_session_meta(&meta) {
             return Err((Some(meta.id), err));
         }
@@ -1484,6 +1639,46 @@ fn materialize_session(parsed: &ParsedCreate) -> Result<SessionMeta, (Option<Str
             .map_err(|err| (Some(meta.id.clone()), err))?;
     }
     Ok(meta)
+}
+
+/// The trusted project whose root is `project_path` (never adds one).
+pub(crate) fn trusted_project_for_path(project_path: &str) -> Result<store::Project, String> {
+    resolve_trusted_project(None, Some(project_path))
+}
+
+/// A task session's row: the same row `POST /v1/sessions` writes, bound to
+/// an already created worktree, with `prefs` as its own settings. All or
+/// nothing: a half-written row is deleted again.
+pub(crate) fn create_bound_session(
+    project: &store::Project,
+    title: &str,
+    source: &str,
+    worktree_path: &str,
+    branch: &str,
+    prefs: &SessionPrefs,
+) -> Result<String, String> {
+    let parsed = ParsedCreate {
+        project: project.clone(),
+        title: Some(title.to_string()),
+        prompt: String::new(),
+        idempotency_key: None,
+        source: Some(source.to_string()),
+        worktree: Some(ResolvedWorktree {
+            path: worktree_path.to_string(),
+            branch: Some(branch.to_string()),
+        }),
+        create_worktree: None,
+        prefs: prefs.clone(),
+    };
+    match materialize_session(&parsed) {
+        Ok(meta) => Ok(meta.id),
+        Err((partial, message)) => {
+            if let Some(id) = partial {
+                let _ = store::delete_session(&id);
+            }
+            Err(message)
+        }
+    }
 }
 
 fn remember_create(key: Option<&str>, result: &TurnResult) {
@@ -1511,7 +1706,7 @@ where
     Fut: Future<Output = TurnResult>,
     N: FnOnce(&str),
 {
-    let parsed = match parse_create_body(&body) {
+    let mut parsed = match parse_create_body(&body) {
         Ok(parsed) => parsed,
         Err(result) => return (status_for(&result.status), *result),
     };
@@ -1534,9 +1729,41 @@ where
         }
     }
 
+    // Created only now: a refused body or a replayed key leaves no checkout.
+    // Until the row is bound, a failure removes it again.
+    let created_worktree = match parsed.create_worktree.clone() {
+        Some(seed) => {
+            let project_path = parsed.project.path.clone();
+            let created = tokio::task::spawn_blocking(move || {
+                crate::commands::create_worktree_from_main(&project_path, &seed)
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("worktree create worker panicked: {e}")));
+            match created {
+                Ok(created) => {
+                    parsed.worktree = Some(ResolvedWorktree {
+                        path: created.path.clone(),
+                        branch: Some(created.branch.clone()),
+                    });
+                    Some(created)
+                }
+                Err(err) => {
+                    let result = fail_create(format!("could not create worktree: {err}"));
+                    return (status_for(&result.status), result);
+                }
+            }
+        }
+        None => None,
+    };
+
     let meta = match materialize_session(&parsed) {
         Ok(meta) => meta,
-        Err((maybe_id, message)) => {
+        Err((maybe_id, mut message)) => {
+            if let Some(created) = created_worktree {
+                if let Err(left) = crate::commands::remove_created_worktree(&created.path) {
+                    message = format!("{message}; {left}");
+                }
+            }
             let sid = maybe_id.unwrap_or_default();
             if !sid.is_empty() {
                 on_created(&sid);
@@ -2256,10 +2483,83 @@ async fn delete_pr_watch(
     Json(result).into_response()
 }
 
+// ── Project tasks (the Agent's handle on its project's task store) ─────────
+//
+// The routes live in `tasks::api`; this side answers which project a calling
+// session belongs to and announces committed writes to the UI.
+
+struct AppTasksHost {
+    app: AppHandle,
+    mgr: Arc<SessionManager>,
+}
+
+impl crate::tasks::api::TasksHost for AppTasksHost {
+    fn open_for_session(
+        &self,
+        session_id: &str,
+    ) -> Result<crate::tasks::ProjectTasks, crate::tasks::types::TaskError> {
+        crate::tasks::open_project(&session_task_project(session_id)?)
+    }
+
+    fn changed(&self, change: &crate::tasks::types::TasksChanged) {
+        crate::tasks::emit_changed(&self.app, change);
+    }
+
+    fn start_session(
+        &self,
+        session_id: String,
+        task_ref: String,
+    ) -> futures_util::future::BoxFuture<
+        'static,
+        Result<serde_json::Value, crate::tasks::types::TaskError>,
+    > {
+        let app = self.app.clone();
+        let mgr = Arc::clone(&self.mgr);
+        Box::pin(async move {
+            let project = session_task_project(&session_id)?;
+            crate::task_sessions::start_for_agent(app, mgr, project, session_id, task_ref).await
+        })
+    }
+
+    fn finished(
+        &self,
+        tasks: &crate::tasks::ProjectTasks,
+        task_id: &str,
+        actor: &crate::tasks::types::Actor,
+    ) {
+        crate::task_sessions::spawn_finish(
+            &self.app,
+            tasks.clone(),
+            task_id.to_string(),
+            actor.clone(),
+        );
+    }
+}
+
+/// The project root whose task store `session_id`'s agent works in. A session
+/// opened on a linked worktree keeps its project's id, so it resolves to the
+/// project root, never to the worktree folder. Unknown sessions and sessions
+/// outside a trusted project are `forbidden`.
+fn session_task_project(session_id: &str) -> Result<String, crate::tasks::types::TaskError> {
+    use crate::tasks::types::TaskError;
+    let meta = store::load_sessions_index()
+        .into_iter()
+        .find(|s| s.id == session_id)
+        .ok_or_else(|| TaskError::forbidden(format!("unknown session {session_id}")))?;
+    let project_id = non_empty(meta.project_id.as_deref())
+        .ok_or_else(|| TaskError::forbidden("this session is not in a project"))?;
+    let project = resolve_trusted_project(Some(project_id), None).map_err(TaskError::forbidden)?;
+    Ok(project.path)
+}
+
 pub async fn start(app: AppHandle, mgr: Arc<SessionManager>) -> Result<SessionApiHandle, String> {
     let token = random_token();
     fanout_persisted_queue(&app);
     schedule_drain_ready_external_queues(app.clone(), Arc::clone(&mgr));
+    let tasks_host = AppTasksHost {
+        app: app.clone(),
+        mgr: Arc::clone(&mgr),
+    };
     let state = HttpState {
         token: token.clone(),
         mgr,
@@ -2283,7 +2583,8 @@ pub async fn start(app: AppHandle, mgr: Arc<SessionManager>) -> Result<SessionAp
             post(post_browser_clear_cookies),
         )
         .route(BROWSER_DEVTOOLS_ROUTE, post(post_browser_devtools))
-        .with_state(state);
+        .with_state(state)
+        .merge(crate::tasks::api::router(&token, Arc::new(tasks_host)));
 
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
@@ -2557,6 +2858,7 @@ fn http_create(
         idempotency_key: idempotency_key.map(str::to_string),
         source: source.map(str::to_string),
         worktree_path: worktree.map(str::to_string),
+        ..CreateSessionBody::default()
     };
     let res = http_client()?
         .post(url)
@@ -2613,8 +2915,29 @@ fn attach_parent_console() {
 }
 
 #[cfg(test)]
+#[path = "session_api_create_tests.rs"]
+mod create_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn create_prefs_accept_only_canonical_permission_modes() {
+        let body = |mode: &str| CreateSessionBody {
+            permission_mode: Some(mode.into()),
+            ..Default::default()
+        };
+        for policy in crate::permission::PermissionPolicy::ALL {
+            let prefs = parse_create_prefs(&body(policy.as_str())).expect("canonical mode");
+            assert_eq!(prefs.permission_policy.as_deref(), Some(policy.as_str()));
+        }
+        let err = parse_create_prefs(&body("yolo")).expect_err("alias refused");
+        assert_eq!(
+            err,
+            "permissionMode must be one of default, auto, plan, acceptEdits, bypassPermissions"
+        );
+    }
 
     #[test]
     fn side_browser_tab_resolution_requires_explicit_or_active_tab() {
@@ -3081,6 +3404,33 @@ mod tests {
         store::add_project(dir.to_string_lossy().to_string(), trust).unwrap()
     }
 
+    #[test]
+    fn task_routes_resolve_a_worktree_session_to_its_project_root() {
+        let _home = crate::test_support::TestAppHome::new("session-api-tasks");
+        let project = trusted_project(true);
+        let meta = store::create_session(Some(project.id.clone()), None, false).unwrap();
+        let worktree = app_data_root().join("wt-linked");
+        std::fs::create_dir_all(&worktree).unwrap();
+        store::set_session_worktree(
+            &meta.id,
+            Some(worktree.to_string_lossy().to_string()),
+            Some("feat".into()),
+        )
+        .unwrap();
+        assert_eq!(session_task_project(&meta.id).unwrap(), project.path);
+
+        let untrusted = trusted_project(false);
+        let outsider = store::create_session(Some(untrusted.id.clone()), None, false).unwrap();
+        let loose = store::create_session(None, None, false).unwrap();
+        for sid in ["no-such-session", outsider.id.as_str(), loose.id.as_str()] {
+            assert_eq!(
+                session_task_project(sid).unwrap_err().code(),
+                "forbidden",
+                "{sid} must not reach a task store"
+            );
+        }
+    }
+
     fn create_body(project: &store::Project, key: &str) -> CreateSessionBody {
         CreateSessionBody {
             project_path: Some(project.path.clone()),
@@ -3090,6 +3440,7 @@ mod tests {
             idempotency_key: Some(key.into()),
             source: Some("grok-bot".into()),
             worktree_path: None,
+            ..CreateSessionBody::default()
         }
     }
 
@@ -3104,6 +3455,7 @@ mod tests {
                 idempotency_key: None,
                 source: None,
                 worktree_path: None,
+                ..CreateSessionBody::default()
             },
             |_sid, _prompt| async { unreachable!("dispatch") },
             |_| {},
@@ -3121,6 +3473,7 @@ mod tests {
                 idempotency_key: None,
                 source: Some("Nope".into()),
                 worktree_path: None,
+                ..CreateSessionBody::default()
             },
             |_sid, _prompt| async { unreachable!("dispatch") },
             |_| {},
@@ -3140,6 +3493,7 @@ mod tests {
                 idempotency_key: None,
                 source: None,
                 worktree_path: Some(missing.to_string_lossy().into()),
+                ..CreateSessionBody::default()
             },
             |_sid, _prompt| async { unreachable!("dispatch") },
             |_| {},
@@ -3171,6 +3525,7 @@ mod tests {
                 idempotency_key: Some("missing".into()),
                 source: None,
                 worktree_path: None,
+                ..CreateSessionBody::default()
             },
             |_sid, _prompt| async { unreachable!("dispatch") },
             |_| {},
@@ -3414,6 +3769,7 @@ mod tests {
             idempotency_key: key.map(str::to_string),
             source: Some("grok-bot".into()),
             worktree_path: Some(worktree),
+            ..CreateSessionBody::default()
         };
 
         reject(base("feat".into(), Some("rel")), "absolute path").await;
@@ -3533,6 +3889,7 @@ mod tests {
                 idempotency_key: Some("ssh-wt".into()),
                 source: None,
                 worktree_path: Some(trees.linked.to_string_lossy().into()),
+                ..CreateSessionBody::default()
             },
             "SSH projects",
         )

@@ -12,10 +12,7 @@ import { act, renderHook } from "@testing-library/react";
 import { createT } from "@/i18n";
 import type { Project } from "@/lib/app/sidebarModels";
 import * as api from "@/lib/api";
-import {
-  WORKTREE_COLLECT_EVENT,
-  WORKTREE_PROVISIONED_EVENT,
-} from "@/lib/gitWorktree";
+import { WORKTREE_PROVISIONED_EVENT } from "@/lib/gitWorktree";
 import {
   createGitWorktreeChromeHost,
   useGitWorktreeChrome,
@@ -298,60 +295,6 @@ describe("useGitWorktreeChrome", () => {
     );
     const msg = String(vi.mocked(host.showToast).mock.calls.at(-1)?.[0]);
     expect(msg.toLowerCase()).toMatch(/commit|stash|overwritten/);
-  });
-
-  it("reports a collected worktree from the host event", async () => {
-    vi.mocked(api.isTauri).mockReturnValue(true);
-    vi.mocked(api.gitWorktreesList).mockResolvedValue({
-      available: true,
-      worktrees: [],
-    });
-    const handlers = captureListenHandlers();
-    const refreshSessions = vi.fn();
-    const { host } = setup({ refreshSessions });
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(handlers.get(WORKTREE_COLLECT_EVENT)).toBeTypeOf("function");
-    act(() => {
-      handlers.get(WORKTREE_COLLECT_EVENT)?.({
-        sessionIds: ["s1"],
-        path: "/Users/me/.grok/worktrees/app/feat-x",
-        removed: true,
-        reason: null,
-        detail: null,
-      });
-    });
-    expect(host.showToast).toHaveBeenCalledWith(
-      expect.stringContaining("/Users/me/.grok/worktrees/app/feat-x"),
-      expect.any(Number),
-    );
-    expect(refreshSessions).toHaveBeenCalled();
-  });
-
-  it("reports a kept worktree when safe remove fails", async () => {
-    vi.mocked(api.isTauri).mockReturnValue(true);
-    vi.mocked(api.gitWorktreesList).mockResolvedValue({
-      available: true,
-      worktrees: [],
-    });
-    const handlers = captureListenHandlers();
-    const { host } = setup();
-    await act(async () => {
-      await Promise.resolve();
-    });
-    act(() => {
-      handlers.get(WORKTREE_COLLECT_EVENT)?.({
-        sessionIds: ["s1"],
-        path: "/wt/feat-x",
-        removed: false,
-        reason: "remove-failed",
-        detail: "contains modified or untracked files",
-      });
-    });
-    const msg = String(vi.mocked(host.showToast).mock.calls.at(-1)?.[0]);
-    expect(msg).toContain("/wt/feat-x");
-    expect(msg).toContain("modified or untracked");
   });
 
   it("resyncs sessions when the host provisions a worktree", async () => {

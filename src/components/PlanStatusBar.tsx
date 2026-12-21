@@ -3,7 +3,6 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { IconCheck, IconPlan, IconClose } from "@/components/icons";
 import {
-  formatPlanFraction,
   resolvePlanBarModel,
   shouldShowPlanBar,
   type PlanBarModel,
@@ -17,8 +16,6 @@ export type PlanStatusBarLabels = {
   review: string;
   done: string;
   resume: string;
-  fraction: string;
-  current: string;
   approve: string;
   changes: string;
   dismiss: string;
@@ -38,6 +35,8 @@ export type PlanStatusBarProps = {
   planRpcId?: number | null;
   /** Restored chrome waiting for Build re-park / reconnect. */
   planNeedsResume?: boolean;
+  /** Plan markdown body present; steps-only plans render in the thread instead. */
+  hasBody?: boolean;
   entries: unknown[];
   labels: PlanStatusBarLabels;
   onApprove?: () => void;
@@ -78,6 +77,7 @@ export function PlanStatusBar({
   planWaiting,
   planRpcId = null,
   planNeedsResume = false,
+  hasBody,
   entries,
   labels,
   onApprove,
@@ -96,9 +96,10 @@ export function PlanStatusBar({
         planWaiting,
         planRpcId,
         planNeedsResume,
+        hasBody,
         entries,
       }),
-    [goalMode, mode, planVisible, planWaiting, planRpcId, planNeedsResume, entries],
+    [goalMode, mode, planVisible, planWaiting, planRpcId, planNeedsResume, hasBody, entries],
   );
 
   const barRef = useRef<HTMLDivElement>(null);
@@ -123,7 +124,6 @@ export function PlanStatusBar({
 
   if (!shouldShowPlanBar(model)) return null;
 
-  const fraction = formatPlanFraction(model.progress);
   const headline = headlineFor(model, labels);
   const kindClass =
     model.kind === "goal"
@@ -156,36 +156,9 @@ export function PlanStatusBar({
         <div className="plan-bar__text">
           <div className="plan-bar__headline">
             <strong>{headline}</strong>
-            {fraction ? (
-              <span className="plan-bar__fraction">
-                {labels.fraction.replace("{n}", fraction)}
-              </span>
-            ) : null}
           </div>
-          {model.currentLabel ? (
-            <div className="plan-bar__current" title={model.currentLabel}>
-              <span className="plan-bar__current-label">{labels.current}</span>
-              <span className="plan-bar__current-step">{model.currentLabel}</span>
-            </div>
-          ) : null}
         </div>
       </div>
-
-      {model.progress.total > 0 ? (
-        <div
-          className="plan-bar__meter"
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={model.progress.total}
-          aria-valuenow={model.progress.completed}
-          aria-label={fraction || headline}
-        >
-          <div
-            className="plan-bar__meter-fill"
-            style={{ width: `${model.progress.percent}%` }}
-          />
-        </div>
-      ) : null}
 
       <div className="plan-bar__actions">
         {shouldOfferOpenInResourcesFromModel(model, planVisible) &&
@@ -230,9 +203,7 @@ export function PlanStatusBar({
             <span>{labels.clearGoal}</span>
           </button>
         ) : null}
-        {(model.kind === "plan_progress" ||
-          model.kind === "plan_review" ||
-          planVisible) &&
+        {(model.kind === "plan_progress" || model.kind === "plan_review") &&
         onDismiss ? (
           <button
             type="button"

@@ -73,6 +73,24 @@ event; UI also saves on dismiss/approve. On session open the UI loads chrome +
 `session_agent_plan_snapshot` (agent `plan_mode.json` + `plan.md`). Restored
 state never carries a live `rpcId` — Approve waits for Build re-park. Sticky
 bar uses `planBar.resume` while `gateStale` / `awaitingAgentApproval`.
+The sticky bar carries only the goal strip and plan-mode review; it shows no
+step progress. Agent steps (plan `entries`) render as a step card at the live
+end of the thread (`StepCard`, `src/lib/stepCard.ts`) only while an entry is
+pending / in progress — never as transcript rows. A restored chrome with
+unfinished entries shows the card again; a fully finished plan shows nothing.
+
+**Plan panel renders the plan file:** the side Plan tab reads plan mode's
+`plan.md` through `session_plan_file_read(sessionId, knownFingerprint)` — the
+host resolves the path itself (agent session dir; Grok Build records no other
+plan path — `plan_mode.json` holds state only and ACP carries `planContent`, not
+a path), refuses symlinks / non-files
+/ files over 4 MiB, and returns `noSession` / `missing` / `unreadable` / `ok`.
+There is no arbitrary-path read. The tab polls every 2 s while mounted and the
+window is visible (`usePlanFile`); an unchanged mtime+size fingerprint returns
+no body. The header shows the `~`-folded path (full on hover) with Copy path and
+Reveal (`path_reveal`, platform label). File unavailable but a body exists →
+render the in-memory body with a note. During a live review the file body feeds
+`PlanReviewPanel`; Approve / Request changes are unchanged.
 
 **Post-turn disk recovery after rewind:** reconcile matches CLI user prompts to
 surviving journal prompts in order, after stripping sole-line attachment paths.
@@ -293,7 +311,7 @@ turn-affecting command carries the chat it belongs to:
 | Command | Target rule |
 |---------|-------------|
 | `session_send` | `sessionId` required in multi-session flows. Host makes that chat **promptable** under `connect_lock` (`ensure_promptable_session`): already-`background` keeps the process in place; `parked` while another chat is mid-turn unparks into **background** so the streaming focus is not stolen; otherwise promotes via demote+focus. No warm process → `CONNECT_FAILED` (UI cold-connects and retries the turn **once**). |
-| `session_stop` | `sessionId` = the chat on screen; resolves via live **or** background. UI: composer Stop = **current** session only; Tasks panel Stop all = **all busy**. |
+| `session_stop` | `sessionId` = the chat on screen; resolves via live **or** background. UI: composer Stop = **current** session only; command palette「Stop all busy sessions」= **all busy**. |
 | `session_rewind_drop_last_user` | `sessionId` must match the live slot, else error — truncating the wrong journal is unrecoverable. |
 | `session_resolve_permission` / `_plan` / `_ask_user` | `sessionId` from the event payload. The pending rpc id belongs to the requesting chat's own ACP child. |
 
@@ -547,7 +565,6 @@ Presentation rules (non-intrusive, audited 2026-07; timeline 2026-07-26):
 | Live tools | `session://tool` → `applyToolEvent` upserts `tool_step` **and** assistant `segments` |
 | Timeline UI | `TimelineToolRow` / `TimelineContextGroup` inside assistant |
 | Failed tools | Red mark on timeline row only |
-| Tasks panel | Still `buildTurnActivity` / `collectSessionTasks` from `tool_step` rows |
 | Cancel / stop | `turn_end` / `turn_cancelled` → `EndOfTurnChip` |
 | Multi-session busy | `sessionLiveStore` |
 | Session UUID hint | Host injects narrow search hint when resuming by UUID |

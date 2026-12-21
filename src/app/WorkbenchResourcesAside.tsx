@@ -13,6 +13,7 @@ import { PaneToggleButton } from "@/components/PaneToggleButton";
 import { UiErrorBoundary } from "@/components/UiErrorBoundary";
 import { createT, type Locale } from "@/i18n";
 import { usePaneUnreadDot } from "@/hooks/usePaneUnreadDot";
+import { projectDisplayName, type Project } from "@/lib/app/sidebarModels";
 import { DEFAULT_LAYOUT } from "@/lib/layout";
 import { paneSplitSizeStyle } from "@/lib/paneSplitMotion";
 import type { SessionPlanState } from "@/lib/planSession";
@@ -41,8 +42,8 @@ export type WorkbenchResourcesAsideProps = {
   asidePaint: number;
   beginAsideResize: (width: number) => void;
   effectiveProjectPath: string | null;
-  sshAlias?: string | null;
-  projectName: string;
+  /** Sidebar project: SSH alias, display name and the Tasks tab's project root. */
+  activeProject: Project | null;
   sideIsGitProject: boolean;
   sideWorkbench: SideWorkbenchState;
   setSideWorkbench: Dispatch<SetStateAction<SideWorkbenchState>>;
@@ -90,8 +91,7 @@ export function WorkbenchResourcesAside(props: WorkbenchResourcesAsideProps) {
     asidePaint,
     beginAsideResize,
     effectiveProjectPath,
-    sshAlias = null,
-    projectName,
+    activeProject,
     sideIsGitProject,
     sideWorkbench,
     setSideWorkbench,
@@ -139,6 +139,10 @@ export function WorkbenchResourcesAside(props: WorkbenchResourcesAsideProps) {
   });
 
   const t = createT(locale);
+  const sshAlias = activeProject?.sshAlias ?? null;
+  const projectName = activeProject
+    ? projectDisplayName(activeProject, tr)
+    : tr("composer.noProject");
 
   return (
     <>
@@ -229,6 +233,7 @@ export function WorkbenchResourcesAside(props: WorkbenchResourcesAsideProps) {
             locale={locale}
             sessionId={sessionId}
             projectPath={effectiveProjectPath}
+            taskProjectPath={activeProject?.path ?? null}
             sshAlias={sshAlias}
             projectName={projectName}
             isGitProject={sideIsGitProject}

@@ -1,11 +1,11 @@
 /**
- * Stop-all scope honesty (Tasks panel).
+ * Stop-all scope honesty (command palette「Stop all busy sessions」).
  *
  * Product truth:
  * - **Stop all** targets **busy App sessions** (stream / permission / connecting)
  *   via Host `sessionStop` — app-wide, not “kill every tool in this chat”.
  * - Composer / Escape Stop is **current session only** (`StopScope: "current"`).
- * - Per-tool kill is not available over ACP (`tasks.noKill`).
+ * - Per-tool kill is not available over ACP.
  *
  * Pure helpers — no I/O. UI translates returned message keys via `t()`.
  */
@@ -71,13 +71,6 @@ export const STOP_ALL_DIALOG_KEYS = {
   messageKey: "tasks.activity.stopAllConfirm",
   confirmKey: "tasks.activity.stopAll",
 } as const satisfies StopAllDialogKeys;
-
-/** Button label key for the Stop-all control. */
-export const STOP_ALL_BUTTON_LABEL_KEY: MessageKey = "tasks.activity.stopAll";
-
-/** Tooltip / title key for the Stop-all control. */
-export const STOP_ALL_BUTTON_TITLE_KEY: MessageKey =
-  "tasks.activity.stopAllTitle";
 
 /**
  * Map stop batch results to a toast payload.

@@ -4,12 +4,9 @@
 
 import type { Locale } from "@/i18n";
 import type { PlanReviewState } from "@/lib/planBody";
-import type { ChatMessage } from "@/lib/session";
 import type { SessionFileChange } from "@/lib/sessionChanges";
-import type { TasksBindCwdResult } from "@/lib/tasksPanelPro";
 import type { AsideLayoutHint } from "@/lib/layout";
 import type { BatchDiffPlan } from "@/lib/diffAccept";
-import { AGENTS_RAIL_SIDE_MODE } from "@/lib/agentsRail";
 import type { FsReadResult } from "@/lib/api";
 
 /** Request from chat (or elsewhere) to open a path/URL in this pane. */
@@ -44,22 +41,6 @@ export interface ResourceViewerProps {
    * Files written/edited by agent tools in the active session (Changes panel).
    */
   sessionChanges?: SessionFileChange[];
-  /**
-   * Active session messages — drives Resources → Agents task tree.
-   */
-  sessionMessages?: ChatMessage[];
-  /**
-   * Bind chat cwd from a subagent worktree path (Agents rail / Tasks panel).
-   */
-  onOpenAgentsCwd?: (
-    cwd: string,
-  ) => void | TasksBindCwdResult | Promise<void | TasksBindCwdResult>;
-  /** Current chat project path — marks active cwd on Agents rail rows. */
-  activeCwd?: string | null;
-  /**
-   * CLI subagent worktree snapshot mode (`subagent_worktree_snapshot_enabled`).
-   */
-  subagentWorktreeSnapshotEnabled?: boolean;
   /** Current session is streaming / connecting / awaiting permission. */
   sessionBusy?: boolean;
   /**
@@ -118,7 +99,7 @@ export interface ResourceViewerProps {
   onTreeVisibleChange?: (visible: boolean) => void;
 }
 
-export type SideMode = "files" | "changes" | "plan" | typeof AGENTS_RAIL_SIDE_MODE;
+export type SideMode = "files" | "changes" | "plan" | "tasks";
 
 export type DiffLayout = "unified" | "split";
 
@@ -202,6 +183,3 @@ export type BatchProgressState = {
   current: number;
   total: number;
 } | null;
-
-// re-export for consumers that imported AGENTS mode via SideMode
-export { AGENTS_RAIL_SIDE_MODE };

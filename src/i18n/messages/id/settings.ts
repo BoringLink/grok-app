@@ -236,7 +236,7 @@ export const idSettings = {
   "settings.reopenLastSession": "Buka ulang obrolan terakhir saat mulai",
   "settings.reopenLastSessionDesc": "Mati secara bawaan (mulai di obrolan baru). Jika aktif, buka obrolan yang terakhir Anda lihat jika masih ada dan tidak diarsipkan.",
   "settings.stopAllSkipConfirm": "Lewati konfirmasi saat menghentikan semua",
-  "settings.stopAllSkipConfirmDesc": "Jika aktif, Hentikan semua sesi sibuk (seluruh aplikasi) di panel Tugas berjalan segera tanpa dialog konfirmasi. Tidak memengaruhi Hentikan composer (hanya obrolan saat ini). Mati secara bawaan.",
+  "settings.stopAllSkipConfirmDesc": "Jika aktif, Hentikan semua sesi sibuk (seluruh aplikasi) di palet perintah berjalan segera tanpa dialog konfirmasi. Tidak memengaruhi Hentikan composer (hanya obrolan saat ini). Mati secara bawaan.",
   "settings.alwaysQuitWithoutAsking": "Selalu keluar tanpa bertanya",
   "settings.alwaysQuitWithoutAskingDesc": "Jika aktif, keluar segera bahkan jika agen masih sibuk (tutup jendela dengan tutup-ke-baki mati, atau Keluar dari baki). Mati secara bawaan — Anda mendapat dialog konfirmasi saat sesi berjalan.",
   "settings.composerMinRows": "Tinggi composer",

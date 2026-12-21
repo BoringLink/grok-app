@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createT, type Locale, type MessageKey } from "@/i18n";
 import { GlassModal } from "@/components/GlassModal";
 import type { PlanReviewState } from "@/lib/planBody";
-import { shouldOpenPlanSideTab } from "@/lib/planModePro";
+import { hasReviewablePlan, shouldOpenPlanSideTab } from "@/lib/planModePro";
 import type { SessionFileChange } from "@/lib/sessionChanges";
 import {
   activeSideTab,
@@ -38,6 +38,7 @@ import { FilesWorkspace } from "./FilesWorkspace";
 import { PlanTab, type PlanTabChrome } from "./PlanTab";
 import { ReviewTab } from "./ReviewTab";
 import { SkillsTab } from "./SkillsTab";
+import { TasksTab } from "./TasksTab";
 import { SidePicker } from "./SidePicker";
 import { SideTabBar } from "./SideTabBar";
 import { SideTabBody } from "./SideTabBody";
@@ -49,6 +50,8 @@ export type SideWorkbenchProps = {
   locale: Locale | string;
   sessionId?: string | null;
   projectPath?: string | null;
+  /** Project root for the Tasks tab; `projectPath` may be a chat worktree. */
+  taskProjectPath?: string | null;
   sshAlias?: string | null;
   projectName?: string | null;
   isGitProject?: boolean;
@@ -111,6 +114,7 @@ export function SideWorkbench({
   locale,
   sessionId = null,
   projectPath = null,
+  taskProjectPath = null,
   sshAlias = null,
   projectName = null,
   isGitProject = false,
@@ -404,13 +408,14 @@ export function SideWorkbench({
     onExpandedChange?.(next.expanded);
   }, [state, setState, onExpandedChange]);
 
-  // Process-only plan tab: live plan auto-open, or a real planFocusKey bump
-  // (open-in-resources / review gate) even before a draft is visible.
+  // Process-only plan tab: a plan to review auto-opens it (steps alone do
+  // not), as does a real planFocusKey bump (open-in-resources / review gate).
   // Initial focusKey 0 is unused — must not steal the empty picker.
+  const hasPlan = hasReviewablePlan(plan);
   useEffect(() => {
     const { open, nextLastFocusKey } = shouldOpenPlanSideTab({
       autoOpenEnabled: autoOpenPlanTab,
-      planVisible: !!plan?.visible,
+      hasPlan,
       focusKey: planFocusKey,
       lastFocusKey: lastPlanFocusKey.current,
     });
@@ -426,7 +431,7 @@ export function SideWorkbench({
       ),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plan?.visible, planFocusKey, autoOpenPlanTab]);
+  }, [hasPlan, planFocusKey, autoOpenPlanTab]);
 
   // Context open → ensure matching SideTab exists for file requests.
   // Opening a file hides the tree so the preview is full-width.
@@ -574,6 +579,7 @@ export function SideWorkbench({
             {active.kind === "plan" ? (
               <PlanTab
                 locale={locale}
+                sessionId={sessionId}
                 plan={plan}
                 planFocusKey={planFocusKey}
                 planChrome={planChrome}
@@ -581,6 +587,14 @@ export function SideWorkbench({
                 onRequestPlanChanges={onRequestPlanChanges}
                 onDismissPlan={onDismissPlan}
                 onOpenPlanHistory={onOpenPlanHistory}
+              />
+            ) : null}
+
+            {active.kind === "tasks" ? (
+              <TasksTab
+                locale={locale}
+                projectPath={taskProjectPath}
+                remote={!!sshAlias}
               />
             ) : null}
 

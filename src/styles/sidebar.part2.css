@@ -351,6 +351,13 @@ html[data-sidebar-density="compact"] .tree-date-group__head {
   border-color: color-mix(in srgb, var(--accent, var(--text-tertiary)) 32%, transparent);
 }
 
+/* Task the session executes (`T-n`): keys keep their case. */
+.tree-l3__wt--task {
+  text-transform: none;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
 .tree-l3__name {
   position: relative;
   flex: 1 1 0;

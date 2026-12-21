@@ -15,7 +15,6 @@ import {
   type MessageToolSegment,
 } from "./session";
 import { extractThinkingSummary } from "./thinkingSummary";
-import { buildTurnActivity } from "./turnActivity";
 import {
   buildTimelineUnits,
   shouldShowTrailingLiveThinking,
@@ -93,7 +92,7 @@ describe("chat UX fixtures (shipped path)", () => {
     expect(legacy[0]!.kind === "thought" && legacy[0]!.text).toContain("a");
   });
 
-  it("b) failed tools counted in activity; tools pin onto assistant timeline", () => {
+  it("b) failed tools are marked; tools pin onto assistant timeline", () => {
     let messages: ChatMessage[] = [
       { id: "u1", role: "user", content: "do" },
       {
@@ -127,11 +126,6 @@ describe("chat UX fixtures (shipped path)", () => {
     const success = tools.filter((m) => !isFailedToolStepMessage(m));
     expect(failed).toHaveLength(1);
     expect(success.length).toBeGreaterThanOrEqual(5);
-    // Tasks panel still derives from tool_step rows
-    const act = buildTurnActivity(messages);
-    expect(act.errorCount).toBe(1);
-    expect(act.shouldExpand).toBe(true);
-    expect(act.stepCount).toBe(6);
     // Assistant segments include tools on the real timeline
     const asst = messages.find((m) => m.id === "a1")!;
     const segs = messageSegments(asst);
@@ -265,35 +259,6 @@ describe("chat UX fixtures (shipped path)", () => {
     const segs = messageSegments(messages.find((m) => m.role === "assistant")!);
     expect(segs.map((s) => s.kind)).toEqual(["tool", "content"]);
     expect(segs[0]!.kind === "tool" && segs[0]!.toolCallId).toBe("early");
-  });
-
-  it("c) multi-tool turn activity groups context tools", () => {
-    let messages: ChatMessage[] = [
-      { id: "u1", role: "user", content: "explore" },
-    ];
-    for (const id of ["a", "b", "c"]) {
-      messages = applyToolEvent(messages, {
-        toolCallId: id,
-        title: `Read ${id}`,
-        kind: "read_file",
-        status: "completed",
-        path: `/src/${id}.ts`,
-      });
-    }
-    messages = applyToolEvent(messages, {
-      toolCallId: "e",
-      title: "Edit",
-      kind: "search_replace",
-      status: "completed",
-      path: "/src/a.ts",
-    });
-    const act = buildTurnActivity(messages);
-    expect(act.stepCount).toBe(4);
-    expect(act.segments.some((s) => s.kind === "context")).toBe(true);
-    if (act.segments[0]?.kind === "context") {
-      expect(act.segments[0].tools.length).toBeGreaterThanOrEqual(3);
-    }
-    expect(act.modifiedPaths.length).toBeGreaterThanOrEqual(1);
   });
 
   it("d) end reasons map to one chip family; stop latch unlocks send", () => {

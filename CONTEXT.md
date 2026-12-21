@@ -24,6 +24,42 @@ _Avoid_：主域名、根域名
 拿不到厂商标识时，用服务器名首字母加固定配色生成的替身图标。
 _Avoid_：占位图、默认图标
 
+## 任务系统（Tasks）
+
+**任务（Task）**：
+工作区（项目）需要完成的一条需求，形态类似 Linear Issue 但没有描述字段：项目内短键（如 `T-12`）、标题、状态、负责人（人或会话）、至多一层父任务、阻塞关系、来源与历史。人与 agent 都能管理任务；任务显示在右侧工作台的任务面板。
+_Avoid_：工单、Issue、子任务（agent 自己的拆解是步骤）、工具调用行
+
+**任务状态（Task Status）**：
+Backlog、Todo、In Progress、In Review、Done、Canceled。「已阻塞」不是状态，而是由未完成的阻塞关系推导出的标记。
+_Avoid_：Blocked 状态
+
+**认领（Claim）**：
+会话原子地成为一个任务的执行者；一个任务同时至多被一个活跃会话认领。会话进程消失后认领过期，可被接管。
+_Avoid_：锁定、分配（分配是设置负责人，认领是会话开始执行）
+
+**就绪任务（Ready Task）**：
+没有未完成的阻塞、未 Done / Canceled、且未指派给人的任务。只有就绪任务能被认领或拉起会话。
+
+**任务会话（Task Session）**：
+为执行一个任务而拉起的会话，运行在自己的 git worktree 中。分支落地、任务 Done 后先回收 worktree，再自动归档。
+_Avoid_：子会话、子代理（子代理服务于主 agent，主 agent 服务于任务）
+
+**落地（Land）**：
+把任务分支快进合入基线分支：先在任务 worktree 内合入基线，再由宿主在项目级落地锁下快进；不推送远端。
+_Avoid_：发布（Ship 是推送并开 PR）、合并 PR
+
+**步骤（Step）**：
+agent 为完成当前工作自行排定的条目（来自 ACP `plan` 更新），只服务于 agent 自己。进行中时在聊天里显示，全部完成后不再显示，也不留在记录中。
+_Avoid_：子任务、计划检查点、todo
+
+**计划（Plan）**：
+plan mode 产出的 Markdown 文件：agent 会话目录里的 `plan.md`（`$GROK_HOME/sessions/<编码后的 cwd>/<agent 会话 id>/plan.md`，不在工作区内）。Grok Build 不记录别的计划路径，宿主只读这一个位置，在右侧计划面板中按文件渲染。
+_Avoid_：步骤列表、任务
+
+**任务来源（Tracker Source）**：
+任务的来源与外部 id。现只有本地来源；飞书 / Lark 需求是计划中的后续来源，不做 Linear。
+
 ## 输入框（Composer）
 
 用户写消息的编辑区。唯一实现是 **Markdown 编辑器（TipTap / WYSIWYG）**（ADR 0002）：ProseMirror 文档模型，显示解析后的结构，存储态与发送内容始终是 Markdown 源码。

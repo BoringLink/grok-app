@@ -23,6 +23,19 @@ pub enum PermissionPolicy {
 }
 
 impl PermissionPolicy {
+    pub const ALL: [Self; 5] = [
+        Self::Default,
+        Self::Auto,
+        Self::Plan,
+        Self::AcceptEdits,
+        Self::BypassPermissions,
+    ];
+
+    /// Exact canonical id (`as_str`) only; no aliases.
+    pub fn from_canonical(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.as_str() == s)
+    }
+
     pub fn parse(s: &str) -> Self {
         let t = s.trim();
         let lower = t.to_ascii_lowercase().replace(['_', '-'], "");
@@ -967,6 +980,26 @@ impl SessionAllowCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn canonical_ids_round_trip_and_cover_every_policy() {
+        for policy in PermissionPolicy::ALL {
+            assert_eq!(
+                PermissionPolicy::from_canonical(policy.as_str()),
+                Some(policy)
+            );
+            // Adding a variant without listing it in ALL fails this match.
+            match policy {
+                PermissionPolicy::Default
+                | PermissionPolicy::Auto
+                | PermissionPolicy::Plan
+                | PermissionPolicy::AcceptEdits
+                | PermissionPolicy::BypassPermissions => {}
+            }
+        }
+        assert_eq!(PermissionPolicy::from_canonical("yolo"), None);
+        assert_eq!(PermissionPolicy::from_canonical("acceptedits"), None);
+    }
 
     #[test]
     fn scope_key_shell_uses_executable_name() {

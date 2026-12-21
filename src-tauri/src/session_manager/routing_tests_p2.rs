@@ -622,6 +622,36 @@ fn parking_keeps_sent_prompt_this_visit_for_the_followup() {
     assert!(restored.sent_prompt_this_visit);
 }
 
+/// Task claims go stale only when the session's agent process is gone,
+/// wherever the session sits (focused, background, parked).
+#[test]
+fn session_process_alive_follows_the_acp_child_in_every_map() {
+    let mgr = SessionManager::new();
+    let mut focused = bare_live_session("alive-live", "proc-a");
+    focused.acp = Some(crate::acp_client::AcpClient::test_stub(true));
+    *mgr.inner.lock() = Some(focused);
+    let mut bg = bare_live_session("alive-bg", "proc-b");
+    bg.acp = Some(crate::acp_client::AcpClient::test_stub(true));
+    mgr.background.lock().insert("alive-bg".into(), bg);
+    let mut dead_bg = bare_live_session("dead-bg", "proc-c");
+    dead_bg.acp = Some(crate::acp_client::AcpClient::test_stub(false));
+    mgr.background.lock().insert("dead-bg".into(), dead_bg);
+    mgr.background
+        .lock()
+        .insert("no-child".into(), bare_live_session("no-child", "proc-d"));
+    let parked = bare_live_session("alive-parked", "proc-e");
+    mgr.parked
+        .lock()
+        .insert("alive-parked".into(), parked_for(&parked, false));
+
+    assert!(mgr.session_process_alive("alive-live"));
+    assert!(mgr.session_process_alive("alive-bg"));
+    assert!(mgr.session_process_alive("alive-parked"));
+    assert!(!mgr.session_process_alive("dead-bg"));
+    assert!(!mgr.session_process_alive("no-child"));
+    assert!(!mgr.session_process_alive("never-seen"));
+}
+
 /// Requeue must not invent a visit. A viewed-only park stays closed.
 #[test]
 fn requeue_keeps_the_parked_visit_bit() {

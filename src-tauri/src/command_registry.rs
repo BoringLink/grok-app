@@ -6,7 +6,7 @@
 use crate::{
     cli_worktrees, code_intel, commands, desktop_notify, git_pr_hub, leader, lsp, mirror, os_theme,
     pet_quick, pet_window, pr_monitor, remote_im, serve, session_api, ssh_remote, system_fonts,
-    theme_editor_window, tray, updater, voice_host, window_min,
+    task_sessions, tasks, theme_editor_window, tray, updater, voice_host, window_min,
 };
 
 /// Single invoke handler consumed by `Builder::invoke_handler` in `run()`.
@@ -38,6 +38,7 @@ pub fn app_invoke_handler(
         commands::session_plan_chrome_get,
         commands::session_plan_chrome_set,
         commands::session_agent_plan_snapshot,
+        commands::session_plan_file_read,
         commands::session_resolve_ask_user,
         // ── CLI & environment probe ──
         commands::probe_cli,
@@ -98,6 +99,21 @@ pub fn app_invoke_handler(
         commands::workspace_validate_root,
         commands::workspaces_diagnose,
         commands::session_set_workspace,
+        // ── Project tasks ──
+        tasks::tasks_list,
+        tasks::tasks_create,
+        tasks::tasks_update,
+        tasks::tasks_delete,
+        tasks::tasks_history,
+        tasks::tasks_add_blocker,
+        tasks::tasks_remove_blocker,
+        tasks::tasks_set_parent,
+        tasks::tasks_release,
+        task_sessions::tasks_start_session,
+        task_sessions::tasks_assign_session,
+        task_sessions::tasks_project_sessions,
+        task_sessions::tasks_session_claims,
+        task_sessions::tasks_open_session,
         // ── Session list/search & CLI session import ──
         commands::sessions_list,
         commands::sessions_search,

@@ -13,6 +13,7 @@ import {
 } from "react";
 import { isSelectModifierEvent } from "@/lib/sessionSelect";
 import { nextSessionTitle } from "@/lib/sidebarSessionRename";
+import type { TaskSessionChip } from "@/lib/projectTasks";
 import type { Locale } from "@/i18n";
 import {
   IconArchive,
@@ -86,6 +87,8 @@ export type SidebarSessionRowProps = {
   /** Non-null when session has a note; used as title (+ falls back to noteAria). */
   noteTitle: string | null;
   worktreeBadge: SidebarSessionWorktreeBadgeProp | null;
+  /** The task this session executes (`T-n`, full title on hover). */
+  taskChip?: TaskSessionChip | null;
   /** False in the global pinned group — the section already marks these chats. */
   showPinBadge?: boolean;
   labels: SidebarSessionRowLabels;
@@ -121,6 +124,7 @@ function SidebarSessionRowInner({
   muted,
   noteTitle,
   worktreeBadge,
+  taskChip = null,
   showPinBadge = true,
   labels,
   locale,
@@ -361,6 +365,16 @@ function SidebarSessionRowInner({
             {worktreeBadge.label}
           </span>
         ) : null}
+        {taskChip ? (
+          <span
+            className="tree-l3__wt tree-l3__wt--task"
+            title={taskChip.title}
+            aria-label={taskChip.ariaLabel}
+            data-testid="sidebar-session-task-chip"
+          >
+            {taskChip.label}
+          </span>
+        ) : null}
         {editing ? (
           <input
             ref={inputRef}
@@ -487,8 +501,15 @@ function sidebarSessionRowPropsEqual(
     prev.onArchive === next.onArchive &&
     prev.onMenu === next.onMenu &&
     prev.onRename === next.onRename &&
-    worktreeBadgeEqual(prev.worktreeBadge, next.worktreeBadge)
+    worktreeBadgeEqual(prev.worktreeBadge, next.worktreeBadge) &&
+    taskChipEqual(prev.taskChip ?? null, next.taskChip ?? null)
   );
+}
+
+function taskChipEqual(a: TaskSessionChip | null, b: TaskSessionChip | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.label === b.label && a.title === b.title && a.ariaLabel === b.ariaLabel;
 }
 
 export const SidebarSessionRow = memo(

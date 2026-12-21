@@ -99,7 +99,7 @@ describe("i18n catalog", () => {
       "resources.title",
       "changes.title",
       "search.title",
-      "tasks.title",
+      "projectTasks.title",
       "taskBoard.title",
       "slash.settings",
       "settings.language",

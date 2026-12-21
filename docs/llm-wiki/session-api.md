@@ -4,7 +4,9 @@
 
 #1356 第二刀（核心）：在**已经存在且已信任**的项目里新建一条 App 会话并开第一轮，以及按 id 查询这一条的阶段。不是 Remote IM。不自动把文件夹加进项目，不绕过信任门。
 
-#1356 第三刀：可选 `worktreePath` 把新会话的工作目录指到该项目仓库里**已经存在**的 git worktree（或项目根本身）。会话仍挂在原来的 `projectId` 上，侧栏分组不变。不创建 worktree，不把 worktree 注册成新项目。
+#1356 第三刀：可选 `worktreePath` 把新会话的工作目录指到该项目仓库里**已经存在**的 git worktree（或项目根本身）。会话仍挂在原来的 `projectId` 上，侧栏分组不变。`worktreePath` 本身不创建 worktree，不把 worktree 注册成新项目。
+
+任务会话一刀：`createWorktree: true` 让 Host 用侧栏「新建 worktree 会话」同一套放置规则**新建**一个 worktree 并绑定；`model` / `effort` / `permissionMode` / `providerId` 写成这条会话自己的设置。旧 body 不变，行为不变。
 
 ## 范围（做了 / 不做）
 
@@ -13,8 +15,10 @@
 | 列出 App 会话（磁盘 `sessions_index`） | 打断正在进行的一轮 |
 | `session id + prompt` 续跑同一条 | 无鉴权 / 监听非 loopback |
 | `POST /v1/sessions` 在已信任项目里新建并开第一轮 | 项目不存在时自动 `add_project`，或绕过信任门 |
-| `GET /v1/sessions/{id}` 返回阶段 + 末条助手预览；有 worktree 时带回 `worktreePath` | 调用 `git worktree add` 或任何会创建 checkout 的命令 |
+| `GET /v1/sessions/{id}` 返回阶段 + 末条助手预览；有 worktree 时带回 `worktreePath` | `worktreePath` 路径上调用 `git worktree add` |
 | `worktreePath`：cwd 用该仓库已有 worktree，`projectId` 仍是原项目 | 任意目录、符号链接逃逸、`..`、不存在的路径、SSH 项目上的 `worktreePath` |
+| `createWorktree`：按会话数据模式新建 worktree（共享模式走 CLI，独立模式走同级目录），失败时删掉 | SSH 项目、非 git 项目、与 `worktreePath` 同时出现 |
+| `model` / `effort` / `permissionMode` / `providerId` 写进会话设置 | 未知 `permissionMode` 静默降级 |
 | `source` 写入会话记录（≤32 个 `[a-z0-9_-]`） | `source` 的侧栏 / Kanban badge 与过滤 |
 | 回环 HTTP + 同路径 CLI（含 `--session-new`） | 应用退出后排队落盘再补发 |
 | 发送需要 App 或托盘在跑 | 把会话 `mode` 当成 mock 传给 `connect` |
@@ -35,7 +39,7 @@ App 启动后 Host 绑定 `127.0.0.1:0`，把 `{url, token, pid}` 写到：
 |------|------|------|
 | GET | `/v1/health` | 探活。JSON：`{ ok, connectLockBusy }`。`connectLockBusy: true` 表示会话通道卡住，App 仍在跑 |
 | GET | `/v1/sessions?include_archived=` | 列表 |
-| POST | `/v1/sessions` | 新建并开第一轮。body：`{ "projectPath" \| "projectId", "title"?, "prompt", "idempotencyKey"?, "source"?, "worktreePath"? }`。成功：`{ sessionId, status: "turn_started", ok: true }`（与续跑同一 `TurnResult` 形状） |
+| POST | `/v1/sessions` | 新建并开第一轮。body：`{ "projectPath" \| "projectId", "title"?, "prompt", "idempotencyKey"?, "source"?, "worktreePath"?, "createWorktree"?, "worktreeName"?, "model"?, "effort"?, "permissionMode"?, "providerId"? }`。成功：`{ sessionId, status: "turn_started", ok: true }`（与续跑同一 `TurnResult` 形状） |
 | GET | `/v1/sessions/{id}` | 单条状态。见下表 |
 | POST | `/v1/sessions/{id}/turns` | 续跑。body：`{ "prompt", "idempotencyKey"? }` |
 
@@ -69,6 +73,25 @@ App 启动后 Host 绑定 `127.0.0.1:0`，把 `{url, token, pid}` 写到：
 
 只跑 `worktree list --porcelain`。不跑 `worktree add` / `remove`。符号链接如果指到仓库外，canonicalize 之后对不上列表，同样 400。
 
+`createWorktree: true` 新建并绑定一个 worktree。分支名取 `worktreeName`，省略时用标题（没有标题就用提示词的启发式标题）生成的 slug；重名自动加 `-2`…`-5`。worktree 在幂等记录占位之后才创建，会话行落盘失败时用安全删除（不带 `--force`，删分支用 `-d`）收回。校验失败一律 400，且什么都不建：
+
+| 条件 | 失败文案 |
+|------|----------|
+| 不和 `worktreePath` 同时出现 | `createWorktree and worktreePath are mutually exclusive` |
+| `worktreeName` 只在 `createWorktree` 时出现 | `worktreeName needs createWorktree` |
+| `worktreeName` 是合法分支名、无空格 | `worktreeName must be a valid git branch name without spaces` |
+| 不是 SSH 项目 | `createWorktree is not supported for SSH projects` |
+| 项目是 git 仓库 | `createWorktree needs a git repository` |
+
+会话设置字段（全部可选，空白等于省略，省略就用项目 / App 默认）：
+
+| 字段 | 规则 | 失败文案 |
+|------|------|----------|
+| `permissionMode` | `default` · `auto` · `plan` · `acceptEdits` · `bypassPermissions` 之一 | `permissionMode must be one of …` |
+| `effort` | ≤64 个 `[A-Za-z0-9_.:-]` | `effort must be 1–64 characters of [A-Za-z0-9_.:-]` |
+| `providerId` | ≤128 个 `[A-Za-z0-9_.:-]` | `providerId must be 1–128 characters of [A-Za-z0-9_.:-]` |
+| `model` | ≤200 个字符，无控制字符 | `model must be at most 200 characters without control characters` |
+
 `GET /v1/sessions/{id}` 成功体：
 
 | 字段 | 含义 |
@@ -80,6 +103,12 @@ App 启动后 Host 绑定 `127.0.0.1:0`，把 `{url, token, pid}` 写到：
 | `lastAssistantMessage` | 最后一条非 marker 助手正文，最多 2000 个字符，超出末尾加 `…` |
 
 没有这条会话 → 404 `not_found`。
+
+### 项目任务（Agent 的 `tasks` MCP 用）
+
+同一个监听、同一个 token 还挂着 `/v1/tasks` 路由（`GET`/`POST /v1/tasks`、`GET /v1/tasks/next`、`GET`/`PATCH`/`DELETE /v1/tasks/{task}`、`POST /v1/tasks/{task}/claim` · `/release` · `/land` · `/session`），每个请求带 `?session_id=`，Host 以该会话的身份写入它所在项目根的任务存储。路由、错误码、`task_start_session`（worktree + 会话 + 认领，全成或全不留）、`task_land`、Done 门与完成后的清理，现行规格都在 [tasks.md](./tasks.md)，这里不重复。
+
+`task_start_session` 建会话走的就是上面的 `createWorktree` 同一套放置规则与会话设置字段：Agent 路径继承调用方会话的 `model` / `providerId` / `effort` / `permissionMode`，UI 路径用项目 / App 默认。
 
 ## CLI（不抢焦点）
 
@@ -144,7 +173,6 @@ Grok App **启动时**读系统代理，子进程继承 App 环境。命令行�
 ## 后续（本切片不做）
 
 - 侧栏 / Kanban 的 `source` badge 与过滤
-- 由本接口创建 git worktree（只接受仓库里已经有的）
 - headless `grok` 导入、sub-agent 分组
 - interrupt 模式
 - 回执 / 完整 transcript 拉取

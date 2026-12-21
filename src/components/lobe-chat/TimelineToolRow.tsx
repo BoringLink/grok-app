@@ -21,7 +21,7 @@ import {
   toolExpandBody,
   toolExpandHasBody,
 } from "@/lib/toolDisplay";
-import { normalizeTaskStatus } from "@/lib/sessionTasks";
+import { normalizeToolStepStatus } from "@/lib/toolStepStatus";
 import { claimEntrance } from "@/lib/entranceLedger";
 import {
   loadToolStepsAutoCollapsePref,
@@ -407,7 +407,7 @@ export function toolSegmentFromMessage(
     (m.toolCallId || "").trim() ||
     (m.id.startsWith("tool-") ? m.id.slice(5) : m.id);
   if (!tcid) return null;
-  const status = normalizeTaskStatus(
+  const status = normalizeToolStepStatus(
     m.toolStatus ||
       (m.content?.startsWith("tool_step|")
         ? parseToolStepContent(m.content)?.status

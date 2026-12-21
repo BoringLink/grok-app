@@ -8,6 +8,7 @@ import {
   shouldExitComposerPlanModeAfterDecision,
   shouldOfferOpenInResources,
   shouldOfferOpenInResourcesFromModel,
+  hasReviewablePlan,
   shouldOpenPlanSideTab,
   shouldShowPlanChromeButton,
 } from "./planModePro";
@@ -320,10 +321,10 @@ describe("shouldExitComposerPlanModeAfterDecision", () => {
 });
 
 describe("shouldOpenPlanSideTab", () => {
-  it("opens when plan becomes visible", () => {
+  it("opens when a plan to review arrives", () => {
     const r = shouldOpenPlanSideTab({
       autoOpenEnabled: true,
-      planVisible: true,
+      hasPlan: true,
       focusKey: 0,
       lastFocusKey: 0,
     });
@@ -331,10 +332,10 @@ describe("shouldOpenPlanSideTab", () => {
     expect(r.nextLastFocusKey).toBe(0);
   });
 
-  it("opens on focus key bump even without a visible plan", () => {
+  it("opens on focus key bump even without a plan", () => {
     const r = shouldOpenPlanSideTab({
       autoOpenEnabled: true,
-      planVisible: false,
+      hasPlan: false,
       focusKey: 2,
       lastFocusKey: 1,
     });
@@ -345,7 +346,7 @@ describe("shouldOpenPlanSideTab", () => {
   it("does not reopen on same focus key when plan is hidden", () => {
     const r = shouldOpenPlanSideTab({
       autoOpenEnabled: true,
-      planVisible: false,
+      hasPlan: false,
       focusKey: 1,
       lastFocusKey: 1,
     });
@@ -355,7 +356,7 @@ describe("shouldOpenPlanSideTab", () => {
   it("does not treat the unused initial focus key 0 as a bump", () => {
     const r = shouldOpenPlanSideTab({
       autoOpenEnabled: true,
-      planVisible: false,
+      hasPlan: false,
       focusKey: 0,
       lastFocusKey: null,
     });
@@ -366,7 +367,7 @@ describe("shouldOpenPlanSideTab", () => {
   it("opens when a real focus bump happens after the unused 0", () => {
     const r = shouldOpenPlanSideTab({
       autoOpenEnabled: true,
-      planVisible: false,
+      hasPlan: false,
       focusKey: 1,
       lastFocusKey: 0,
     });
@@ -377,11 +378,48 @@ describe("shouldOpenPlanSideTab", () => {
   it("respects autoOpenEnabled", () => {
     const r = shouldOpenPlanSideTab({
       autoOpenEnabled: false,
-      planVisible: true,
+      hasPlan: true,
       focusKey: 3,
       lastFocusKey: 0,
     });
     expect(r.open).toBe(false);
     expect(r.nextLastFocusKey).toBe(0);
+  });
+});
+
+describe("hasReviewablePlan", () => {
+  const steps = [
+    { content: "Read the code", status: "completed" },
+    { content: "Write the fix", status: "pending" },
+  ];
+  const base = { visible: true, body: "", entries: steps, rpcId: null };
+
+  it("is false for ACP steps alone — the thread's step card shows them", () => {
+    expect(hasReviewablePlan(base)).toBe(false);
+    expect(
+      shouldOpenPlanSideTab({
+        autoOpenEnabled: true,
+        hasPlan: hasReviewablePlan(base),
+        focusKey: 0,
+        lastFocusKey: 0,
+      }).open,
+    ).toBe(false);
+  });
+
+  it("is true for a plan body (plan mode's plan)", () => {
+    expect(hasReviewablePlan({ ...base, body: "# Plan\n\n- do it" })).toBe(true);
+    expect(hasReviewablePlan({ visible: true, body: "Plan" })).toBe(true);
+  });
+
+  it("is true for a review gate, live or awaiting resume", () => {
+    expect(hasReviewablePlan({ ...base, rpcId: 7 })).toBe(true);
+    expect(hasReviewablePlan({ ...base, awaitingAgentApproval: true })).toBe(true);
+    expect(hasReviewablePlan({ ...base, gateStale: true })).toBe(true);
+  });
+
+  it("is false when nothing is visible or the body is blank", () => {
+    expect(hasReviewablePlan(null)).toBe(false);
+    expect(hasReviewablePlan({ ...base, visible: false, body: "Plan", rpcId: 3 })).toBe(false);
+    expect(hasReviewablePlan({ ...base, body: "   \n" })).toBe(false);
   });
 });

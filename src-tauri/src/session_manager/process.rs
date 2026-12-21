@@ -292,6 +292,36 @@ impl SessionManager {
             .unwrap_or(false)
     }
 
+    /// Whether this App session still has a living agent process — focused,
+    /// demoted to background, or parked idle. A task claim held by a session
+    /// without one is stale. Turn state is irrelevant: an idle Ready session
+    /// keeps its claim.
+    pub fn session_process_alive(&self, app_session_id: &str) -> bool {
+        {
+            let live = self.inner.lock();
+            if let Some(s) = live.as_ref() {
+                if s.app_session_id == app_session_id
+                    && s.acp.as_ref().is_some_and(|c| c.is_alive())
+                {
+                    return true;
+                }
+            }
+        }
+        {
+            let bg = self.background.lock();
+            if bg
+                .get(app_session_id)
+                .is_some_and(|s| s.acp.as_ref().is_some_and(|c| c.is_alive()))
+            {
+                return true;
+            }
+        }
+        self.parked
+            .lock()
+            .get(app_session_id)
+            .is_some_and(|p| p.acp.is_alive())
+    }
+
     /// Copy turn-phase signals for `GET /v1/sessions/{id}`.
     /// `None` when this id has no live, background, or parked agent.
     pub(crate) fn external_session_signals(

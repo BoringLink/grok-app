@@ -165,6 +165,7 @@ import {
 } from "./TimelineToolRow";
 import { TimelinePhaseBlock } from "./TimelinePhaseBlock";
 import { TurnTail } from "./TurnTail";
+import { StepCard } from "./StepCard";
 import { TurnChangedFiles } from "./TurnChangedFiles";
 import {
   buildAssistantTimeline,
@@ -587,7 +588,13 @@ export interface ConversationThreadProps {
     usageIo?: string;
     usageTotal?: string;
   };
+  /** Agent steps (ACP plan entries) for the live step card. */
+  stepEntries?: unknown[];
+  /** User hard-closed the plan cycle — hide the step card. */
+  stepsClosed?: boolean;
 }
+
+const EMPTY_STEP_ENTRIES: unknown[] = [];
 
 /** Reuse the previous array identity when shallow contents are unchanged. */
 function useStableShallowArray<T>(next: readonly T[]): readonly T[] {
@@ -1736,6 +1743,8 @@ export function ConversationThread({
   structuredOutputUsage = null,
   structuredOutputLabels,
   turnStartedAt = null,
+  stepEntries = EMPTY_STEP_ENTRIES,
+  stepsClosed = false,
 }: ConversationThreadProps) {
   const tr = useMemo(() => createT(locale), [locale]);
   const thinkingHidden = useThinkingHidden();
@@ -3162,7 +3171,9 @@ export function ConversationThread({
             </div>
           ) : null}
 
-          {/* Plan UI lives only in PlanStatusBar (top) + ResourceViewer Plan mode. */}
+          {/* Agent steps render here while unfinished; plan review lives in
+              PlanStatusBar (top) + ResourceViewer Plan mode. */}
+          <StepCard entries={stepEntries} closed={stepsClosed} locale={locale} />
           <div
             className="lobe-chat__end-pad"
             data-testid="chat-end-pad"
