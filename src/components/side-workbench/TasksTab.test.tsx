@@ -202,6 +202,34 @@ describe("TasksTab", () => {
     expect(within(parent).queryByTestId("tasks-blocked-badge")).toBeNull();
   });
 
+  it("shows a flagged breakdown and opens its re-plan task", async () => {
+    tasksList.mockResolvedValue(
+      listing([
+        task(1, {
+          title: "Auth work",
+          breakdownFlag: {
+            reason: "OAuth2 replaces JWT",
+            replanKey: "T-2",
+            at: "2026-12-21T00:00:00.000Z",
+          },
+        }),
+        task(2, { title: "Re-plan T-1" }),
+      ]),
+    );
+    tasksHistory.mockResolvedValue([]);
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    const row = (await screen.findByText("Auth work")).closest("li")!;
+    expect(within(row).getByTestId("tasks-breakdown-badge").textContent).toBe("Breakdown flagged");
+
+    fireEvent.click(screen.getByRole("button", { name: "Open details of T-1" }));
+    const banner = await screen.findByTestId("tasks-breakdown-flag");
+    expect(banner.textContent).toContain("OAuth2 replaces JWT");
+    fireEvent.click(within(banner).getByRole("button", { name: "Re-plan task T-2" }));
+    expect(await screen.findByRole("button", { name: "Back to tasks" })).toBeTruthy();
+    expect(screen.getByText("Re-plan T-1")).toBeTruthy();
+  });
+
   it("badges land and cleanup states and opens the session of a kept worktree", async () => {
     const wt = { sessionId: "s-kept", branch: "t-2-spike", baseBranch: "main" };
     tasksList.mockResolvedValue(

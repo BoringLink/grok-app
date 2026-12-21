@@ -243,4 +243,7 @@ export const koTasks = {
   "projectTasks.detail.handoffFiles": "변경 파일",
   "projectTasks.detail.handoffFollowUps": "후속 작업",
   "projectTasks.badge.specDrift": "스펙 드리프트 — SPEC.md의 참조 섹션이 변경되었습니다",
+  "projectTasks.badge.breakdown": "분할 문제 표시",
+  "projectTasks.detail.breakdownFlag": "분할 문제 표시: {reason}",
+  "projectTasks.detail.replanTask": "재계획 작업 {key}",
 };

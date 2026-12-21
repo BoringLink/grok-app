@@ -243,4 +243,7 @@ export const idTasks = {
   "projectTasks.detail.handoffFiles": "Berkas",
   "projectTasks.detail.handoffFollowUps": "Tindak lanjut",
   "projectTasks.badge.specDrift": "Spec drift — bagian yang dirujuk di SPEC.md berubah",
+  "projectTasks.badge.breakdown": "Rincian ditandai",
+  "projectTasks.detail.breakdownFlag": "Rincian ditandai: {reason}",
+  "projectTasks.detail.replanTask": "Tugas rencana ulang {key}",
 };

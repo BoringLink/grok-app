@@ -328,6 +328,28 @@ export function TaskDetail({
         </section>
       ) : null}
 
+      {task.breakdownFlag ? (
+        <div className="sw-tasks__banner sw-tasks__banner--warn" data-testid="tasks-breakdown-flag">
+          <div>{tr("projectTasks.detail.breakdownFlag", { reason: task.breakdownFlag.reason })}</div>
+          {(() => {
+            const replan = tasks.find((t) => t.key === task.breakdownFlag?.replanKey);
+            return replan ? (
+              <button
+                type="button"
+                className="sw-tasks__text-btn"
+                onClick={() => onOpenTask(replan.id)}
+              >
+                {tr("projectTasks.detail.replanTask", { key: replan.key })}
+              </button>
+            ) : (
+              <span className="sw-tasks__muted">
+                {tr("projectTasks.detail.replanTask", { key: task.breakdownFlag.replanKey })}
+              </span>
+            );
+          })()}
+        </div>
+      ) : null}
+
       {task.specDrift ? (
         <div className="sw-tasks__banner sw-tasks__banner--warn" data-testid="tasks-spec-drift">
           {tr("projectTasks.badge.specDrift")}

@@ -243,4 +243,7 @@ export const filTasks = {
   "projectTasks.detail.handoffFiles": "Mga file",
   "projectTasks.detail.handoffFollowUps": "Mga follow-up",
   "projectTasks.badge.specDrift": "Spec drift — nagbago ang binanggit na seksyon sa SPEC.md",
+  "projectTasks.badge.breakdown": "May flag sa breakdown",
+  "projectTasks.detail.breakdownFlag": "May flag sa breakdown: {reason}",
+  "projectTasks.detail.replanTask": "Re-plan na gawain {key}",
 };

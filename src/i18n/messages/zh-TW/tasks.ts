@@ -243,4 +243,7 @@ export const zhTWTasks = {
   "projectTasks.detail.handoffFiles": "變更檔案",
   "projectTasks.detail.handoffFollowUps": "後續事項",
   "projectTasks.badge.specDrift": "規格偏移 — SPEC.md 中引用的章節已變更",
+  "projectTasks.badge.breakdown": "拆解有誤",
+  "projectTasks.detail.breakdownFlag": "拆解有誤：{reason}",
+  "projectTasks.detail.replanTask": "重規劃任務 {key}",
 };

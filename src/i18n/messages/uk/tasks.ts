@@ -243,4 +243,7 @@ export const ukTasks = {
   "projectTasks.detail.handoffFiles": "Файли",
   "projectTasks.detail.handoffFollowUps": "Подальші кроки",
   "projectTasks.badge.specDrift": "Розбіжність зі специфікацією — змінено розділ у SPEC.md",
+  "projectTasks.badge.breakdown": "Розбивку позначено",
+  "projectTasks.detail.breakdownFlag": "Розбивку позначено: {reason}",
+  "projectTasks.detail.replanTask": "Задача перепланування {key}",
 };

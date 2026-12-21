@@ -243,4 +243,7 @@ export const ptBRTasks = {
   "projectTasks.detail.handoffFiles": "Arquivos",
   "projectTasks.detail.handoffFollowUps": "Próximos passos",
   "projectTasks.badge.specDrift": "Desvio de spec — uma seção citada em SPEC.md mudou",
+  "projectTasks.badge.breakdown": "Divisão sinalizada",
+  "projectTasks.detail.breakdownFlag": "Divisão sinalizada: {reason}",
+  "projectTasks.detail.replanTask": "Tarefa de replanejamento {key}",
 };

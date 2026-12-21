@@ -59,6 +59,15 @@ export type ProjectTask = {
   specRevision?: number | null;
   /** True when a landed spec change modified a cited section. */
   specDrift?: boolean;
+  /** A session said this task's breakdown is wrong (BOR-241). */
+  breakdownFlag?: TaskBreakdownFlag | null;
+};
+
+export type TaskBreakdownFlag = {
+  reason: string;
+  /** Key of the re-plan task the flag created. */
+  replanKey: string;
+  at: string;
 };
 
 export type TaskHandoffNote = {

@@ -243,4 +243,7 @@ export const ruTasks = {
   "projectTasks.detail.handoffFiles": "Файлы",
   "projectTasks.detail.handoffFollowUps": "Дальнейшие шаги",
   "projectTasks.badge.specDrift": "Расхождение со спецификацией — изменён раздел в SPEC.md",
+  "projectTasks.badge.breakdown": "Разбивка помечена",
+  "projectTasks.detail.breakdownFlag": "Разбивка помечена: {reason}",
+  "projectTasks.detail.replanTask": "Задача перепланирования {key}",
 };

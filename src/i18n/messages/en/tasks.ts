@@ -243,4 +243,7 @@ export const enTasks = {
   "projectTasks.detail.handoffFiles": "Files",
   "projectTasks.detail.handoffFollowUps": "Follow-ups",
   "projectTasks.badge.specDrift": "Spec drift — a cited section in SPEC.md changed",
+  "projectTasks.badge.breakdown": "Breakdown flagged",
+  "projectTasks.detail.breakdownFlag": "Breakdown flagged: {reason}",
+  "projectTasks.detail.replanTask": "Re-plan task {key}",
 } as const;

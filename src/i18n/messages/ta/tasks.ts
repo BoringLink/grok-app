@@ -243,4 +243,7 @@ export const taTasks = {
   "projectTasks.detail.handoffFiles": "கோப்புகள்",
   "projectTasks.detail.handoffFollowUps": "தொடர் பணிகள்",
   "projectTasks.badge.specDrift": "விவரக்குறிப்பு மாற்றம் — SPEC.md இல் குறிப்பிட்ட பகுதி மாறியுள்ளது",
+  "projectTasks.badge.breakdown": "பிரிப்பு குறிக்கப்பட்டது",
+  "projectTasks.detail.breakdownFlag": "பிரிப்பு குறிக்கப்பட்டது: {reason}",
+  "projectTasks.detail.replanTask": "மறு திட்டப் பணி {key}",
 };

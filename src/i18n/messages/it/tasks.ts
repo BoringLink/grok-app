@@ -243,4 +243,7 @@ export const itTasks = {
   "projectTasks.detail.handoffFiles": "File",
   "projectTasks.detail.handoffFollowUps": "Seguiti",
   "projectTasks.badge.specDrift": "Deriva spec — una sezione citata in SPEC.md è cambiata",
+  "projectTasks.badge.breakdown": "Scomposizione segnalata",
+  "projectTasks.detail.breakdownFlag": "Scomposizione segnalata: {reason}",
+  "projectTasks.detail.replanTask": "Attività di ripianificazione {key}",
 };

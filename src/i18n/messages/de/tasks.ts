@@ -243,4 +243,7 @@ export const deTasks = {
   "projectTasks.detail.handoffFiles": "Dateien",
   "projectTasks.detail.handoffFollowUps": "Folgeaufgaben",
   "projectTasks.badge.specDrift": "Spec-Drift — ein zitierter Abschnitt in SPEC.md wurde geändert",
+  "projectTasks.badge.breakdown": "Aufteilung markiert",
+  "projectTasks.detail.breakdownFlag": "Aufteilung markiert: {reason}",
+  "projectTasks.detail.replanTask": "Neu planen {key}",
 };

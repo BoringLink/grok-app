@@ -243,4 +243,7 @@ export const jaTasks = {
   "projectTasks.detail.handoffFiles": "変更ファイル",
   "projectTasks.detail.handoffFollowUps": "フォローアップ",
   "projectTasks.badge.specDrift": "仕様ドリフト — SPEC.md の参照セクションが変更されました",
+  "projectTasks.badge.breakdown": "分割に問題あり",
+  "projectTasks.detail.breakdownFlag": "分割に問題あり: {reason}",
+  "projectTasks.detail.replanTask": "再計画タスク {key}",
 };

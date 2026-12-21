@@ -595,6 +595,15 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
                         ↳ {parent.key}
                       </span>
                     ) : null}
+                    {task.breakdownFlag ? (
+                      <span
+                        className="sw-tasks__badge sw-tasks__badge--flag"
+                        data-testid="tasks-breakdown-badge"
+                        title={task.breakdownFlag.reason}
+                      >
+                        {tr("projectTasks.badge.breakdown")}
+                      </span>
+                    ) : null}
                     {task.blocked ? (
                       <span
                         className="sw-tasks__badge"

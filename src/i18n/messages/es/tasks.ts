@@ -243,4 +243,7 @@ export const esTasks = {
   "projectTasks.detail.handoffFiles": "Archivos",
   "projectTasks.detail.handoffFollowUps": "Seguimientos",
   "projectTasks.badge.specDrift": "Desviación de spec — cambió una sección citada en SPEC.md",
+  "projectTasks.badge.breakdown": "Desglose marcado",
+  "projectTasks.detail.breakdownFlag": "Desglose marcado: {reason}",
+  "projectTasks.detail.replanTask": "Tarea de replanificación {key}",
 };

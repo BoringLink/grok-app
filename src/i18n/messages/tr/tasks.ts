@@ -243,4 +243,7 @@ export const trTasks = {
   "projectTasks.detail.handoffFiles": "Dosyalar",
   "projectTasks.detail.handoffFollowUps": "Takipler",
   "projectTasks.badge.specDrift": "Spec sapması — SPEC.md içindeki ilgili bölüm değişti",
+  "projectTasks.badge.breakdown": "Bölümleme işaretlendi",
+  "projectTasks.detail.breakdownFlag": "Bölümleme işaretlendi: {reason}",
+  "projectTasks.detail.replanTask": "Yeniden planlama görevi {key}",
 };
