@@ -175,8 +175,12 @@ pub fn start(app: AppHandle) {
             let mut due = Vec::new();
             for tasks in &stores {
                 let list = tasks.clone();
-                let sessions =
-                    tauri::async_runtime::spawn_blocking(move || list.running_task_sessions())
+                let sessions = tauri::async_runtime::spawn_blocking(move || {
+                    if let Err(error) = list.sweep_land_queue() {
+                        warn!(target: "task_notices", "land queue of {} not swept: {error}", list.project_path);
+                    }
+                    list.running_task_sessions()
+                })
                         .await
                         .ok()
                         .and_then(Result::ok)

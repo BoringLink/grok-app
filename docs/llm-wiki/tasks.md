@@ -174,9 +174,9 @@ The sidebar shows a `T-n` chip on sessions that claim an unfinished task
 `tasks/land.rs`. The caller must hold the claim (`already_claimed` when
 another session does, `forbidden` when nobody does), the task must be
 `in_review`, and a task worktree of **the caller** must be recorded (both
-`invalid_input`). Lands of one project run one at a time under an async lock;
-projects never wait on each other, and the store lock is never held during
-git.
+`invalid_input`). Lands of one project run one at a time (a call that would
+wait is queued, see [Land queue](#land-queue)); projects never wait on each
+other, and the store lock is never held during git.
 
 Checks, in the main checkout, in order:
 
@@ -198,6 +198,29 @@ Success sets `landState = landed`, appends a `landed` history row (`land:
 { commit, branch, base }`, actor the session) and emits `tasks://changed`.
 **The task stays `in_review`**; done is the agent's next step. Reply: `{ ok,
 task, landedCommit, branch, baseBranch }`.
+
+## Land queue
+
+`tasks/land_queue.rs` (BOR-247). Landing is the one hard mutual exclusion,
+and the host orders it. A `task_land` that passes the claim / status /
+worktree / spec checks is admitted or queued at once — it never blocks:
+
+- **Queued** when another land of the project runs or sessions are already
+  waiting: `land_queued` (409) with `position` (1 = next) and `behind` (the
+  task landing now or queued just ahead). The ledger gets `land_queued`
+  (task, position, behind) the first time; asking again keeps the place.
+- **First come, first served**: while sessions wait, only the head may land.
+  A second call for a task whose land is running gets `retry_later`.
+- **After a land**: every queued session is told the new base commit —
+  the head `land_queue_turn` ("your turn: merge the base, call task_land
+  again; task_handoff_read shows what landed"), the rest `land_queue_wait`
+  with their position. A failed land does not move the base: the head is
+  told `land_queue_next`. Failing sessions are not requeued; they call again.
+- **Lifetime**: entries live in memory with their session process. Dead
+  sessions are dropped (ledger `land_dequeued`, reason `dead`); a head that
+  does not land within 15 minutes of being told loses its turn (`expired`).
+  The notice loop sweeps each project every tick, so a dead head never
+  stalls the line.
 
 ## Done gate (agents only)
 
@@ -285,8 +308,8 @@ on its task worktree.
   the session once (`scope_growth`); new files inside another running
   session's scope tell that session once (`scope_overlap`).
 - **Inbox** (`task_inbox`, unique `(session, dedup)`): scope notices, one
-  spec-revision notice per revision, and later queue / mailbox / dry-merge
-  notices.
+  spec-revision notice per revision, land queue notices, and later mailbox /
+  dry-merge notices.
 - **Delivery**: every 6 s the host visits each running task session whose
   process is alive and whose turn is not busy, refreshes its scope, and sends
   at most one host turn (origin `task_notice`, localized, ≤ 8 lines + "…and N
@@ -373,7 +396,7 @@ body), `forbidden` (unknown session, or its project is not trusted),
 | `task_update` | `version` + `patch{title,status,assignee: none\|me,parent (null clears),addBlockers,removeBlockers}`, `review?`, `started?`; reply `{ task, newlyReady }` | `version_conflict`, `invalid_input`, `not_ready` (assignee change on a task assigned to `human`), `review_required`, `already_claimed`, `ready_unclaimed` |
 | `task_claim` | claim for this session (pre-claim applies) | `not_ready`, `already_claimed` |
 | `task_release` | end this session's own claim | `already_claimed` (someone else's) |
-| `task_land` | fast-forward the base to the task branch | `forbidden`, `already_claimed`, `invalid_input`, `main_dirty`, `base_moved`, `conflict` |
+| `task_land` | fast-forward the base to the task branch; queued when another land runs | `forbidden`, `already_claimed`, `invalid_input`, `main_dirty`, `base_moved`, `conflict`, `land_queued`, `retry_later` |
 | `task_next` | the next ready, unclaimed task, or none (read only) | — |
 | `task_start_session` | worktree + session + claim + opening prompt | `not_ready`, `already_claimed`, `no_git`, `start_failed`, `retry_later` |
 | `task_split` | split own task into subtasks (parent keeps the claim; subtasks inherit unfinished blockers) | `version_conflict`, `not_ready`, `invalid_input` |
@@ -431,7 +454,7 @@ Errors: `{ ok: false, code, message, …fields }`.
 | 401 | `unauthorized` |
 | 403 | `forbidden` |
 | 404 | `not_found` |
-| 409 | `version_conflict`, `already_claimed`, `not_ready`, `review_required`, `ready_unclaimed`, `no_git`, `main_dirty`, `base_moved`, `conflict`, `spec_changed` |
+| 409 | `version_conflict`, `already_claimed`, `not_ready`, `review_required`, `ready_unclaimed`, `no_git`, `main_dirty`, `base_moved`, `conflict`, `spec_changed`, `land_queued` |
 | 500 | `storage`, `start_failed` |
 | 503 | `retry_later` |
 

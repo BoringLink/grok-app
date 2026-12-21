@@ -27,9 +27,12 @@ pub enum NoticeKey {
     ScopeOverlap,
     More,
     FixOpened,
+    LandQueueTurn,
+    LandQueueWait,
+    LandQueueNext,
 }
 
-pub const ALL_KEYS: [NoticeKey; 16] = [
+pub const ALL_KEYS: [NoticeKey; 19] = [
     NoticeKey::Header,
     NoticeKey::Footer,
     NoticeKey::TaskEdited,
@@ -46,6 +49,9 @@ pub const ALL_KEYS: [NoticeKey; 16] = [
     NoticeKey::ScopeOverlap,
     NoticeKey::More,
     NoticeKey::FixOpened,
+    NoticeKey::LandQueueTurn,
+    NoticeKey::LandQueueWait,
+    NoticeKey::LandQueueNext,
 ];
 
 impl NoticeKey {
@@ -67,6 +73,9 @@ impl NoticeKey {
             Self::ScopeOverlap => "scope_overlap",
             Self::More => "more",
             Self::FixOpened => "fix_opened",
+            Self::LandQueueTurn => "land_queue_turn",
+            Self::LandQueueWait => "land_queue_wait",
+            Self::LandQueueNext => "land_queue_next",
         }
     }
 
@@ -75,7 +84,7 @@ impl NoticeKey {
     }
 }
 
-type Table = [&'static str; 16];
+type Table = [&'static str; 19];
 
 const EN: Table = [
     "[Task update] {key}",
@@ -94,6 +103,9 @@ const EN: Table = [
     "{task} started changing files in your scope: {files}.",
     "…and {count} more. Use task_changes to read them.",
     "{fix} was opened to fix {blocker}, which your task depends on: {title}. Check whether your work relies on the defect; task_get {fix} shows it.",
+    "{landed} landed; {base} is now at {commit}. It is your turn to land {key}: merge {base} into your branch, commit, then call task_land again. task_handoff_read {landed} shows what it delivered.",
+    "{landed} landed; {base} is now at {commit}. {key} is number {position} in the land queue: merge {base} into your branch and keep working until it is your turn.",
+    "It is your turn to land {key}: merge the base branch if it moved, then call task_land again.",
 ];
 
 const DE: Table = [
@@ -113,6 +125,9 @@ const DE: Table = [
     "{task} ändert jetzt Dateien in deinem Bereich: {files}.",
     "…und {count} weitere. Lies sie mit task_changes.",
     "{fix} wurde geöffnet, um {blocker} zu beheben, von dem deine Aufgabe abhängt: {title}. Prüfe, ob deine Arbeit auf dem Fehler aufbaut; task_get {fix} zeigt ihn.",
+    "{landed} wurde gelandet; {base} steht jetzt auf {commit}. Du bist dran, {key} zu landen: Merge {base} in deinen Branch, committe und rufe task_land erneut auf. task_handoff_read {landed} zeigt, was geliefert wurde.",
+    "{landed} wurde gelandet; {base} steht jetzt auf {commit}. {key} ist Nummer {position} in der Lande-Warteschlange: Merge {base} in deinen Branch und arbeite weiter, bis du dran bist.",
+    "Du bist dran, {key} zu landen: Merge den Basis-Branch, falls er sich bewegt hat, und rufe task_land erneut auf.",
 ];
 
 const ES: Table = [
@@ -132,6 +147,9 @@ const ES: Table = [
     "{task} empezó a cambiar archivos de tu ámbito: {files}.",
     "…y {count} más. Léelos con task_changes.",
     "Se abrió {fix} para corregir {blocker}, del que depende tu tarea: {title}. Comprueba si tu trabajo se apoya en el defecto; task_get {fix} lo muestra.",
+    "{landed} se integró; {base} está ahora en {commit}. Te toca integrar {key}: fusiona {base} en tu rama, haz commit y vuelve a llamar a task_land. task_handoff_read {landed} muestra lo que entregó.",
+    "{landed} se integró; {base} está ahora en {commit}. {key} es el número {position} en la cola de integración: fusiona {base} en tu rama y sigue trabajando hasta que sea tu turno.",
+    "Te toca integrar {key}: fusiona la rama base si se movió y vuelve a llamar a task_land.",
 ];
 
 const FIL: Table = [
@@ -151,6 +169,9 @@ const FIL: Table = [
     "Nagsimulang baguhin ng {task} ang mga file sa saklaw mo: {files}.",
     "…at {count} pa. Basahin ang mga ito gamit ang task_changes.",
     "Binuksan ang {fix} para ayusin ang {blocker}, na inaasahan ng gawain mo: {title}. Tingnan kung umaasa ang trabaho mo sa depekto; ipinapakita ito ng task_get {fix}.",
+    "Na-land ang {landed}; nasa {commit} na ang {base}. Ikaw na ang magla-land ng {key}: i-merge ang {base} sa branch mo, mag-commit, saka tawagin ulit ang task_land. Ipinapakita ng task_handoff_read {landed} ang inihatid nito.",
+    "Na-land ang {landed}; nasa {commit} na ang {base}. Pang-{position} ang {key} sa land queue: i-merge ang {base} sa branch mo at magpatuloy hanggang ikaw na.",
+    "Ikaw na ang magla-land ng {key}: i-merge ang base branch kung gumalaw ito, saka tawagin ulit ang task_land.",
 ];
 
 const FR: Table = [
@@ -170,6 +191,9 @@ const FR: Table = [
     "{task} a commencé à modifier des fichiers de ton périmètre : {files}.",
     "…et {count} de plus. Lis-les avec task_changes.",
     "{fix} a été ouverte pour corriger {blocker}, dont dépend ta tâche : {title}. Vérifie si ton travail repose sur le défaut ; task_get {fix} le montre.",
+    "{landed} a été intégrée ; {base} est maintenant sur {commit}. C'est ton tour d'intégrer {key} : fusionne {base} dans ta branche, commite, puis rappelle task_land. task_handoff_read {landed} montre ce qu'elle a livré.",
+    "{landed} a été intégrée ; {base} est maintenant sur {commit}. {key} est en position {position} dans la file d'intégration : fusionne {base} dans ta branche et continue jusqu'à ton tour.",
+    "C'est ton tour d'intégrer {key} : fusionne la branche de base si elle a bougé, puis rappelle task_land.",
 ];
 
 const ID: Table = [
@@ -189,6 +213,9 @@ const ID: Table = [
     "{task} mulai mengubah file dalam cakupanmu: {files}.",
     "…dan {count} lagi. Baca dengan task_changes.",
     "{fix} dibuka untuk memperbaiki {blocker}, yang menjadi dependensi tugasmu: {title}. Periksa apakah pekerjaanmu bergantung pada cacat itu; task_get {fix} menampilkannya.",
+    "{landed} sudah di-land; {base} sekarang di {commit}. Giliranmu me-land {key}: merge {base} ke branch-mu, commit, lalu panggil task_land lagi. task_handoff_read {landed} menampilkan apa yang dikirimkannya.",
+    "{landed} sudah di-land; {base} sekarang di {commit}. {key} berada di urutan {position} dalam antrean land: merge {base} ke branch-mu dan terus bekerja sampai giliranmu.",
+    "Giliranmu me-land {key}: merge base branch jika bergerak, lalu panggil task_land lagi.",
 ];
 
 const IT: Table = [
@@ -208,6 +235,9 @@ const IT: Table = [
     "{task} ha iniziato a modificare file del tuo ambito: {files}.",
     "…e altre {count}. Leggile con task_changes.",
     "È stata aperta {fix} per correggere {blocker}, da cui dipende la tua attività: {title}. Verifica se il tuo lavoro si basa sul difetto; task_get {fix} lo mostra.",
+    "{landed} è stata integrata; {base} ora è a {commit}. Tocca a te integrare {key}: fai il merge di {base} nel tuo branch, committa e richiama task_land. task_handoff_read {landed} mostra cosa ha consegnato.",
+    "{landed} è stata integrata; {base} ora è a {commit}. {key} è al numero {position} nella coda di integrazione: fai il merge di {base} nel tuo branch e continua finché non tocca a te.",
+    "Tocca a te integrare {key}: fai il merge del branch base se si è spostato, poi richiama task_land.",
 ];
 
 const JA: Table = [
@@ -227,6 +257,9 @@ const JA: Table = [
     "{task} があなたの範囲のファイルを変更し始めました: {files}。",
     "…ほか {count} 件。task_changes で確認してください。",
     "あなたのタスクが依存する {blocker} を修正するため {fix} が作成されました: {title}。作業がその欠陥に依存していないか確認してください。task_get {fix} で確認できます。",
+    "{landed} がランドされ、{base} は {commit} になりました。{key} をランドする番です。{base} をブランチにマージしてコミットし、task_land を再度呼び出してください。task_handoff_read {landed} で引き渡し内容を確認できます。",
+    "{landed} がランドされ、{base} は {commit} になりました。{key} はランド待ちの {position} 番目です。{base} をブランチにマージし、順番が来るまで作業を続けてください。",
+    "{key} をランドする番です。ベースブランチが進んでいればマージしてから、task_land を再度呼び出してください。",
 ];
 
 const KO: Table = [
@@ -246,6 +279,9 @@ const KO: Table = [
     "{task}이(가) 내 범위의 파일을 변경하기 시작했습니다: {files}.",
     "…외 {count}건. task_changes로 확인하세요.",
     "작업이 의존하는 {blocker}를 고치기 위해 {fix}가 열렸습니다: {title}. 작업이 그 결함에 기대고 있는지 확인하세요. task_get {fix}로 볼 수 있습니다.",
+    "{landed}이(가) 랜딩되어 {base}는 이제 {commit}입니다. {key}를 랜딩할 차례입니다. {base}를 브랜치에 병합하고 커밋한 뒤 task_land를 다시 호출하세요. task_handoff_read {landed}로 전달 내용을 볼 수 있습니다.",
+    "{landed}이(가) 랜딩되어 {base}는 이제 {commit}입니다. {key}는 랜딩 대기열 {position}번입니다. {base}를 브랜치에 병합하고 차례가 올 때까지 작업을 계속하세요.",
+    "{key}를 랜딩할 차례입니다. 기준 브랜치가 움직였다면 병합한 뒤 task_land를 다시 호출하세요.",
 ];
 
 const PT_BR: Table = [
@@ -265,6 +301,9 @@ const PT_BR: Table = [
     "{task} começou a alterar arquivos do seu escopo: {files}.",
     "…e mais {count}. Leia-as com task_changes.",
     "{fix} foi aberta para corrigir {blocker}, do qual sua tarefa depende: {title}. Verifique se seu trabalho depende do defeito; task_get {fix} o mostra.",
+    "{landed} foi integrada; {base} agora está em {commit}. É sua vez de integrar {key}: faça merge de {base} no seu branch, commit e chame task_land de novo. task_handoff_read {landed} mostra o que ela entregou.",
+    "{landed} foi integrada; {base} agora está em {commit}. {key} é o número {position} na fila de integração: faça merge de {base} no seu branch e continue trabalhando até a sua vez.",
+    "É sua vez de integrar {key}: faça merge do branch base se ele mudou e chame task_land de novo.",
 ];
 
 const RU: Table = [
@@ -284,6 +323,9 @@ const RU: Table = [
     "{task} начала менять файлы в вашей области: {files}.",
     "…и ещё {count}. Прочитайте их через task_changes.",
     "Открыта {fix} для исправления {blocker}, от которой зависит твоя задача: {title}. Проверь, не опирается ли твоя работа на дефект; task_get {fix} покажет его.",
+    "{landed} влита; {base} теперь на {commit}. Твоя очередь влить {key}: слей {base} в свою ветку, закоммить и снова вызови task_land. task_handoff_read {landed} покажет, что она передала.",
+    "{landed} влита; {base} теперь на {commit}. {key} — номер {position} в очереди на вливание: слей {base} в свою ветку и продолжай работать до своей очереди.",
+    "Твоя очередь влить {key}: слей базовую ветку, если она сдвинулась, и снова вызови task_land.",
 ];
 
 const TA: Table = [
@@ -303,6 +345,9 @@ const TA: Table = [
     "{task} உங்கள் வரம்பிலுள்ள கோப்புகளை மாற்றத் தொடங்கியது: {files}.",
     "…மேலும் {count}. task_changes மூலம் படிக்கவும்.",
     "உங்கள் பணி சார்ந்திருக்கும் {blocker} ஐச் சரிசெய்ய {fix} திறக்கப்பட்டது: {title}. உங்கள் வேலை அந்தக் குறைபாட்டைச் சார்ந்திருக்கிறதா எனச் சரிபாருங்கள்; task_get {fix} அதைக் காட்டும்.",
+    "{landed} land செய்யப்பட்டது; {base} இப்போது {commit} இல் உள்ளது. {key} ஐ land செய்ய உங்கள் முறை: {base} ஐ உங்கள் branch இல் merge செய்து commit செய்து, task_land ஐ மீண்டும் அழையுங்கள். task_handoff_read {landed} அது வழங்கியதைக் காட்டும்.",
+    "{landed} land செய்யப்பட்டது; {base} இப்போது {commit} இல் உள்ளது. land வரிசையில் {key} எண் {position}: {base} ஐ உங்கள் branch இல் merge செய்து உங்கள் முறை வரும் வரை வேலையைத் தொடருங்கள்.",
+    "{key} ஐ land செய்ய உங்கள் முறை: base branch நகர்ந்திருந்தால் merge செய்து, task_land ஐ மீண்டும் அழையுங்கள்.",
 ];
 
 const TR: Table = [
@@ -322,6 +367,9 @@ const TR: Table = [
     "{task} kapsamındaki dosyaları değiştirmeye başladı: {files}.",
     "…ve {count} tane daha. task_changes ile oku.",
     "Görevinin bağlı olduğu {blocker} görevini düzeltmek için {fix} açıldı: {title}. Çalışmanın bu kusura dayanıp dayanmadığını kontrol et; task_get {fix} onu gösterir.",
+    "{landed} indirildi; {base} artık {commit} konumunda. {key} görevini indirme sırası sende: {base} dalını kendi dalına birleştir, commit et ve task_land'i yeniden çağır. task_handoff_read {landed} neyi teslim ettiğini gösterir.",
+    "{landed} indirildi; {base} artık {commit} konumunda. {key} indirme kuyruğunda {position}. sırada: {base} dalını kendi dalına birleştir ve sıran gelene kadar çalışmaya devam et.",
+    "{key} görevini indirme sırası sende: temel dal ilerlediyse birleştir, sonra task_land'i yeniden çağır.",
 ];
 
 const UK: Table = [
@@ -341,6 +389,9 @@ const UK: Table = [
     "{task} почало змінювати файли у вашій області: {files}.",
     "…і ще {count}. Прочитайте їх через task_changes.",
     "Відкрито {fix} для виправлення {blocker}, від якого залежить твоє завдання: {title}. Перевір, чи не спирається твоя робота на дефект; task_get {fix} покаже його.",
+    "{landed} влито; {base} тепер на {commit}. Твоя черга влити {key}: злий {base} у свою гілку, закоміть і знову виклич task_land. task_handoff_read {landed} покаже, що воно передало.",
+    "{landed} влито; {base} тепер на {commit}. {key} — номер {position} у черзі на вливання: злий {base} у свою гілку й працюй далі до своєї черги.",
+    "Твоя черга влити {key}: злий базову гілку, якщо вона зрушила, і знову виклич task_land.",
 ];
 
 const ZH: Table = [
@@ -360,6 +411,9 @@ const ZH: Table = [
     "{task} 开始修改你范围内的文件：{files}。",
     "……另有 {count} 条。请用 task_changes 查看。",
     "已新建 {fix} 修复你的任务所依赖的 {blocker}：{title}。检查你的工作是否依赖该缺陷；task_get {fix} 可查看。",
+    "{landed} 已落地；{base} 现在位于 {commit}。轮到你落地 {key}：把 {base} 合入你的分支并提交，然后再次调用 task_land。task_handoff_read {landed} 可查看它交付的内容。",
+    "{landed} 已落地；{base} 现在位于 {commit}。{key} 在落地队列中排第 {position} 位：把 {base} 合入你的分支，继续工作直到轮到你。",
+    "轮到你落地 {key}：如果基线分支有变化先合入，然后再次调用 task_land。",
 ];
 
 const ZH_TW: Table = [
@@ -379,6 +433,9 @@ const ZH_TW: Table = [
     "{task} 開始修改你範圍內的檔案：{files}。",
     "……另有 {count} 條。請用 task_changes 查看。",
     "已新建 {fix} 修復你的任務所依賴的 {blocker}：{title}。檢查你的工作是否依賴該缺陷；task_get {fix} 可查看。",
+    "{landed} 已落地；{base} 現在位於 {commit}。輪到你落地 {key}：把 {base} 合入你的分支並提交，然後再次呼叫 task_land。task_handoff_read {landed} 可查看它交付的內容。",
+    "{landed} 已落地；{base} 現在位於 {commit}。{key} 在落地佇列中排第 {position} 位：把 {base} 合入你的分支，繼續工作直到輪到你。",
+    "輪到你落地 {key}：如果基線分支有變化先合入，然後再次呼叫 task_land。",
 ];
 
 fn table(locale: Locale) -> &'static Table {

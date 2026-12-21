@@ -387,16 +387,19 @@ async fn concurrent_lands_in_one_project_are_serialized() {
     );
 
     let main = git(&r.repo, &["rev-parse", "main"]);
+    // The loser either queued behind the running land or (it came after)
+    // found the base moved.
+    let lost_code = |e: &TaskError| matches!(e.code(), "base_moved" | "land_queued");
     match (a, b) {
         (Ok(won), Err(lost)) => {
-            assert_eq!(lost.code(), "base_moved");
+            assert!(lost_code(&lost), "{lost:?}");
             assert_eq!(
                 (won.commit.as_str(), main.as_str()),
                 (head1.as_str(), head1.as_str())
             );
         }
         (Err(lost), Ok(won)) => {
-            assert_eq!(lost.code(), "base_moved");
+            assert!(lost_code(&lost), "{lost:?}");
             assert_eq!(
                 (won.commit.as_str(), main.as_str()),
                 (head2.as_str(), head2.as_str())

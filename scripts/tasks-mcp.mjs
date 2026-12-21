@@ -236,6 +236,7 @@ const TOOLS = [
     description:
       "Land your claimed in_review task: fast-forward its base branch to your task branch, in the main checkout when the base branch is checked out there. Never pushes, never forces; the task stays in_review and is marked landed. " +
       "Before calling, merge the base branch into your branch and commit. " +
+      "Lands run one at a time per project: when another land runs or sessions are queued ahead, it fails at once with land_queued (your position and the task ahead); keep working, the host tells you the new base commit and when it is your turn, then merge the base and call task_land again. " +
       "Fails with main_dirty (the main checkout has uncommitted tracked changes; the user must commit or stash them), base_moved (the base branch has commits your branch lacks: merge it in, commit, retry) or conflict (the base branch cannot be fast-forwarded, e.g. it is checked out in another worktree).",
     inputSchema: { type: "object", properties: { task: TASK_PROP }, required: ["task"] },
   },

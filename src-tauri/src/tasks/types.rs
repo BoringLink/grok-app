@@ -485,6 +485,17 @@ pub enum TaskError {
         pinned: i64,
         current: i64,
     },
+    /// Not landed yet: another land runs or sessions queued earlier (BOR-247).
+    /// The caller keeps working; the host tells it when to merge the base
+    /// and call `task_land` again.
+    LandQueued {
+        id: String,
+        key: String,
+        /// 1 = next in line.
+        position: usize,
+        /// The task landing now or queued just ahead.
+        behind: String,
+    },
 }
 
 impl TaskError {
@@ -508,6 +519,7 @@ impl TaskError {
             Self::BaseMoved { .. } => "base_moved",
             Self::Conflict { .. } => "conflict",
             Self::SpecChanged { .. } => "spec_changed",
+            Self::LandQueued { .. } => "land_queued",
         }
     }
 
@@ -619,6 +631,17 @@ impl fmt::Display for TaskError {
                 "spec moved from revision {pinned} to {current}; call task_ack_spec with a \
                  verdict before landing or marking done"
             ),
+            Self::LandQueued {
+                key,
+                position,
+                behind,
+                ..
+            } => write!(
+                f,
+                "{key} is number {position} in the land queue, behind {behind}; nothing was \
+                 landed. Keep working: when it is your turn the host tells you the new base \
+                 commit, then merge the base branch and call task_land again"
+            ),
         }
     }
 }
@@ -654,7 +677,8 @@ mod tests {
                 | TaskError::MainDirty { .. }
                 | TaskError::BaseMoved { .. }
                 | TaskError::Conflict { .. }
-                | TaskError::SpecChanged { .. } => {}
+                | TaskError::SpecChanged { .. }
+                | TaskError::LandQueued { .. } => {}
             }
         }
         let id = || "a".to_string();
@@ -706,6 +730,12 @@ mod tests {
                 pinned: 1,
                 current: 2,
             },
+            TaskError::LandQueued {
+                id: id(),
+                key: id(),
+                position: 1,
+                behind: id(),
+            },
         ]
         .iter()
         .map(|error| {
@@ -749,7 +779,8 @@ mod tests {
                 "main_dirty",
                 "base_moved",
                 "conflict",
-                "spec_changed"
+                "spec_changed",
+                "land_queued"
             ],
             "a new host code must be added to TASK_ERROR_CODES (and the Tasks tab) or listed here"
         );

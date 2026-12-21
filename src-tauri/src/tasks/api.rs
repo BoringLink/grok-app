@@ -140,7 +140,8 @@ fn status_of(error: &TaskError) -> StatusCode {
         | TaskError::MainDirty { .. }
         | TaskError::BaseMoved { .. }
         | TaskError::Conflict { .. }
-        | TaskError::SpecChanged { .. } => StatusCode::CONFLICT,
+        | TaskError::SpecChanged { .. }
+        | TaskError::LandQueued { .. } => StatusCode::CONFLICT,
         TaskError::RetryLater { .. } => StatusCode::SERVICE_UNAVAILABLE,
         TaskError::StartFailed { .. } => StatusCode::INTERNAL_SERVER_ERROR,
     }

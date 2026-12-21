@@ -13,11 +13,13 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Instant;
 
 use rusqlite::params;
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use super::land_queue::{self, Admission, QueueEntry};
 use super::store::{self, TaskStore};
 use super::types::*;
 use super::ProjectTasks;
@@ -25,7 +27,7 @@ use super::ProjectTasks;
 static LAND_LOCKS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn land_lock(project_key: &str) -> Arc<tokio::sync::Mutex<()>> {
+pub(super) fn land_lock(project_key: &str) -> Arc<tokio::sync::Mutex<()>> {
     let mut locks = LAND_LOCKS.lock().unwrap_or_else(|e| e.into_inner());
     locks.entry(project_key.to_string()).or_default().clone()
 }
@@ -179,20 +181,121 @@ pub(super) async fn read_under_land_lock<T: Send + 'static>(
         .map_err(TaskError::storage)
 }
 
-/// `task_land` for `session_id`: check, fast-forward, record. Serialized
-/// per project; the caller announces the change.
+/// `task_land` for `session_id`: check, queue (BOR-247), fast-forward,
+/// record. One land per project at a time; a call that would wait gets
+/// `land_queued` at once. The caller announces the change.
 pub async fn land_task(
+    tasks: &ProjectTasks,
+    session_id: &str,
+    task_ref: &str,
+) -> Result<Landed, TaskError> {
+    let session_id = session_id.trim().to_string();
+    // A call that could never land is refused, not queued.
+    let (t, sid, r) = (tasks.clone(), session_id.clone(), task_ref.to_string());
+    let (task, _) = tauri::async_runtime::spawn_blocking(move || t.land_target(&sid, &r))
+        .await
+        .map_err(TaskError::storage)??;
+    let me = QueueEntry::new(&session_id, &task.id, &task.key);
+    let (admission, dropped) = {
+        let live = &tasks.live;
+        let mut all = land_queue::queues();
+        let queue = all.entry(tasks.key.clone()).or_default();
+        let dropped = queue.prune(Instant::now(), &|s: &str| live(s));
+        (queue.admit(me.clone()), dropped)
+    };
+    match admission {
+        Admission::Go => {}
+        Admission::Running => {
+            record_queue(tasks, None, dropped, Vec::new(), None).await;
+            return Err(TaskError::retry_later(format!(
+                "{} is landing right now; wait for that result",
+                task.key
+            )));
+        }
+        Admission::Queued {
+            position,
+            behind,
+            fresh,
+        } => {
+            let queued = fresh.then(|| (me, position, behind.clone()));
+            record_queue(tasks, queued, dropped, Vec::new(), None).await;
+            return Err(TaskError::LandQueued {
+                id: task.id,
+                key: task.key,
+                position,
+                behind,
+            });
+        }
+    }
+
+    let result = land_now(tasks, &session_id, task_ref).await;
+    let tells = {
+        let mut all = land_queue::queues();
+        let tells = all
+            .get_mut(&tasks.key)
+            .map(|q| q.finish(&task.id, result.is_ok(), Instant::now()))
+            .unwrap_or_default();
+        if all.get(&tasks.key).is_some_and(|q| q.is_empty()) {
+            all.remove(&tasks.key);
+        }
+        tells
+    };
+    let base = result.as_ref().ok().map(|landed| {
+        (
+            landed.task.id.clone(),
+            landed.task.key.clone(),
+            landed.commit.clone(),
+            landed.base_branch.clone(),
+        )
+    });
+    record_queue(tasks, None, dropped, tells, base).await;
+    result
+}
+
+/// Queue bookkeeping in the store; a failure is logged, never the land's result.
+async fn record_queue(
+    tasks: &ProjectTasks,
+    queued: Option<(QueueEntry, usize, String)>,
+    dropped: Vec<(QueueEntry, land_queue::DropReason)>,
+    tells: Vec<land_queue::Tell>,
+    landed: Option<(String, String, String, String)>,
+) {
+    if queued.is_none() && dropped.is_empty() && tells.is_empty() {
+        return;
+    }
+    let tasks = tasks.clone();
+    let done = tauri::async_runtime::spawn_blocking(move || {
+        let base = landed
+            .as_ref()
+            .map(|(task_id, key, commit, base)| land_queue::LandedBase {
+                task_id,
+                key,
+                commit,
+                base,
+            });
+        tasks.lock()?.record_land_queue(
+            queued.as_ref().map(|(e, p, b)| (e, *p, b.as_str())),
+            &dropped,
+            &tells,
+            base.as_ref(),
+        )
+    })
+    .await;
+    if let Ok(Err(error)) = done {
+        tracing::warn!(target: "tasks", "land queue not recorded: {error}");
+    }
+}
+
+/// The land itself, under the project's land lock.
+async fn land_now(
     tasks: &ProjectTasks,
     session_id: &str,
     task_ref: &str,
 ) -> Result<Landed, TaskError> {
     let lock = land_lock(&tasks.key);
     let _held = lock.lock().await;
-    let (tasks, session_id, task_ref) = (
-        tasks.clone(),
-        session_id.trim().to_string(),
-        task_ref.to_string(),
-    );
+    let (tasks, session_id, task_ref) =
+        (tasks.clone(), session_id.to_string(), task_ref.to_string());
     tauri::async_runtime::spawn_blocking(move || {
         let (task, worktree) = tasks.land_target(&session_id, &task_ref)?;
         let (commit, touched_files) =

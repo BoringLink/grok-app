@@ -26,6 +26,7 @@ pub mod finish;
 pub mod fixes;
 pub mod graph;
 pub mod land;
+pub mod land_queue;
 pub mod mcp;
 pub mod notice_i18n;
 pub mod notify;
@@ -50,6 +51,8 @@ mod tests_fixes;
 mod tests_graph;
 #[cfg(test)]
 mod tests_land;
+#[cfg(test)]
+mod tests_land_queue;
 #[cfg(test)]
 mod tests_notify;
 #[cfg(test)]
