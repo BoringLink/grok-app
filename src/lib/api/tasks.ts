@@ -103,6 +103,24 @@ export async function tasksRemoveBlocker(
   });
 }
 
+/** `contract: null` clears. Rejects with `invalid_input` when `blockerId` does not block `id`. */
+export async function tasksSetContract(
+  projectPath: string,
+  id: string,
+  expectedVersion: number,
+  blockerId: string,
+  contract: string | null,
+): Promise<ProjectTask> {
+  requireDesktop("tasks_set_contract");
+  return invoke<ProjectTask>("tasks_set_contract", {
+    projectPath,
+    id,
+    expectedVersion,
+    blockerId,
+    contract,
+  });
+}
+
 /** `parentId: null` clears. Rejects with `invalid_input` past one level. */
 export async function tasksSetParent(
   projectPath: string,

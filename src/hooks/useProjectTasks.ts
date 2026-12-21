@@ -40,6 +40,8 @@ export type UseProjectTasksResult = {
   remove: (task: ProjectTask) => Promise<boolean>;
   addBlocker: (task: ProjectTask, blockerId: string) => Promise<boolean>;
   removeBlocker: (task: ProjectTask, blockerId: string) => Promise<boolean>;
+  /** `contract: null` (or blank) clears the edge's contract. */
+  setContract: (task: ProjectTask, blockerId: string, contract: string | null) => Promise<boolean>;
   setParent: (task: ProjectTask, parentId: string | null) => Promise<boolean>;
   release: (task: ProjectTask) => Promise<boolean>;
   /** New worktree + session for the task; the failure code lands in {@link error}. */
@@ -178,6 +180,15 @@ export function useProjectTasks(projectPath: string | null): UseProjectTasksResu
     [write],
   );
 
+  const setContract = useCallback(
+    (task: ProjectTask, blockerId: string, contract: string | null) =>
+      write(
+        (p) => api.tasksSetContract(p, task.id, task.version, blockerId, contract?.trim() || null),
+        true,
+      ),
+    [write],
+  );
+
   const setParent = useCallback(
     (task: ProjectTask, parentId: string | null) =>
       write((p) => api.tasksSetParent(p, task.id, task.version, parentId), true),
@@ -245,6 +256,7 @@ export function useProjectTasks(projectPath: string | null): UseProjectTasksResu
     remove,
     addBlocker,
     removeBlocker,
+    setContract,
     setParent,
     release,
     startSession,

@@ -246,4 +246,12 @@ export const deTasks = {
   "projectTasks.badge.breakdown": "Aufteilung markiert",
   "projectTasks.detail.breakdownFlag": "Aufteilung markiert: {reason}",
   "projectTasks.detail.replanTask": "Neu planen {key}",
+  "projectTasks.detail.contractAdd": "Vertrag hinzufügen",
+  "projectTasks.detail.contractEdit": "Vertrag bearbeiten",
+  "projectTasks.detail.contractPlaceholder": "Was diese Aufgabe von {key} erwartet",
+  "projectTasks.detail.contractAria": "Vertrag mit {key}",
+  "projectTasks.detail.contractChanged": "Geändert",
+  "projectTasks.detail.contractChangedHint": "Die Sitzung von {key} hat diesen Vertrag am {time} geändert",
+  "projectTasks.history.contractSet": "Vertrag mit {key}: {contract}",
+  "projectTasks.history.contractCleared": "Vertrag mit {key} entfernt",
 };

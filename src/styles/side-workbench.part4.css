@@ -363,6 +363,23 @@ button.sw-tasks__badge:focus-visible {
 .sw-tasks__link:hover {
   background: var(--bg-hover, rgba(0, 0, 0, 0.04));
 }
+.sw-tasks__edge + .sw-tasks__edge {
+  margin-top: 2px;
+}
+.sw-tasks__contract {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 4px 4px 26px;
+  font-size: 12px;
+}
+.sw-tasks__contract-text {
+  min-width: 0;
+  color: var(--text-secondary, #4b5563);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .sw-tasks__link-main {
   flex: 1 1 auto;
   display: flex;

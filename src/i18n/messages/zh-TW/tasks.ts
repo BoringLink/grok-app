@@ -246,4 +246,12 @@ export const zhTWTasks = {
   "projectTasks.badge.breakdown": "拆解有誤",
   "projectTasks.detail.breakdownFlag": "拆解有誤：{reason}",
   "projectTasks.detail.replanTask": "重規劃任務 {key}",
+  "projectTasks.detail.contractAdd": "新增約定",
+  "projectTasks.detail.contractEdit": "編輯約定",
+  "projectTasks.detail.contractPlaceholder": "本任務對 {key} 的期望",
+  "projectTasks.detail.contractAria": "與 {key} 的約定",
+  "projectTasks.detail.contractChanged": "已變更",
+  "projectTasks.detail.contractChangedHint": "{key} 的工作階段於 {time} 變更了此約定",
+  "projectTasks.history.contractSet": "與 {key} 的約定：{contract}",
+  "projectTasks.history.contractCleared": "清除了與 {key} 的約定",
 };

@@ -132,6 +132,7 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
     remove,
     addBlocker,
     removeBlocker,
+    setContract,
     setParent,
     release,
     startSession,
@@ -508,6 +509,7 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
         claimSessionName={detailClaimSession ? sessionName(detailClaimSession) : null}
         onOpenSession={openSession}
         onRemoveBlocker={(blockerId) => void removeBlocker(detailTask, blockerId)}
+        onSetContract={(blockerId, contract) => setContract(detailTask, blockerId, contract)}
         onClearParent={() => void setParent(detailTask, null)}
         loadHistory={history}
       />

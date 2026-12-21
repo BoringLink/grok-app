@@ -246,4 +246,12 @@ export const filTasks = {
   "projectTasks.badge.breakdown": "May flag sa breakdown",
   "projectTasks.detail.breakdownFlag": "May flag sa breakdown: {reason}",
   "projectTasks.detail.replanTask": "Re-plan na gawain {key}",
+  "projectTasks.detail.contractAdd": "Magdagdag ng kontrata",
+  "projectTasks.detail.contractEdit": "I-edit ang kontrata",
+  "projectTasks.detail.contractPlaceholder": "Ang inaasahan ng task na ito mula sa {key}",
+  "projectTasks.detail.contractAria": "Kontrata sa {key}",
+  "projectTasks.detail.contractChanged": "Binago",
+  "projectTasks.detail.contractChangedHint": "Binago ng session ng {key} ang kontratang ito noong {time}",
+  "projectTasks.history.contractSet": "Kontrata sa {key}: {contract}",
+  "projectTasks.history.contractCleared": "Inalis ang kontrata sa {key}",
 };

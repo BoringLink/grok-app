@@ -108,6 +108,7 @@ mod tests {
                 "task_handoff",
                 "task_ack_spec",
                 "task_scope",
+                "task_contract",
             ]
         );
         assert!(
@@ -132,6 +133,7 @@ mod tests {
             api::TASK_HANDOFF_ROUTE,
             api::TASK_ACK_SPEC_ROUTE,
             api::TASK_SCOPE_ROUTE,
+            api::TASK_CONTRACT_ROUTE,
         ] {
             assert!(
                 TASKS_MCP_SCRIPT.contains(&format!("\"{route}\"")),
@@ -196,6 +198,7 @@ mod tests {
             assignee: "none".into(),
             blocked: false,
             blocked_by: Vec::new(),
+            contracts: Vec::new(),
             parent: None,
             claim: None,
             land_state: None,

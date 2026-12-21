@@ -246,4 +246,12 @@ export const idTasks = {
   "projectTasks.badge.breakdown": "Rincian ditandai",
   "projectTasks.detail.breakdownFlag": "Rincian ditandai: {reason}",
   "projectTasks.detail.replanTask": "Tugas rencana ulang {key}",
+  "projectTasks.detail.contractAdd": "Tambah kontrak",
+  "projectTasks.detail.contractEdit": "Edit kontrak",
+  "projectTasks.detail.contractPlaceholder": "Yang diharapkan tugas ini dari {key}",
+  "projectTasks.detail.contractAria": "Kontrak dengan {key}",
+  "projectTasks.detail.contractChanged": "Berubah",
+  "projectTasks.detail.contractChangedHint": "Sesi {key} mengubah kontrak ini pada {time}",
+  "projectTasks.history.contractSet": "Kontrak dengan {key}: {contract}",
+  "projectTasks.history.contractCleared": "Kontrak dengan {key} dihapus",
 };

@@ -246,4 +246,12 @@ export const frTasks = {
   "projectTasks.badge.breakdown": "Découpage signalé",
   "projectTasks.detail.breakdownFlag": "Découpage signalé : {reason}",
   "projectTasks.detail.replanTask": "Tâche de replanification {key}",
+  "projectTasks.detail.contractAdd": "Ajouter un contrat",
+  "projectTasks.detail.contractEdit": "Modifier le contrat",
+  "projectTasks.detail.contractPlaceholder": "Ce que cette tâche attend de {key}",
+  "projectTasks.detail.contractAria": "Contrat avec {key}",
+  "projectTasks.detail.contractChanged": "Modifié",
+  "projectTasks.detail.contractChangedHint": "La session de {key} a modifié ce contrat le {time}",
+  "projectTasks.history.contractSet": "Contrat avec {key} : {contract}",
+  "projectTasks.history.contractCleared": "Contrat avec {key} effacé",
 };

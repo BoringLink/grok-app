@@ -61,6 +61,15 @@ export type ProjectTask = {
   specDrift?: boolean;
   /** A session said this task's breakdown is wrong (BOR-241). */
   breakdownFlag?: TaskBreakdownFlag | null;
+  /** What this task expects from each blocker that has a contract (BOR-242). */
+  contracts?: TaskEdgeContract[];
+};
+
+export type TaskEdgeContract = {
+  blockerId: string;
+  contract: string;
+  /** Set when the blocker's session changed the contract in a handoff; cleared by a user edit. */
+  changedAt?: string | null;
 };
 
 export type TaskBreakdownFlag = {
@@ -397,6 +406,15 @@ function describeChange(change: TaskFieldChange, tr: Translate): string {
     case "cleanupDetail":
       if (typeof to === "string" && to) {
         return tr("projectTasks.history.cleanupDetail", { detail: to });
+      }
+      break;
+    case "contract":
+      if (to && typeof to === "object" && "blocker" in to) {
+        const { blocker, contract } = to as { blocker: unknown; contract: unknown };
+        const text = asText(contract);
+        return text
+          ? tr("projectTasks.history.contractSet", { key: asText(blocker), contract: text })
+          : tr("projectTasks.history.contractCleared", { key: asText(blocker) });
       }
       break;
   }

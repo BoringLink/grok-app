@@ -246,4 +246,12 @@ export const zhTasks = {
   "projectTasks.badge.breakdown": "拆解有误",
   "projectTasks.detail.breakdownFlag": "拆解有误：{reason}",
   "projectTasks.detail.replanTask": "重规划任务 {key}",
+  "projectTasks.detail.contractAdd": "添加约定",
+  "projectTasks.detail.contractEdit": "编辑约定",
+  "projectTasks.detail.contractPlaceholder": "本任务对 {key} 的期望",
+  "projectTasks.detail.contractAria": "与 {key} 的约定",
+  "projectTasks.detail.contractChanged": "已变更",
+  "projectTasks.detail.contractChangedHint": "{key} 的会话于 {time} 变更了此约定",
+  "projectTasks.history.contractSet": "与 {key} 的约定：{contract}",
+  "projectTasks.history.contractCleared": "清除了与 {key} 的约定",
 };

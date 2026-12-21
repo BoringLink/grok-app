@@ -116,6 +116,8 @@ pub struct AgentTaskRow {
     pub blocked: bool,
     /// Keys of every blocker, finished or not.
     pub blocked_by: Vec<String>,
+    /// What this task expects from its blockers (BOR-242).
+    pub contracts: Vec<super::contracts::AgentContract>,
     /// Parent key.
     pub parent: Option<String>,
     pub claim: Option<AgentClaim>,
@@ -279,6 +281,7 @@ fn row(task: &Task, keys: &HashMap<String, String>, me: &str) -> AgentTaskRow {
         },
         blocked: task.blocked,
         blocked_by: task.blocked_by.iter().map(key_of).collect(),
+        contracts: super::contracts::contract_rows(task, &key_of),
         parent: task.parent_id.as_ref().map(key_of),
         claim: task.claim.as_ref().map(|c| AgentClaim {
             session_id: c.session_id.clone(),
@@ -846,12 +849,20 @@ impl TaskStore {
             json!(&note),
         )];
         store::append_history(&tx, &id, HistoryAction::Updated, &actor, &changes, &now)?;
+        let mut changed = vec![id.clone()];
+        for c in &input.contracts {
+            if let Some(dependent) =
+                super::contracts::handoff_contract_in(&tx, &actor, &id, &c.dependent, &c.contract)?
+            {
+                changed.push(dependent);
+            }
+        }
         let updated = load_live(&tx, &id, live)?;
         let keys = key_index(&tx)?;
         tx.commit()?;
         Ok(AgentWrite {
             value: row(&updated, &keys, &me),
-            changed: vec![id],
+            changed,
             finished: Vec::new(),
         })
     }
@@ -869,6 +880,65 @@ pub struct AgentHandoff {
     pub follow_ups: String,
     #[serde(default)]
     pub summary: String,
+    /// Contracts this task owes its dependents that the work changed (BOR-242).
+    #[serde(default)]
+    pub contracts: Vec<AgentHandoffContract>,
+}
+
+/// The new text of the contract on `dependent ← this task`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentHandoffContract {
+    pub dependent: String,
+    pub contract: String,
+}
+
+/// `task_contract`: state (or clear, with no `contract`) what the task
+/// expects from `blocker`, at the task's version.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSetContract {
+    pub version: i64,
+    pub blocker: String,
+    #[serde(default)]
+    pub contract: Option<String>,
+}
+
+impl TaskStore {
+    pub fn agent_contract(
+        &mut self,
+        session_id: &str,
+        task_ref: &str,
+        input: AgentSetContract,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentTaskRow>, TaskError> {
+        let me = check_session(session_id)?.to_string();
+        let actor = session_actor(&me);
+        let tx = self.write_tx()?;
+        let id = store::resolve_ref(&tx, task_ref)?;
+        let blocker = store::resolve_ref(&tx, &input.blocker)?;
+        let before = store::load_task(&tx, &id)?.version;
+        super::contracts::set_contract_in(
+            &tx,
+            &actor,
+            &id,
+            Some(input.version),
+            &blocker,
+            input.contract.as_deref(),
+        )?;
+        let updated = load_live(&tx, &id, live)?;
+        let keys = key_index(&tx)?;
+        tx.commit()?;
+        Ok(AgentWrite {
+            changed: if updated.version != before {
+                vec![id]
+            } else {
+                Vec::new()
+            },
+            value: row(&updated, &keys, &me),
+            finished: Vec::new(),
+        })
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

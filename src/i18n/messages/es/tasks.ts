@@ -246,4 +246,12 @@ export const esTasks = {
   "projectTasks.badge.breakdown": "Desglose marcado",
   "projectTasks.detail.breakdownFlag": "Desglose marcado: {reason}",
   "projectTasks.detail.replanTask": "Tarea de replanificación {key}",
+  "projectTasks.detail.contractAdd": "Añadir contrato",
+  "projectTasks.detail.contractEdit": "Editar contrato",
+  "projectTasks.detail.contractPlaceholder": "Lo que esta tarea espera de {key}",
+  "projectTasks.detail.contractAria": "Contrato con {key}",
+  "projectTasks.detail.contractChanged": "Cambiado",
+  "projectTasks.detail.contractChangedHint": "La sesión de {key} cambió este contrato el {time}",
+  "projectTasks.history.contractSet": "Contrato con {key}: {contract}",
+  "projectTasks.history.contractCleared": "Se borró el contrato con {key}",
 };

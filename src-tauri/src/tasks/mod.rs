@@ -21,6 +21,7 @@
 
 pub mod agent;
 pub mod api;
+pub mod contracts;
 pub mod finish;
 pub mod graph;
 pub mod land;
@@ -309,6 +310,31 @@ impl ProjectTasks {
         let live = &self.live;
         self.lock()?
             .agent_ack_spec(session_id, task_ref, input, &|s: &str| live(s))
+    }
+
+    pub fn agent_contract(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        input: agent::AgentSetContract,
+    ) -> Result<agent::AgentWrite<agent::AgentTaskRow>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_contract(session_id, task_ref, input, &|s: &str| live(s))
+    }
+
+    pub fn set_contract(
+        &self,
+        actor: &Actor,
+        id: &str,
+        expected_version: i64,
+        blocker_id: &str,
+        contract: Option<&str>,
+    ) -> Result<Task, TaskError> {
+        let task = self
+            .lock()?
+            .set_contract(actor, id, expected_version, blocker_id, contract)?;
+        Ok(self.with_stale(task))
     }
 
     pub fn agent_scope(
@@ -723,6 +749,28 @@ pub async fn tasks_add_blocker(
 ) -> Result<Task, TaskError> {
     user_write(app, project_path, Some(expected_version), move |tasks| {
         tasks.add_blocker(&Actor::User, &id, expected_version, &blocker_id)
+    })
+    .await
+}
+
+/// The user states (or clears, with `None`) what `id` expects from `blocker_id`.
+#[tauri::command]
+pub async fn tasks_set_contract(
+    app: AppHandle,
+    project_path: String,
+    id: String,
+    expected_version: i64,
+    blocker_id: String,
+    contract: Option<String>,
+) -> Result<Task, TaskError> {
+    user_write(app, project_path, Some(expected_version), move |tasks| {
+        tasks.set_contract(
+            &Actor::User,
+            &id,
+            expected_version,
+            &blocker_id,
+            contract.as_deref(),
+        )
     })
     .await
 }

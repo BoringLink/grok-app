@@ -246,4 +246,12 @@ export const ukTasks = {
   "projectTasks.badge.breakdown": "Розбивку позначено",
   "projectTasks.detail.breakdownFlag": "Розбивку позначено: {reason}",
   "projectTasks.detail.replanTask": "Задача перепланування {key}",
+  "projectTasks.detail.contractAdd": "Додати контракт",
+  "projectTasks.detail.contractEdit": "Змінити контракт",
+  "projectTasks.detail.contractPlaceholder": "Що ця задача очікує від {key}",
+  "projectTasks.detail.contractAria": "Контракт із {key}",
+  "projectTasks.detail.contractChanged": "Змінено",
+  "projectTasks.detail.contractChangedHint": "Сесія {key} змінила цей контракт {time}",
+  "projectTasks.history.contractSet": "Контракт із {key}: {contract}",
+  "projectTasks.history.contractCleared": "Контракт із {key} видалено",
 };

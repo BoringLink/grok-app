@@ -246,4 +246,12 @@ export const ruTasks = {
   "projectTasks.badge.breakdown": "Разбивка помечена",
   "projectTasks.detail.breakdownFlag": "Разбивка помечена: {reason}",
   "projectTasks.detail.replanTask": "Задача перепланирования {key}",
+  "projectTasks.detail.contractAdd": "Добавить контракт",
+  "projectTasks.detail.contractEdit": "Изменить контракт",
+  "projectTasks.detail.contractPlaceholder": "Что эта задача ожидает от {key}",
+  "projectTasks.detail.contractAria": "Контракт с {key}",
+  "projectTasks.detail.contractChanged": "Изменён",
+  "projectTasks.detail.contractChangedHint": "Сессия {key} изменила этот контракт {time}",
+  "projectTasks.history.contractSet": "Контракт с {key}: {contract}",
+  "projectTasks.history.contractCleared": "Контракт с {key} удалён",
 };

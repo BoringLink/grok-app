@@ -90,6 +90,8 @@ const QUIET_FIELDS: &[&str] = &[
     "branch",
     "cleanup",
     "claim",
+    // Its own `contract_changed` entry is the trigger.
+    "contract",
 ];
 
 fn changed_fields(payload: &Value) -> Vec<(String, Value)> {

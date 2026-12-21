@@ -246,4 +246,12 @@ export const koTasks = {
   "projectTasks.badge.breakdown": "분할 문제 표시",
   "projectTasks.detail.breakdownFlag": "분할 문제 표시: {reason}",
   "projectTasks.detail.replanTask": "재계획 작업 {key}",
+  "projectTasks.detail.contractAdd": "계약 추가",
+  "projectTasks.detail.contractEdit": "계약 편집",
+  "projectTasks.detail.contractPlaceholder": "이 작업이 {key}에 기대하는 것",
+  "projectTasks.detail.contractAria": "{key}와의 계약",
+  "projectTasks.detail.contractChanged": "변경됨",
+  "projectTasks.detail.contractChangedHint": "{key}의 세션이 {time}에 이 계약을 변경했습니다",
+  "projectTasks.history.contractSet": "{key}와의 계약: {contract}",
+  "projectTasks.history.contractCleared": "{key}와의 계약을 지웠습니다",
 };

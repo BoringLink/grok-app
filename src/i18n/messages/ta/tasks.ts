@@ -246,4 +246,12 @@ export const taTasks = {
   "projectTasks.badge.breakdown": "பிரிப்பு குறிக்கப்பட்டது",
   "projectTasks.detail.breakdownFlag": "பிரிப்பு குறிக்கப்பட்டது: {reason}",
   "projectTasks.detail.replanTask": "மறு திட்டப் பணி {key}",
+  "projectTasks.detail.contractAdd": "ஒப்பந்தம் சேர்",
+  "projectTasks.detail.contractEdit": "ஒப்பந்தத்தைத் திருத்து",
+  "projectTasks.detail.contractPlaceholder": "இந்தப் பணி {key} இடமிருந்து எதிர்பார்ப்பது",
+  "projectTasks.detail.contractAria": "{key} உடனான ஒப்பந்தம்",
+  "projectTasks.detail.contractChanged": "மாற்றப்பட்டது",
+  "projectTasks.detail.contractChangedHint": "{key} இன் அமர்வு {time} அன்று இந்த ஒப்பந்தத்தை மாற்றியது",
+  "projectTasks.history.contractSet": "{key} உடனான ஒப்பந்தம்: {contract}",
+  "projectTasks.history.contractCleared": "{key} உடனான ஒப்பந்தம் அழிக்கப்பட்டது",
 };

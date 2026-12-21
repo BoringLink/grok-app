@@ -418,6 +418,11 @@ async fn stdio_script_lists_and_calls_tools_against_the_routes() {
             "task_scope",
             json!({ "task": "T-404", "area": ["src/"] }),
         ),
+        tool_call(
+            17,
+            "task_contract",
+            json!({ "task": "T-404", "version": 1, "blocker": "T-1", "contract": "x" }),
+        ),
     ];
     let home_path = home.path().to_path_buf();
     let replies = tokio::task::spawn_blocking(move || run_script(&home_path, &url, &requests))
@@ -451,7 +456,8 @@ async fn stdio_script_lists_and_calls_tools_against_the_routes() {
             "task_flag_breakdown",
             "task_handoff",
             "task_ack_spec",
-            "task_scope"
+            "task_scope",
+            "task_contract"
         ]
     );
     let (is_error, text) = tool_text(&replies[2]);
@@ -476,7 +482,7 @@ async fn stdio_script_lists_and_calls_tools_against_the_routes() {
     assert!(is_error && text.starts_with("no_git:"), "{text}");
     // The graph tools reach the task lookup through their routes: a missing
     // task is `not_found`, not a missing route.
-    for reply in &replies[10..16] {
+    for reply in &replies[10..17] {
         let (is_error, text) = tool_text(reply);
         assert!(is_error && text.starts_with("not_found:"), "{text}");
     }

@@ -456,6 +456,7 @@ async fn finishing_flow_lands_before_it_preclaims_then_done_passes_the_gate() {
                 decisions: "JWT".into(),
                 follow_ups: String::new(),
                 summary: String::new(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -519,6 +520,7 @@ async fn handoff_note_fills_touched_files_from_land_diff_and_gates_done() {
                 decisions: String::new(),
                 follow_ups: String::new(),
                 summary: String::new(),
+                ..Default::default()
             },
         )
         .unwrap_err();
@@ -536,6 +538,7 @@ async fn handoff_note_fills_touched_files_from_land_diff_and_gates_done() {
                 decisions: String::new(),
                 follow_ups: String::new(),
                 summary: String::new(),
+                ..Default::default()
             },
         )
         .unwrap_err();
@@ -553,6 +556,7 @@ async fn handoff_note_fills_touched_files_from_land_diff_and_gates_done() {
                 decisions: "Use short-lived token".into(),
                 follow_ups: "Add refresh endpoint".into(),
                 summary: String::new(),
+                ..Default::default()
             },
         )
         .unwrap();

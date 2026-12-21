@@ -282,6 +282,26 @@ on its task worktree.
   Nothing relevant → no `catchUp` at all. Summaries are capped and point to
   `task_changes` for the rest.
 
+## Edge contracts
+
+`tasks/contracts.rs`. A blocker edge (`task_blockers`) may carry a
+**contract**: what the dependent expects from the blocker (an API shape, a
+file, a behavior). Rows carry `contracts: [{ blocker, contract, changedAt }]`
+(UI: `blockerId`), and the Tasks tab shows each one under its blocker with an
+inline editor.
+
+- **Set** by the user (Tasks tab, `tasks_set_contract`) or any session
+  (`task_contract`) on the dependent. Clears `changedAt`, bumps the
+  dependent, writes a `contract` history row.
+- **Changed by the blocker**: `task_handoff` may list
+  `contracts: [{ dependent, contract }]` for dependents whose contract the
+  work changed. Each sets `changedAt` (UI badge "Changed") and bumps the
+  dependent.
+- Either way the ledger gets a `contract_changed` entry (task = blocker,
+  `payload.dependentId`, `previous`, `contract`, `source: set|handoff`), and
+  only the dependent's running task session is told (`contract_changed`
+  notice). The `contract` history field never triggers a "task edited" notice.
+
 ## Steps and plan
 
 - **Steps** are the agent's own ACP `plan` entries, never tasks. The chat
@@ -320,9 +340,10 @@ body), `forbidden` (unknown session, or its project is not trusted),
 | `task_split` | split own task into subtasks (parent keeps the claim; subtasks inherit unfinished blockers) | `version_conflict`, `not_ready`, `invalid_input` |
 | `task_follow_up` | new task blocked by this one | `version_conflict`, `not_ready`, `invalid_input` |
 | `task_flag_breakdown` | flag the breakdown; creates a re-plan task that blocks unstarted dependents | `version_conflict`, `not_ready`, `invalid_input` |
-| `task_handoff` | write the handoff note (host fills commit and touched files from the land diff); required before done on a landed worktree task | `version_conflict`, `not_ready`, `invalid_input` |
+| `task_handoff` | write the handoff note (host fills commit and touched files from the land diff); required before done on a landed worktree task; `contracts?` updates edge contracts to dependents | `version_conflict`, `not_ready`, `invalid_input` |
 | `task_ack_spec` | acknowledge the current spec revision: `unaffected` / `adjusted` / `needs_replan` | `version_conflict`, `not_ready`, `invalid_input` |
 | `task_scope` | declare the area (paths, `dir/`, `prefix*`) the task expects to change; replaces the previous one | `not_ready`, `already_claimed`, `invalid_input` |
+| `task_contract` | set (or with no `contract`, clear) what the task expects from one of its blockers; restating the same text is a no-op | `version_conflict`, `invalid_input` (not an edge, over 2000 chars) |
 
 There is no delete tool. Rows are compact: relations as keys, `assignee` as
 `none` / `human` / `me` / `session:<id>`, `claim` with `mine` and `stale`,
@@ -353,6 +374,7 @@ Same listener and token as the [session API](./session-api.md)
 | POST | `/v1/tasks/{task}/handoff` | `task_handoff` |
 | POST | `/v1/tasks/{task}/ack-spec` | `task_ack_spec` |
 | POST | `/v1/tasks/{task}/scope` | `task_scope` |
+| POST | `/v1/tasks/{task}/contract` | `task_contract` |
 
 Errors: `{ ok: false, code, message, …fields }`.
 

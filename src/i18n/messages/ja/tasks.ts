@@ -246,4 +246,12 @@ export const jaTasks = {
   "projectTasks.badge.breakdown": "分割に問題あり",
   "projectTasks.detail.breakdownFlag": "分割に問題あり: {reason}",
   "projectTasks.detail.replanTask": "再計画タスク {key}",
+  "projectTasks.detail.contractAdd": "契約を追加",
+  "projectTasks.detail.contractEdit": "契約を編集",
+  "projectTasks.detail.contractPlaceholder": "このタスクが {key} に期待すること",
+  "projectTasks.detail.contractAria": "{key} との契約",
+  "projectTasks.detail.contractChanged": "変更あり",
+  "projectTasks.detail.contractChangedHint": "{key} のセッションが {time} にこの契約を変更しました",
+  "projectTasks.history.contractSet": "{key} との契約: {contract}",
+  "projectTasks.history.contractCleared": "{key} との契約をクリアしました",
 };

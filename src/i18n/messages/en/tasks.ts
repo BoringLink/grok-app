@@ -246,4 +246,12 @@ export const enTasks = {
   "projectTasks.badge.breakdown": "Breakdown flagged",
   "projectTasks.detail.breakdownFlag": "Breakdown flagged: {reason}",
   "projectTasks.detail.replanTask": "Re-plan task {key}",
+  "projectTasks.detail.contractAdd": "Add contract",
+  "projectTasks.detail.contractEdit": "Edit contract",
+  "projectTasks.detail.contractPlaceholder": "What this task expects from {key}",
+  "projectTasks.detail.contractAria": "Contract with {key}",
+  "projectTasks.detail.contractChanged": "Changed",
+  "projectTasks.detail.contractChangedHint": "{key}'s session changed this contract on {time}",
+  "projectTasks.history.contractSet": "Contract with {key}: {contract}",
+  "projectTasks.history.contractCleared": "Cleared the contract with {key}",
 } as const;

@@ -246,4 +246,12 @@ export const trTasks = {
   "projectTasks.badge.breakdown": "Bölümleme işaretlendi",
   "projectTasks.detail.breakdownFlag": "Bölümleme işaretlendi: {reason}",
   "projectTasks.detail.replanTask": "Yeniden planlama görevi {key}",
+  "projectTasks.detail.contractAdd": "Sözleşme ekle",
+  "projectTasks.detail.contractEdit": "Sözleşmeyi düzenle",
+  "projectTasks.detail.contractPlaceholder": "Bu görevin {key} görevinden beklediği",
+  "projectTasks.detail.contractAria": "{key} ile sözleşme",
+  "projectTasks.detail.contractChanged": "Değişti",
+  "projectTasks.detail.contractChangedHint": "{key} oturumu bu sözleşmeyi {time} tarihinde değiştirdi",
+  "projectTasks.history.contractSet": "{key} ile sözleşme: {contract}",
+  "projectTasks.history.contractCleared": "{key} ile sözleşme temizlendi",
 };

@@ -107,6 +107,7 @@ pub fn app_invoke_handler(
         tasks::tasks_history,
         tasks::tasks_add_blocker,
         tasks::tasks_remove_blocker,
+        tasks::tasks_set_contract,
         tasks::tasks_set_parent,
         tasks::tasks_release,
         task_sessions::tasks_start_session,

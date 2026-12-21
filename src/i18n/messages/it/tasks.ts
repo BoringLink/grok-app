@@ -246,4 +246,12 @@ export const itTasks = {
   "projectTasks.badge.breakdown": "Scomposizione segnalata",
   "projectTasks.detail.breakdownFlag": "Scomposizione segnalata: {reason}",
   "projectTasks.detail.replanTask": "Attività di ripianificazione {key}",
+  "projectTasks.detail.contractAdd": "Aggiungi contratto",
+  "projectTasks.detail.contractEdit": "Modifica contratto",
+  "projectTasks.detail.contractPlaceholder": "Cosa si aspetta questa attività da {key}",
+  "projectTasks.detail.contractAria": "Contratto con {key}",
+  "projectTasks.detail.contractChanged": "Modificato",
+  "projectTasks.detail.contractChangedHint": "La sessione di {key} ha modificato questo contratto il {time}",
+  "projectTasks.history.contractSet": "Contratto con {key}: {contract}",
+  "projectTasks.history.contractCleared": "Contratto con {key} rimosso",
 };

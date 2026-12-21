@@ -246,4 +246,12 @@ export const ptBRTasks = {
   "projectTasks.badge.breakdown": "Divisão sinalizada",
   "projectTasks.detail.breakdownFlag": "Divisão sinalizada: {reason}",
   "projectTasks.detail.replanTask": "Tarefa de replanejamento {key}",
+  "projectTasks.detail.contractAdd": "Adicionar contrato",
+  "projectTasks.detail.contractEdit": "Editar contrato",
+  "projectTasks.detail.contractPlaceholder": "O que esta tarefa espera de {key}",
+  "projectTasks.detail.contractAria": "Contrato com {key}",
+  "projectTasks.detail.contractChanged": "Alterado",
+  "projectTasks.detail.contractChangedHint": "A sessão de {key} alterou este contrato em {time}",
+  "projectTasks.history.contractSet": "Contrato com {key}: {contract}",
+  "projectTasks.history.contractCleared": "Contrato com {key} removido",
 };

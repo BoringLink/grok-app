@@ -22,6 +22,7 @@ import {
   taskChildren,
   taskStatusLabelKey,
   type ProjectTask,
+  type TaskEdgeContract,
   visibleTaskHistory,
   type TaskHistoryEntry,
 } from "@/lib/projectTasks";
@@ -48,6 +49,8 @@ export type TaskDetailProps = {
   claimSessionName: string | null;
   onOpenSession: (sessionId: string) => void;
   onRemoveBlocker: (blockerId: string) => void;
+  /** Blank clears. Resolves false when the write failed (the tab shows why). */
+  onSetContract: (blockerId: string, contract: string | null) => Promise<boolean>;
   onClearParent: () => void;
   loadHistory: (taskId: string) => Promise<TaskHistoryEntry[]>;
 };
@@ -62,14 +65,17 @@ function TaskLink({
   statusIcon,
   onOpen,
   trailing,
+  below,
 }: {
   task: ProjectTask;
   statusIcon: TaskDetailProps["statusIcon"];
   onOpen: () => void;
   trailing?: ReactNode;
+  /** Rendered under the link row, inside the same list item. */
+  below?: ReactNode;
 }) {
-  return (
-    <li className="sw-tasks__link">
+  const row = (
+    <>
       <button type="button" className="sw-tasks__link-main" onClick={onOpen}>
         <span className={`sw-tasks__status sw-tasks__status--${task.status}`}>
           {statusIcon(task.status)}
@@ -78,7 +84,98 @@ function TaskLink({
         <span className="sw-tasks__title">{task.title}</span>
       </button>
       {trailing}
+    </>
+  );
+  if (!below) return <li className="sw-tasks__link">{row}</li>;
+  return (
+    <li className="sw-tasks__edge">
+      <div className="sw-tasks__link">{row}</div>
+      {below}
     </li>
+  );
+}
+
+type ContractEdit = { blockerId: string; value: string; saving: boolean };
+
+function EdgeContractRow({
+  tr,
+  blocker,
+  contract,
+  edit,
+  formatTime,
+  onEdit,
+  onChange,
+  onSave,
+  onCancel,
+}: {
+  tr: TaskDetailProps["tr"];
+  blocker: ProjectTask;
+  contract: TaskEdgeContract | undefined;
+  edit: ContractEdit | null;
+  formatTime: (at: string) => string;
+  onEdit: () => void;
+  onChange: (value: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  if (edit) {
+    return (
+      <div className="sw-tasks__contract sw-tasks__field-row" data-testid="tasks-contract-editor">
+        <input
+          className="sw-tasks__rename"
+          type="text"
+          autoFocus
+          value={edit.value}
+          disabled={edit.saving}
+          placeholder={tr("projectTasks.detail.contractPlaceholder", { key: blocker.key })}
+          aria-label={tr("projectTasks.detail.contractAria", { key: blocker.key })}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              onSave();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              onCancel();
+            }
+          }}
+        />
+        <button type="button" className="sw-tasks__text-btn" disabled={edit.saving} onClick={onSave}>
+          {tr("common.save")}
+        </button>
+        <button type="button" className="sw-tasks__text-btn" disabled={edit.saving} onClick={onCancel}>
+          {tr("common.cancel")}
+        </button>
+      </div>
+    );
+  }
+  if (!contract) {
+    return (
+      <div className="sw-tasks__contract">
+        <button type="button" className="sw-tasks__text-btn" onClick={onEdit}>
+          {tr("projectTasks.detail.contractAdd")}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="sw-tasks__contract" data-testid="tasks-contract">
+      <span className="sw-tasks__contract-text">{contract.contract}</span>
+      {contract.changedAt ? (
+        <span
+          className="sw-tasks__badge sw-tasks__badge--flag"
+          title={tr("projectTasks.detail.contractChangedHint", {
+            key: blocker.key,
+            time: formatTime(contract.changedAt),
+          })}
+        >
+          {tr("projectTasks.detail.contractChanged")}
+        </span>
+      ) : null}
+      <button type="button" className="sw-tasks__text-btn" onClick={onEdit}>
+        {tr("projectTasks.detail.contractEdit")}
+      </button>
+    </div>
   );
 }
 
@@ -99,10 +196,13 @@ export function TaskDetail({
   claimSessionName,
   onOpenSession,
   onRemoveBlocker,
+  onSetContract,
   onClearParent,
   loadHistory,
 }: TaskDetailProps) {
   const [history, setHistory] = useState<HistoryState>({ kind: "loading" });
+  const [contractEdit, setContractEdit] = useState<ContractEdit | null>(null);
+  useEffect(() => setContractEdit(null), [task.id]);
   const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
   const parent = task.parentId ? byId.get(task.parentId) ?? null : null;
   const blockers = task.blockedBy
@@ -141,6 +241,22 @@ export function TaskDetail({
   const formatTime = (at: string) => {
     const date = new Date(at);
     return Number.isNaN(date.getTime()) ? at : timeFormat.format(date);
+  };
+
+  const saveContract = async () => {
+    const edit = contractEdit;
+    if (!edit || edit.saving) return;
+    const current = task.contracts?.find((c) => c.blockerId === edit.blockerId)?.contract ?? "";
+    const next = edit.value.trim();
+    if (next === current) {
+      setContractEdit(null);
+      return;
+    }
+    setContractEdit({ ...edit, saving: true });
+    const ok = await onSetContract(edit.blockerId, next || null);
+    setContractEdit((prev) =>
+      prev?.blockerId !== edit.blockerId ? prev : ok ? null : { ...prev, saving: false },
+    );
   };
 
   const removeButton = (label: string, onClick: () => void) => (
@@ -307,6 +423,27 @@ export function TaskDetail({
                 trailing={removeButton(tr("projectTasks.detail.removeBlocker", { key: b.key }), () =>
                   onRemoveBlocker(b.id),
                 )}
+                below={
+                  <EdgeContractRow
+                    tr={tr}
+                    blocker={b}
+                    contract={task.contracts?.find((c) => c.blockerId === b.id)}
+                    edit={contractEdit?.blockerId === b.id ? contractEdit : null}
+                    formatTime={formatTime}
+                    onEdit={() =>
+                      setContractEdit({
+                        blockerId: b.id,
+                        value: task.contracts?.find((c) => c.blockerId === b.id)?.contract ?? "",
+                        saving: false,
+                      })
+                    }
+                    onChange={(value) =>
+                      setContractEdit((prev) => (prev?.blockerId === b.id ? { ...prev, value } : prev))
+                    }
+                    onSave={() => void saveContract()}
+                    onCancel={() => setContractEdit(null)}
+                  />
+                }
               />
             ))}
           </ul>

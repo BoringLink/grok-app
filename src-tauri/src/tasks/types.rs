@@ -115,6 +115,9 @@ pub struct Task {
     pub parent_id: Option<String>,
     /// Ids of every blocker, finished or not, oldest relation first.
     pub blocked_by: Vec<String>,
+    /// Contracts on the blocker edges that state one (BOR-242).
+    #[serde(default)]
+    pub contracts: Vec<EdgeContract>,
     /// Derived: some blocker is neither done nor canceled.
     pub blocked: bool,
     pub claim: Option<TaskClaim>,
@@ -137,6 +140,18 @@ pub struct Task {
     /// True when a landed spec change modified a section cited by `spec_refs`.
     #[serde(default)]
     pub spec_drift: bool,
+}
+
+/// What a task expects from one of its blockers: an interface, a file
+/// format, a behavior (BOR-242). `changed_at` is set when the blocker's
+/// handoff changed it and cleared when someone sets it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EdgeContract {
+    pub blocker_id: String,
+    pub contract: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_at: Option<String>,
 }
 
 /// A handoff note written by the finishing session at land time (BOR-239).

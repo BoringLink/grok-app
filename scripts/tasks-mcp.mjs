@@ -33,6 +33,7 @@ const ROUTES = {
   handoff: "/v1/tasks/{task}/handoff",
   ackSpec: "/v1/tasks/{task}/ack-spec",
   scope: "/v1/tasks/{task}/scope",
+  contract: "/v1/tasks/{task}/contract",
   release: "/v1/tasks/{task}/release",
   land: "/v1/tasks/{task}/land",
   session: "/v1/tasks/{task}/session",
@@ -308,6 +309,19 @@ const TOOLS = [
         decisions: { type: "string", description: "Key decisions made" },
         followUps: { type: "string", description: "Known follow-ups left for later tasks" },
         summary: { type: "string", description: "Optional extra notes" },
+        contracts: {
+          type: "array",
+          description:
+            "Contracts this task owes its dependents that your work changed: the dependent's key and the new contract text. Each dependent's claimant is told.",
+          items: {
+            type: "object",
+            properties: {
+              dependent: { type: "string", description: "Key of a task blocked by this one" },
+              contract: { type: "string", description: "The new contract text" },
+            },
+            required: ["dependent", "contract"],
+          },
+        },
       },
       required: ["task", "version"],
     },
@@ -347,6 +361,23 @@ const TOOLS = [
         area: { type: "array", items: { type: "string" }, description: "Paths, directories or prefix globs" },
       },
       required: ["task", "area"],
+    },
+  },
+  {
+    name: "task_contract",
+    description:
+      "State what a task expects from one of its blockers (an interface, a file format, a behavior), or clear it by omitting contract. " +
+      "The edge must exist (add the blocker with task_update first). The dependent's claimant is told when it changes; a blocker that changes the contract it owes declares it in task_handoff contracts instead. " +
+      "Fails with version_conflict or invalid_input (no such edge, longer than 2000 characters).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task: { ...TASK_PROP, description: "The dependent task (key or id)" },
+        version: { type: "integer", description: "The dependent task's current version" },
+        blocker: { type: "string", description: "The blocker (key or id)" },
+        contract: { type: "string", description: "What the task expects from the blocker; omit to clear" },
+      },
+      required: ["task", "version", "blocker"],
     },
   },
 ];
@@ -442,6 +473,12 @@ async function runTool(name, args) {
     if (args?.decisions !== undefined) body.decisions = String(args.decisions);
     if (args?.followUps !== undefined) body.followUps = String(args.followUps);
     if (args?.summary !== undefined) body.summary = String(args.summary);
+    if (Array.isArray(args?.contracts)) {
+      body.contracts = args.contracts.map((c) => ({
+        dependent: String(c?.dependent ?? ""),
+        contract: String(c?.contract ?? ""),
+      }));
+    }
     return pretty(await call("POST", route(ROUTES.handoff, taskArg(args)), { body }));
   }
 
@@ -454,6 +491,16 @@ async function runTool(name, args) {
     const body = { version, revision, verdict: String(args?.verdict ?? "") };
     if (args?.reason !== undefined) body.reason = String(args.reason);
     return pretty(await call("POST", route(ROUTES.ackSpec, taskArg(args)), { body }));
+  }
+
+  if (name === "task_contract") {
+    const version = Math.trunc(Number(args?.version));
+    if (!Number.isFinite(version)) {
+      throw new Error("version is required: read it with task_get or task_list");
+    }
+    const body = { version, blocker: String(args?.blocker ?? "") };
+    if (typeof args?.contract === "string") body.contract = args.contract;
+    return pretty(await call("POST", route(ROUTES.contract, taskArg(args)), { body }));
   }
 
   if (name === "task_scope") {

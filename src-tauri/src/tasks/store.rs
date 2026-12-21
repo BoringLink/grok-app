@@ -155,6 +155,12 @@ ALTER TABLE task_worktrees ADD COLUMN observed_files TEXT;
 ALTER TABLE task_worktrees ADD COLUMN spec_reads TEXT;
 ALTER TABLE task_worktrees ADD COLUMN scope_noticed TEXT;
 "#,
+    // BOR-242: what a dependent expects from one blocker, and when a
+    // blocker's handoff last changed it.
+    r#"
+ALTER TABLE task_blockers ADD COLUMN contract TEXT;
+ALTER TABLE task_blockers ADD COLUMN contract_changed_at TEXT;
+"#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -1323,7 +1329,7 @@ pub(super) fn ids_where(conn: &Connection, sql: &str, id: &str) -> Result<Vec<St
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-fn task_key(conn: &Connection, id: &str) -> Result<String, TaskError> {
+pub(super) fn task_key(conn: &Connection, id: &str) -> Result<String, TaskError> {
     conn.query_row("SELECT seq FROM tasks WHERE id = ?1", params![id], |r| {
         r.get::<_, i64>(0)
     })
@@ -1351,8 +1357,8 @@ fn fill_blockers(
     tasks: &mut [Task],
     only: Option<&str>,
 ) -> Result<(), TaskError> {
-    let sql = "SELECT b.task_id, b.blocker_id, t.status FROM task_blockers b \
-               JOIN tasks t ON t.id = b.blocker_id \
+    let sql = "SELECT b.task_id, b.blocker_id, t.status, b.contract, b.contract_changed_at \
+               FROM task_blockers b JOIN tasks t ON t.id = b.blocker_id \
                WHERE ?1 IS NULL OR b.task_id = ?1 ORDER BY b.created_at, b.rowid";
     let mut stmt = conn.prepare(sql)?;
     let rows = stmt.query_map(params![only], |r| {
@@ -1360,6 +1366,8 @@ fn fill_blockers(
             r.get::<_, String>(0)?,
             r.get::<_, String>(1)?,
             r.get::<_, String>(2)?,
+            r.get::<_, Option<String>>(3)?,
+            r.get::<_, Option<String>>(4)?,
         ))
     })?;
     let index: std::collections::HashMap<String, usize> = tasks
@@ -1368,13 +1376,20 @@ fn fill_blockers(
         .map(|(i, t)| (t.id.clone(), i))
         .collect();
     for row in rows {
-        let (task_id, blocker_id, status) = row?;
+        let (task_id, blocker_id, status, contract, changed_at) = row?;
         let Some(&i) = index.get(&task_id) else {
             continue;
         };
         let finished = TaskStatus::parse(&status).is_some_and(TaskStatus::is_finished);
         let task = &mut tasks[i];
         task.blocked |= !finished;
+        if let Some(contract) = contract.filter(|c| !c.trim().is_empty()) {
+            task.contracts.push(EdgeContract {
+                blocker_id: blocker_id.clone(),
+                contract,
+                changed_at,
+            });
+        }
         task.blocked_by.push(blocker_id);
     }
     Ok(())
@@ -1439,6 +1454,7 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
             version: row.get(11)?,
             parent_id: row.get(12)?,
             blocked_by: Vec::new(),
+            contracts: Vec::new(),
             blocked: false,
             claim: claim_session.map(|session_id| TaskClaim {
                 session_id,
