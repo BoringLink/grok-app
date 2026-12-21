@@ -587,3 +587,138 @@ fn project_store_lives_under_app_data_not_the_project() {
     assert_eq!(listed.project_key, tasks.key);
     assert_eq!(listed.tasks, vec![created]);
 }
+
+#[test]
+fn ledger_mirrors_every_history_row_in_order() {
+    let mut store = TaskStore::open_in_memory().unwrap();
+    let task = store.create(&Actor::User, new_task("Ship")).unwrap();
+    let update = TaskPatch {
+        title: Some("Ship it".into()),
+        ..Default::default()
+    };
+    store
+        .update(&Actor::User, &task.id, task.version, update)
+        .unwrap();
+    let history = store.history(&task.id).unwrap();
+
+    let ledger = store.ledger_after(0, 100).unwrap();
+    let mine: Vec<_> = ledger
+        .iter()
+        .filter(|e| e.task_id.as_deref() == Some(task.id.as_str()))
+        .collect();
+
+    assert_eq!(mine.len(), history.len());
+    for (entry, row) in mine.iter().zip(&history) {
+        assert_eq!(entry.kind, row.action.as_str());
+        assert_eq!(entry.actor, row.actor);
+        assert_eq!(entry.payload, serde_json::to_value(&row.changes).unwrap());
+        assert_eq!(entry.at, row.at);
+    }
+    assert!(ledger.windows(2).all(|w| w[0].seq < w[1].seq));
+    assert_eq!(store.ledger_head().unwrap(), ledger.last().unwrap().seq);
+}
+
+#[test]
+fn refused_write_appends_no_ledger_entry() {
+    let mut store = TaskStore::open_in_memory().unwrap();
+    let task = store.create(&Actor::User, new_task("Stale")).unwrap();
+    let head = store.ledger_head().unwrap();
+
+    let update = TaskPatch {
+        title: Some("Late".into()),
+        ..Default::default()
+    };
+    let err = store
+        .update(&Actor::User, &task.id, task.version + 5, update)
+        .unwrap_err();
+
+    assert!(matches!(err, TaskError::VersionConflict { .. }));
+    assert_eq!(store.ledger_head().unwrap(), head);
+}
+
+#[test]
+fn ledger_after_returns_only_newer_entries_in_order() {
+    let mut store = TaskStore::open_in_memory().unwrap();
+    for title in ["one", "two", "three"] {
+        store.create(&Actor::User, new_task(title)).unwrap();
+    }
+    let all = store.ledger_after(0, 100).unwrap();
+    assert_eq!(all.len(), 3);
+
+    let after_first = store.ledger_after(all[0].seq, 100).unwrap();
+    assert_eq!(
+        after_first.iter().map(|e| e.seq).collect::<Vec<_>>(),
+        [all[1].seq, all[2].seq]
+    );
+
+    let capped = store.ledger_after(0, 2).unwrap();
+    assert_eq!(capped.len(), 2);
+    assert!(store.ledger_after(all[2].seq, 100).unwrap().is_empty());
+}
+
+#[test]
+fn concurrent_writers_get_distinct_contiguous_ledger_sequences() {
+    let (_dir, path) = temp_db("ledger-concurrent");
+    drop(TaskStore::open(&path).unwrap());
+    let writers = 4;
+    let per_writer = 10;
+    let barrier = Arc::new(Barrier::new(writers));
+    let handles: Vec<_> = (0..writers)
+        .map(|w| {
+            let path = path.clone();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                let mut store = TaskStore::open(&path).unwrap();
+                barrier.wait();
+                for i in 0..per_writer {
+                    store
+                        .create(&Actor::User, new_task(&format!("w{w}-{i}")))
+                        .unwrap();
+                }
+            })
+        })
+        .collect();
+    for handle in handles {
+        handle.join().unwrap();
+    }
+    let store = TaskStore::open(&path).unwrap();
+    let seqs: Vec<i64> = store
+        .ledger_after(0, 1000)
+        .unwrap()
+        .iter()
+        .map(|e| e.seq)
+        .collect();
+    let expected: Vec<i64> = (1..=(writers * per_writer) as i64).collect();
+    assert_eq!(seqs, expected);
+}
+
+#[test]
+fn migration_backfills_existing_history_into_the_ledger() {
+    use super::store::MIGRATIONS;
+
+    let (_dir, path) = temp_db("ledger-backfill");
+    let before_ledger = MIGRATIONS.len() - 1;
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        for step in &MIGRATIONS[..before_ledger] {
+            conn.execute_batch(step).unwrap();
+        }
+        conn.execute(
+            "INSERT INTO task_history (task_id, action, actor, changes, at) \
+             VALUES ('t-old', 'created', '{\"kind\":\"user\"}', '[]', '2026-01-01T00:00:00.000Z')",
+            [],
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", before_ledger as i64)
+            .unwrap();
+    }
+
+    let store = TaskStore::open(&path).unwrap();
+    let ledger = store.ledger_after(0, 10).unwrap();
+
+    assert_eq!(ledger.len(), 1);
+    assert_eq!(ledger[0].task_id.as_deref(), Some("t-old"));
+    assert_eq!(ledger[0].kind, "created");
+    assert_eq!(ledger[0].actor, Actor::User);
+    assert_eq!(ledger[0].at, "2026-01-01T00:00:00.000Z");
+}

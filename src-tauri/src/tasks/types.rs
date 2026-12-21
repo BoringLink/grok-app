@@ -297,6 +297,21 @@ pub struct HistoryEntry {
     pub at: String,
 }
 
+/// One entry of the project change record (ADR 0010). `kind` is the history
+/// action for task writes (`created`, `landed`, …); `payload` holds the same
+/// field changes the task history row carries.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(not(test), allow(dead_code))] // first callers: BOR-240 / BOR-243
+pub struct LedgerEntry {
+    pub seq: i64,
+    pub task_id: Option<String>,
+    pub kind: String,
+    pub actor: Actor,
+    pub payload: serde_json::Value,
+    pub at: String,
+}
+
 /// A project's tasks, tagged with the store identity the change event carries.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

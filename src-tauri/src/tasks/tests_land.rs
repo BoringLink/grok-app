@@ -201,6 +201,13 @@ async fn land_fast_forwards_the_base_branch_in_the_main_checkout() {
     assert_eq!(last.changes[0].field, "land");
     assert_eq!(last.changes[0].to["commit"], head);
     assert_eq!(last.changes[0].to["base"], "main");
+
+    // ADR 0010: the land is also in the project change record, with the
+    // base commit it produced.
+    let entry = r.tasks.ledger_after(0, 1000).unwrap().pop().unwrap();
+    assert_eq!(entry.kind, "landed");
+    assert_eq!(entry.task_id.as_deref(), Some(task.id.as_str()));
+    assert_eq!(entry.payload[0]["to"]["commit"], head);
 }
 
 #[test]

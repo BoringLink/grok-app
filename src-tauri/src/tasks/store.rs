@@ -83,6 +83,22 @@ ALTER TABLE task_worktrees ADD COLUMN owned INTEGER NOT NULL DEFAULT 0;
     r#"
 ALTER TABLE tasks DROP COLUMN priority;
 "#,
+    // ADR 0010: the project-wide change record. Every row of `task_history`
+    // has a ledger twin written in the same transaction; existing history is
+    // backfilled in its original order.
+    r#"
+CREATE TABLE ledger (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id TEXT,
+    kind TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    at TEXT NOT NULL
+);
+CREATE INDEX ledger_task ON ledger(task_id, seq);
+INSERT INTO ledger (task_id, kind, actor, payload, at)
+    SELECT task_id, action, actor, changes, at FROM task_history ORDER BY id;
+"#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -137,7 +153,7 @@ impl TaskStore {
         Self::init(Connection::open_in_memory()?)
     }
 
-    fn init(conn: Connection) -> Result<Self, TaskError> {
+    pub(super) fn init(conn: Connection) -> Result<Self, TaskError> {
         conn.pragma_update(None, "foreign_keys", true)?;
         let mut store = Self { conn };
         store.migrate()?;
@@ -524,6 +540,48 @@ impl TaskStore {
                 })?,
                 actor: serde_json::from_str(&actor).map_err(TaskError::storage)?,
                 changes: serde_json::from_str(&changes).map_err(TaskError::storage)?,
+                at,
+            })
+        })
+        .collect()
+    }
+
+    /// The sequence number of the newest ledger entry, `0` for an empty record.
+    #[cfg_attr(not(test), allow(dead_code))] // first callers: BOR-240 / BOR-243
+    pub fn ledger_head(&self) -> Result<i64, TaskError> {
+        Ok(self
+            .conn
+            .query_row("SELECT COALESCE(MAX(seq), 0) FROM ledger", [], |row| {
+                row.get(0)
+            })?)
+    }
+
+    /// Up to `limit` ledger entries with a sequence number after `after`,
+    /// oldest first (ADR 0010: a session reads what it has not seen yet).
+    #[cfg_attr(not(test), allow(dead_code))] // first callers: BOR-240 / BOR-243
+    pub fn ledger_after(&self, after: i64, limit: i64) -> Result<Vec<LedgerEntry>, TaskError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT seq, task_id, kind, actor, payload, at FROM ledger \
+             WHERE seq > ?1 ORDER BY seq LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![after, limit], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (seq, task_id, kind, actor, payload, at) = row?;
+            Ok(LedgerEntry {
+                seq,
+                task_id,
+                kind,
+                actor: serde_json::from_str(&actor).map_err(TaskError::storage)?,
+                payload: serde_json::from_str(&payload).map_err(TaskError::storage)?,
                 at,
             })
         })
@@ -954,6 +1012,7 @@ fn actor_json(actor: &Actor) -> Result<String, TaskError> {
     serde_json::to_string(actor).map_err(TaskError::storage)
 }
 
+/// Appends one task history row and its project ledger entry, in `tx`.
 pub(super) fn append_history(
     tx: &Transaction<'_>,
     task_id: &str,
@@ -963,10 +1022,29 @@ pub(super) fn append_history(
     at: &str,
 ) -> Result<(), TaskError> {
     let changes = serde_json::to_string(changes).map_err(TaskError::storage)?;
+    let actor = actor_json(actor)?;
     tx.execute(
         "INSERT INTO task_history (task_id, action, actor, changes, at) \
          VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![task_id, action.as_str(), actor_json(actor)?, changes, at],
+        params![task_id, action.as_str(), actor, changes, at],
+    )?;
+    append_ledger(tx, Some(task_id), action.as_str(), &actor, &changes, at)
+}
+
+/// Appends one entry to the project change record (ADR 0010). The sequence
+/// number comes from `AUTOINCREMENT`, so writers serialized by `tx` never
+/// share or reuse one.
+pub(super) fn append_ledger(
+    tx: &Transaction<'_>,
+    task_id: Option<&str>,
+    kind: &str,
+    actor_json: &str,
+    payload_json: &str,
+    at: &str,
+) -> Result<(), TaskError> {
+    tx.execute(
+        "INSERT INTO ledger (task_id, kind, actor, payload, at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![task_id, kind, actor_json, payload_json, at],
     )?;
     Ok(())
 }

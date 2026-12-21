@@ -252,6 +252,12 @@ impl ProjectTasks {
         self.lock()?.history(id)
     }
 
+    /// Project change record entries after `after` (ADR 0010).
+    #[cfg_attr(not(test), allow(dead_code))] // first callers: BOR-240 / BOR-243
+    pub fn ledger_after(&self, after: i64, limit: i64) -> Result<Vec<LedgerEntry>, TaskError> {
+        self.lock()?.ledger_after(after, limit)
+    }
+
     /// A task key (`T-12`) or id → the task, with stale claims marked.
     pub fn resolve(&self, task_ref: &str) -> Result<Task, TaskError> {
         let store = self.lock()?;
