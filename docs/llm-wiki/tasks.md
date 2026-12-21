@@ -248,6 +248,34 @@ steps plus step 6:
 5. `task_update` status `done`, `review: "passed"`, `started: [...]`.
 6. Once the turn ends the host removes the worktree, then archives the session.
 
+## Task notices (host push)
+
+`tasks/relevance.rs` (rules), `tasks/notify.rs` (inbox, scope, cursor,
+composition), `tasks/notice_i18n.rs` (16 locales), `task_notices.rs` (loop).
+A running task session = an unfinished task claimed by the session recorded
+on its task worktree.
+
+- **Relevant** (never the session's own writes): its task edited (not
+  `review` / `started` / `handoff` / spec ack fields), canceled, deleted,
+  split or released; its blocker set changed, or a blocker changed status,
+  landed or was deleted; a contract on one of its edges changed; another
+  session's land touched its **effective scope**. Anything else is no push.
+- **Effective scope** = declared area (`task_scope`) ∪ files the worktree
+  changed since its start commit plus untracked files (refreshed at each turn
+  boundary) ∪ spec sections read. New files outside a declared area prompt
+  the session once (`scope_growth`); new files inside another running
+  session's scope tell that session once (`scope_overlap`).
+- **Inbox** (`task_inbox`, unique `(session, dedup)`): scope notices, one
+  spec-revision notice per revision, and later queue / mailbox / dry-merge
+  notices.
+- **Delivery**: every 6 s the host visits each running task session whose
+  process is alive and whose turn is not busy, refreshes its scope, and sends
+  at most one host turn (origin `task_notice`, localized, ≤ 8 lines + "…and N
+  more", ≤ 2400 chars). A busy session waits for the next tick, so a notice
+  never lands mid-tool. Delivery (started or queued) advances the session's
+  cursor and marks the inbox rows delivered; with nothing relevant the cursor
+  advances silently.
+
 ## Steps and plan
 
 - **Steps** are the agent's own ACP `plan` entries, never tasks. The chat
@@ -283,6 +311,12 @@ body), `forbidden` (unknown session, or its project is not trusted),
 | `task_land` | fast-forward the base to the task branch | `forbidden`, `already_claimed`, `invalid_input`, `main_dirty`, `base_moved`, `conflict` |
 | `task_next` | the next ready, unclaimed task, or none (read only) | — |
 | `task_start_session` | worktree + session + claim + opening prompt | `not_ready`, `already_claimed`, `no_git`, `start_failed`, `retry_later` |
+| `task_split` | split own task into subtasks (parent keeps the claim; subtasks inherit unfinished blockers) | `version_conflict`, `not_ready`, `invalid_input` |
+| `task_follow_up` | new task blocked by this one | `version_conflict`, `not_ready`, `invalid_input` |
+| `task_flag_breakdown` | flag the breakdown; creates a re-plan task that blocks unstarted dependents | `version_conflict`, `not_ready`, `invalid_input` |
+| `task_handoff` | write the handoff note (host fills commit and touched files from the land diff); required before done on a landed worktree task | `version_conflict`, `not_ready`, `invalid_input` |
+| `task_ack_spec` | acknowledge the current spec revision: `unaffected` / `adjusted` / `needs_replan` | `version_conflict`, `not_ready`, `invalid_input` |
+| `task_scope` | declare the area (paths, `dir/`, `prefix*`) the task expects to change; replaces the previous one | `not_ready`, `already_claimed`, `invalid_input` |
 
 There is no delete tool. Rows are compact: relations as keys, `assignee` as
 `none` / `human` / `me` / `session:<id>`, `claim` with `mine` and `stale`,
@@ -307,6 +341,12 @@ Same listener and token as the [session API](./session-api.md)
 | POST | `/v1/tasks/{task}/release` | `task_release` |
 | POST | `/v1/tasks/{task}/land` | `task_land` (no body) |
 | POST | `/v1/tasks/{task}/session` | `task_start_session` (no body) |
+| POST | `/v1/tasks/{task}/split` | `task_split` |
+| POST | `/v1/tasks/{task}/follow-up` | `task_follow_up` |
+| POST | `/v1/tasks/{task}/flag-breakdown` | `task_flag_breakdown` |
+| POST | `/v1/tasks/{task}/handoff` | `task_handoff` |
+| POST | `/v1/tasks/{task}/ack-spec` | `task_ack_spec` |
+| POST | `/v1/tasks/{task}/scope` | `task_scope` |
 
 Errors: `{ ok: false, code, message, …fields }`.
 
@@ -316,7 +356,7 @@ Errors: `{ ok: false, code, message, …fields }`.
 | 401 | `unauthorized` |
 | 403 | `forbidden` |
 | 404 | `not_found` |
-| 409 | `version_conflict`, `already_claimed`, `not_ready`, `review_required`, `ready_unclaimed`, `no_git`, `main_dirty`, `base_moved`, `conflict` |
+| 409 | `version_conflict`, `already_claimed`, `not_ready`, `review_required`, `ready_unclaimed`, `no_git`, `main_dirty`, `base_moved`, `conflict`, `spec_changed` |
 | 500 | `storage`, `start_failed` |
 | 503 | `retry_later` |
 

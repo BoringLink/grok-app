@@ -107,6 +107,7 @@ mod tests {
                 "task_flag_breakdown",
                 "task_handoff",
                 "task_ack_spec",
+                "task_scope",
             ]
         );
         assert!(
@@ -130,6 +131,7 @@ mod tests {
             api::TASK_FLAG_BREAKDOWN_ROUTE,
             api::TASK_HANDOFF_ROUTE,
             api::TASK_ACK_SPEC_ROUTE,
+            api::TASK_SCOPE_ROUTE,
         ] {
             assert!(
                 TASKS_MCP_SCRIPT.contains(&format!("\"{route}\"")),

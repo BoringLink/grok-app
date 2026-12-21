@@ -242,6 +242,7 @@ mod supergrok_quota;
 
 mod support_bundle;
 
+mod task_notices;
 mod task_sessions;
 
 mod tasks;
@@ -872,6 +873,8 @@ pub fn run() {
 
             // Task cleanups (archive + worktree collection) the last run did not finish.
             task_sessions::spawn_resume_cleanup(app.handle());
+            // Relevant task changes reach idle task sessions as their next turn.
+            task_notices::start(app.handle().clone());
 
             // Media HTTP + relay proxy: never block setup/show. Frontend uses
             // try_state / soft-fail until ready (ensureMediaEndpoint retries).

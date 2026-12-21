@@ -925,3 +925,95 @@ impl TaskStore {
         })
     }
 }
+
+/// `task_scope`: the area (paths, directories, `prefix*` globs) the session
+/// expects to change. Part of its effective scope (BOR-245).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentScope {
+    #[serde(default)]
+    pub area: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentScopeRow {
+    pub key: String,
+    pub declared: Vec<String>,
+    pub observed: Vec<String>,
+}
+
+/// Entries one declared area may hold.
+pub const MAX_SCOPE_ENTRIES: usize = 64;
+
+fn normalize_area(area: Vec<String>) -> Result<Vec<String>, TaskError> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in area {
+        let entry = raw.trim().trim_start_matches("./").to_string();
+        if entry.is_empty() {
+            continue;
+        }
+        if entry.starts_with('/') || entry.split('/').any(|part| part == "..") {
+            return Err(TaskError::invalid(format!(
+                "scope entries are paths relative to the worktree: {entry}"
+            )));
+        }
+        if !out.contains(&entry) {
+            out.push(entry);
+        }
+    }
+    if out.len() > MAX_SCOPE_ENTRIES {
+        return Err(TaskError::invalid(format!(
+            "a scope holds at most {MAX_SCOPE_ENTRIES} entries"
+        )));
+    }
+    Ok(out)
+}
+
+impl TaskStore {
+    pub fn agent_scope(
+        &mut self,
+        session_id: &str,
+        task_ref: &str,
+        input: AgentScope,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentScopeRow>, TaskError> {
+        use rusqlite::OptionalExtension;
+        let me = check_session(session_id)?.to_string();
+        let area = normalize_area(input.area)?;
+        let tx = self.write_tx()?;
+        let id = store::resolve_ref(&tx, task_ref)?;
+        let current = load_live(&tx, &id, live)?;
+        require_own_claim(&current, &me)?;
+        let observed: Option<Option<String>> = tx
+            .query_row(
+                "SELECT observed_files FROM task_worktrees WHERE task_id = ?1 AND session_id = ?2",
+                rusqlite::params![&id, &me],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(observed) = observed else {
+            return Err(TaskError::invalid(format!(
+                "{} has no task worktree for this session",
+                current.key
+            )));
+        };
+        let area_json = serde_json::to_string(&area).map_err(TaskError::storage)?;
+        tx.execute(
+            "UPDATE task_worktrees SET declared_area = ?1 WHERE task_id = ?2",
+            rusqlite::params![area_json, &id],
+        )?;
+        tx.commit()?;
+        Ok(AgentWrite {
+            value: AgentScopeRow {
+                key: current.key,
+                declared: area,
+                observed: observed
+                    .and_then(|raw| serde_json::from_str(&raw).ok())
+                    .unwrap_or_default(),
+            },
+            changed: Vec::new(),
+            finished: Vec::new(),
+        })
+    }
+}

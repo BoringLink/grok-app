@@ -25,7 +25,10 @@ pub mod finish;
 pub mod graph;
 pub mod land;
 pub mod mcp;
+pub mod notice_i18n;
+pub mod notify;
 pub mod prompt_i18n;
+pub mod relevance;
 pub mod session_start;
 pub mod source;
 pub mod spec;
@@ -42,6 +45,8 @@ mod tests_finish;
 mod tests_graph;
 #[cfg(test)]
 mod tests_land;
+#[cfg(test)]
+mod tests_notify;
 #[cfg(test)]
 mod tests_preclaim;
 #[cfg(test)]
@@ -306,6 +311,17 @@ impl ProjectTasks {
             .agent_ack_spec(session_id, task_ref, input, &|s: &str| live(s))
     }
 
+    pub fn agent_scope(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        input: agent::AgentScope,
+    ) -> Result<agent::AgentWrite<agent::AgentScopeRow>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_scope(session_id, task_ref, input, &|s: &str| live(s))
+    }
+
     pub fn record_spec_change(
         &self,
         actor: &Actor,
@@ -345,6 +361,34 @@ impl ProjectTasks {
     #[cfg_attr(not(test), allow(dead_code))] // first callers: BOR-243 / BOR-244
     pub fn ledger_after(&self, after: i64, limit: i64) -> Result<Vec<LedgerEntry>, TaskError> {
         self.lock()?.ledger_after(after, limit)
+    }
+
+    /// Unfinished tasks executed by the session on their worktree (BOR-245).
+    pub fn running_task_sessions(&self) -> Result<Vec<notify::RunningTaskSession>, TaskError> {
+        self.lock()?.running_task_sessions()
+    }
+
+    pub fn pending_notice(
+        &self,
+        session: &notify::RunningTaskSession,
+    ) -> Result<notify::PendingNotice, TaskError> {
+        self.lock()?.pending_notice(session)
+    }
+
+    pub fn ack_notice(
+        &self,
+        session: &notify::RunningTaskSession,
+        notice: &notify::PendingNotice,
+    ) -> Result<(), TaskError> {
+        self.lock()?.ack_notice(session, notice)
+    }
+
+    pub fn refresh_scope(
+        &self,
+        session: &notify::RunningTaskSession,
+        files: &[String],
+    ) -> Result<notify::ScopeRefresh, TaskError> {
+        self.lock()?.refresh_scope(session, files)
     }
 
     /// A task session's start point and cursor, if it was started from a snapshot.

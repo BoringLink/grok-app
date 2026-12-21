@@ -135,6 +135,26 @@ ALTER TABLE tasks ADD COLUMN spec_revision INTEGER;
 ALTER TABLE tasks ADD COLUMN spec_drift INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE task_worktrees ADD COLUMN spec_revision INTEGER;
 "#,
+    // BOR-245: host notices queued for task sessions, and each session's
+    // effective scope (declared area, observed files, spec sections read).
+    r#"
+CREATE TABLE task_inbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL,
+    task_id TEXT,
+    kind TEXT NOT NULL,
+    dedup TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    delivered_at TEXT,
+    UNIQUE (session_id, dedup)
+);
+CREATE INDEX task_inbox_pending ON task_inbox(session_id, delivered_at);
+ALTER TABLE task_worktrees ADD COLUMN declared_area TEXT;
+ALTER TABLE task_worktrees ADD COLUMN observed_files TEXT;
+ALTER TABLE task_worktrees ADD COLUMN spec_reads TEXT;
+ALTER TABLE task_worktrees ADD COLUMN scope_noticed TEXT;
+"#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -497,11 +517,6 @@ impl TaskStore {
                 None => (None, None),
             };
             let pinned_spec = super::spec::current_spec_revision_in(&tx)?;
-            let pinned_spec = if pinned_spec > 0 {
-                Some(pinned_spec)
-            } else {
-                None
-            };
             tx.execute(
                 "INSERT INTO task_worktrees (task_id, session_id, worktree_path, branch, \
                  base_branch, created_at, owned, start_seq, base_commit, cursor, spec_revision) \

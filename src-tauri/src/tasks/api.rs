@@ -41,6 +41,7 @@ pub const TASK_FOLLOW_UP_ROUTE: &str = "/v1/tasks/{task}/follow-up";
 pub const TASK_FLAG_BREAKDOWN_ROUTE: &str = "/v1/tasks/{task}/flag-breakdown";
 pub const TASK_HANDOFF_ROUTE: &str = "/v1/tasks/{task}/handoff";
 pub const TASK_ACK_SPEC_ROUTE: &str = "/v1/tasks/{task}/ack-spec";
+pub const TASK_SCOPE_ROUTE: &str = "/v1/tasks/{task}/scope";
 
 /// What the routes need from the running app.
 pub trait TasksHost: Send + Sync + 'static {
@@ -90,6 +91,7 @@ pub fn router(token: &str, host: Arc<dyn TasksHost>) -> Router {
         .route(TASK_FLAG_BREAKDOWN_ROUTE, post(flag_breakdown_task))
         .route(TASK_HANDOFF_ROUTE, post(handoff_task))
         .route(TASK_ACK_SPEC_ROUTE, post(ack_spec_task))
+        .route(TASK_SCOPE_ROUTE, post(scope_task))
         .with_state(state)
 }
 
@@ -398,6 +400,20 @@ async fn ack_spec_task(
     run_write(state, &headers, q.session_id, move |tasks, sid| {
         let input: super::agent::AgentAckSpec = parse_body(&body)?;
         tasks.agent_ack_spec(sid, &task, input)
+    })
+    .await
+}
+
+async fn scope_task(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(task): Path<String>,
+    Query(q): Query<SessionQuery>,
+    body: Bytes,
+) -> Response {
+    run_write(state, &headers, q.session_id, move |tasks, sid| {
+        let input: super::agent::AgentScope = parse_body(&body)?;
+        tasks.agent_scope(sid, &task, input)
     })
     .await
 }

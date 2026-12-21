@@ -390,6 +390,25 @@ fn diff_files(repo: &str, from: &str, to: &str) -> Vec<String> {
         .collect()
 }
 
+/// Files a task worktree changed since it was cut from `base_commit`
+/// (committed or not) plus untracked files, sorted; `None` when git fails.
+/// Without a recorded start commit only uncommitted changes count.
+pub fn worktree_changed_files(worktree: &str, base_commit: Option<&str>) -> Option<Vec<String>> {
+    let since = base_commit.filter(|c| safe_ref(c)).unwrap_or("HEAD");
+    let tracked = git(worktree, &["diff", "--name-only", since]).ok()?;
+    let untracked = git(worktree, &["ls-files", "--others", "--exclude-standard"]).ok()?;
+    let mut files: Vec<String> = tracked
+        .lines()
+        .chain(untracked.lines())
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect();
+    files.sort();
+    files.dedup();
+    Some(files)
+}
+
 /// `merge --ff-only` moves whatever the main checkout has checked out, so
 /// right before it the checkout must still be on `base`, at `base_commit`.
 pub(super) fn main_still_on(main: &str, base: &str, base_commit: &str) -> Result<(), LandRefusal> {

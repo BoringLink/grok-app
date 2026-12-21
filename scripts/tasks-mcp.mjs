@@ -32,6 +32,7 @@ const ROUTES = {
   flagBreakdown: "/v1/tasks/{task}/flag-breakdown",
   handoff: "/v1/tasks/{task}/handoff",
   ackSpec: "/v1/tasks/{task}/ack-spec",
+  scope: "/v1/tasks/{task}/scope",
   release: "/v1/tasks/{task}/release",
   land: "/v1/tasks/{task}/land",
   session: "/v1/tasks/{task}/session",
@@ -330,6 +331,21 @@ const TOOLS = [
       required: ["task", "version", "revision", "verdict"],
     },
   },
+  {
+    name: "task_scope",
+    description:
+      "Declare the area your claimed task expects to change: worktree-relative paths, directories (src/auth/) or prefix globs (web/*). " +
+      "Lands that touch it, and other sessions that start changing it, reach you as a task update; changing files outside it prompts you to widen it. " +
+      "Replaces the previous area. Fails with not_ready (no live claim) or invalid_input (absolute paths, '..', more than 64 entries).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task: TASK_PROP,
+        area: { type: "array", items: { type: "string" }, description: "Paths, directories or prefix globs" },
+      },
+      required: ["task", "area"],
+    },
+  },
 ];
 
 function pretty(value) {
@@ -432,6 +448,11 @@ async function runTool(name, args) {
     const body = { version, revision, verdict: String(args?.verdict ?? "") };
     if (args?.reason !== undefined) body.reason = String(args.reason);
     return pretty(await call("POST", route(ROUTES.ackSpec, taskArg(args)), { body }));
+  }
+
+  if (name === "task_scope") {
+    const area = Array.isArray(args?.area) ? args.area.map(String) : [];
+    return pretty(await call("POST", route(ROUTES.scope, taskArg(args)), { body: { area } }));
   }
 
   throw new Error(`unknown tool: ${name}`);
