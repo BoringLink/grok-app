@@ -232,25 +232,14 @@ export function useGitWorktreeChrome(opts: {
   );
 
   // Host collects a bound worktree when its last chat is archived or deleted
-  // (`git worktree remove`, never forced). Report the outcome and resync.
+  // (`git worktree remove`, never forced). Collection stays silent; only resync.
   useEffect(() => {
     if (!api.isTauri()) return;
     let unlisten: (() => void) | null = null;
     let cancelled = false;
     void api
-      .listen<WorktreeCollectEvent>(WORKTREE_COLLECT_EVENT, (ev) => {
+      .listen<WorktreeCollectEvent>(WORKTREE_COLLECT_EVENT, () => {
         const h = hostRef.current;
-        if (ev.removed && ev.path) {
-          h.showToast(h.tr("session.worktreeCollected", { path: ev.path }), 4000);
-        } else if (ev.reason === "remove-failed" && ev.path) {
-          h.showToast(
-            h.tr("session.worktreeCollectFailed", {
-              path: ev.path,
-              reason: ev.detail || "",
-            }),
-            6000,
-          );
-        }
         void h.refreshSessions();
         void refreshGitWorktrees();
       })
