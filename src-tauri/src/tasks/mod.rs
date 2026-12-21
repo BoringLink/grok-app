@@ -383,6 +383,25 @@ impl ProjectTasks {
         self.lock()?.ack_notice(session, notice)
     }
 
+    /// Catch-up point (BOR-244) for one task of the session.
+    pub fn catch_up(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        lang: &str,
+    ) -> Result<Option<String>, TaskError> {
+        self.lock()?.catch_up(session_id, task_ref, lang)
+    }
+
+    /// Catch-up point at the start of a turn of `session_id`.
+    pub fn catch_up_session(
+        &self,
+        session_id: &str,
+        lang: &str,
+    ) -> Result<Option<String>, TaskError> {
+        self.lock()?.catch_up_session(session_id, lang)
+    }
+
     pub fn refresh_scope(
         &self,
         session: &notify::RunningTaskSession,

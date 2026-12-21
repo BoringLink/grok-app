@@ -102,6 +102,9 @@ function hostError(status, json, text) {
   if (code === "ready_unclaimed" && Array.isArray(json?.keys)) {
     out += `\nready_unclaimed: ${JSON.stringify(json.keys)}`;
   }
+  if (typeof json?.catchUp === "string" && json.catchUp) {
+    out += `\n\n${json.catchUp}`;
+  }
   return new Error(out);
 }
 
@@ -383,7 +386,8 @@ async function runTool(name, args) {
     if (args?.review !== undefined) body.review = args.review;
     if (args?.started !== undefined) body.started = args.started;
     const result = await call("PATCH", route(ROUTES.task, taskArg(args)), { body });
-    return pretty({ task: result?.task ?? null, newlyReady: result?.newlyReady ?? [] });
+    const reply = pretty({ task: result?.task ?? null, newlyReady: result?.newlyReady ?? [] });
+    return result?.catchUp ? `${reply}\n\n${result.catchUp}` : reply;
   }
 
   if (name === "task_claim") {
@@ -395,7 +399,9 @@ async function runTool(name, args) {
   }
 
   if (name === "task_land") {
-    return pretty(await call("POST", route(ROUTES.land, taskArg(args))));
+    const result = await call("POST", route(ROUTES.land, taskArg(args)));
+    const { catchUp, ...rest } = result ?? {};
+    return catchUp ? `${pretty(rest)}\n\n${catchUp}` : pretty(result);
   }
 
   if (name === "task_next") {

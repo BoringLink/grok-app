@@ -5,8 +5,9 @@
 //! tick, so a notice never lands mid-tool. Lines, relevance and the cursor
 //! live in [`crate::tasks::notify`]; this module only schedules and sends.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
@@ -28,6 +29,37 @@ const BOOT_DELAY: Duration = Duration::from_secs(12);
 const PROJECTS_TTL: Duration = Duration::from_secs(60);
 
 static STARTED: AtomicBool = AtomicBool::new(false);
+
+/// Running task session → its project path, rebuilt on every pass, so a
+/// turn start only opens a task store for sessions that run a task.
+static RUNNING: LazyLock<Mutex<HashMap<String, String>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn running_projects() -> std::sync::MutexGuard<'static, HashMap<String, String>> {
+    RUNNING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Catch-up at turn start (BOR-244): relevant changes since the session's
+/// cursor, for the turn runner to put ahead of the prompt. Advances the
+/// cursor. `None` for sessions that run no task, for the host's own notice
+/// turns (they already carry it) and when nothing relevant happened.
+pub fn turn_start_catch_up(session_id: &str) -> Option<String> {
+    if crate::injected_prompts::armed_origin(session_id).as_deref() == Some(TASK_NOTICE_ORIGIN) {
+        return None;
+    }
+    let path = running_projects().get(session_id).cloned()?;
+    let tasks = open_existing_project(&path).ok().flatten()?;
+    let lang = crate::tray_i18n::app_locale().as_tag().to_string();
+    match tasks.catch_up_session(session_id, &lang) {
+        Ok(text) => text,
+        Err(error) => {
+            warn!(target: "task_notices", session = %session_id, "turn-start catch-up failed: {error}");
+            None
+        }
+    }
+}
 
 fn load_stores() -> Vec<ProjectTasks> {
     store::load_projects()
@@ -139,6 +171,8 @@ pub fn start(app: AppHandle) {
                     .unwrap_or_default();
                 loaded_at = Some(Instant::now());
             }
+            let mut running = HashMap::new();
+            let mut due = Vec::new();
             for tasks in &stores {
                 let list = tasks.clone();
                 let sessions =
@@ -148,10 +182,88 @@ pub fn start(app: AppHandle) {
                         .and_then(Result::ok)
                         .unwrap_or_default();
                 for session in sessions {
-                    visit(&app, &mgr, tasks, session).await;
+                    running.insert(session.session_id.clone(), tasks.project_path.clone());
+                    due.push((tasks, session));
                 }
+            }
+            *running_projects() = running;
+            for (tasks, session) in due {
+                visit(&app, &mgr, tasks, session).await;
             }
             tokio::time::sleep(TICK).await;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tasks::open_project;
+    use crate::tasks::store::{ClaimRequest, NewTaskWorktree};
+    use crate::tasks::types::{Actor, NewTask, TaskPatch};
+    use crate::test_support::TestAppHome;
+
+    #[test]
+    fn turn_start_catch_up_reaches_running_task_sessions_once() {
+        let home = TestAppHome::new("task-notices-turn-start");
+        let project = home.path().join("proj");
+        std::fs::create_dir_all(&project).unwrap();
+        let tasks = open_project(&project.to_string_lossy())
+            .unwrap()
+            .with_liveness(Arc::new(|_: &str| true));
+        let task = tasks
+            .create(
+                &Actor::User,
+                NewTask {
+                    title: "Login".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        tasks
+            .claim_with(
+                ClaimRequest {
+                    claimant: "turn-s1",
+                    actor: &Actor::User,
+                    preclaim_by: None,
+                    worktree: Some(&NewTaskWorktree {
+                        worktree_path: "/tmp/wt-turn-s1".into(),
+                        branch: "t-1".into(),
+                        base_branch: "main".into(),
+                        owned: true,
+                        start: None,
+                    }),
+                },
+                &task.id,
+            )
+            .unwrap();
+        assert_eq!(turn_start_catch_up("turn-s1"), None, "not running yet");
+        running_projects().insert("turn-s1".into(), tasks.project_path.clone());
+        assert_eq!(turn_start_catch_up("turn-s1"), None, "nothing relevant");
+
+        let version = tasks.resolve(&task.id).unwrap().version;
+        tasks
+            .update(
+                &Actor::User,
+                &task.id,
+                version,
+                TaskPatch {
+                    title: Some("Login v2".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        crate::injected_prompts::arm("turn-s1", TASK_NOTICE_ORIGIN);
+        assert_eq!(
+            turn_start_catch_up("turn-s1"),
+            None,
+            "notice turns carry it already"
+        );
+        crate::injected_prompts::disarm("turn-s1");
+
+        let text = turn_start_catch_up("turn-s1").unwrap();
+        assert!(text.contains("T-1"), "{text}");
+        assert_eq!(turn_start_catch_up("turn-s1"), None, "delivered once");
+        running_projects().remove("turn-s1");
+    }
 }

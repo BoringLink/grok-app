@@ -133,6 +133,79 @@ async fn a_land_is_pushed_only_to_sessions_whose_scope_it_touched() {
 }
 
 #[test]
+fn catch_up_delivers_relevant_changes_once_and_never_an_empty_summary() {
+    let home = TestAppHome::new("task-notify-catch-up");
+    let repo = scratch_repo(&home);
+    let tasks = open_project(&repo.to_string_lossy())
+        .unwrap()
+        .with_liveness(Arc::new(|_: &str| true));
+    let blocker = add(&tasks, "Schema");
+    let mine = add(&tasks, "Login");
+    let _wt = start_in_worktree(&tasks, &repo, &mine, S2, "t-2-login");
+    drain(&tasks, S2);
+
+    assert_eq!(tasks.catch_up(S2, "T-2", "en").unwrap(), None);
+    assert_eq!(tasks.catch_up_session(S2, "en").unwrap(), None);
+
+    tasks
+        .add_blocker(
+            &super::types::Actor::User,
+            &mine.id,
+            tasks.resolve(&mine.id).unwrap().version,
+            &blocker.id,
+        )
+        .unwrap();
+    let text = tasks.catch_up(S2, "T-2", "en").unwrap().unwrap();
+    assert!(text.contains("The blockers of T-2 changed."), "{text}");
+
+    tasks
+        .update(
+            &super::types::Actor::User,
+            &blocker.id,
+            tasks.resolve(&blocker.id).unwrap().version,
+            super::types::TaskPatch {
+                status: Some(TaskStatus::Done),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let text = tasks.catch_up_session(S2, "en").unwrap().unwrap();
+    assert!(
+        text.contains("Blocker T-1 changed status or landed."),
+        "{text}"
+    );
+    assert!(
+        text.contains("task_changes"),
+        "points to the pull tool: {text}"
+    );
+    assert_eq!(
+        tasks.catch_up(S2, "T-2", "en").unwrap(),
+        None,
+        "cursor advanced"
+    );
+
+    tasks
+        .update(
+            &super::types::Actor::User,
+            &mine.id,
+            tasks.resolve(&mine.id).unwrap().version,
+            super::types::TaskPatch {
+                title: Some("Login v2".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    set_status(&tasks, S2, "T-2", TaskStatus::InReview);
+    let text = tasks.catch_up(S2, "T-2", "en").unwrap().unwrap();
+    assert!(text.contains("T-2 was edited (title)."), "{text}");
+    assert_eq!(
+        tasks.catch_up(S1, "T-2", "en").unwrap(),
+        None,
+        "not S1's task"
+    );
+}
+
+#[test]
 fn changed_files_since_the_start_commit_include_committed_and_untracked() {
     let home = TestAppHome::new("task-notify-files");
     let repo = scratch_repo(&home);

@@ -185,16 +185,79 @@ fn trigger_line(
 impl TaskStore {
     /// Every unfinished task executed by the session on its worktree.
     pub fn running_task_sessions(&self) -> Result<Vec<RunningTaskSession>, TaskError> {
+        self.task_sessions_where(
+            "t.claim_session_id = w.session_id AND t.status NOT IN ('done', 'canceled')",
+            &[],
+        )
+    }
+
+    /// `task_id`'s worktree session if it is `session_id`, whatever the status.
+    fn task_session_of(
+        &self,
+        task_id: &str,
+        session_id: &str,
+    ) -> Result<Option<RunningTaskSession>, TaskError> {
+        Ok(self
+            .task_sessions_where("t.id = ?1 AND w.session_id = ?2", &[&task_id, &session_id])?
+            .into_iter()
+            .next())
+    }
+
+    /// Catch-up point (BOR-244): the notice owed to `session_id` on
+    /// `task_ref` right now, rendered for `lang`, with its cursor advanced and
+    /// inbox delivered. `None` when nothing relevant happened.
+    pub fn catch_up(
+        &mut self,
+        session_id: &str,
+        task_ref: &str,
+        lang: &str,
+    ) -> Result<Option<String>, TaskError> {
+        let id = store::resolve_ref(self.conn(), task_ref)?;
+        let Some(session) = self.task_session_of(&id, session_id)? else {
+            return Ok(None);
+        };
+        let notice = self.pending_notice(&session)?;
+        let text = compose(lang, &session.key, &notice.lines);
+        self.ack_notice(&session, &notice)?;
+        Ok(text)
+    }
+
+    /// [`Self::catch_up`] for every running task of `session_id` (turn start).
+    pub fn catch_up_session(
+        &mut self,
+        session_id: &str,
+        lang: &str,
+    ) -> Result<Option<String>, TaskError> {
+        let mine: Vec<RunningTaskSession> = self
+            .running_task_sessions()?
+            .into_iter()
+            .filter(|s| s.session_id == session_id)
+            .collect();
+        let mut parts = Vec::new();
+        for session in mine {
+            let notice = self.pending_notice(&session)?;
+            if let Some(text) = compose(lang, &session.key, &notice.lines) {
+                parts.push(text);
+            }
+            self.ack_notice(&session, &notice)?;
+        }
+        Ok((!parts.is_empty()).then(|| parts.join("\n\n")))
+    }
+
+    fn task_sessions_where(
+        &self,
+        clause: &str,
+        args: &[&dyn rusqlite::ToSql],
+    ) -> Result<Vec<RunningTaskSession>, TaskError> {
         let conn = self.conn();
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(&format!(
             "SELECT t.id, t.seq, w.session_id, w.worktree_path, w.base_commit, w.cursor, \
              w.declared_area, w.observed_files, w.spec_reads, w.scope_noticed \
              FROM tasks t JOIN task_worktrees w ON w.task_id = t.id \
-             WHERE t.claim_session_id = w.session_id AND t.status NOT IN ('done', 'canceled') \
-             ORDER BY t.seq",
-        )?;
+             WHERE {clause} ORDER BY t.seq"
+        ))?;
         let rows = stmt
-            .query_map([], |r| {
+            .query_map(args, |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, i64>(1)?,

@@ -133,12 +133,19 @@ pub(super) fn status_code_of(error: &TaskError) -> u16 {
 }
 
 fn error_response(error: TaskError) -> Response {
+    error_response_with(error, None)
+}
+
+fn error_response_with(error: TaskError, extra: Option<(&str, Value)>) -> Response {
     let mut body = serde_json::to_value(&error).unwrap_or_else(|_| json!({}));
     if let Value::Object(map) = &mut body {
         map.insert("ok".into(), Value::Bool(false));
         // `invalid_input` / `forbidden` already carry their own `message`.
         map.entry("message")
             .or_insert_with(|| Value::String(error.to_string()));
+        if let Some((key, value)) = extra {
+            map.insert(key.into(), value);
+        }
     }
     (status_of(&error), Json(body)).into_response()
 }
@@ -300,9 +307,33 @@ async fn update_task(
 ) -> Response {
     run_write(state, &headers, q.session_id, move |tasks, sid| {
         let update: AgentUpdate = parse_body(&body)?;
-        tasks.agent_update(sid, &task, update)
+        let write = tasks.agent_update(sid, &task, update)?;
+        let mut value = serde_json::to_value(&write.value).map_err(TaskError::storage)?;
+        if write.value.task.status == TaskStatus::Done {
+            with_catch_up(
+                &mut value,
+                tasks.catch_up(sid, &write.value.task.key, &host_lang())?,
+            );
+        }
+        Ok(AgentWrite {
+            value,
+            changed: write.changed,
+            finished: write.finished,
+        })
     })
     .await
+}
+
+/// Catch-up summaries (BOR-244) are written in the app's language, like the
+/// notices and the opening prompt.
+fn host_lang() -> String {
+    crate::tray_i18n::app_locale().as_tag().to_string()
+}
+
+fn with_catch_up(value: &mut Value, catch_up: Option<String>) {
+    if let (Value::Object(map), Some(text)) = (value, catch_up) {
+        map.insert("catchUp".into(), Value::String(text));
+    }
 }
 
 /// Agents cancel instead of deleting; only the user deletes, from the UI.
@@ -479,25 +510,44 @@ async fn land_task(
     };
     let landed = match super::land::land_task(&tasks, &session_id, &task).await {
         Ok(landed) => landed,
+        Err(error @ TaskError::BaseMoved { .. }) => {
+            // The refusal is a sync point: hand over what changed since the cursor.
+            let (t, sid) = (tasks.clone(), session_id.clone());
+            let catch_up =
+                tokio::task::spawn_blocking(move || t.catch_up(&sid, &task, &host_lang()))
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .flatten();
+            let extra = catch_up.map(|text| ("catchUp", Value::String(text)));
+            return error_response_with(error, extra);
+        }
         Err(error) => return error_response(error),
     };
     state
         .host
         .changed(&tasks.changed(vec![landed.task.id.clone()]));
     let (t, sid, id) = (tasks.clone(), session_id, landed.task.id.clone());
-    let row = tokio::task::spawn_blocking(move || t.agent_get(&sid, &id).map(|d| d.row))
-        .await
-        .map_err(TaskError::storage)
-        .and_then(|r| r);
+    let row = tokio::task::spawn_blocking(move || {
+        let row = t.agent_get(&sid, &id)?.row;
+        let catch_up = t.catch_up(&sid, &id, &host_lang())?;
+        Ok::<_, TaskError>((row, catch_up))
+    })
+    .await
+    .map_err(TaskError::storage)
+    .and_then(|r| r);
     match row {
-        Ok(row) => Json(json!({
-            "ok": true,
-            "task": row,
-            "landedCommit": landed.commit,
-            "branch": landed.branch,
-            "baseBranch": landed.base_branch,
-        }))
-        .into_response(),
+        Ok((row, catch_up)) => {
+            let mut body = json!({
+                "ok": true,
+                "task": row,
+                "landedCommit": landed.commit,
+                "branch": landed.branch,
+                "baseBranch": landed.base_branch,
+            });
+            with_catch_up(&mut body, catch_up);
+            Json(body).into_response()
+        }
         Err(error) => error_response(error),
     }
 }

@@ -275,6 +275,12 @@ on its task worktree.
   never lands mid-tool. Delivery (started or queued) advances the session's
   cursor and marks the inbox rows delivered; with nothing relevant the cursor
   advances silently.
+- **Catch-up points** (same lines, same cursor): the turn runner puts the
+  summary ahead of a running task session's prompt at **turn start** (not on
+  the host's own notice turns); `task_land` replies carry `catchUp`, and so
+  does its `base_moved` refusal; a `task_update` to done carries `catchUp`.
+  Nothing relevant → no `catchUp` at all. Summaries are capped and point to
+  `task_changes` for the rest.
 
 ## Steps and plan
 
