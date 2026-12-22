@@ -182,6 +182,11 @@ describe("PlanTab plan file", () => {
       />,
     );
     await screen.findByTestId("plan-file-header");
+    // The file body replaces the memory body after the header paints; Approve
+    // is disabled until the draft catches up, so wait for it rather than click early.
+    await waitFor(() =>
+      expect((screen.getByTestId("plan-review-approve") as HTMLButtonElement).disabled).toBe(false),
+    );
     fireEvent.click(screen.getByTestId("plan-review-approve"));
     expect(onApprove).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTestId("plan-review-request-changes"));
