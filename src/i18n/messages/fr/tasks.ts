@@ -261,4 +261,7 @@ export const frTasks = {
   "projectTasks.detail.openFixHint": "Une tâche terminée n'est jamais rouverte : une tâche de correction indique ce qu'elle corrige et bloque les dépendantes pas encore commencées",
   "projectTasks.history.fixes": "Créée pour corriger {key}",
   "projectTasks.history.fixedBy": "Tâche de correction {key} créée",
+  "projectTasks.detail.softClaims": "Réservations souples",
+  "projectTasks.detail.softClaimsHint": "Fichiers que la session de cette tâche a annoncé vouloir modifier. Elles ne bloquent rien et expirent à échéance ou à la fin de la session.",
+  "projectTasks.detail.softClaimUntil": "Jusqu’à {time}",
 };

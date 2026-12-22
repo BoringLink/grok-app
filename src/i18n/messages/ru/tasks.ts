@@ -261,4 +261,7 @@ export const ruTasks = {
   "projectTasks.detail.openFixHint": "Выполненные задачи не открываются заново: задача-исправление фиксирует, что она исправляет, и блокирует ещё не начатые зависимые задачи",
   "projectTasks.history.fixes": "Создана как исправление {key}",
   "projectTasks.history.fixedBy": "Создана задача-исправление {key}",
+  "projectTasks.detail.softClaims": "Мягкие заявки",
+  "projectTasks.detail.softClaimsHint": "Файлы, которые сессия этой задачи собирается изменить. Они ничего не блокируют и исчезают по истечении срока или с концом сессии.",
+  "projectTasks.detail.softClaimUntil": "До {time}",
 };

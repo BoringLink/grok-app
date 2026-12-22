@@ -391,7 +391,9 @@ replyTo, text clipped to 300, files, expiresAt).
 - **Soft claims**: an `intent` with `files` (≤ 50) stands for `ttlMinutes`
   (default 30, 1–120). `task_inbox` lists live soft claims to everyone; one
   lapses on expiry, when its session dies, or when its task is no longer
-  claimed by that session or is finished. It blocks nothing.
+  claimed by that session or is finished. It blocks nothing. A task's own
+  live soft claims also show in `task_get` (`softClaims`) and in its detail
+  in the Tasks tab (`tasks_soft_claims`, polled every 30 s).
 
 ## Fix tasks
 
@@ -440,7 +442,7 @@ body), `forbidden` (unknown session, or its project is not trusted),
 | Tool | Does | Specific errors |
 | --- | --- | --- |
 | `task_list` | rows; filter `status[]`, `readyOnly` | `invalid_input` (unknown status) |
-| `task_get` | row + `children`, `unblocksOnDone`, `fixedBy`, `createdAt`, `updatedAt`, newest 10 history rows | — |
+| `task_get` | row + `children`, `unblocksOnDone`, `fixedBy`, `softClaims`, `createdAt`, `updatedAt`, newest 10 history rows | — |
 | `task_create` | `title`, `status?` (not done), `parent?`, `blockedBy?` in one transaction | `invalid_input` (title, status done, nested parent) |
 | `task_update` | `version` + `patch{title,status,assignee: none\|me,parent (null clears),addBlockers,removeBlockers}`, `review?`, `started?`; reply `{ task, newlyReady }` | `version_conflict`, `invalid_input`, `not_ready` (assignee change on a task assigned to `human`), `review_required`, `already_claimed`, `ready_unclaimed` |
 | `task_claim` | claim for this session (pre-claim applies) | `not_ready`, `already_claimed` |

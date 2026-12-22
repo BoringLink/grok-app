@@ -141,6 +141,7 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
     assignSession,
     projectSessions,
     history,
+    softClaims,
   } = useProjectTasks(remote ? null : projectPath);
   const groups = useMemo(() => groupTasksByStatus(tasks), [tasks]);
   const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
@@ -540,6 +541,7 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
         fixing={fixing}
         onClearParent={() => void setParent(detailTask, null)}
         loadHistory={history}
+        loadSoftClaims={softClaims}
       />
     );
   } else {

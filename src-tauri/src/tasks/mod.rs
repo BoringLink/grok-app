@@ -374,6 +374,14 @@ impl ProjectTasks {
             .agent_inbox_at(session_id, after, &|s: &str| live(s), chrono::Utc::now())
     }
 
+    /// One task's live soft claims (task detail).
+    pub fn soft_claims(&self, task_id: &str) -> Result<Vec<mailbox::AgentSoftClaim>, TaskError> {
+        let live = &self.live;
+        let store = self.lock()?;
+        let id = store::resolve_ref(store.conn(), task_id)?;
+        store.soft_claims(&id, &|s: &str| live(s), chrono::Utc::now())
+    }
+
     /// `task_fix` for `session_id` (BOR-246).
     pub fn agent_fix(
         &self,
@@ -934,4 +942,12 @@ pub async fn tasks_history(
     id: String,
 ) -> Result<Vec<HistoryEntry>, TaskError> {
     blocking(move || open_project(&project_path)?.history(&id)).await
+}
+
+#[tauri::command]
+pub async fn tasks_soft_claims(
+    project_path: String,
+    id: String,
+) -> Result<Vec<mailbox::AgentSoftClaim>, TaskError> {
+    blocking(move || open_project(&project_path)?.soft_claims(&id)).await
 }

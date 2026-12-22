@@ -261,4 +261,7 @@ export const idTasks = {
   "projectTasks.detail.openFixHint": "Tugas selesai tidak pernah dibuka ulang: tugas perbaikan mencatat apa yang diperbaikinya dan memblokir dependen yang belum dimulai",
   "projectTasks.history.fixes": "Dibuat sebagai perbaikan untuk {key}",
   "projectTasks.history.fixedBy": "Tugas perbaikan {key} dibuat",
+  "projectTasks.detail.softClaims": "Klaim lunak",
+  "projectTasks.detail.softClaimsHint": "File yang diumumkan sesi tugas ini akan diubah. Tidak memblokir apa pun dan hilang saat kedaluwarsa atau sesi berakhir.",
+  "projectTasks.detail.softClaimUntil": "Hingga {time}",
 };

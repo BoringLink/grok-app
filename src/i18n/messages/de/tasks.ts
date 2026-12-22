@@ -261,4 +261,7 @@ export const deTasks = {
   "projectTasks.detail.openFixHint": "Erledigte Aufgaben werden nie wieder geöffnet: Eine Fix-Aufgabe hält fest, was sie behebt, und blockiert die noch nicht begonnenen abhängigen Aufgaben",
   "projectTasks.history.fixes": "Als Fix für {key} erstellt",
   "projectTasks.history.fixedBy": "Fix-Aufgabe {key} erstellt",
+  "projectTasks.detail.softClaims": "Weiche Ansprüche",
+  "projectTasks.detail.softClaimsHint": "Dateien, die die Sitzung dieser Aufgabe gleich ändern will. Sie blockieren nichts und verfallen bei Ablauf oder Sitzungsende.",
+  "projectTasks.detail.softClaimUntil": "Bis {time}",
 };

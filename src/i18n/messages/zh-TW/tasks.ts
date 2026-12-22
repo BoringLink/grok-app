@@ -261,4 +261,7 @@ export const zhTWTasks = {
   "projectTasks.detail.openFixHint": "已完成的任務不會重新開啟：修復任務記錄它修復的對象，並阻擋尚未開始的相依任務",
   "projectTasks.history.fixes": "作為 {key} 的修復任務新建",
   "projectTasks.history.fixedBy": "已新建修復任務 {key}",
+  "projectTasks.detail.softClaims": "軟認領",
+  "projectTasks.detail.softClaimsHint": "此任務的工作階段宣告即將修改的檔案。不會阻擋任何操作，到期或工作階段結束後失效。",
+  "projectTasks.detail.softClaimUntil": "至 {time}",
 };

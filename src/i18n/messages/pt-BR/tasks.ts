@@ -261,4 +261,7 @@ export const ptBRTasks = {
   "projectTasks.detail.openFixHint": "Tarefas concluídas nunca são reabertas: uma tarefa de correção registra o que corrige e bloqueia as dependentes ainda não iniciadas",
   "projectTasks.history.fixes": "Criada como correção de {key}",
   "projectTasks.history.fixedBy": "Tarefa de correção {key} criada",
+  "projectTasks.detail.softClaims": "Reservas leves",
+  "projectTasks.detail.softClaimsHint": "Arquivos que a sessão desta tarefa anunciou que vai alterar. Não bloqueiam nada e expiram no prazo ou quando a sessão termina.",
+  "projectTasks.detail.softClaimUntil": "Até {time}",
 };

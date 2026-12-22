@@ -261,4 +261,7 @@ export const jaTasks = {
   "projectTasks.detail.openFixHint": "完了したタスクは再オープンしません。修正タスクは修正対象を記録し、未着手の依存タスクをブロックします",
   "projectTasks.history.fixes": "{key} の修正として作成",
   "projectTasks.history.fixedBy": "修正タスク {key} を作成",
+  "projectTasks.detail.softClaims": "ソフトクレーム",
+  "projectTasks.detail.softClaimsHint": "このタスクのセッションが変更予定と告知したファイルです。何もブロックせず、期限切れかセッション終了で消えます。",
+  "projectTasks.detail.softClaimUntil": "{time} まで",
 };

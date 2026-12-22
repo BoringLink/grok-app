@@ -159,6 +159,8 @@ pub struct AgentTaskDetail {
     pub unblocks_on_done: Vec<String>,
     /// Keys of the fix tasks opened for this one (BOR-246).
     pub fixed_by: Vec<String>,
+    /// Live soft claims this task's session announced (BOR-248).
+    pub soft_claims: Vec<super::mailbox::AgentSoftClaim>,
     pub created_at: String,
     pub updated_at: String,
     /// Newest last, at most [`HISTORY_TAIL`] rows.
@@ -368,6 +370,8 @@ impl TaskStore {
             .into_iter()
             .map(|t| t.key)
             .collect();
+        let soft_claims =
+            super::mailbox::soft_claims_in(conn, &keys, me, Some(&id), live, chrono::Utc::now())?;
         let history = self.history(&id)?;
         let skip = history.len().saturating_sub(HISTORY_TAIL);
         Ok(AgentTaskDetail {
@@ -375,6 +379,7 @@ impl TaskStore {
             children,
             unblocks_on_done,
             fixed_by,
+            soft_claims,
             created_at: task.created_at.clone(),
             updated_at: task.updated_at.clone(),
             history: history

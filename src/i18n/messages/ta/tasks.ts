@@ -261,4 +261,7 @@ export const taTasks = {
   "projectTasks.detail.openFixHint": "முடிந்த பணிகள் மீண்டும் திறக்கப்படாது: திருத்தப் பணி எதைத் திருத்துகிறது என்பதைப் பதிவுசெய்து, தொடங்காத சார்புப் பணிகளைத் தடுக்கும்",
   "projectTasks.history.fixes": "{key} க்கான திருத்தமாகத் திறக்கப்பட்டது",
   "projectTasks.history.fixedBy": "திருத்தப் பணி {key} திறக்கப்பட்டது",
+  "projectTasks.detail.softClaims": "மென் உரிமைகோரல்கள்",
+  "projectTasks.detail.softClaimsHint": "இந்தப் பணியின் அமர்வு மாற்றப்போவதாக அறிவித்த கோப்புகள். இவை எதையும் தடுக்காது; காலாவதியானால் அல்லது அமர்வு முடிந்தால் நீங்கும்.",
+  "projectTasks.detail.softClaimUntil": "{time} வரை",
 };

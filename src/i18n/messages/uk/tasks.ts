@@ -261,4 +261,7 @@ export const ukTasks = {
   "projectTasks.detail.openFixHint": "Виконані завдання не відкриваються знову: завдання-виправлення фіксує, що воно виправляє, і блокує ще не розпочаті залежні завдання",
   "projectTasks.history.fixes": "Створено як виправлення {key}",
   "projectTasks.history.fixedBy": "Створено завдання-виправлення {key}",
+  "projectTasks.detail.softClaims": "М’які заявки",
+  "projectTasks.detail.softClaimsHint": "Файли, які сесія цього завдання збирається змінити. Вони нічого не блокують і зникають після закінчення строку або сесії.",
+  "projectTasks.detail.softClaimUntil": "До {time}",
 };

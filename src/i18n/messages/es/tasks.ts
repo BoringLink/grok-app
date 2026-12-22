@@ -261,4 +261,7 @@ export const esTasks = {
   "projectTasks.detail.openFixHint": "Las tareas hechas nunca se reabren: una tarea de corrección registra qué corrige y bloquea las dependientes que aún no empezaron",
   "projectTasks.history.fixes": "Creada como corrección de {key}",
   "projectTasks.history.fixedBy": "Se creó la tarea de corrección {key}",
+  "projectTasks.detail.softClaims": "Reservas blandas",
+  "projectTasks.detail.softClaimsHint": "Archivos que la sesión de esta tarea anunció que va a cambiar. No bloquean nada y caducan al vencer o al terminar la sesión.",
+  "projectTasks.detail.softClaimUntil": "Hasta {time}",
 };

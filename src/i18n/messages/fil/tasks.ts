@@ -261,4 +261,7 @@ export const filTasks = {
   "projectTasks.detail.openFixHint": "Hindi na binubuksan muli ang mga tapos na gawain: itinatala ng fix task ang inaayos nito at hinaharangan ang mga dependent na hindi pa nagsisimula",
   "projectTasks.history.fixes": "Binuksan bilang fix para sa {key}",
   "projectTasks.history.fixedBy": "Binuksan ang fix task na {key}",
+  "projectTasks.detail.softClaims": "Malambot na claim",
+  "projectTasks.detail.softClaimsHint": "Mga file na sinabi ng session ng task na ito na babaguhin nito. Walang hinaharangan at nawawala kapag nag-expire o natapos ang session.",
+  "projectTasks.detail.softClaimUntil": "Hanggang {time}",
 };

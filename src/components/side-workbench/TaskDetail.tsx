@@ -26,6 +26,7 @@ import {
   type TaskEdgeContract,
   visibleTaskHistory,
   type TaskHistoryEntry,
+  type TaskSoftClaim,
 } from "@/lib/projectTasks";
 import { TaskLandBadges } from "./TaskLandBadges";
 
@@ -57,7 +58,12 @@ export type TaskDetailProps = {
   onOpenFix: () => void;
   fixing: boolean;
   loadHistory: (taskId: string) => Promise<TaskHistoryEntry[]>;
+  /** Live soft claims of the task's session; resolves empty on failure. */
+  loadSoftClaims: (taskId: string) => Promise<TaskSoftClaim[]>;
 };
+
+/** Soft claims are announced by messages, not task writes, so they are polled. */
+const SOFT_CLAIMS_POLL_MS = 30_000;
 
 type HistoryState =
   | { kind: "loading" }
@@ -205,8 +211,12 @@ export function TaskDetail({
   onOpenFix,
   fixing,
   loadHistory,
+  loadSoftClaims,
 }: TaskDetailProps) {
   const [history, setHistory] = useState<HistoryState>({ kind: "loading" });
+  const [softClaims, setSoftClaims] = useState<{ taskId: string; claims: TaskSoftClaim[] } | null>(
+    null,
+  );
   const [contractEdit, setContractEdit] = useState<ContractEdit | null>(null);
   useEffect(() => setContractEdit(null), [task.id]);
   const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
@@ -242,6 +252,22 @@ export function TaskDetail({
       live = false;
     };
   }, [task.id, task.version, loadHistory]);
+
+  useEffect(() => {
+    let live = true;
+    const load = () => {
+      void loadSoftClaims(task.id).then((claims) => {
+        if (live) setSoftClaims({ taskId: task.id, claims });
+      });
+    };
+    load();
+    const timer = window.setInterval(load, SOFT_CLAIMS_POLL_MS);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [task.id, task.version, loadSoftClaims]);
+  const shownClaims = softClaims?.taskId === task.id ? softClaims.claims : [];
 
   const shown: HistoryState =
     history.kind === "ready" && history.taskId !== task.id ? { kind: "loading" } : history;
@@ -511,6 +537,25 @@ export function TaskDetail({
           ) : (
             <div className="sw-tasks__muted">{tr("projectTasks.detail.none")}</div>
           )}
+        </section>
+      ) : null}
+
+      {shownClaims.length > 0 ? (
+        <section className="sw-tasks__section" data-testid="tasks-detail-soft-claims">
+          <div className="sw-tasks__section-head" title={tr("projectTasks.detail.softClaimsHint")}>
+            <span>{tr("projectTasks.detail.softClaims")}</span>
+          </div>
+          <ul className="sw-tasks__links">
+            {shownClaims.map((claim, i) => (
+              <li key={`${claim.expiresAt}-${i}`} className="sw-tasks__history-item">
+                <div className="sw-tasks__history-line">{claim.files.join(", ")}</div>
+                {claim.note ? <div className="sw-tasks__contract-text">{claim.note}</div> : null}
+                <div className="sw-tasks__history-meta">
+                  {tr("projectTasks.detail.softClaimUntil", { time: formatTime(claim.expiresAt) })}
+                </div>
+              </li>
+            ))}
+          </ul>
         </section>
       ) : null}
 

@@ -18,6 +18,9 @@ const tasksRemoveBlocker = vi.hoisted(() => vi.fn());
 const tasksSetParent = vi.hoisted(() => vi.fn());
 const tasksSetContract = vi.hoisted(() => vi.fn());
 const tasksCreateFix = vi.hoisted(() => vi.fn());
+const tasksSoftClaims = vi.hoisted(() =>
+  vi.fn(async (_path: string, _id: string): Promise<unknown[]> => []),
+);
 const tasksRelease = vi.hoisted(() => vi.fn());
 const tasksStartSession = vi.hoisted(() => vi.fn());
 const tasksAssignSession = vi.hoisted(() => vi.fn());
@@ -41,6 +44,7 @@ vi.mock("@/lib/api", () => ({
   tasksSetParent,
   tasksSetContract,
   tasksCreateFix,
+  tasksSoftClaims,
   tasksRelease,
   onTasksChanged,
   isDesktopHost,
@@ -426,6 +430,39 @@ describe("TasksTab", () => {
 
     fireEvent.click(within(detail).getByRole("button", { name: "Back to tasks" }));
     expect(screen.queryByTestId("tasks-detail")).toBeNull();
+  });
+
+  it("shows the live soft claims of a task's session in its detail", async () => {
+    tasksList.mockResolvedValue(listing([task(1, { title: "Routes" }), task(2)]));
+    tasksHistory.mockResolvedValue([]);
+    tasksSoftClaims.mockImplementation(async (_path, id) =>
+      id === "id-1"
+        ? [
+            {
+              task: "T-1",
+              mine: false,
+              files: ["src/api/routes.rs", "src/api/mod.rs"],
+              note: "Splitting the routes",
+              expiresAt: "2026-12-19T01:30:00.000Z",
+            },
+          ]
+        : [],
+    );
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open details of T-1" }));
+    const claims = await screen.findByTestId("tasks-detail-soft-claims");
+    expect(within(claims).getByText("Soft claims")).toBeTruthy();
+    expect(within(claims).getByText("src/api/routes.rs, src/api/mod.rs")).toBeTruthy();
+    expect(within(claims).getByText("Splitting the routes")).toBeTruthy();
+    expect(within(claims).getByText(/^Until /)).toBeTruthy();
+    expect(tasksSoftClaims).toHaveBeenCalledWith(PROJECT, "id-1");
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open details of T-2" }));
+    await screen.findByTestId("tasks-detail");
+    await waitFor(() => expect(tasksSoftClaims).toHaveBeenCalledWith(PROJECT, "id-2"));
+    expect(screen.queryByTestId("tasks-detail-soft-claims")).toBeNull();
   });
 
   it("shows a blocker's contract, flags a session's change and edits it inline", async () => {

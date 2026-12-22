@@ -261,4 +261,7 @@ export const koTasks = {
   "projectTasks.detail.openFixHint": "완료된 작업은 다시 열지 않습니다. 수정 작업은 무엇을 고치는지 기록하고 아직 시작하지 않은 종속 작업을 막습니다",
   "projectTasks.history.fixes": "{key}의 수정 작업으로 생성됨",
   "projectTasks.history.fixedBy": "수정 작업 {key} 생성됨",
+  "projectTasks.detail.softClaims": "소프트 클레임",
+  "projectTasks.detail.softClaimsHint": "이 작업의 세션이 곧 변경하겠다고 알린 파일입니다. 아무것도 막지 않으며 만료되거나 세션이 끝나면 사라집니다.",
+  "projectTasks.detail.softClaimUntil": "{time}까지",
 };

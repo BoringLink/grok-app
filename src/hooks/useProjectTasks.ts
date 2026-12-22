@@ -18,6 +18,7 @@ import {
   type TaskErrorCode,
   type TaskHistoryEntry,
   type TaskSessionOption,
+  type TaskSoftClaim,
 } from "@/lib/projectTasks";
 
 /**
@@ -54,6 +55,8 @@ export type UseProjectTasksResult = {
   projectSessions: () => Promise<TaskSessionOption[]>;
   /** Rejects on host failure; the caller shows its own state. */
   history: (taskId: string) => Promise<TaskHistoryEntry[]>;
+  /** Live soft claims of one task's session; empty on failure. */
+  softClaims: (taskId: string) => Promise<TaskSoftClaim[]>;
 };
 
 function upsert(tasks: ProjectTask[], next: ProjectTask): ProjectTask[] {
@@ -246,6 +249,18 @@ export function useProjectTasks(projectPath: string | null): UseProjectTasksResu
     [available, path],
   );
 
+  const softClaims = useCallback(
+    async (taskId: string) => {
+      if (!available || !path) return [];
+      try {
+        return await api.tasksSoftClaims(path, taskId);
+      } catch {
+        return [];
+      }
+    },
+    [available, path],
+  );
+
   const remove = useCallback(
     async (task: ProjectTask) => {
       if (!available || !path) return false;
@@ -282,5 +297,6 @@ export function useProjectTasks(projectPath: string | null): UseProjectTasksResu
     assignSession,
     projectSessions,
     history,
+    softClaims,
   };
 }

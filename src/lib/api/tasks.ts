@@ -9,6 +9,7 @@ import type {
   SessionTaskClaim,
   StartedTaskSession,
   TaskHistoryEntry,
+  TaskSoftClaim,
   TaskSessionOption,
   TasksChangedEvent,
 } from "../projectTasks";
@@ -70,6 +71,15 @@ export async function tasksHistory(
 ): Promise<TaskHistoryEntry[]> {
   requireDesktop("tasks_history");
   return invoke<TaskHistoryEntry[]>("tasks_history", { projectPath, id });
+}
+
+/** Live soft claims announced by one task's session, oldest first. */
+export async function tasksSoftClaims(
+  projectPath: string,
+  id: string,
+): Promise<TaskSoftClaim[]> {
+  requireDesktop("tasks_soft_claims");
+  return invoke<TaskSoftClaim[]>("tasks_soft_claims", { projectPath, id });
 }
 
 /** Rejects with `invalid_input` for a self-block or a cycle. */

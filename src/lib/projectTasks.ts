@@ -121,6 +121,15 @@ export type TaskHistoryEntry = {
   at: string;
 };
 
+/** A running session's announced intent to edit files; blocks nothing. */
+export type TaskSoftClaim = {
+  task: string;
+  mine: boolean;
+  files: string[];
+  note: string;
+  expiresAt: string;
+};
+
 export type ProjectTaskList = {
   projectKey: string;
   projectPath: string;

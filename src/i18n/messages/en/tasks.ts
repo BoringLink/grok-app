@@ -261,4 +261,7 @@ export const enTasks = {
   "projectTasks.detail.openFixHint": "Done tasks are never reopened: a fix task records what it fixes and blocks this task's unstarted dependents",
   "projectTasks.history.fixes": "Opened as a fix for {key}",
   "projectTasks.history.fixedBy": "Fix task {key} opened",
+  "projectTasks.detail.softClaims": "Soft claims",
+  "projectTasks.detail.softClaimsHint": "Files this task's session said it is about to change. They block nothing and lapse when they expire or the session ends.",
+  "projectTasks.detail.softClaimUntil": "Until {time}",
 } as const;

@@ -261,4 +261,7 @@ export const itTasks = {
   "projectTasks.detail.openFixHint": "Le attività completate non vengono mai riaperte: un'attività di correzione registra cosa corregge e blocca le dipendenti non ancora avviate",
   "projectTasks.history.fixes": "Creata come correzione di {key}",
   "projectTasks.history.fixedBy": "Creata l'attività di correzione {key}",
+  "projectTasks.detail.softClaims": "Prenotazioni morbide",
+  "projectTasks.detail.softClaimsHint": "File che la sessione di questa attività ha annunciato di voler modificare. Non bloccano nulla e scadono alla scadenza o alla fine della sessione.",
+  "projectTasks.detail.softClaimUntil": "Fino a {time}",
 };

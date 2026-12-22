@@ -159,7 +159,7 @@ const TOOLS = [
   {
     name: "task_get",
     description:
-      "One task with its children, unblocksOnDone (tasks that become ready once it is done) and the newest history rows.",
+      "One task with its children, unblocksOnDone (tasks that become ready once it is done), fixedBy, its session's live soft claims (softClaims) and the newest history rows.",
     inputSchema: { type: "object", properties: { task: TASK_PROP }, required: ["task"] },
   },
   {

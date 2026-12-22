@@ -137,6 +137,37 @@ fn a_message_reaches_edge_and_scope_neighbours_and_is_recorded() {
 }
 
 #[test]
+fn task_get_shows_the_live_soft_claims_of_the_task() {
+    let mut store = project();
+    let intent = AgentSend {
+        kind: MessageKind::Intent,
+        files: vec!["src/api/routes.rs".into()],
+        ..send("Splitting the routes")
+    };
+    store
+        .agent_send_at(S3, intent, &all_live, Utc::now())
+        .unwrap();
+
+    let mine = store.agent_get(S3, "T-3", &all_live).unwrap();
+    assert_eq!(mine.soft_claims.len(), 1);
+    assert!(mine.soft_claims[0].mine);
+    assert_eq!(mine.soft_claims[0].files, ["src/api/routes.rs"]);
+    let theirs = store.agent_get(S1, "T-3", &all_live).unwrap();
+    assert!(!theirs.soft_claims[0].mine);
+    assert!(store
+        .agent_get(S1, "T-1", &all_live)
+        .unwrap()
+        .soft_claims
+        .is_empty());
+    let gone = |s: &str| s != S3;
+    assert!(store
+        .agent_get(S1, "T-3", &gone)
+        .unwrap()
+        .soft_claims
+        .is_empty());
+}
+
+#[test]
 fn intent_files_route_by_overlap_and_stand_as_a_soft_claim_until_they_lapse() {
     let mut store = project();
     let intent = AgentSend {
@@ -162,6 +193,14 @@ fn intent_files_route_by_overlap_and_stand_as_a_soft_claim_until_they_lapse() {
     assert_eq!(seen.soft_claims.len(), 1, "everyone sees soft claims");
     assert_eq!(seen.soft_claims[0].task, "T-3");
     assert!(!seen.soft_claims[0].mine);
+    let t3 = super::store::resolve_ref(store.conn(), "T-3").unwrap();
+    let t1 = super::store::resolve_ref(store.conn(), "T-1").unwrap();
+    assert_eq!(
+        store.soft_claims(&t3, &all_live, t0()).unwrap(),
+        seen.soft_claims,
+        "the claiming task's detail shows it"
+    );
+    assert!(store.soft_claims(&t1, &all_live, t0()).unwrap().is_empty());
     let later = t0() + Duration::minutes(21);
     assert!(store
         .agent_inbox_at(S2, None, &all_live, later)

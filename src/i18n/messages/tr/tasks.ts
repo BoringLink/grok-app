@@ -261,4 +261,7 @@ export const trTasks = {
   "projectTasks.detail.openFixHint": "Tamamlanan görevler yeniden açılmaz: düzeltme görevi neyi düzelttiğini kaydeder ve henüz başlamamış bağımlı görevleri engeller",
   "projectTasks.history.fixes": "{key} için düzeltme olarak açıldı",
   "projectTasks.history.fixedBy": "{key} düzeltme görevi açıldı",
+  "projectTasks.detail.softClaims": "Yumuşak sahiplenmeler",
+  "projectTasks.detail.softClaimsHint": "Bu görevin oturumunun değiştireceğini duyurduğu dosyalar. Hiçbir şeyi engellemez; süresi dolunca veya oturum bitince kalkar.",
+  "projectTasks.detail.softClaimUntil": "{time} tarihine kadar",
 };

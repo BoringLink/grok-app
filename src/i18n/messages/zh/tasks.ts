@@ -261,4 +261,7 @@ export const zhTasks = {
   "projectTasks.detail.openFixHint": "已完成的任务不会重新打开：修复任务记录它修复的对象，并阻塞尚未开始的依赖任务",
   "projectTasks.history.fixes": "作为 {key} 的修复任务新建",
   "projectTasks.history.fixedBy": "已新建修复任务 {key}",
+  "projectTasks.detail.softClaims": "软认领",
+  "projectTasks.detail.softClaimsHint": "此任务的会话声明即将修改的文件。不阻塞任何操作，到期或会话结束后失效。",
+  "projectTasks.detail.softClaimUntil": "至 {time}",
 };

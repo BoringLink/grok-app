@@ -466,38 +466,72 @@ impl TaskStore {
             )
             .collect();
 
-        let mut stmt = conn.prepare(
-            "SELECT m.from_session, m.from_task_id, m.files, m.body, m.expires_at \
-             FROM task_messages m JOIN tasks t ON t.id = m.from_task_id \
-             WHERE m.expires_at > ?1 AND t.claim_session_id = m.from_session \
-             AND t.status NOT IN ('done', 'canceled') ORDER BY m.id",
-        )?;
-        let soft_claims = stmt
-            .query_map(params![stamp(now)], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, Option<String>>(1)?,
-                    r.get::<_, Option<String>>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, String>(4)?,
-                ))
-            })?
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .filter(|(session, ..)| live.is_session_live(session))
-            .map(|(session, task, files, note, expires_at)| AgentSoftClaim {
-                task: label(&session, key_of(&task).as_deref()),
-                mine: session == me,
-                files: json_list(files),
-                note,
-                expires_at,
-            })
-            .collect();
+        let soft_claims = soft_claims_in(conn, &keys, me, None, live, now)?;
         Ok(AgentInbox {
             messages,
             soft_claims,
         })
     }
+}
+
+impl TaskStore {
+    /// One task's live soft claims, for the task detail.
+    pub fn soft_claims(
+        &self,
+        task_id: &str,
+        live: &dyn SessionLiveness,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<AgentSoftClaim>, TaskError> {
+        let conn = self.conn();
+        let keys = super::agent::key_index(conn)?;
+        soft_claims_in(conn, &keys, "", Some(task_id), live, now)
+    }
+}
+
+/// Live soft claims, oldest first: unexpired intents whose session still
+/// holds its task's claim and runs. `task_id` narrows them to one task's.
+pub(super) fn soft_claims_in(
+    conn: &rusqlite::Connection,
+    keys: &std::collections::HashMap<String, String>,
+    me: &str,
+    task_id: Option<&str>,
+    live: &dyn SessionLiveness,
+    now: DateTime<Utc>,
+) -> Result<Vec<AgentSoftClaim>, TaskError> {
+    let mut stmt = conn.prepare(
+        "SELECT m.from_session, m.from_task_id, m.files, m.body, m.expires_at \
+         FROM task_messages m JOIN tasks t ON t.id = m.from_task_id \
+         WHERE m.expires_at > ?1 AND t.claim_session_id = m.from_session \
+         AND t.status NOT IN ('done', 'canceled') AND (?2 IS NULL OR t.id = ?2) \
+         ORDER BY m.id",
+    )?;
+    let rows = stmt
+        .query_map(params![stamp(now), task_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows
+        .into_iter()
+        .filter(|(session, ..)| live.is_session_live(session))
+        .map(|(session, task, files, note, expires_at)| AgentSoftClaim {
+            task: label(
+                &session,
+                task.as_ref()
+                    .and_then(|id| keys.get(id))
+                    .map(String::as_str),
+            ),
+            mine: session == me,
+            files: json_list(files),
+            note,
+            expires_at,
+        })
+        .collect())
 }
 
 fn message_line(
