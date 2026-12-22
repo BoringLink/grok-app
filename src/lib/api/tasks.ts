@@ -9,6 +9,7 @@ import type {
   SessionTaskClaim,
   StartedTaskSession,
   TaskHistoryEntry,
+  TaskSoftClaim,
   TaskSessionOption,
   TasksChangedEvent,
 } from "../projectTasks";
@@ -72,6 +73,15 @@ export async function tasksHistory(
   return invoke<TaskHistoryEntry[]>("tasks_history", { projectPath, id });
 }
 
+/** Live soft claims announced by one task's session, oldest first. */
+export async function tasksSoftClaims(
+  projectPath: string,
+  id: string,
+): Promise<TaskSoftClaim[]> {
+  requireDesktop("tasks_soft_claims");
+  return invoke<TaskSoftClaim[]>("tasks_soft_claims", { projectPath, id });
+}
+
 /** Rejects with `invalid_input` for a self-block or a cycle. */
 export async function tasksAddBlocker(
   projectPath: string,
@@ -100,6 +110,43 @@ export async function tasksRemoveBlocker(
     id,
     expectedVersion,
     blockerId,
+  });
+}
+
+/** `contract: null` clears. Rejects with `invalid_input` when `blockerId` does not block `id`. */
+export async function tasksSetContract(
+  projectPath: string,
+  id: string,
+  expectedVersion: number,
+  blockerId: string,
+  contract: string | null,
+): Promise<ProjectTask> {
+  requireDesktop("tasks_set_contract");
+  return invoke<ProjectTask>("tasks_set_contract", {
+    projectPath,
+    id,
+    expectedVersion,
+    blockerId,
+    contract,
+  });
+}
+
+/**
+ * Opens a fix task for done (or landed) `id`; returns the fix. By default the
+ * fix blocks `id`'s unstarted dependents. Rejects with `invalid_input` when
+ * `id` is not done.
+ */
+export async function tasksCreateFix(
+  projectPath: string,
+  id: string,
+  title?: string,
+): Promise<ProjectTask> {
+  requireDesktop("tasks_create_fix");
+  return invoke<ProjectTask>("tasks_create_fix", {
+    projectPath,
+    id,
+    title: title ?? null,
+    blockDependents: true,
   });
 }
 

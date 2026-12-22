@@ -112,6 +112,8 @@ impl SessionManager {
         let pending_prompt_id = continuity.pending_prompt_id;
         let bootstrap_body = continuity.bootstrap.map(|bundle| bundle.body);
         let has_bootstrap = bootstrap_body.is_some();
+        // A task session reads what changed underneath it before this turn.
+        let task_catch_up = crate::task_notices::turn_start_catch_up(&app_sid);
 
         // A delayed reconcile from the preceding turn performs a journal
         // read-modify-write. Keep this user append mutually exclusive with
@@ -201,6 +203,9 @@ impl SessionManager {
             // P2: steer session-by-UUID lookups to App/agent-home roots (avoid home-wide find).
             if let Some(hint) = session_lookup_host_hint(&stripped_text) {
                 agent_prompt = format!("{hint}\n{agent_prompt}");
+            }
+            if let Some(catch_up) = task_catch_up.as_deref() {
+                agent_prompt = format!("{catch_up}\n\n{agent_prompt}");
             }
 
             // Disk persistence is done below, outside this session-map lock:

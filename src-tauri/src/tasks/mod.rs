@@ -21,12 +21,23 @@
 
 pub mod agent;
 pub mod api;
+pub mod contracts;
+pub mod dry_merge;
 pub mod finish;
+pub mod fixes;
+pub mod graph;
 pub mod land;
+pub mod land_queue;
+pub mod mailbox;
 pub mod mcp;
+pub mod notice_i18n;
+pub mod notify;
 pub mod prompt_i18n;
+pub mod pull;
+pub mod relevance;
 pub mod session_start;
 pub mod source;
+pub mod spec;
 pub mod store;
 #[cfg(test)]
 mod tests;
@@ -35,11 +46,25 @@ mod tests_agent;
 #[cfg(test)]
 mod tests_api;
 #[cfg(test)]
+mod tests_dry_merge;
+#[cfg(test)]
 mod tests_finish;
+#[cfg(test)]
+mod tests_fixes;
+#[cfg(test)]
+mod tests_graph;
 #[cfg(test)]
 mod tests_land;
 #[cfg(test)]
+mod tests_land_queue;
+#[cfg(test)]
+mod tests_mailbox;
+#[cfg(test)]
+mod tests_notify;
+#[cfg(test)]
 mod tests_preclaim;
+#[cfg(test)]
+mod tests_pull;
 #[cfg(test)]
 mod tests_relations;
 #[cfg(test)]
@@ -244,6 +269,202 @@ impl ProjectTasks {
             .map(|t| self.with_stale(t))
     }
 
+    /// `task_split` for `session_id` (BOR-241). The caller announces the change.
+    pub fn agent_split(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        input: agent::AgentSplit,
+    ) -> Result<agent::AgentWrite<agent::AgentSplitResult>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_split(session_id, task_ref, input, &|s: &str| live(s))
+    }
+
+    /// `task_follow_up` for `session_id` (BOR-241).
+    pub fn agent_follow_up(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        input: agent::AgentFollowUp,
+    ) -> Result<agent::AgentWrite<agent::AgentFollowUpResult>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_follow_up(session_id, task_ref, input, &|s: &str| live(s))
+    }
+
+    /// `task_flag_breakdown` for `session_id` (BOR-241).
+    pub fn agent_flag_breakdown(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        input: agent::AgentFlagBreakdown,
+    ) -> Result<agent::AgentWrite<agent::AgentFlagResult>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_flag_breakdown(session_id, task_ref, input, &|s: &str| live(s))
+    }
+
+    pub fn agent_handoff(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        input: agent::AgentHandoff,
+    ) -> Result<agent::AgentWrite<agent::AgentTaskRow>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_handoff(session_id, task_ref, input, &|s: &str| live(s))
+    }
+
+    pub fn agent_ack_spec(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        input: agent::AgentAckSpec,
+    ) -> Result<agent::AgentWrite<agent::AgentTaskRow>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_ack_spec(session_id, task_ref, input, &|s: &str| live(s))
+    }
+
+    pub fn agent_contract(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        input: agent::AgentSetContract,
+    ) -> Result<agent::AgentWrite<agent::AgentTaskRow>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_contract(session_id, task_ref, input, &|s: &str| live(s))
+    }
+
+    pub fn set_contract(
+        &self,
+        actor: &Actor,
+        id: &str,
+        expected_version: i64,
+        blocker_id: &str,
+        contract: Option<&str>,
+    ) -> Result<Task, TaskError> {
+        let task = self
+            .lock()?
+            .set_contract(actor, id, expected_version, blocker_id, contract)?;
+        Ok(self.with_stale(task))
+    }
+
+    /// `task_send` for `session_id` (BOR-248).
+    pub fn agent_send(
+        &self,
+        session_id: &str,
+        input: mailbox::AgentSend,
+    ) -> Result<agent::AgentWrite<mailbox::AgentSendResult>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_send_at(session_id, input, &|s: &str| live(s), chrono::Utc::now())
+    }
+
+    /// `task_inbox` for `session_id` (BOR-248).
+    pub fn agent_inbox(
+        &self,
+        session_id: &str,
+        after: Option<i64>,
+    ) -> Result<mailbox::AgentInbox, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_inbox_at(session_id, after, &|s: &str| live(s), chrono::Utc::now())
+    }
+
+    /// One task's live soft claims (task detail).
+    pub fn soft_claims(&self, task_id: &str) -> Result<Vec<mailbox::AgentSoftClaim>, TaskError> {
+        let live = &self.live;
+        let store = self.lock()?;
+        let id = store::resolve_ref(store.conn(), task_id)?;
+        store.soft_claims(&id, &|s: &str| live(s), chrono::Utc::now())
+    }
+
+    /// `task_fix` for `session_id` (BOR-246).
+    pub fn agent_fix(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        input: fixes::AgentFix,
+    ) -> Result<agent::AgentWrite<fixes::AgentFixResult>, TaskError> {
+        self.lock()?.agent_fix(session_id, task_ref, input)
+    }
+
+    pub fn open_fix(
+        &self,
+        actor: &Actor,
+        fixed_id: &str,
+        title: Option<&str>,
+        block_dependents: bool,
+    ) -> Result<fixes::OpenedFix, TaskError> {
+        self.lock()?
+            .open_fix(actor, fixed_id, title, block_dependents)
+    }
+
+    pub fn agent_scope(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        input: agent::AgentScope,
+    ) -> Result<agent::AgentWrite<agent::AgentScopeRow>, TaskError> {
+        let live = &self.live;
+        self.lock()?
+            .agent_scope(session_id, task_ref, input, &|s: &str| live(s))
+    }
+
+    /// What a task session's opening prompt carries (BOR-243).
+    pub fn opening_context(&self, id: &str) -> Result<pull::OpeningContext, TaskError> {
+        self.lock()?.opening_context(id)
+    }
+
+    pub fn agent_changes(
+        &self,
+        session_id: &str,
+        query: pull::AgentChangesQuery,
+    ) -> Result<pull::AgentChanges, TaskError> {
+        self.lock()?.agent_changes(session_id, query)
+    }
+
+    pub fn agent_spec(
+        &self,
+        session_id: &str,
+        section: Option<&str>,
+    ) -> Result<pull::AgentSpec, TaskError> {
+        self.lock()?.agent_spec(session_id, section)
+    }
+
+    pub fn agent_handoff_read(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+    ) -> Result<pull::AgentHandoffRead, TaskError> {
+        self.lock()?.agent_handoff_read(session_id, task_ref)
+    }
+
+    pub fn record_spec_change(
+        &self,
+        actor: &Actor,
+        markdown: &str,
+        summary: Option<&str>,
+    ) -> Result<Option<spec::SpecChange>, TaskError> {
+        self.lock()?.record_spec_change(actor, markdown, summary)
+    }
+
+    #[allow(dead_code)]
+    pub fn current_spec_revision(&self) -> Result<i64, TaskError> {
+        self.lock()?.current_spec_revision()
+    }
+
+    #[allow(dead_code)]
+    pub fn pending_spec_notice(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<spec::SpecNotice>, TaskError> {
+        self.lock()?.pending_spec_notice(session_id)
+    }
+
     pub fn release(&self, actor: &Actor, id: &str) -> Result<Task, TaskError> {
         self.lock()?.release(actor, id).map(|t| self.with_stale(t))
     }
@@ -261,6 +482,53 @@ impl ProjectTasks {
     #[cfg_attr(not(test), allow(dead_code))] // first callers: BOR-243 / BOR-244
     pub fn ledger_after(&self, after: i64, limit: i64) -> Result<Vec<LedgerEntry>, TaskError> {
         self.lock()?.ledger_after(after, limit)
+    }
+
+    /// Unfinished tasks executed by the session on their worktree (BOR-245).
+    pub fn running_task_sessions(&self) -> Result<Vec<notify::RunningTaskSession>, TaskError> {
+        self.lock()?.running_task_sessions()
+    }
+
+    pub fn pending_notice(
+        &self,
+        session: &notify::RunningTaskSession,
+    ) -> Result<notify::PendingNotice, TaskError> {
+        self.lock()?.pending_notice(session)
+    }
+
+    pub fn ack_notice(
+        &self,
+        session: &notify::RunningTaskSession,
+        notice: &notify::PendingNotice,
+    ) -> Result<(), TaskError> {
+        self.lock()?.ack_notice(session, notice)
+    }
+
+    /// Catch-up point (BOR-244) for one task of the session.
+    pub fn catch_up(
+        &self,
+        session_id: &str,
+        task_ref: &str,
+        lang: &str,
+    ) -> Result<Option<String>, TaskError> {
+        self.lock()?.catch_up(session_id, task_ref, lang)
+    }
+
+    /// Catch-up point at the start of a turn of `session_id`.
+    pub fn catch_up_session(
+        &self,
+        session_id: &str,
+        lang: &str,
+    ) -> Result<Option<String>, TaskError> {
+        self.lock()?.catch_up_session(session_id, lang)
+    }
+
+    pub fn refresh_scope(
+        &self,
+        session: &notify::RunningTaskSession,
+        files: &[String],
+    ) -> Result<notify::ScopeRefresh, TaskError> {
+        self.lock()?.refresh_scope(session, files)
     }
 
     /// A task session's start point and cursor, if it was started from a snapshot.
@@ -327,9 +595,10 @@ impl ProjectTasks {
         id: &str,
         commit: &str,
         worktree: &TaskWorktree,
+        touched_files: &[String],
     ) -> Result<Task, TaskError> {
         self.lock()?
-            .mark_landed(actor, id, commit, worktree)
+            .mark_landed(actor, id, commit, worktree, touched_files)
             .map(|t| self.with_stale(t))
     }
 
@@ -579,6 +848,53 @@ pub async fn tasks_add_blocker(
     .await
 }
 
+/// The user states (or clears, with `None`) what `id` expects from `blocker_id`.
+#[tauri::command]
+pub async fn tasks_set_contract(
+    app: AppHandle,
+    project_path: String,
+    id: String,
+    expected_version: i64,
+    blocker_id: String,
+    contract: Option<String>,
+) -> Result<Task, TaskError> {
+    user_write(app, project_path, Some(expected_version), move |tasks| {
+        tasks.set_contract(
+            &Actor::User,
+            &id,
+            expected_version,
+            &blocker_id,
+            contract.as_deref(),
+        )
+    })
+    .await
+}
+
+/// The user opens a fix task for done `id` (BOR-246); returns the fix.
+#[tauri::command]
+pub async fn tasks_create_fix(
+    app: AppHandle,
+    project_path: String,
+    id: String,
+    title: Option<String>,
+    block_dependents: Option<bool>,
+) -> Result<Task, TaskError> {
+    let (fix, change) = blocking(move || {
+        let tasks = open_project(&project_path)?;
+        let opened = tasks.open_fix(
+            &Actor::User,
+            &id,
+            title.as_deref(),
+            block_dependents.unwrap_or(true),
+        )?;
+        let change = tasks.changed(opened.changed());
+        Ok((tasks.with_stale(opened.fix), change))
+    })
+    .await?;
+    emit_changed(&app, &change);
+    Ok(fix)
+}
+
 #[tauri::command]
 pub async fn tasks_remove_blocker(
     app: AppHandle,
@@ -626,4 +942,12 @@ pub async fn tasks_history(
     id: String,
 ) -> Result<Vec<HistoryEntry>, TaskError> {
     blocking(move || open_project(&project_path)?.history(&id)).await
+}
+
+#[tauri::command]
+pub async fn tasks_soft_claims(
+    project_path: String,
+    id: String,
+) -> Result<Vec<mailbox::AgentSoftClaim>, TaskError> {
+    blocking(move || open_project(&project_path)?.soft_claims(&id)).await
 }

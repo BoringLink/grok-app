@@ -115,6 +115,9 @@ pub struct Task {
     pub parent_id: Option<String>,
     /// Ids of every blocker, finished or not, oldest relation first.
     pub blocked_by: Vec<String>,
+    /// Contracts on the blocker edges that state one (BOR-242).
+    #[serde(default)]
+    pub contracts: Vec<EdgeContract>,
     /// Derived: some blocker is neither done nor canceled.
     pub blocked: bool,
     pub claim: Option<TaskClaim>,
@@ -125,6 +128,65 @@ pub struct Task {
     pub cleanup: Option<CleanupState>,
     /// The task session's worktree branch, while one is recorded.
     pub worktree: Option<TaskBranch>,
+    /// A session's statement that this task's breakdown is wrong (BOR-241).
+    pub breakdown_flag: Option<BreakdownFlag>,
+    /// Handoff note written at land time (BOR-239).
+    pub handoff_note: Option<HandoffNote>,
+    /// Spec section ids this task cites (BOR-238).
+    #[serde(default)]
+    pub spec_refs: Vec<String>,
+    /// Spec revision this task was written against or last acknowledged.
+    pub spec_revision: Option<i64>,
+    /// True when a landed spec change modified a section cited by `spec_refs`.
+    #[serde(default)]
+    pub spec_drift: bool,
+    /// The done task this one fixes (BOR-246); done tasks are never reopened.
+    #[serde(default)]
+    pub fixes: Option<String>,
+}
+
+/// What a task expects from one of its blockers: an interface, a file
+/// format, a behavior (BOR-242). `changed_at` is set when the blocker's
+/// handoff changed it and cleared when someone sets it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EdgeContract {
+    pub blocker_id: String,
+    pub contract: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_at: Option<String>,
+}
+
+/// A handoff note written by the finishing session at land time (BOR-239).
+/// `commit` and `touched_files` are filled in by the host from the actual land
+/// diff when the task lands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HandoffNote {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    #[serde(default)]
+    pub interfaces: String,
+    #[serde(default)]
+    pub decisions: String,
+    #[serde(default)]
+    pub touched_files: Vec<String>,
+    #[serde(default)]
+    pub follow_ups: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub summary: String,
+    pub at: String,
+}
+
+/// A flagged breakdown: why it is wrong, and the re-plan task the flag
+/// created (which blocks the task's unstarted dependents).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BreakdownFlag {
+    pub reason: String,
+    /// Key of the re-plan task (`T-n`).
+    pub replan_key: String,
+    pub at: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,6 +284,10 @@ pub struct NewTask {
     pub status: Option<TaskStatus>,
     #[serde(default)]
     pub assignee: Option<Assignee>,
+    #[serde(default)]
+    pub spec_refs: Option<Vec<String>>,
+    #[serde(default)]
+    pub spec_revision: Option<i64>,
 }
 
 /// Fields to change; `None` leaves the field as is.
@@ -234,6 +300,10 @@ pub struct TaskPatch {
     pub status: Option<TaskStatus>,
     #[serde(default)]
     pub assignee: Option<Assignee>,
+    #[serde(default)]
+    pub spec_refs: Option<Vec<String>>,
+    #[serde(default)]
+    pub spec_revision: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -408,6 +478,24 @@ pub enum TaskError {
         id: String,
         message: String,
     },
+    /// The project spec moved past the session's pinned revision; acknowledge
+    /// with `task_ack_spec` before landing or marking done (BOR-238).
+    SpecChanged {
+        id: String,
+        pinned: i64,
+        current: i64,
+    },
+    /// Not landed yet: another land runs or sessions queued earlier (BOR-247).
+    /// The caller keeps working; the host tells it when to merge the base
+    /// and call `task_land` again.
+    LandQueued {
+        id: String,
+        key: String,
+        /// 1 = next in line.
+        position: usize,
+        /// The task landing now or queued just ahead.
+        behind: String,
+    },
 }
 
 impl TaskError {
@@ -430,6 +518,8 @@ impl TaskError {
             Self::MainDirty { .. } => "main_dirty",
             Self::BaseMoved { .. } => "base_moved",
             Self::Conflict { .. } => "conflict",
+            Self::SpecChanged { .. } => "spec_changed",
+            Self::LandQueued { .. } => "land_queued",
         }
     }
 
@@ -534,6 +624,24 @@ impl fmt::Display for TaskError {
             Self::MainDirty { message, .. } => write!(f, "not landed (main_dirty): {message}"),
             Self::BaseMoved { message, .. } => write!(f, "not landed (base_moved): {message}"),
             Self::Conflict { message, .. } => write!(f, "not landed (conflict): {message}"),
+            Self::SpecChanged {
+                pinned, current, ..
+            } => write!(
+                f,
+                "spec moved from revision {pinned} to {current}; call task_ack_spec with a \
+                 verdict before landing or marking done"
+            ),
+            Self::LandQueued {
+                key,
+                position,
+                behind,
+                ..
+            } => write!(
+                f,
+                "{key} is number {position} in the land queue, behind {behind}; nothing was \
+                 landed. Keep working: when it is your turn the host tells you the new base \
+                 commit, then merge the base branch and call task_land again"
+            ),
         }
     }
 }
@@ -568,7 +676,9 @@ mod tests {
                 | TaskError::StartFailed { .. }
                 | TaskError::MainDirty { .. }
                 | TaskError::BaseMoved { .. }
-                | TaskError::Conflict { .. } => {}
+                | TaskError::Conflict { .. }
+                | TaskError::SpecChanged { .. }
+                | TaskError::LandQueued { .. } => {}
             }
         }
         let id = || "a".to_string();
@@ -615,6 +725,17 @@ mod tests {
                 id: id(),
                 message: m(),
             },
+            TaskError::SpecChanged {
+                id: id(),
+                pinned: 1,
+                current: 2,
+            },
+            TaskError::LandQueued {
+                id: id(),
+                key: id(),
+                position: 1,
+                behind: id(),
+            },
         ]
         .iter()
         .map(|error| {
@@ -657,7 +778,9 @@ mod tests {
                 "ready_unclaimed",
                 "main_dirty",
                 "base_moved",
-                "conflict"
+                "conflict",
+                "spec_changed",
+                "land_queued"
             ],
             "a new host code must be added to TASK_ERROR_CODES (and the Tasks tab) or listed here"
         );

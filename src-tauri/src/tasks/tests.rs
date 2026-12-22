@@ -86,6 +86,7 @@ fn create_keeps_explicit_fields() {
                 assignee: Some(Assignee::Session {
                     session_id: "s-1".into(),
                 }),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -145,6 +146,7 @@ fn update_changes_fields_bumps_version_and_records_history() {
                 title: Some("Final".into()),
                 status: Some(TaskStatus::InProgress),
                 assignee: Some(Assignee::Human),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -697,9 +699,12 @@ fn migration_backfills_existing_history_into_the_ledger() {
     use super::store::MIGRATIONS;
 
     let (_dir, path) = temp_db("ledger-backfill");
-    // The ledger is the second-to-last migration; later ones (session start
-    // point columns) must not change the backfill.
-    let before_ledger = MIGRATIONS.len() - 2;
+    // Later migrations (session start point columns, breakdown flag) must not
+    // change the backfill, so the step is found by its content, not its index.
+    let before_ledger = MIGRATIONS
+        .iter()
+        .position(|step| step.contains("CREATE TABLE ledger"))
+        .expect("the ledger migration exists");
     {
         let conn = rusqlite::Connection::open(&path).unwrap();
         for step in &MIGRATIONS[..before_ledger] {

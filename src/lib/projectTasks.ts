@@ -51,6 +51,49 @@ export type ProjectTask = {
   cleanup: "kept_worktree" | "failed" | null;
   /** The task session's worktree branch, while one is recorded. */
   worktree: TaskWorktreeBranch | null;
+  /** Handoff note written at land time (BOR-239). */
+  handoffNote?: TaskHandoffNote | null;
+  /** Spec section ids this task cites (BOR-238). */
+  specRefs?: string[];
+  /** Spec revision this task was written against or last acknowledged. */
+  specRevision?: number | null;
+  /** True when a landed spec change modified a cited section. */
+  specDrift?: boolean;
+  /** A session said this task's breakdown is wrong (BOR-241). */
+  breakdownFlag?: TaskBreakdownFlag | null;
+  /** What this task expects from each blocker that has a contract (BOR-242). */
+  contracts?: TaskEdgeContract[];
+  /** Id of the done task this one fixes (BOR-246). */
+  fixes?: string | null;
+};
+
+/** A defect in a done (or landed) task gets a fix task; done tasks are never reopened (BOR-246). */
+export function canOpenFix(task: ProjectTask): boolean {
+  return task.status === "done" || task.landState === "landed";
+}
+
+export type TaskEdgeContract = {
+  blockerId: string;
+  contract: string;
+  /** Set when the blocker's session changed the contract in a handoff; cleared by a user edit. */
+  changedAt?: string | null;
+};
+
+export type TaskBreakdownFlag = {
+  reason: string;
+  /** Key of the re-plan task the flag created. */
+  replanKey: string;
+  at: string;
+};
+
+export type TaskHandoffNote = {
+  commit?: string | null;
+  interfaces: string;
+  decisions: string;
+  touchedFiles: string[];
+  followUps: string;
+  summary?: string;
+  at: string;
 };
 
 /** The session executing a task. `stale`: that session's agent process is gone. */
@@ -76,6 +119,15 @@ export type TaskHistoryEntry = {
   actor: TaskActor;
   changes: TaskFieldChange[];
   at: string;
+};
+
+/** A running session's announced intent to edit files; blocks nothing. */
+export type TaskSoftClaim = {
+  task: string;
+  mine: boolean;
+  files: string[];
+  note: string;
+  expiresAt: string;
 };
 
 export type ProjectTaskList = {
@@ -371,6 +423,21 @@ function describeChange(change: TaskFieldChange, tr: Translate): string {
       if (typeof to === "string" && to) {
         return tr("projectTasks.history.cleanupDetail", { detail: to });
       }
+      break;
+    case "contract":
+      if (to && typeof to === "object" && "blocker" in to) {
+        const { blocker, contract } = to as { blocker: unknown; contract: unknown };
+        const text = asText(contract);
+        return text
+          ? tr("projectTasks.history.contractSet", { key: asText(blocker), contract: text })
+          : tr("projectTasks.history.contractCleared", { key: asText(blocker) });
+      }
+      break;
+    case "fixes":
+      if (to) return tr("projectTasks.history.fixes", { key: asText(to) });
+      break;
+    case "fixedBy":
+      if (to) return tr("projectTasks.history.fixedBy", { key: asText(to) });
       break;
   }
   return tr("projectTasks.history.fieldChanged", { field });

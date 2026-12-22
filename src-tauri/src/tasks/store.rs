@@ -12,6 +12,7 @@ use chrono::{SecondsFormat, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 
+use super::graph;
 use super::types::*;
 
 /// Ordered schema steps; `PRAGMA user_version` records how many have run.
@@ -107,6 +108,88 @@ ALTER TABLE task_worktrees ADD COLUMN start_seq INTEGER;
 ALTER TABLE task_worktrees ADD COLUMN base_commit TEXT;
 ALTER TABLE task_worktrees ADD COLUMN cursor INTEGER;
 "#,
+    // BOR-241: a flagged breakdown (JSON `BreakdownFlag`), NULL when none.
+    r#"
+ALTER TABLE tasks ADD COLUMN breakdown_flag TEXT;
+"#,
+    // BOR-239: handoff note written at land time, plus the host-recorded land
+    // commit and touched files from the actual land diff.
+    r#"
+ALTER TABLE tasks ADD COLUMN handoff_note TEXT;
+ALTER TABLE tasks ADD COLUMN land_commit TEXT;
+ALTER TABLE tasks ADD COLUMN land_touched_files TEXT;
+"#,
+    // BOR-238: project spec state, task spec references & drift flag, and
+    // per-session pinned spec revision (also closes BOR-240's spec pin).
+    r#"
+CREATE TABLE spec_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    revision INTEGER NOT NULL,
+    sections_json TEXT NOT NULL,
+    last_changed_sections TEXT NOT NULL,
+    last_summary TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+ALTER TABLE tasks ADD COLUMN spec_refs TEXT;
+ALTER TABLE tasks ADD COLUMN spec_revision INTEGER;
+ALTER TABLE tasks ADD COLUMN spec_drift INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE task_worktrees ADD COLUMN spec_revision INTEGER;
+"#,
+    // BOR-245: host notices queued for task sessions, and each session's
+    // effective scope (declared area, observed files, spec sections read).
+    r#"
+CREATE TABLE task_inbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL,
+    task_id TEXT,
+    kind TEXT NOT NULL,
+    dedup TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    delivered_at TEXT,
+    UNIQUE (session_id, dedup)
+);
+CREATE INDEX task_inbox_pending ON task_inbox(session_id, delivered_at);
+ALTER TABLE task_worktrees ADD COLUMN declared_area TEXT;
+ALTER TABLE task_worktrees ADD COLUMN observed_files TEXT;
+ALTER TABLE task_worktrees ADD COLUMN spec_reads TEXT;
+ALTER TABLE task_worktrees ADD COLUMN scope_noticed TEXT;
+"#,
+    // BOR-242: what a dependent expects from one blocker, and when a
+    // blocker's handoff last changed it.
+    r#"
+ALTER TABLE task_blockers ADD COLUMN contract TEXT;
+ALTER TABLE task_blockers ADD COLUMN contract_changed_at TEXT;
+"#,
+    // BOR-246: a fix task names the done task it fixes (`fixes: T-n`).
+    r#"
+ALTER TABLE tasks ADD COLUMN fixes_id TEXT;
+"#,
+    // BOR-248: session mailbox; an intent with files and an expiry is a
+    // soft claim.
+    r#"
+CREATE TABLE task_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    from_session TEXT NOT NULL,
+    from_task_id TEXT,
+    kind TEXT NOT NULL,
+    body TEXT NOT NULL,
+    files TEXT,
+    reply_to INTEGER,
+    broadcast INTEGER NOT NULL DEFAULT 0,
+    dedup TEXT NOT NULL,
+    expires_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX task_messages_from ON task_messages(from_session, created_at);
+CREATE TABLE task_message_recipients (
+    message_id INTEGER NOT NULL REFERENCES task_messages(id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL,
+    task_id TEXT,
+    PRIMARY KEY (message_id, session_id)
+);
+CREATE INDEX task_message_recipients_session ON task_message_recipients(session_id);
+"#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -116,7 +199,8 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const TASK_COLUMNS: &str = "t.id, t.seq, t.title, t.status, t.assignee_kind, \
      t.assignee_session_id, t.source, t.external_id, t.created_by, t.created_at, t.updated_at, \
      t.version, t.parent_id, t.claim_session_id, t.claim_at, t.land_state, t.cleanup, \
-     w.session_id, w.branch, w.base_branch";
+     w.session_id, w.branch, w.base_branch, t.breakdown_flag, t.handoff_note, \
+     t.spec_refs, t.spec_revision, t.spec_drift, t.fixes_id";
 
 /// Tasks with their recorded task worktree, if any.
 const TASK_FROM: &str = "tasks t LEFT JOIN task_worktrees w ON w.task_id = t.id";
@@ -340,6 +424,51 @@ impl TaskStore {
         Ok(task)
     }
 
+    /// Splits an open top-level task into subtasks (BOR-241).
+    #[cfg_attr(not(test), allow(dead_code))] // the agent path calls graph::*_in in its own transaction
+    pub fn split(
+        &mut self,
+        actor: &Actor,
+        id: &str,
+        expected_version: i64,
+        subtasks: Vec<NewTask>,
+    ) -> Result<graph::Split, TaskError> {
+        let tx = self.write_tx()?;
+        let out = graph::split_in(&tx, actor, id, expected_version, subtasks)?;
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// Creates a task that waits for `id` (BOR-241).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn follow_up(
+        &mut self,
+        actor: &Actor,
+        id: &str,
+        expected_version: i64,
+        input: NewTask,
+    ) -> Result<graph::FollowUp, TaskError> {
+        let tx = self.write_tx()?;
+        let out = graph::follow_up_in(&tx, actor, id, expected_version, input)?;
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// Flags `id`'s breakdown as wrong and creates its re-plan task (BOR-241).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn flag_breakdown(
+        &mut self,
+        actor: &Actor,
+        id: &str,
+        expected_version: i64,
+        reason: &str,
+    ) -> Result<graph::FlaggedBreakdown, TaskError> {
+        let tx = self.write_tx()?;
+        let out = graph::flag_breakdown_in(&tx, actor, id, expected_version, reason)?;
+        tx.commit()?;
+        Ok(out)
+    }
+
     /// Makes `session_id` the task's one executing session and assignee.
     ///
     /// The check and the write share one IMMEDIATE transaction, so of two
@@ -417,15 +546,26 @@ impl TaskStore {
             let replaced = current.worktree.as_ref().map_or(Value::Null, |old| {
                 json!({ "branch": old.branch, "base": old.base_branch, "sessionId": old.session_id })
             });
+            // The area a previous session declared still describes the task.
+            let declared_area: Option<String> = tx
+                .query_row(
+                    "SELECT declared_area FROM task_worktrees WHERE task_id = ?1",
+                    params![id],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten();
             tx.execute("DELETE FROM task_worktrees WHERE task_id = ?1", params![id])?;
             let (start_seq, base_commit) = match &wt.start {
                 Some(start) => (Some(start.seq), Some(start.base_commit.as_str())),
                 None => (None, None),
             };
+            let pinned_spec = super::spec::current_spec_revision_in(&tx)?;
             tx.execute(
                 "INSERT INTO task_worktrees (task_id, session_id, worktree_path, branch, \
-                 base_branch, created_at, owned, start_seq, base_commit, cursor) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8)",
+                 base_branch, created_at, owned, start_seq, base_commit, cursor, spec_revision, \
+                 declared_area) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8, ?10, ?11)",
                 params![
                     id,
                     session_id,
@@ -436,6 +576,8 @@ impl TaskStore {
                     wt.owned,
                     start_seq,
                     base_commit,
+                    pinned_spec,
+                    declared_area,
                 ],
             )?;
             changes.push(change(
@@ -703,10 +845,18 @@ pub(super) fn create_in(
         "UPDATE meta SET value = ?1 WHERE key = 'next_seq'",
         params![seq + 1],
     )?;
+    let spec_refs_json = input
+        .spec_refs
+        .as_ref()
+        .filter(|r| !r.is_empty())
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(TaskError::storage)?;
     tx.execute(
         "INSERT INTO tasks (id, seq, title, status, assignee_kind, \
-         assignee_session_id, source, external_id, created_by, created_at, updated_at, version) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?9, ?9, 1)",
+         assignee_session_id, source, external_id, created_by, created_at, updated_at, version, \
+         spec_refs, spec_revision) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?9, ?9, 1, ?10, ?11)",
         params![
             id,
             seq,
@@ -717,6 +867,8 @@ pub(super) fn create_in(
             TaskSource::Local.as_str(),
             created_by,
             now,
+            spec_refs_json,
+            input.spec_revision,
         ],
     )?;
     let changes = vec![
@@ -1017,7 +1169,7 @@ pub(super) fn change(field: &str, from: Value, to: Value) -> FieldChange {
     }
 }
 
-fn check_version(task: &Task, expected: i64) -> Result<(), TaskError> {
+pub(super) fn check_version(task: &Task, expected: i64) -> Result<(), TaskError> {
     if task.version == expected {
         return Ok(());
     }
@@ -1064,7 +1216,7 @@ pub(super) fn assignee_columns(assignee: &Assignee) -> (&'static str, Option<&st
     }
 }
 
-fn actor_json(actor: &Actor) -> Result<String, TaskError> {
+pub(super) fn actor_json(actor: &Actor) -> Result<String, TaskError> {
     serde_json::to_string(actor).map_err(TaskError::storage)
 }
 
@@ -1211,13 +1363,13 @@ pub(super) fn bump(conn: &Connection, id: &str, now: &str) -> Result<(), TaskErr
     Ok(())
 }
 
-fn ids_where(conn: &Connection, sql: &str, id: &str) -> Result<Vec<String>, TaskError> {
+pub(super) fn ids_where(conn: &Connection, sql: &str, id: &str) -> Result<Vec<String>, TaskError> {
     let mut stmt = conn.prepare(sql)?;
     let rows = stmt.query_map(params![id], |r| r.get::<_, String>(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-fn task_key(conn: &Connection, id: &str) -> Result<String, TaskError> {
+pub(super) fn task_key(conn: &Connection, id: &str) -> Result<String, TaskError> {
     conn.query_row("SELECT seq FROM tasks WHERE id = ?1", params![id], |r| {
         r.get::<_, i64>(0)
     })
@@ -1245,8 +1397,8 @@ fn fill_blockers(
     tasks: &mut [Task],
     only: Option<&str>,
 ) -> Result<(), TaskError> {
-    let sql = "SELECT b.task_id, b.blocker_id, t.status FROM task_blockers b \
-               JOIN tasks t ON t.id = b.blocker_id \
+    let sql = "SELECT b.task_id, b.blocker_id, t.status, b.contract, b.contract_changed_at \
+               FROM task_blockers b JOIN tasks t ON t.id = b.blocker_id \
                WHERE ?1 IS NULL OR b.task_id = ?1 ORDER BY b.created_at, b.rowid";
     let mut stmt = conn.prepare(sql)?;
     let rows = stmt.query_map(params![only], |r| {
@@ -1254,6 +1406,8 @@ fn fill_blockers(
             r.get::<_, String>(0)?,
             r.get::<_, String>(1)?,
             r.get::<_, String>(2)?,
+            r.get::<_, Option<String>>(3)?,
+            r.get::<_, Option<String>>(4)?,
         ))
     })?;
     let index: std::collections::HashMap<String, usize> = tasks
@@ -1262,13 +1416,20 @@ fn fill_blockers(
         .map(|(i, t)| (t.id.clone(), i))
         .collect();
     for row in rows {
-        let (task_id, blocker_id, status) = row?;
+        let (task_id, blocker_id, status, contract, changed_at) = row?;
         let Some(&i) = index.get(&task_id) else {
             continue;
         };
         let finished = TaskStatus::parse(&status).is_some_and(TaskStatus::is_finished);
         let task = &mut tasks[i];
         task.blocked |= !finished;
+        if let Some(contract) = contract.filter(|c| !c.trim().is_empty()) {
+            task.contracts.push(EdgeContract {
+                blocker_id: blocker_id.clone(),
+                contract,
+                changed_at,
+            });
+        }
         task.blocked_by.push(blocker_id);
     }
     Ok(())
@@ -1305,6 +1466,12 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
     let worktree_session: Option<String> = row.get(17)?;
     let worktree_branch: Option<String> = row.get(18)?;
     let worktree_base: Option<String> = row.get(19)?;
+    let breakdown_flag: Option<String> = row.get(20)?;
+    let handoff_note: Option<String> = row.get(21)?;
+    let spec_refs: Option<String> = row.get(22)?;
+    let spec_revision: Option<i64> = row.get(23)?;
+    let spec_drift: bool = row.get::<_, i64>(24)? != 0;
+    let fixes: Option<String> = row.get(25)?;
     let decode = || -> Result<Task, TaskError> {
         Ok(Task {
             id: row.get(0)?,
@@ -1328,6 +1495,7 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
             version: row.get(11)?,
             parent_id: row.get(12)?,
             blocked_by: Vec::new(),
+            contracts: Vec::new(),
             blocked: false,
             claim: claim_session.map(|session_id| TaskClaim {
                 session_id,
@@ -1354,6 +1522,19 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<Result<Task, TaskError>> {
                 }),
                 _ => None,
             },
+            breakdown_flag: breakdown_flag
+                .map(|raw| serde_json::from_str(&raw).map_err(TaskError::storage))
+                .transpose()?,
+            handoff_note: handoff_note
+                .map(|raw| serde_json::from_str(&raw).map_err(TaskError::storage))
+                .transpose()?,
+            spec_refs: spec_refs
+                .map(|raw| serde_json::from_str(&raw).map_err(TaskError::storage))
+                .transpose()?
+                .unwrap_or_default(),
+            spec_revision,
+            spec_drift,
+            fixes,
         })
     };
     Ok(decode())

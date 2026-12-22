@@ -117,8 +117,26 @@ One call, all or nothing (`tasks/session_start.rs`):
    the user from the UI) and record `task_worktrees` (path, branch, base) —
    history adds a `branch` change.
 6. Send the opening prompt in the app language (origin `task_session`): the
-   task, that it is claimed, the branch and base, the tasks tools, and the
-   finishing flow.
+   task, that it is claimed, the branch and base, the **context block**, the
+   tasks tools, and the finishing flow.
+
+**Context block** (`tasks/pull.rs`, BOR-243), read right after the claim, so
+it matches the snapshot N the worktree was cut from:
+
+- the spec sections the task cites, quoted (each ≤ 1500 chars; a cited id
+  missing from the recorded spec is named as missing);
+- each blocker as `T-n title (status)`, the contract on that edge, and its
+  handoff as `interfaces` / `decisions` / `followUps` / `summary` / `files`
+  lines (≤ 1200 chars);
+- up to 5 lands at or before N whose touched files hit the declared area
+  (only the files inside it). A fresh task has no area yet; a session that
+  takes over a dead session's claim keeps the area that session declared
+  (a release drops it with the worktree row).
+
+Spec bodies, contracts and handoffs are quoted as written; the headings are
+localized. The block is cut at 6000 chars, then a pull hint names
+`task_spec`, `task_handoff_read` and `task_changes` (after `#N`) instead of
+scanning the repository. Nothing else is indexed or attached.
 
 A failing step undoes the earlier ones in reverse (release the claim, delete
 the session, safely remove the worktree and its branch — never forced); what
@@ -156,9 +174,9 @@ The sidebar shows a `T-n` chip on sessions that claim an unfinished task
 `tasks/land.rs`. The caller must hold the claim (`already_claimed` when
 another session does, `forbidden` when nobody does), the task must be
 `in_review`, and a task worktree of **the caller** must be recorded (both
-`invalid_input`). Lands of one project run one at a time under an async lock;
-projects never wait on each other, and the store lock is never held during
-git.
+`invalid_input`). Lands of one project run one at a time (a call that would
+wait is queued, see [Land queue](#land-queue)); projects never wait on each
+other, and the store lock is never held during git.
 
 Checks, in the main checkout, in order:
 
@@ -180,6 +198,47 @@ Success sets `landState = landed`, appends a `landed` history row (`land:
 { commit, branch, base }`, actor the session) and emits `tasks://changed`.
 **The task stays `in_review`**; done is the agent's next step. Reply: `{ ok,
 task, landedCommit, branch, baseBranch }`.
+
+## Land queue
+
+`tasks/land_queue.rs` (BOR-247). Landing is the one hard mutual exclusion,
+and the host orders it. A `task_land` that passes the claim / status /
+worktree / spec checks is admitted or queued at once — it never blocks:
+
+- **Queued** when another land of the project runs or sessions are already
+  waiting: `land_queued` (409) with `position` (1 = next) and `behind` (the
+  task landing now or queued just ahead). The ledger gets `land_queued`
+  (task, position, behind) the first time; asking again keeps the place.
+- **First come, first served**: while sessions wait, only the head may land.
+  A second call for a task whose land is running gets `retry_later`.
+- **After a land**: every queued session is told the new base commit —
+  the head `land_queue_turn` ("your turn: merge the base, call task_land
+  again; task_handoff_read shows what landed"), the rest `land_queue_wait`
+  with their position. A failed land does not move the base: the head is
+  told `land_queue_next`. Failing sessions are not requeued; they call again.
+- **Lifetime**: entries live in memory with their session process. Dead
+  sessions are dropped (ledger `land_dequeued`, reason `dead`); a head that
+  does not land within 15 minutes of being told loses its turn (`expired`).
+  The notice loop sweeps each project every tick, so a dead head never
+  stalls the line.
+
+## Dry merges
+
+`tasks/dry_merge.rs` (BOR-249). From the notice loop, the host merges the
+committed heads of running task branches with `git merge-tree --write-tree`
+(no checkout is touched): each branch against its base branch, then each
+pair. It catches conflicts neither session declared in its scope.
+
+- **Told before landing**: a pair that conflicts tells both sessions
+  `dry_merge_pair` (the other task and the files); a branch that conflicts
+  with its base tells its session `dry_merge_base`. The ledger gets one
+  `dry_merge_conflict` (task, other or null, files) per new conflict.
+- **Bounded**: at most one pass per project per 60 s, at most 40 merges per
+  pass, and a pair (or branch and base) is merged again only after one of
+  its heads moved. A conflict is told once per pair of heads, and again
+  after either branch moves while it still conflicts.
+- **Scope**: only running sessions with a live process and a task worktree;
+  uncommitted edits are not seen until they are committed.
 
 ## Done gate (agents only)
 
@@ -248,6 +307,114 @@ steps plus step 6:
 5. `task_update` status `done`, `review: "passed"`, `started: [...]`.
 6. Once the turn ends the host removes the worktree, then archives the session.
 
+## Task notices (host push)
+
+`tasks/relevance.rs` (rules), `tasks/notify.rs` (inbox, scope, cursor,
+composition), `tasks/notice_i18n.rs` (16 locales), `task_notices.rs` (loop).
+A running task session = an unfinished task claimed by the session recorded
+on its task worktree.
+
+- **Relevant** (never the session's own writes): its task edited (not
+  `review` / `started` / `handoff` / spec ack fields), canceled, deleted,
+  split or released; its blocker set changed, or a blocker changed status,
+  landed or was deleted; a contract on one of its edges changed; a fix task
+  was opened for one of its blockers (`fix_opened`); another
+  session's land touched its **effective scope**. Anything else is no push.
+- **Effective scope** = declared area (`task_scope`) ∪ files the worktree
+  changed since its start commit plus untracked files (refreshed at each turn
+  boundary) ∪ spec sections read. New files outside a declared area prompt
+  the session once (`scope_growth`); new files inside another running
+  session's scope tell that session once (`scope_overlap`).
+- **Inbox** (`task_inbox`, unique `(session, dedup)`): scope notices, one
+  spec-revision notice per revision, land queue and mailbox notices, and later
+  dry-merge notices.
+- **Delivery**: every 6 s the host visits each running task session whose
+  process is alive and whose turn is not busy, refreshes its scope, and sends
+  at most one host turn (origin `task_notice`, localized, ≤ 8 lines + "…and N
+  more", ≤ 2400 chars). A busy session waits for the next tick, so a notice
+  never lands mid-tool. Delivery (started or queued) advances the session's
+  cursor and marks the inbox rows delivered; with nothing relevant the cursor
+  advances silently.
+- **Catch-up points** (same lines, same cursor): the turn runner puts the
+  summary ahead of a running task session's prompt at **turn start** (not on
+  the host's own notice turns); `task_land` replies carry `catchUp`, and so
+  does its `base_moved` refusal; a `task_update` to done carries `catchUp`.
+  Nothing relevant → no `catchUp` at all. Summaries are capped and point to
+  `task_changes` for the rest.
+
+## Edge contracts
+
+`tasks/contracts.rs`. A blocker edge (`task_blockers`) may carry a
+**contract**: what the dependent expects from the blocker (an API shape, a
+file, a behavior). Rows carry `contracts: [{ blocker, contract, changedAt }]`
+(UI: `blockerId`), and the Tasks tab shows each one under its blocker with an
+inline editor.
+
+- **Set** by the user (Tasks tab, `tasks_set_contract`) or any session
+  (`task_contract`) on the dependent. Clears `changedAt`, bumps the
+  dependent, writes a `contract` history row.
+- **Changed by the blocker**: `task_handoff` may list
+  `contracts: [{ dependent, contract }]` for dependents whose contract the
+  work changed. Each sets `changedAt` (UI badge "Changed") and bumps the
+  dependent.
+- Either way the ledger gets a `contract_changed` entry (task = blocker,
+  `payload.dependentId`, `previous`, `contract`, `source: set|handoff`), and
+  only the dependent's running task session is told (`contract_changed`
+  notice). The `contract` history field never triggers a "task edited" notice.
+
+## Session mailbox
+
+`tasks/mailbox.rs` (BOR-248). Running sessions send each other short
+messages through the host; nobody waits for an answer. Kinds: `intent`
+("I will change `addNote` in `src/store.js`"), `notice` (default), `question`.
+Each message is stored (`task_messages` + `task_message_recipients`), becomes
+an inbox line per recipient (delivered by the notice loop at the recipient's
+next turn boundary: `mail_intent` / `mail_notice` / `mail_question` /
+`mail_reply`, text clipped to 400 chars), and the ledger gets a `message`
+entry (task = the sender's task; id, kind, from, to keys, broadcast,
+replyTo, text clipped to 300, files, expiresAt).
+
+- **Default recipients**: live running task sessions on a dependency edge
+  with the sender's running task (either direction), plus those whose
+  effective scope overlaps the sender's (declared areas and observed files;
+  an intent's files count as the sender's). A session that runs no task must
+  address tasks.
+- **`to: [keys]`**: those tasks' running sessions (`not_found` for an unknown
+  key, `invalid_input` when the task has no running session).
+- **`all: true`**: every running session of the project; at most 1 per
+  session per 30 minutes (`retry_later`), recorded with `broadcast`.
+- **`replyTo: id`**: only to the original sender, and only by a recipient of
+  that message (`not_found` otherwise).
+- **Limits**: text ≤ 1000 chars; ≤ 8 messages per session per 10 minutes
+  (`retry_later`); the same kind + text from the same session within 30
+  minutes is not resent (`duplicate: true`, the earlier id).
+- **Soft claims**: an `intent` with `files` (≤ 50) stands for `ttlMinutes`
+  (default 30, 1–120). `task_inbox` lists live soft claims to everyone; one
+  lapses on expiry, when its session dies, or when its task is no longer
+  claimed by that session or is finished. It blocks nothing. A task's own
+  live soft claims also show in `task_get` (`softClaims`) and in its detail
+  in the Tasks tab (`tasks_soft_claims`, polled every 30 s).
+
+## Fix tasks
+
+`tasks/fixes.rs`. A done task is never reopened. A defect found after it
+finished (status `done`, or `landState: landed`) gets a **fix task** whose
+`fixes` column names the defective task. Opened by the user (Tasks tab:
+*New fix task* in the row menu or the detail's *Fixed by* section,
+`tasks_create_fix`) or any session (`task_fix`), in one transaction:
+
+- The fix is created in `todo`, titled `Fix T-n: <title>` unless a title is
+  given, with a `fixes` history row.
+- With `blockDependents` (default true) the fix becomes a blocker of the
+  defective task's **unstarted** dependents (`backlog`/`todo`, no claim), so
+  they wait for the fix.
+- Started dependents are not touched. The ledger gets a `fix_opened` entry
+  (task = the defective task, `payload.fix`, `fixed`, `title`, `blocked`,
+  `started`), and every running dependent session is told (`fix_opened`
+  notice).
+- The defective task is bumped with a `fixedBy` history row (quiet: never a
+  "task edited" notice). `task_get` lists `fixedBy` keys; rows carry `fixes`.
+
 ## Steps and plan
 
 - **Steps** are the agent's own ACP `plan` entries, never tasks. The chat
@@ -275,14 +442,27 @@ body), `forbidden` (unknown session, or its project is not trusted),
 | Tool | Does | Specific errors |
 | --- | --- | --- |
 | `task_list` | rows; filter `status[]`, `readyOnly` | `invalid_input` (unknown status) |
-| `task_get` | row + `children`, `unblocksOnDone`, `createdAt`, `updatedAt`, newest 10 history rows | — |
+| `task_get` | row + `children`, `unblocksOnDone`, `fixedBy`, `softClaims`, `createdAt`, `updatedAt`, newest 10 history rows | — |
 | `task_create` | `title`, `status?` (not done), `parent?`, `blockedBy?` in one transaction | `invalid_input` (title, status done, nested parent) |
 | `task_update` | `version` + `patch{title,status,assignee: none\|me,parent (null clears),addBlockers,removeBlockers}`, `review?`, `started?`; reply `{ task, newlyReady }` | `version_conflict`, `invalid_input`, `not_ready` (assignee change on a task assigned to `human`), `review_required`, `already_claimed`, `ready_unclaimed` |
 | `task_claim` | claim for this session (pre-claim applies) | `not_ready`, `already_claimed` |
 | `task_release` | end this session's own claim | `already_claimed` (someone else's) |
-| `task_land` | fast-forward the base to the task branch | `forbidden`, `already_claimed`, `invalid_input`, `main_dirty`, `base_moved`, `conflict` |
+| `task_land` | fast-forward the base to the task branch; queued when another land runs | `forbidden`, `already_claimed`, `invalid_input`, `main_dirty`, `base_moved`, `conflict`, `land_queued`, `retry_later` |
 | `task_next` | the next ready, unclaimed task, or none (read only) | — |
 | `task_start_session` | worktree + session + claim + opening prompt | `not_ready`, `already_claimed`, `no_git`, `start_failed`, `retry_later` |
+| `task_split` | split own task into subtasks (parent keeps the claim; subtasks inherit unfinished blockers) | `version_conflict`, `not_ready`, `invalid_input` |
+| `task_follow_up` | new task blocked by this one | `version_conflict`, `not_ready`, `invalid_input` |
+| `task_flag_breakdown` | flag the breakdown; creates a re-plan task that blocks unstarted dependents | `version_conflict`, `not_ready`, `invalid_input` |
+| `task_handoff` | write the handoff note (host fills commit and touched files from the land diff); required before done on a landed worktree task; `contracts?` updates edge contracts to dependents | `version_conflict`, `not_ready`, `invalid_input` |
+| `task_ack_spec` | acknowledge the current spec revision: `unaffected` / `adjusted` / `needs_replan` | `version_conflict`, `not_ready`, `invalid_input` |
+| `task_scope` | declare the area (paths, `dir/`, `prefix*`) the task expects to change; replaces the previous one | `not_ready`, `already_claimed`, `invalid_input` |
+| `task_contract` | set (or with no `contract`, clear) what the task expects from one of its blockers; restating the same text is a no-op | `version_conflict`, `invalid_input` (not an edge, over 2000 chars) |
+| `task_fix` | open a fix task for a done or landed task (`title?`, `blockDependents?` default true); reply `{ fix, fixes, blocked, told }` | `invalid_input` (task not done or landed) |
+| `task_send` | message other running sessions: `kind` (`intent` / `notice` / `question`), `text`, and `to` / `all` / `replyTo` (or default routing), `files` + `ttlMinutes` for an intent's soft claim; reply `{ id, recipients, broadcast, duplicate, softClaim }` | `invalid_input`, `not_found`, `retry_later` (rate limited) |
+| `task_inbox` | messages to this session after `after` (≤ 50, oldest first) and the project's live soft claims | — |
+| `task_changes` | change-record entries after `after` (default: the session's earliest snapshot), `relevant` (default: true when the session runs a task; same rules as notices), `limit` ≤ 200 (default 50); reply `{ head, scannedTo, relevant, entries: [{ seq, kind, task, actor, at, payload }] }`, continue from `scannedTo` (one call reads ≤ 2000 entries) | `invalid_input` (`relevant: true` without a running task) |
+| `task_spec` | no `section`: `{ revision, sections: [ids] }`; with `section`: its text — and the section joins the scope of the session's running tasks | `not_found` (unknown section) |
+| `task_handoff_read` | a task's handoff note, land state, and the contracts its dependents hold it to | — |
 
 There is no delete tool. Rows are compact: relations as keys, `assignee` as
 `none` / `human` / `me` / `session:<id>`, `claim` with `mine` and `stale`,
@@ -300,6 +480,10 @@ Same listener and token as the [session API](./session-api.md)
 | GET | `/v1/tasks?status=a,b&ready_only=` | `task_list` |
 | POST | `/v1/tasks` | `task_create` |
 | GET | `/v1/tasks/next` | `task_next` |
+| GET | `/v1/tasks/changes?after=&relevant=&limit=` | `task_changes` |
+| GET | `/v1/tasks/spec?section=` | `task_spec` |
+| POST | `/v1/tasks/messages` | `task_send` |
+| GET | `/v1/tasks/messages?after=` | `task_inbox` |
 | GET | `/v1/tasks/{task}` | `task_get` |
 | PATCH | `/v1/tasks/{task}` | `task_update` |
 | DELETE | `/v1/tasks/{task}` | none — always 403 `forbidden` |
@@ -307,6 +491,15 @@ Same listener and token as the [session API](./session-api.md)
 | POST | `/v1/tasks/{task}/release` | `task_release` |
 | POST | `/v1/tasks/{task}/land` | `task_land` (no body) |
 | POST | `/v1/tasks/{task}/session` | `task_start_session` (no body) |
+| POST | `/v1/tasks/{task}/split` | `task_split` |
+| POST | `/v1/tasks/{task}/follow-up` | `task_follow_up` |
+| POST | `/v1/tasks/{task}/flag-breakdown` | `task_flag_breakdown` |
+| POST | `/v1/tasks/{task}/handoff` | `task_handoff` |
+| GET | `/v1/tasks/{task}/handoff` | `task_handoff_read` |
+| POST | `/v1/tasks/{task}/ack-spec` | `task_ack_spec` |
+| POST | `/v1/tasks/{task}/scope` | `task_scope` |
+| POST | `/v1/tasks/{task}/contract` | `task_contract` |
+| POST | `/v1/tasks/{task}/fix` | `task_fix` |
 
 Errors: `{ ok: false, code, message, …fields }`.
 
@@ -316,7 +509,7 @@ Errors: `{ ok: false, code, message, …fields }`.
 | 401 | `unauthorized` |
 | 403 | `forbidden` |
 | 404 | `not_found` |
-| 409 | `version_conflict`, `already_claimed`, `not_ready`, `review_required`, `ready_unclaimed`, `no_git`, `main_dirty`, `base_moved`, `conflict` |
+| 409 | `version_conflict`, `already_claimed`, `not_ready`, `review_required`, `ready_unclaimed`, `no_git`, `main_dirty`, `base_moved`, `conflict`, `spec_changed`, `land_queued` |
 | 500 | `storage`, `start_failed` |
 | 503 | `retry_later` |
 

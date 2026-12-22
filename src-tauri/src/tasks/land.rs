@@ -13,11 +13,13 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Instant;
 
 use rusqlite::params;
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use super::land_queue::{self, Admission, QueueEntry};
 use super::store::{self, TaskStore};
 use super::types::*;
 use super::ProjectTasks;
@@ -25,7 +27,7 @@ use super::ProjectTasks;
 static LAND_LOCKS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn land_lock(project_key: &str) -> Arc<tokio::sync::Mutex<()>> {
+pub(super) fn land_lock(project_key: &str) -> Arc<tokio::sync::Mutex<()>> {
     let mut locks = LAND_LOCKS.lock().unwrap_or_else(|e| e.into_inner());
     locks.entry(project_key.to_string()).or_default().clone()
 }
@@ -39,6 +41,7 @@ pub struct Landed {
     pub commit: String,
     pub branch: String,
     pub base_branch: String,
+    pub touched_files: Vec<String>,
 }
 
 /// Why git would not fast-forward; the task id is added by the caller.
@@ -105,24 +108,46 @@ impl TaskStore {
                     task.key
                 ))
             })?;
+        super::spec::check_spec_ack_in(self.conn(), &id)?;
         Ok((task, worktree))
     }
 
-    /// Records a land: `land_state = landed` and a `landed` history row with
-    /// the landed commit.
+    /// Records a land: `land_state = landed`, the landed commit and diff's
+    /// touched files, and a `landed` history row. If a handoff note already
+    /// exists, its commit and touched files are updated from the land diff.
     pub fn mark_landed(
         &mut self,
         actor: &Actor,
         id: &str,
         commit: &str,
         worktree: &TaskWorktree,
+        touched_files: &[String],
     ) -> Result<Task, TaskError> {
         let tx = self.write_tx()?;
         let current = store::load_task(&tx, id)?;
         let now = store::now();
+        let touched_json = serde_json::to_string(touched_files).map_err(TaskError::storage)?;
+        let updated_handoff = current
+            .handoff_note
+            .clone()
+            .map(|mut note| {
+                note.commit = Some(commit.to_string());
+                note.touched_files = touched_files.to_vec();
+                serde_json::to_string(&note).map_err(TaskError::storage)
+            })
+            .transpose()?;
         tx.execute(
-            "UPDATE tasks SET land_state = ?2, updated_at = ?3, version = version + 1 WHERE id = ?1",
-            params![id, LandState::Landed.as_str(), now],
+            "UPDATE tasks SET land_state = ?2, land_commit = ?3, land_touched_files = ?4, \
+             handoff_note = COALESCE(?5, handoff_note), updated_at = ?6, version = version + 1 \
+             WHERE id = ?1",
+            params![
+                id,
+                LandState::Landed.as_str(),
+                commit,
+                touched_json,
+                updated_handoff,
+                now
+            ],
         )?;
         let changes = [store::change(
             "land",
@@ -131,6 +156,7 @@ impl TaskStore {
                 "commit": commit,
                 "branch": worktree.branch,
                 "base": worktree.base_branch,
+                "touchedFiles": touched_files,
             }),
         )];
         store::append_history(&tx, id, HistoryAction::Landed, actor, &changes, &now)?;
@@ -155,31 +181,144 @@ pub(super) async fn read_under_land_lock<T: Send + 'static>(
         .map_err(TaskError::storage)
 }
 
-/// `task_land` for `session_id`: check, fast-forward, record. Serialized
-/// per project; the caller announces the change.
+/// `task_land` for `session_id`: check, queue (BOR-247), fast-forward,
+/// record. One land per project at a time; a call that would wait gets
+/// `land_queued` at once. The caller announces the change.
 pub async fn land_task(
+    tasks: &ProjectTasks,
+    session_id: &str,
+    task_ref: &str,
+) -> Result<Landed, TaskError> {
+    let session_id = session_id.trim().to_string();
+    // A call that could never land is refused, not queued.
+    let (t, sid, r) = (tasks.clone(), session_id.clone(), task_ref.to_string());
+    let (task, _) = tauri::async_runtime::spawn_blocking(move || t.land_target(&sid, &r))
+        .await
+        .map_err(TaskError::storage)??;
+    let me = QueueEntry::new(&session_id, &task.id, &task.key);
+    let (admission, dropped) = {
+        let live = &tasks.live;
+        let mut all = land_queue::queues();
+        let queue = all.entry(tasks.key.clone()).or_default();
+        let dropped = queue.prune(Instant::now(), &|s: &str| live(s));
+        (queue.admit(me.clone()), dropped)
+    };
+    match admission {
+        Admission::Go => {}
+        Admission::Running => {
+            record_queue(tasks, None, dropped, Vec::new(), None).await;
+            return Err(TaskError::retry_later(format!(
+                "{} is landing right now; wait for that result",
+                task.key
+            )));
+        }
+        Admission::Queued {
+            position,
+            behind,
+            fresh,
+        } => {
+            let queued = fresh.then(|| (me, position, behind.clone()));
+            record_queue(tasks, queued, dropped, Vec::new(), None).await;
+            return Err(TaskError::LandQueued {
+                id: task.id,
+                key: task.key,
+                position,
+                behind,
+            });
+        }
+    }
+
+    let result = land_now(tasks, &session_id, task_ref).await;
+    let tells = {
+        let mut all = land_queue::queues();
+        let tells = all
+            .get_mut(&tasks.key)
+            .map(|q| q.finish(&task.id, result.is_ok(), Instant::now()))
+            .unwrap_or_default();
+        if all.get(&tasks.key).is_some_and(|q| q.is_empty()) {
+            all.remove(&tasks.key);
+        }
+        tells
+    };
+    let base = result.as_ref().ok().map(|landed| {
+        (
+            landed.task.id.clone(),
+            landed.task.key.clone(),
+            landed.commit.clone(),
+            landed.base_branch.clone(),
+        )
+    });
+    record_queue(tasks, None, dropped, tells, base).await;
+    result
+}
+
+/// Queue bookkeeping in the store; a failure is logged, never the land's result.
+async fn record_queue(
+    tasks: &ProjectTasks,
+    queued: Option<(QueueEntry, usize, String)>,
+    dropped: Vec<(QueueEntry, land_queue::DropReason)>,
+    tells: Vec<land_queue::Tell>,
+    landed: Option<(String, String, String, String)>,
+) {
+    if queued.is_none() && dropped.is_empty() && tells.is_empty() {
+        return;
+    }
+    let tasks = tasks.clone();
+    let done = tauri::async_runtime::spawn_blocking(move || {
+        let base = landed
+            .as_ref()
+            .map(|(task_id, key, commit, base)| land_queue::LandedBase {
+                task_id,
+                key,
+                commit,
+                base,
+            });
+        tasks.lock()?.record_land_queue(
+            queued.as_ref().map(|(e, p, b)| (e, *p, b.as_str())),
+            &dropped,
+            &tells,
+            base.as_ref(),
+        )
+    })
+    .await;
+    if let Ok(Err(error)) = done {
+        tracing::warn!(target: "tasks", "land queue not recorded: {error}");
+    }
+}
+
+/// The land itself, under the project's land lock.
+async fn land_now(
     tasks: &ProjectTasks,
     session_id: &str,
     task_ref: &str,
 ) -> Result<Landed, TaskError> {
     let lock = land_lock(&tasks.key);
     let _held = lock.lock().await;
-    let (tasks, session_id, task_ref) = (
-        tasks.clone(),
-        session_id.trim().to_string(),
-        task_ref.to_string(),
-    );
+    let (tasks, session_id, task_ref) =
+        (tasks.clone(), session_id.to_string(), task_ref.to_string());
     tauri::async_runtime::spawn_blocking(move || {
         let (task, worktree) = tasks.land_target(&session_id, &task_ref)?;
-        let commit = fast_forward(&tasks.project_path, &worktree.branch, &worktree.base_branch)
-            .map_err(|refusal| refusal.into_error(&task.id))?;
+        let (commit, touched_files) =
+            fast_forward(&tasks.project_path, &worktree.branch, &worktree.base_branch)
+                .map_err(|refusal| refusal.into_error(&task.id))?;
         let actor = Actor::Session { session_id };
-        let task = tasks.mark_landed(&actor, &task.id, &commit, &worktree)?;
+        let task = tasks.mark_landed(&actor, &task.id, &commit, &worktree, &touched_files)?;
+        if touched_files
+            .iter()
+            .any(|f| f == super::spec::SPEC_FILE_NAME)
+        {
+            let spec_path =
+                std::path::Path::new(&tasks.project_path).join(super::spec::SPEC_FILE_NAME);
+            if let Ok(markdown) = std::fs::read_to_string(&spec_path) {
+                let _ = tasks.record_spec_change(&actor, &markdown, None);
+            }
+        }
         Ok(Landed {
             task,
             commit,
             branch: worktree.branch,
             base_branch: worktree.base_branch,
+            touched_files,
         })
     })
     .await
@@ -235,7 +374,11 @@ fn short(sha: &str) -> &str {
 /// checkout the fast-forward runs there (`merge --ff-only`) so its files
 /// follow; when it is checked out nowhere the ref moves with an old-value
 /// guard; when another worktree has it checked out the land is refused.
-pub fn fast_forward(project_path: &str, branch: &str, base: &str) -> Result<String, LandRefusal> {
+pub fn fast_forward(
+    project_path: &str,
+    branch: &str,
+    base: &str,
+) -> Result<(String, Vec<String>), LandRefusal> {
     let listed = git(project_path, &["worktree", "list", "--porcelain"])
         .map_err(|e| LandRefusal::Conflict(format!("not a git repository: {e}")))?;
     let worktrees = crate::commands::parse_worktree_porcelain(&listed);
@@ -290,6 +433,7 @@ pub fn fast_forward(project_path: &str, branch: &str, base: &str) -> Result<Stri
         }
     }
 
+    let touched_files = diff_files(&main, &base_commit, &branch_commit);
     let holder = worktrees
         .iter()
         .position(|w| w.branch.as_deref() == Some(base));
@@ -330,7 +474,42 @@ pub fn fast_forward(project_path: &str, branch: &str, base: &str) -> Result<Stri
             short(&branch_commit)
         )));
     }
-    Ok(landed)
+    Ok((landed, touched_files))
+}
+
+/// Files changed between `from` and `to` (sorted, deduplicated, empty on equal commits).
+fn diff_files(repo: &str, from: &str, to: &str) -> Vec<String> {
+    if from == to {
+        return Vec::new();
+    }
+    let range = format!("{from}..{to}");
+    let Ok(out) = git(repo, &["diff", "--name-only", &range]) else {
+        return Vec::new();
+    };
+    out.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+/// Files a task worktree changed since it was cut from `base_commit`
+/// (committed or not) plus untracked files, sorted; `None` when git fails.
+/// Without a recorded start commit only uncommitted changes count.
+pub fn worktree_changed_files(worktree: &str, base_commit: Option<&str>) -> Option<Vec<String>> {
+    let since = base_commit.filter(|c| safe_ref(c)).unwrap_or("HEAD");
+    let tracked = git(worktree, &["diff", "--name-only", since]).ok()?;
+    let untracked = git(worktree, &["ls-files", "--others", "--exclude-standard"]).ok()?;
+    let mut files: Vec<String> = tracked
+        .lines()
+        .chain(untracked.lines())
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect();
+    files.sort();
+    files.dedup();
+    Some(files)
 }
 
 /// `merge --ff-only` moves whatever the main checkout has checked out, so

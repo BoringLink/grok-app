@@ -388,6 +388,47 @@ async fn stdio_script_lists_and_calls_tools_against_the_routes() {
         tool_call(8, "task_next", json!({})),
         tool_call(9, "task_start_session", json!({ "task": "T-7" })),
         tool_call(10, "task_start_session", json!({ "task": "T-404" })),
+        tool_call(
+            11,
+            "task_split",
+            json!({ "task": "T-404", "version": 1, "subtasks": ["a"] }),
+        ),
+        tool_call(
+            12,
+            "task_follow_up",
+            json!({ "task": "T-404", "version": 1, "title": "next" }),
+        ),
+        tool_call(
+            13,
+            "task_flag_breakdown",
+            json!({ "task": "T-404", "version": 1, "reason": "wrong" }),
+        ),
+        tool_call(
+            14,
+            "task_handoff",
+            json!({ "task": "T-404", "version": 1, "summary": "done" }),
+        ),
+        tool_call(
+            15,
+            "task_ack_spec",
+            json!({ "task": "T-404", "version": 1, "revision": 1, "verdict": "unaffected" }),
+        ),
+        tool_call(
+            16,
+            "task_scope",
+            json!({ "task": "T-404", "area": ["src/"] }),
+        ),
+        tool_call(
+            17,
+            "task_contract",
+            json!({ "task": "T-404", "version": 1, "blocker": "T-1", "contract": "x" }),
+        ),
+        tool_call(18, "task_handoff_read", json!({ "task": "T-404" })),
+        tool_call(19, "task_spec", json!({ "section": "nope" })),
+        tool_call(20, "task_changes", json!({ "after": 0, "limit": 2 })),
+        tool_call(21, "task_fix", json!({ "task": "T-404" })),
+        tool_call(22, "task_send", json!({ "text": "hi", "to": ["T-404"] })),
+        tool_call(23, "task_inbox", json!({})),
     ];
     let home_path = home.path().to_path_buf();
     let replies = tokio::task::spawn_blocking(move || run_script(&home_path, &url, &requests))
@@ -415,7 +456,20 @@ async fn stdio_script_lists_and_calls_tools_against_the_routes() {
             "task_release",
             "task_land",
             "task_next",
-            "task_start_session"
+            "task_start_session",
+            "task_split",
+            "task_follow_up",
+            "task_flag_breakdown",
+            "task_handoff",
+            "task_ack_spec",
+            "task_scope",
+            "task_contract",
+            "task_fix",
+            "task_send",
+            "task_inbox",
+            "task_changes",
+            "task_spec",
+            "task_handoff_read"
         ]
     );
     let (is_error, text) = tool_text(&replies[2]);
@@ -438,6 +492,26 @@ async fn stdio_script_lists_and_calls_tools_against_the_routes() {
     assert!(text.contains("\"task\": \"T-7\""), "{text}");
     let (is_error, text) = tool_text(&replies[9]);
     assert!(is_error && text.starts_with("no_git:"), "{text}");
+    // The graph tools reach the task lookup through their routes: a missing
+    // task is `not_found`, not a missing route.
+    for reply in &replies[10..19] {
+        let (is_error, text) = tool_text(reply);
+        assert!(is_error && text.starts_with("not_found:"), "{text}");
+    }
+    let (is_error, text) = tool_text(&replies[19]);
+    assert!(
+        !is_error && text.contains("\"relevant\": false") && text.contains("\"seq\": 1"),
+        "{text}"
+    );
+    let (is_error, text) = tool_text(&replies[20]);
+    assert!(is_error && text.starts_with("not_found:"), "{text}");
+    let (is_error, text) = tool_text(&replies[21]);
+    assert!(is_error && text.starts_with("not_found:"), "{text}");
+    let (is_error, text) = tool_text(&replies[22]);
+    assert!(
+        !is_error && text.contains("\"messages\": []") && text.contains("\"softClaims\": []"),
+        "{text}"
+    );
     assert_eq!(s.change_count(), 3);
 }
 

@@ -32,6 +32,8 @@ pub const NOTIFY_CLICKED_EVENT: &str = "notify://clicked";
 
 /// Every request id we hand to the OS starts with this prefix so focus
 /// cleanup can find delivered alerts (including ones from earlier runs).
+/// Only macOS keys alerts by id; elsewhere the constant has no user.
+#[cfg(any(target_os = "macos", test))]
 pub const NOTIFICATION_ID_PREFIX: &str = "grok-notify:";
 
 /// Delivered macOS notification ids we have shown this run. Focus cleanup
@@ -53,6 +55,7 @@ fn sanitize_notification_text(raw: Option<&str>, max_chars: usize) -> String {
 
 /// Stable per-event request id used to replace an older alert from the same
 /// chat/kind and to remove delivered alerts when the app gains focus.
+#[cfg(any(target_os = "macos", test))]
 fn notification_identifier(
     requested: Option<&str>,
     session_id: Option<&str>,
@@ -189,11 +192,13 @@ pub fn desktop_notify_show(
     let body = sanitize_notification_text(body.as_deref(), 320);
     let session_id = sanitize_session_id(session_id.as_deref());
     let sound = notify_sound_enabled(sound);
-    let notification_id =
-        notification_identifier(notification_id.as_deref(), session_id.as_deref(), "desktop");
+    #[cfg(not(target_os = "macos"))]
+    let _ = notification_id;
 
     #[cfg(target_os = "macos")]
     {
+        let notification_id =
+            notification_identifier(notification_id.as_deref(), session_id.as_deref(), "desktop");
         match show_macos(
             &app,
             &title,

@@ -58,6 +58,15 @@ pub fn take_armed_marker(session_id: &str) -> Option<String> {
         .map(|_| MARKER.to_string())
 }
 
+/// The origin armed for the next turn of `session_id`, without taking it.
+pub fn armed_origin(session_id: &str) -> Option<String> {
+    let session = session_id.trim();
+    if session.is_empty() {
+        return None;
+    }
+    with_armed(|map| map.get(session).cloned()).flatten()
+}
+
 /// Forget an arm whose turn never went out.
 pub fn disarm(session_id: &str) {
     let session = session_id.trim();

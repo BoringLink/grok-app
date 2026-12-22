@@ -17,6 +17,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 
+use super::graph;
 use super::store::{self, annotate_stale, TaskStore};
 use super::types::*;
 
@@ -115,11 +116,25 @@ pub struct AgentTaskRow {
     pub blocked: bool,
     /// Keys of every blocker, finished or not.
     pub blocked_by: Vec<String>,
+    /// What this task expects from its blockers (BOR-242).
+    pub contracts: Vec<super::contracts::AgentContract>,
     /// Parent key.
     pub parent: Option<String>,
     pub claim: Option<AgentClaim>,
     /// `landed` once `task_land` fast-forwarded the base branch.
     pub land_state: Option<LandState>,
+    /// A session said this task's breakdown is wrong; the re-plan task is `replan_key`.
+    pub breakdown_flag: Option<BreakdownFlag>,
+    /// Handoff note written at land time (BOR-239).
+    pub handoff_note: Option<HandoffNote>,
+    /// Spec section ids this task cites (BOR-238).
+    pub spec_refs: Vec<String>,
+    /// Spec revision this task was written against or last acknowledged.
+    pub spec_revision: Option<i64>,
+    /// True when a landed spec change modified a cited section.
+    pub spec_drift: bool,
+    /// Key of the done task this one fixes (BOR-246).
+    pub fixes: Option<String>,
     pub version: i64,
 }
 
@@ -142,6 +157,10 @@ pub struct AgentTaskDetail {
     /// Keys of the tasks that become ready once this one is done; each must
     /// be claimed by a live session before the Done gate lets it finish.
     pub unblocks_on_done: Vec<String>,
+    /// Keys of the fix tasks opened for this one (BOR-246).
+    pub fixed_by: Vec<String>,
+    /// Live soft claims this task's session announced (BOR-248).
+    pub soft_claims: Vec<super::mailbox::AgentSoftClaim>,
     pub created_at: String,
     pub updated_at: String,
     /// Newest last, at most [`HISTORY_TAIL`] rows.
@@ -165,13 +184,78 @@ pub struct AgentWrite<T> {
     pub finished: Vec<String>,
 }
 
+/// `task_split` request: subtask titles, at the task's current version.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSplit {
+    pub version: i64,
+    pub subtasks: Vec<String>,
+}
+
+/// `task_follow_up` request: the follow-up's title, at the current version.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentFollowUp {
+    pub version: i64,
+    pub title: String,
+}
+
+/// `task_flag_breakdown` request: why the breakdown is wrong.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentFlagBreakdown {
+    pub version: i64,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSplitResult {
+    pub parent: AgentTaskRow,
+    pub children: Vec<AgentTaskRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentFollowUpResult {
+    pub follows: AgentTaskRow,
+    pub task: AgentTaskRow,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentFlagResult {
+    pub task: AgentTaskRow,
+    pub replan: AgentTaskRow,
+    pub blocked: Vec<AgentTaskRow>,
+}
+
+/// Split, follow-up and flag change the claimant's own task (ADR 0010): the
+/// caller must hold a live claim on it.
+fn require_own_claim(task: &Task, me: &str) -> Result<(), TaskError> {
+    match &task.claim {
+        Some(claim) if claim.session_id == me && !claim.stale => Ok(()),
+        Some(claim) if !claim.stale => Err(TaskError::AlreadyClaimed {
+            id: task.id.clone(),
+            session_id: claim.session_id.clone(),
+        }),
+        _ => Err(TaskError::NotReady {
+            id: task.id.clone(),
+            message: format!(
+                "{} is not claimed by this session; claim it first",
+                task.key
+            ),
+        }),
+    }
+}
+
 fn session_actor(session_id: &str) -> Actor {
     Actor::Session {
         session_id: session_id.to_string(),
     }
 }
 
-fn check_session(session_id: &str) -> Result<&str, TaskError> {
+pub(super) fn check_session(session_id: &str) -> Result<&str, TaskError> {
     let session_id = session_id.trim();
     if session_id.is_empty() {
         return Err(TaskError::invalid("session id must not be empty"));
@@ -180,7 +264,7 @@ fn check_session(session_id: &str) -> Result<&str, TaskError> {
 }
 
 /// id → key for every task, to render relations as keys.
-fn key_index(conn: &Connection) -> Result<HashMap<String, String>, TaskError> {
+pub(super) fn key_index(conn: &Connection) -> Result<HashMap<String, String>, TaskError> {
     let mut stmt = conn.prepare("SELECT id, seq FROM tasks")?;
     let rows = stmt.query_map([], |r| {
         Ok((r.get::<_, String>(0)?, format!("T-{}", r.get::<_, i64>(1)?)))
@@ -188,7 +272,7 @@ fn key_index(conn: &Connection) -> Result<HashMap<String, String>, TaskError> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-fn row(task: &Task, keys: &HashMap<String, String>, me: &str) -> AgentTaskRow {
+pub(super) fn row(task: &Task, keys: &HashMap<String, String>, me: &str) -> AgentTaskRow {
     let key_of = |id: &String| keys.get(id).cloned().unwrap_or_else(|| id.clone());
     AgentTaskRow {
         key: task.key.clone(),
@@ -203,6 +287,7 @@ fn row(task: &Task, keys: &HashMap<String, String>, me: &str) -> AgentTaskRow {
         },
         blocked: task.blocked,
         blocked_by: task.blocked_by.iter().map(key_of).collect(),
+        contracts: super::contracts::contract_rows(task, &key_of),
         parent: task.parent_id.as_ref().map(key_of),
         claim: task.claim.as_ref().map(|c| AgentClaim {
             session_id: c.session_id.clone(),
@@ -210,11 +295,17 @@ fn row(task: &Task, keys: &HashMap<String, String>, me: &str) -> AgentTaskRow {
             stale: c.stale,
         }),
         land_state: task.land_state,
+        breakdown_flag: task.breakdown_flag.clone(),
+        handoff_note: task.handoff_note.clone(),
+        spec_refs: task.spec_refs.clone(),
+        spec_revision: task.spec_revision,
+        spec_drift: task.spec_drift,
+        fixes: task.fixes.as_ref().map(key_of),
         version: task.version,
     }
 }
 
-fn actor_label(actor: &Actor, me: &str) -> String {
+pub(super) fn actor_label(actor: &Actor, me: &str) -> String {
     match actor {
         Actor::User => "user".into(),
         Actor::Session { session_id } if session_id == me => "me".into(),
@@ -269,16 +360,26 @@ impl TaskStore {
             let rows = stmt.query_map([&id], |r| Ok(format!("T-{}", r.get::<_, i64>(0)?)))?;
             rows.collect::<Result<Vec<_>, _>>()?
         };
+        let fixed_by = {
+            let mut stmt =
+                conn.prepare("SELECT seq FROM tasks WHERE fixes_id = ?1 ORDER BY seq")?;
+            let rows = stmt.query_map([&id], |r| Ok(format!("T-{}", r.get::<_, i64>(0)?)))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
         let unblocks_on_done = store::ready_after(conn, &id)?
             .into_iter()
             .map(|t| t.key)
             .collect();
+        let soft_claims =
+            super::mailbox::soft_claims_in(conn, &keys, me, Some(&id), live, chrono::Utc::now())?;
         let history = self.history(&id)?;
         let skip = history.len().saturating_sub(HISTORY_TAIL);
         Ok(AgentTaskDetail {
             row: row(&task, &keys, me),
             children,
             unblocks_on_done,
+            fixed_by,
+            soft_claims,
             created_at: task.created_at.clone(),
             updated_at: task.updated_at.clone(),
             history: history
@@ -323,6 +424,7 @@ impl TaskStore {
                 title: input.title,
                 status: input.status,
                 assignee: None,
+                ..Default::default()
             },
         )?;
         if let Some(parent) = parent.as_deref() {
@@ -337,6 +439,127 @@ impl TaskStore {
         Ok(AgentWrite {
             value: row(&task, &keys, &me),
             changed: vec![task.id],
+            finished: Vec::new(),
+        })
+    }
+
+    /// `task_split`: the caller's own task becomes the parent of new subtasks
+    /// (BOR-241). One transaction; the claim and the blockers it keeps stay.
+    pub fn agent_split(
+        &mut self,
+        session_id: &str,
+        task_ref: &str,
+        input: AgentSplit,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentSplitResult>, TaskError> {
+        let me = check_session(session_id)?.to_string();
+        let actor = session_actor(&me);
+        let tx = self.write_tx()?;
+        let id = store::resolve_ref(&tx, task_ref)?;
+        require_own_claim(&load_live(&tx, &id, live)?, &me)?;
+        let subtasks = input
+            .subtasks
+            .into_iter()
+            .map(|title| NewTask {
+                title,
+                ..Default::default()
+            })
+            .collect();
+        let split = graph::split_in(&tx, &actor, &id, input.version, subtasks)?;
+        let keys = key_index(&tx)?;
+        let parent = load_live(&tx, &split.parent.id, live)?;
+        let mut changed = vec![parent.id.clone()];
+        let mut children = Vec::new();
+        for child in &split.children {
+            let task = load_live(&tx, &child.id, live)?;
+            children.push(row(&task, &keys, &me));
+            changed.push(task.id);
+        }
+        let value = AgentSplitResult {
+            parent: row(&parent, &keys, &me),
+            children,
+        };
+        tx.commit()?;
+        Ok(AgentWrite {
+            value,
+            changed,
+            finished: Vec::new(),
+        })
+    }
+
+    /// `task_follow_up`: a new task that waits for the caller's task (BOR-241).
+    pub fn agent_follow_up(
+        &mut self,
+        session_id: &str,
+        task_ref: &str,
+        input: AgentFollowUp,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentFollowUpResult>, TaskError> {
+        let me = check_session(session_id)?.to_string();
+        let actor = session_actor(&me);
+        let tx = self.write_tx()?;
+        let id = store::resolve_ref(&tx, task_ref)?;
+        require_own_claim(&load_live(&tx, &id, live)?, &me)?;
+        let follow = graph::follow_up_in(
+            &tx,
+            &actor,
+            &id,
+            input.version,
+            NewTask {
+                title: input.title,
+                ..Default::default()
+            },
+        )?;
+        let keys = key_index(&tx)?;
+        let follows = load_live(&tx, &follow.follows.id, live)?;
+        let task = load_live(&tx, &follow.task.id, live)?;
+        let value = AgentFollowUpResult {
+            follows: row(&follows, &keys, &me),
+            task: row(&task, &keys, &me),
+        };
+        let changed = vec![follows.id, task.id];
+        tx.commit()?;
+        Ok(AgentWrite {
+            value,
+            changed,
+            finished: Vec::new(),
+        })
+    }
+
+    /// `task_flag_breakdown`: the caller says its breakdown is wrong; the
+    /// re-plan task it creates blocks the unstarted dependents (BOR-241).
+    pub fn agent_flag_breakdown(
+        &mut self,
+        session_id: &str,
+        task_ref: &str,
+        input: AgentFlagBreakdown,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentFlagResult>, TaskError> {
+        let me = check_session(session_id)?.to_string();
+        let actor = session_actor(&me);
+        let tx = self.write_tx()?;
+        let id = store::resolve_ref(&tx, task_ref)?;
+        require_own_claim(&load_live(&tx, &id, live)?, &me)?;
+        let flagged = graph::flag_breakdown_in(&tx, &actor, &id, input.version, &input.reason)?;
+        let keys = key_index(&tx)?;
+        let task = load_live(&tx, &id, live)?;
+        let replan = load_live(&tx, &flagged.replan.id, live)?;
+        let mut changed = vec![task.id.clone(), replan.id.clone()];
+        let mut blocked = Vec::new();
+        for dependent in &flagged.blocked {
+            let dependent = load_live(&tx, &dependent.id, live)?;
+            blocked.push(row(&dependent, &keys, &me));
+            changed.push(dependent.id);
+        }
+        let value = AgentFlagResult {
+            task: row(&task, &keys, &me),
+            replan: row(&replan, &keys, &me),
+            blocked,
+        };
+        tx.commit()?;
+        Ok(AgentWrite {
+            value,
+            changed,
             finished: Vec::new(),
         })
     }
@@ -405,6 +628,20 @@ impl TaskStore {
                     session_id: claim.session_id.clone(),
                 });
             }
+            super::spec::check_spec_ack_in(&tx, &id)?;
+            if current.worktree.is_some()
+                && current.land_state == Some(LandState::Landed)
+                && current.handoff_note.is_none()
+            {
+                return Err(TaskError::NotReady {
+                    id,
+                    message: format!(
+                        "{} landed from a worktree and has no handoff note; call task_handoff \
+                         before marking it done",
+                        current.key
+                    ),
+                });
+            }
             let keys = key_index(&tx)?;
             let started_keys: Vec<String> = resolve_all(&tx, &started)?
                 .iter()
@@ -462,6 +699,7 @@ impl TaskStore {
                     session_id: me.clone(),
                 },
             }),
+            ..Default::default()
         };
         store::update_with_record(&tx, &actor, &id, None, fields, record)?;
 
@@ -557,6 +795,311 @@ impl TaskStore {
         Ok(AgentWrite {
             value: row(&task, &keys, me),
             changed,
+            finished: Vec::new(),
+        })
+    }
+
+    /// Writes a handoff note for the caller's own claimed task (BOR-239).
+    /// `commit` and `touched_files` are filled in by the host from the
+    /// recorded land diff.
+    pub fn agent_handoff(
+        &mut self,
+        session_id: &str,
+        task_ref: &str,
+        input: AgentHandoff,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentTaskRow>, TaskError> {
+        let me = check_session(session_id)?.to_string();
+        let actor = session_actor(&me);
+        let interfaces = input.interfaces.trim().to_string();
+        let decisions = input.decisions.trim().to_string();
+        let follow_ups = input.follow_ups.trim().to_string();
+        let summary = input.summary.trim().to_string();
+        if interfaces.is_empty()
+            && decisions.is_empty()
+            && follow_ups.is_empty()
+            && summary.is_empty()
+        {
+            return Err(TaskError::invalid(
+                "handoff note cannot be empty: provide at least one of interfaces, decisions, \
+                 followUps or summary",
+            ));
+        }
+
+        let tx = self.write_tx()?;
+        let id = store::resolve_ref(&tx, task_ref)?;
+        let current = load_live(&tx, &id, live)?;
+        require_own_claim(&current, &me)?;
+        store::check_version(&current, input.version)?;
+
+        let (land_commit, land_touched_raw): (Option<String>, Option<String>) = tx.query_row(
+            "SELECT land_commit, land_touched_files FROM tasks WHERE id = ?1",
+            rusqlite::params![&id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let touched_files: Vec<String> = land_touched_raw
+            .map(|raw| serde_json::from_str(&raw).map_err(TaskError::storage))
+            .transpose()?
+            .unwrap_or_default();
+
+        let now = store::now();
+        let note = HandoffNote {
+            commit: land_commit,
+            interfaces,
+            decisions,
+            touched_files,
+            follow_ups,
+            summary,
+            at: now.clone(),
+        };
+        let note_json = serde_json::to_string(&note).map_err(TaskError::storage)?;
+        tx.execute(
+            "UPDATE tasks SET handoff_note = ?2, updated_at = ?3, version = version + 1 WHERE id = ?1",
+            rusqlite::params![&id, note_json, now],
+        )?;
+        let changes = [store::change(
+            "handoff",
+            current
+                .handoff_note
+                .as_ref()
+                .map_or(Value::Null, |h| json!(h)),
+            json!(&note),
+        )];
+        store::append_history(&tx, &id, HistoryAction::Updated, &actor, &changes, &now)?;
+        let mut changed = vec![id.clone()];
+        for c in &input.contracts {
+            if let Some(dependent) =
+                super::contracts::handoff_contract_in(&tx, &actor, &id, &c.dependent, &c.contract)?
+            {
+                changed.push(dependent);
+            }
+        }
+        let updated = load_live(&tx, &id, live)?;
+        let keys = key_index(&tx)?;
+        tx.commit()?;
+        Ok(AgentWrite {
+            value: row(&updated, &keys, &me),
+            changed,
+            finished: Vec::new(),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentHandoff {
+    pub version: i64,
+    #[serde(default)]
+    pub interfaces: String,
+    #[serde(default)]
+    pub decisions: String,
+    #[serde(default)]
+    pub follow_ups: String,
+    #[serde(default)]
+    pub summary: String,
+    /// Contracts this task owes its dependents that the work changed (BOR-242).
+    #[serde(default)]
+    pub contracts: Vec<AgentHandoffContract>,
+}
+
+/// The new text of the contract on `dependent ← this task`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentHandoffContract {
+    pub dependent: String,
+    pub contract: String,
+}
+
+/// `task_contract`: state (or clear, with no `contract`) what the task
+/// expects from `blocker`, at the task's version.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSetContract {
+    pub version: i64,
+    pub blocker: String,
+    #[serde(default)]
+    pub contract: Option<String>,
+}
+
+impl TaskStore {
+    pub fn agent_contract(
+        &mut self,
+        session_id: &str,
+        task_ref: &str,
+        input: AgentSetContract,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentTaskRow>, TaskError> {
+        let me = check_session(session_id)?.to_string();
+        let actor = session_actor(&me);
+        let tx = self.write_tx()?;
+        let id = store::resolve_ref(&tx, task_ref)?;
+        let blocker = store::resolve_ref(&tx, &input.blocker)?;
+        let before = store::load_task(&tx, &id)?.version;
+        super::contracts::set_contract_in(
+            &tx,
+            &actor,
+            &id,
+            Some(input.version),
+            &blocker,
+            input.contract.as_deref(),
+        )?;
+        let updated = load_live(&tx, &id, live)?;
+        let keys = key_index(&tx)?;
+        tx.commit()?;
+        Ok(AgentWrite {
+            changed: if updated.version != before {
+                vec![id]
+            } else {
+                Vec::new()
+            },
+            value: row(&updated, &keys, &me),
+            finished: Vec::new(),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAckSpec {
+    pub version: i64,
+    pub revision: i64,
+    pub verdict: super::spec::SpecVerdict,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+impl Default for AgentAckSpec {
+    fn default() -> Self {
+        Self {
+            version: 0,
+            revision: 0,
+            verdict: super::spec::SpecVerdict::Unaffected,
+            reason: None,
+        }
+    }
+}
+
+impl TaskStore {
+    pub fn agent_ack_spec(
+        &mut self,
+        session_id: &str,
+        task_ref: &str,
+        input: AgentAckSpec,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentTaskRow>, TaskError> {
+        let me = check_session(session_id)?.to_string();
+        let actor = session_actor(&me);
+        let tx = self.write_tx()?;
+        let id = store::resolve_ref(&tx, task_ref)?;
+        let current = load_live(&tx, &id, live)?;
+        require_own_claim(&current, &me)?;
+        let (_task, changed) = super::spec::ack_spec_in(
+            &tx,
+            &actor,
+            &id,
+            input.version,
+            input.revision,
+            input.verdict,
+            input.reason.as_deref(),
+        )?;
+        let updated = load_live(&tx, &id, live)?;
+        let keys = key_index(&tx)?;
+        tx.commit()?;
+        Ok(AgentWrite {
+            value: row(&updated, &keys, &me),
+            changed,
+            finished: Vec::new(),
+        })
+    }
+}
+
+/// `task_scope`: the area (paths, directories, `prefix*` globs) the session
+/// expects to change. Part of its effective scope (BOR-245).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentScope {
+    #[serde(default)]
+    pub area: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentScopeRow {
+    pub key: String,
+    pub declared: Vec<String>,
+    pub observed: Vec<String>,
+}
+
+/// Entries one declared area may hold.
+pub const MAX_SCOPE_ENTRIES: usize = 64;
+
+fn normalize_area(area: Vec<String>) -> Result<Vec<String>, TaskError> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in area {
+        let entry = raw.trim().trim_start_matches("./").to_string();
+        if entry.is_empty() {
+            continue;
+        }
+        if entry.starts_with('/') || entry.split('/').any(|part| part == "..") {
+            return Err(TaskError::invalid(format!(
+                "scope entries are paths relative to the worktree: {entry}"
+            )));
+        }
+        if !out.contains(&entry) {
+            out.push(entry);
+        }
+    }
+    if out.len() > MAX_SCOPE_ENTRIES {
+        return Err(TaskError::invalid(format!(
+            "a scope holds at most {MAX_SCOPE_ENTRIES} entries"
+        )));
+    }
+    Ok(out)
+}
+
+impl TaskStore {
+    pub fn agent_scope(
+        &mut self,
+        session_id: &str,
+        task_ref: &str,
+        input: AgentScope,
+        live: &dyn SessionLiveness,
+    ) -> Result<AgentWrite<AgentScopeRow>, TaskError> {
+        use rusqlite::OptionalExtension;
+        let me = check_session(session_id)?.to_string();
+        let area = normalize_area(input.area)?;
+        let tx = self.write_tx()?;
+        let id = store::resolve_ref(&tx, task_ref)?;
+        let current = load_live(&tx, &id, live)?;
+        require_own_claim(&current, &me)?;
+        let observed: Option<Option<String>> = tx
+            .query_row(
+                "SELECT observed_files FROM task_worktrees WHERE task_id = ?1 AND session_id = ?2",
+                rusqlite::params![&id, &me],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(observed) = observed else {
+            return Err(TaskError::invalid(format!(
+                "{} has no task worktree for this session",
+                current.key
+            )));
+        };
+        let area_json = serde_json::to_string(&area).map_err(TaskError::storage)?;
+        tx.execute(
+            "UPDATE task_worktrees SET declared_area = ?1 WHERE task_id = ?2",
+            rusqlite::params![area_json, &id],
+        )?;
+        tx.commit()?;
+        Ok(AgentWrite {
+            value: AgentScopeRow {
+                key: current.key,
+                declared: area,
+                observed: observed
+                    .and_then(|raw| serde_json::from_str(&raw).ok())
+                    .unwrap_or_default(),
+            },
+            changed: Vec::new(),
             finished: Vec::new(),
         })
     }

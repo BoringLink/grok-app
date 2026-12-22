@@ -16,6 +16,11 @@ const tasksHistory = vi.hoisted(() => vi.fn());
 const tasksAddBlocker = vi.hoisted(() => vi.fn());
 const tasksRemoveBlocker = vi.hoisted(() => vi.fn());
 const tasksSetParent = vi.hoisted(() => vi.fn());
+const tasksSetContract = vi.hoisted(() => vi.fn());
+const tasksCreateFix = vi.hoisted(() => vi.fn());
+const tasksSoftClaims = vi.hoisted(() =>
+  vi.fn(async (_path: string, _id: string): Promise<unknown[]> => []),
+);
 const tasksRelease = vi.hoisted(() => vi.fn());
 const tasksStartSession = vi.hoisted(() => vi.fn());
 const tasksAssignSession = vi.hoisted(() => vi.fn());
@@ -37,6 +42,9 @@ vi.mock("@/lib/api", () => ({
   tasksAddBlocker,
   tasksRemoveBlocker,
   tasksSetParent,
+  tasksSetContract,
+  tasksCreateFix,
+  tasksSoftClaims,
   tasksRelease,
   onTasksChanged,
   isDesktopHost,
@@ -202,6 +210,83 @@ describe("TasksTab", () => {
     expect(within(parent).queryByTestId("tasks-blocked-badge")).toBeNull();
   });
 
+  it("shows a flagged breakdown and opens its re-plan task", async () => {
+    tasksList.mockResolvedValue(
+      listing([
+        task(1, {
+          title: "Auth work",
+          breakdownFlag: {
+            reason: "OAuth2 replaces JWT",
+            replanKey: "T-2",
+            at: "2026-12-21T00:00:00.000Z",
+          },
+        }),
+        task(2, { title: "Re-plan T-1" }),
+      ]),
+    );
+    tasksHistory.mockResolvedValue([]);
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    const row = (await screen.findByText("Auth work")).closest("li")!;
+    expect(within(row).getByTestId("tasks-breakdown-badge").textContent).toBe("Breakdown flagged");
+
+    fireEvent.click(screen.getByRole("button", { name: "Open details of T-1" }));
+    const banner = await screen.findByTestId("tasks-breakdown-flag");
+    expect(banner.textContent).toContain("OAuth2 replaces JWT");
+    fireEvent.click(within(banner).getByRole("button", { name: "Re-plan task T-2" }));
+    expect(await screen.findByRole("button", { name: "Back to tasks" })).toBeTruthy();
+    expect(screen.getByText("Re-plan T-1")).toBeTruthy();
+  });
+
+  it("opens a fix task for a landed task and links the two both ways", async () => {
+    const fixed = task(1, { title: "Parser", status: "in_review", landState: "landed" });
+    tasksList.mockResolvedValue(listing([fixed]));
+    tasksHistory.mockResolvedValue([]);
+    let resolveFix: (t: ProjectTask) => void = () => {};
+    tasksCreateFix.mockReturnValue(new Promise<ProjectTask>((r) => (resolveFix = r)));
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    await screen.findByText("Parser");
+    fireEvent.click(screen.getByRole("button", { name: "Open details of T-1" }));
+    const section = await screen.findByTestId("tasks-detail-fixed-by");
+    fireEvent.click(within(section).getByTestId("tasks-detail-open-fix"));
+    const busy = within(section).getByTestId("tasks-detail-open-fix") as HTMLButtonElement;
+    expect(busy.disabled).toBe(true);
+    expect(busy.textContent).toBe("Opening fix task…");
+    expect(tasksCreateFix).toHaveBeenCalledWith(PROJECT, "id-1");
+
+    resolveFix(task(2, { title: "Fix T-1: Parser", fixes: "id-1" }));
+    const fixes = await screen.findByTestId("tasks-detail-fixes");
+    expect(screen.getByText("Fix T-1: Parser")).toBeTruthy();
+    fireEvent.click(within(fixes).getByText("Parser"));
+    const fixedBy = await screen.findByTestId("tasks-detail-fixed-by");
+    expect(within(fixedBy).getByText("Fix T-1: Parser")).toBeTruthy();
+  });
+
+  it("offers a fix only for finished work and keeps the detail when the host refuses", async () => {
+    tasksList.mockResolvedValue(
+      listing([task(1, { title: "Open work" }), task(2, { title: "Landed work", status: "in_review", landState: "landed" })]),
+    );
+    tasksHistory.mockResolvedValue([]);
+    tasksCreateFix.mockRejectedValue({ code: "invalid_input", message: "not done" });
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    await screen.findByText("Open work");
+    fireEvent.click(screen.getByRole("button", { name: "Open details of T-1" }));
+    await screen.findByRole("button", { name: "Back to tasks" });
+    expect(screen.queryByTestId("tasks-detail-fixed-by")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open details of T-2" }));
+    const section = await screen.findByTestId("tasks-detail-fixed-by");
+    fireEvent.click(within(section).getByTestId("tasks-detail-open-fix"));
+    await waitFor(() =>
+      expect((within(section).getByTestId("tasks-detail-open-fix") as HTMLButtonElement).disabled).toBe(false),
+    );
+    expect(screen.queryByTestId("tasks-detail-fixes")).toBeNull();
+    expect(screen.getByText("Landed work")).toBeTruthy();
+  });
+
   it("badges land and cleanup states and opens the session of a kept worktree", async () => {
     const wt = { sessionId: "s-kept", branch: "t-2-spike", baseBranch: "main" };
     tasksList.mockResolvedValue(
@@ -345,6 +430,153 @@ describe("TasksTab", () => {
 
     fireEvent.click(within(detail).getByRole("button", { name: "Back to tasks" }));
     expect(screen.queryByTestId("tasks-detail")).toBeNull();
+  });
+
+  it("shows the live soft claims of a task's session in its detail", async () => {
+    tasksList.mockResolvedValue(listing([task(1, { title: "Routes" }), task(2)]));
+    tasksHistory.mockResolvedValue([]);
+    tasksSoftClaims.mockImplementation(async (_path, id) =>
+      id === "id-1"
+        ? [
+            {
+              task: "T-1",
+              mine: false,
+              files: ["src/api/routes.rs", "src/api/mod.rs"],
+              note: "Splitting the routes",
+              expiresAt: "2026-12-19T01:30:00.000Z",
+            },
+          ]
+        : [],
+    );
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open details of T-1" }));
+    const claims = await screen.findByTestId("tasks-detail-soft-claims");
+    expect(within(claims).getByText("Soft claims")).toBeTruthy();
+    expect(within(claims).getByText("src/api/routes.rs, src/api/mod.rs")).toBeTruthy();
+    expect(within(claims).getByText("Splitting the routes")).toBeTruthy();
+    expect(within(claims).getByText(/^Until /)).toBeTruthy();
+    expect(tasksSoftClaims).toHaveBeenCalledWith(PROJECT, "id-1");
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open details of T-2" }));
+    await screen.findByTestId("tasks-detail");
+    await waitFor(() => expect(tasksSoftClaims).toHaveBeenCalledWith(PROJECT, "id-2"));
+    expect(screen.queryByTestId("tasks-detail-soft-claims")).toBeNull();
+  });
+
+  it("shows a blocker's contract, flags a session's change and edits it inline", async () => {
+    const changed = {
+      blockerId: "id-2",
+      contract: "GET /notes returns JSON v2",
+      changedAt: "2026-12-20T00:00:00.000Z",
+    };
+    tasksList.mockResolvedValue(
+      listing([
+        task(1, { title: "UI", blockedBy: ["id-2"], blocked: true, contracts: [changed] }),
+        task(2, { title: "API", status: "in_progress" }),
+      ]),
+    );
+    tasksHistory.mockResolvedValue([
+      {
+        id: 3,
+        taskId: "id-1",
+        action: "updated",
+        actor: { kind: "session", sessionId: "abcdef12-3456" },
+        changes: [
+          {
+            field: "contract",
+            from: { blocker: "T-2", contract: "JSON v1" },
+            to: { blocker: "T-2", contract: "GET /notes returns JSON v2", changed: true },
+          },
+        ],
+        at: "2026-12-20T00:00:00.000Z",
+      },
+    ]);
+    let resolveWrite: (t: ProjectTask) => void = () => {};
+    tasksSetContract.mockReturnValue(new Promise<ProjectTask>((r) => (resolveWrite = r)));
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open details of T-1" }));
+    const detail = await screen.findByTestId("tasks-detail");
+    const shown = within(detail).getByTestId("tasks-contract");
+    expect(shown.textContent).toContain("GET /notes returns JSON v2");
+    expect(within(shown).getByText("Changed")).toBeTruthy();
+    expect(
+      await within(detail).findByText("Contract with T-2: GET /notes returns JSON v2"),
+    ).toBeTruthy();
+
+    fireEvent.click(within(shown).getByRole("button", { name: "Edit contract" }));
+    const input = within(detail).getByRole("textbox", { name: "Contract with T-2" });
+    expect((input as HTMLInputElement).value).toBe("GET /notes returns JSON v2");
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(within(detail).queryByTestId("tasks-contract-editor")).toBeNull();
+
+    fireEvent.click(within(detail).getByRole("button", { name: "Edit contract" }));
+    const again = within(detail).getByRole("textbox", { name: "Contract with T-2" });
+    fireEvent.change(again, { target: { value: "  JSON v2 with tags " } });
+    fireEvent.click(within(detail).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(tasksSetContract).toHaveBeenCalledWith(PROJECT, "id-1", 1, "id-2", "JSON v2 with tags"),
+    );
+    expect((again as HTMLInputElement).disabled).toBe(true);
+
+    resolveWrite(
+      task(1, {
+        title: "UI",
+        blockedBy: ["id-2"],
+        blocked: true,
+        version: 2,
+        contracts: [{ blockerId: "id-2", contract: "JSON v2 with tags", changedAt: null }],
+      }),
+    );
+    await waitFor(() => expect(within(detail).queryByTestId("tasks-contract-editor")).toBeNull());
+    const saved = within(detail).getByTestId("tasks-contract");
+    expect(saved.textContent).toContain("JSON v2 with tags");
+    expect(within(saved).queryByText("Changed")).toBeNull();
+  });
+
+  it("offers to add a contract on a blocker without one and keeps the editor when the write fails", async () => {
+    tasksList.mockResolvedValue(
+      listing([
+        task(1, { title: "UI", blockedBy: ["id-2"], blocked: true }),
+        task(2, { title: "API" }),
+      ]),
+    );
+    tasksHistory.mockResolvedValue([]);
+    tasksSetContract.mockRejectedValue({ code: "invalid_input", message: "no edge" });
+    render(<TasksTab locale="en" projectPath={PROJECT} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open details of T-1" }));
+    const detail = await screen.findByTestId("tasks-detail");
+    expect(within(detail).queryByTestId("tasks-contract")).toBeNull();
+    fireEvent.click(within(detail).getByRole("button", { name: "Add contract" }));
+    const input = within(detail).getByRole("textbox", { name: "Contract with T-2" });
+    // Saving the unchanged blank closes without a write.
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(tasksSetContract).not.toHaveBeenCalled();
+    expect(within(detail).queryByTestId("tasks-contract-editor")).toBeNull();
+
+    fireEvent.click(within(detail).getByRole("button", { name: "Add contract" }));
+    fireEvent.change(within(detail).getByRole("textbox", { name: "Contract with T-2" }), {
+      target: { value: "Returns JSON" },
+    });
+    fireEvent.keyDown(within(detail).getByRole("textbox", { name: "Contract with T-2" }), {
+      key: "Enter",
+    });
+    await waitFor(() =>
+      expect(tasksSetContract).toHaveBeenCalledWith(PROJECT, "id-1", 1, "id-2", "Returns JSON"),
+    );
+    // A failed write keeps the editor open with the typed text.
+    await waitFor(() =>
+      expect(
+        (within(detail).getByRole("textbox", { name: "Contract with T-2" }) as HTMLInputElement)
+          .disabled,
+      ).toBe(false),
+    );
+    expect(
+      (within(detail).getByRole("textbox", { name: "Contract with T-2" }) as HTMLInputElement).value,
+    ).toBe("Returns JSON");
   });
 });
 

@@ -18,6 +18,7 @@ import {
   type TaskErrorCode,
   type TaskHistoryEntry,
   type TaskSessionOption,
+  type TaskSoftClaim,
 } from "@/lib/projectTasks";
 
 /**
@@ -40,7 +41,11 @@ export type UseProjectTasksResult = {
   remove: (task: ProjectTask) => Promise<boolean>;
   addBlocker: (task: ProjectTask, blockerId: string) => Promise<boolean>;
   removeBlocker: (task: ProjectTask, blockerId: string) => Promise<boolean>;
+  /** `contract: null` (or blank) clears the edge's contract. */
+  setContract: (task: ProjectTask, blockerId: string, contract: string | null) => Promise<boolean>;
   setParent: (task: ProjectTask, parentId: string | null) => Promise<boolean>;
+  /** Opens a fix task for a done task; resolves to the fix, or null on failure. */
+  createFix: (task: ProjectTask) => Promise<ProjectTask | null>;
   release: (task: ProjectTask) => Promise<boolean>;
   /** New worktree + session for the task; the failure code lands in {@link error}. */
   startSession: (task: ProjectTask) => Promise<boolean>;
@@ -50,6 +55,8 @@ export type UseProjectTasksResult = {
   projectSessions: () => Promise<TaskSessionOption[]>;
   /** Rejects on host failure; the caller shows its own state. */
   history: (taskId: string) => Promise<TaskHistoryEntry[]>;
+  /** Live soft claims of one task's session; empty on failure. */
+  softClaims: (taskId: string) => Promise<TaskSoftClaim[]>;
 };
 
 function upsert(tasks: ProjectTask[], next: ProjectTask): ProjectTask[] {
@@ -178,10 +185,35 @@ export function useProjectTasks(projectPath: string | null): UseProjectTasksResu
     [write],
   );
 
+  const setContract = useCallback(
+    (task: ProjectTask, blockerId: string, contract: string | null) =>
+      write(
+        (p) => api.tasksSetContract(p, task.id, task.version, blockerId, contract?.trim() || null),
+        true,
+      ),
+    [write],
+  );
+
   const setParent = useCallback(
     (task: ProjectTask, parentId: string | null) =>
       write((p) => api.tasksSetParent(p, task.id, task.version, parentId), true),
     [write],
+  );
+
+  const createFix = useCallback(
+    async (task: ProjectTask) => {
+      if (!available || !path) return null;
+      try {
+        const fix = await api.tasksCreateFix(path, task.id);
+        setTasks((prev) => upsert(prev, fix));
+        setError(null);
+        return fix;
+      } catch (e) {
+        fail(e);
+        return null;
+      }
+    },
+    [available, fail, path],
   );
 
   const release = useCallback(
@@ -217,6 +249,18 @@ export function useProjectTasks(projectPath: string | null): UseProjectTasksResu
     [available, path],
   );
 
+  const softClaims = useCallback(
+    async (taskId: string) => {
+      if (!available || !path) return [];
+      try {
+        return await api.tasksSoftClaims(path, taskId);
+      } catch {
+        return [];
+      }
+    },
+    [available, path],
+  );
+
   const remove = useCallback(
     async (task: ProjectTask) => {
       if (!available || !path) return false;
@@ -245,11 +289,14 @@ export function useProjectTasks(projectPath: string | null): UseProjectTasksResu
     remove,
     addBlocker,
     removeBlocker,
+    setContract,
     setParent,
+    createFix,
     release,
     startSession,
     assignSession,
     projectSessions,
     history,
+    softClaims,
   };
 }

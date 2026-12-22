@@ -23,6 +23,7 @@ describe("StepCard", () => {
       />,
     );
     const card = screen.getByRole("region", { name: "Agent steps" });
+    expect(card.classList.contains("step-card")).toBe(true);
     expect(card.textContent).toContain("1/4");
     const rows = screen.getAllByRole("listitem");
     expect(rows.map((r) => r.dataset.marker)).toEqual([
