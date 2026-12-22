@@ -13,6 +13,7 @@
 import { loadNotifySoundPref, playNotifySound } from "./notifySound";
 import { isQuietHoursActive } from "./notifyQuietHours";
 import { isMuted as isSessionMuted } from "./sessionMute";
+import { isTurnDoneReadyTransition, isWorkbenchForeground } from "./sessionUnread";
 
 export type DesktopNotifyOptions = {
   /** Event type — used for preferences and native fallbacks. */
@@ -23,7 +24,11 @@ export type DesktopNotifyOptions = {
   subtitle?: string;
   /** Content preview shown under the headline/type. */
   body?: string;
-  /** When false, skip if document has focus (default true = always try). */
+  /**
+   * Escape hatch (Settings test / unit tests): bypass the foreground gate.
+   * Product event callers leave this unset so alerts only fire while the app
+   * is unfocused or hidden — i.e. when Grok App needs the user's attention.
+   */
   force?: boolean;
   tag?: string;
   /**
@@ -164,6 +169,46 @@ export function shouldShowDesktopNotify(
 ): boolean {
   if (kind === "turn_done") return prefs?.notifyOnTurnDone !== false;
   return prefs?.notifyOnPermission !== false;
+}
+
+export type DesktopNotifyFocusContext = {
+  hasFocus?: boolean;
+  visibilityState?: string | null;
+  force?: boolean;
+};
+
+/**
+ * Whether a desktop notification may be delivered for the current app focus
+ * state. System notifications are an attention request: while the workbench is
+ * the focused, visible window the in-app UI already surfaces the event, so the
+ * alert is suppressed. Hidden or unfocused windows (and `force`) deliver.
+ */
+export function shouldDeliverDesktopNotify(
+  ctx?: DesktopNotifyFocusContext,
+): boolean {
+  if (ctx?.force) return true;
+  return !isWorkbenchForeground(ctx);
+}
+
+/**
+ * Turn-done timing gate. Requires:
+ * 1. user pref allows turn-done alerts;
+ * 2. the previous state came from a real Host-reported turn transition
+ *    (`streaming` / `awaiting_permission` → `ready`), never optimistic UI
+ *    streaming painted for a session that is merely starting or connecting;
+ * 3. the app is not the focused, visible window.
+ */
+export function shouldNotifyTurnDone(opts: {
+  previousHostState: string | null | undefined;
+  nextHostState: string | null | undefined;
+  prefs: DesktopNotifyPrefs | null | undefined;
+  focus?: DesktopNotifyFocusContext;
+}): boolean {
+  if (!shouldShowDesktopNotify("turn_done", opts.prefs)) return false;
+  if (!isTurnDoneReadyTransition(opts.previousHostState, opts.nextHostState)) {
+    return false;
+  }
+  return shouldDeliverDesktopNotify(opts.focus);
 }
 
 function isTauriHost(): boolean {
@@ -380,8 +425,8 @@ async function notifyViaTauriPlugin(
 export function showDesktopNotification(opts: DesktopNotifyOptions): boolean {
   if (isQuietHoursActive()) return false;
   if (opts.sessionId && isSessionMuted(opts.sessionId)) return false;
-  if (!opts.force && typeof document !== "undefined" && document.hasFocus()) {
-    // App is in front — prefer in-app toast; caller can pass force=true.
+  if (!shouldDeliverDesktopNotify({ force: opts.force })) {
+    // App is focused and visible — in-app UI already carries the attention ask.
     return false;
   }
 

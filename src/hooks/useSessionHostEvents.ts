@@ -86,7 +86,7 @@ import {
   shouldMarkUnreadOnTurnDone,
 } from "@/lib/sessionUnread";
 import {
-  shouldShowDesktopNotify,
+  shouldNotifyTurnDone,
   showDesktopNotification,
 } from "@/lib/desktopNotify";
 import {
@@ -341,6 +341,23 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
     let cancelled = false;
     const cleanups: Array<() => void> = [];
     const registrationPromises: Promise<unknown>[] = [];
+    // Last state reported by the Host per session. Turn-done notification
+    // timing trusts only Host transitions; optimistic UI "streaming" painted
+    // when a session is created or a send starts must not fire a phantom alert.
+    const hostStateBySession = new Map<string, SessionSnapshot["state"]>();
+    const recordHostSessionState = (
+      sessionId: string | null | undefined,
+      nextState: SessionSnapshot["state"],
+    ): SessionSnapshot["state"] | null => {
+      if (!sessionId) return null;
+      const previous = hostStateBySession.get(sessionId) ?? null;
+      if (nextState === "idle" || nextState === "disconnected") {
+        hostStateBySession.delete(sessionId);
+      } else {
+        hostStateBySession.set(sessionId, nextState);
+      }
+      return previous;
+    };
 
     /**
      * Registering a listener is an IPC operation in both desktop and mirror
@@ -648,6 +665,7 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
             const prevLiveState = s.sessionId
               ? c.liveMapRef.current[s.sessionId]?.state
               : undefined;
+            const prevHostState = recordHostSessionState(s.sessionId, s.state);
             // Stamp unread before liveMap drops `working`, so the pet done-bubble
             // never has a gap. Unfocused viewing still counts as unread.
             let background = false;
@@ -692,37 +710,30 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
             if (
               s.sessionId &&
               s.state === "ready" &&
-              isTurnDoneReadyTransition(prevLiveState, s.state)
+              shouldNotifyTurnDone({
+                previousHostState: prevHostState,
+                nextHostState: s.state,
+                prefs: c.notifyPrefsRef.current,
+              })
             ) {
-              // Desktop notify for turn_done:
-              // - background chat: force (app may be focused on another chat)
-              // - current chat: only when window unfocused (hasFocus gate inside)
-              if (
-                shouldShowDesktopNotify(
-                  "turn_done",
-                  c.notifyPrefsRef.current,
-                )
-              ) {
-                const notify = buildTurnDoneNotification({
-                  tr: c.trRef.current,
-                  sessionId: s.sessionId,
-                  sessionTitle: sessionTitleForNotification(
-                    c.sessionsRef.current,
-                    s.sessionId,
-                    s.title,
-                  ),
-                  messages: c.messagesBySessionRef.current.get(s.sessionId),
-                });
-                showDesktopNotification({
-                  kind: notify.kind,
-                  title: notify.title,
-                  subtitle: notify.subtitle,
-                  body: notify.body,
-                  tag: notify.tag,
-                  sessionId: notify.sessionId,
-                  force: background,
-                });
-              }
+              const notify = buildTurnDoneNotification({
+                tr: c.trRef.current,
+                sessionId: s.sessionId,
+                sessionTitle: sessionTitleForNotification(
+                  c.sessionsRef.current,
+                  s.sessionId,
+                  s.title,
+                ),
+                messages: c.messagesBySessionRef.current.get(s.sessionId),
+              });
+              showDesktopNotification({
+                kind: notify.kind,
+                title: notify.title,
+                subtitle: notify.subtitle,
+                body: notify.body,
+                tag: notify.tag,
+                sessionId: notify.sessionId,
+              });
             }
             if (
               s.state !== "streaming" &&
@@ -820,6 +831,7 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
           listenWithRetry<SessionSnapshot>("session://runtime", (s) => {
             if (cancelled || !s.sessionId) return;
             const prevLiveState = c.liveMapRef.current[s.sessionId]?.state;
+            const prevHostState = recordHostSessionState(s.sessionId, s.state);
             let background = false;
             if (
               s.state === "ready" &&
@@ -852,34 +864,30 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
             // Background / demoted turn finished → unread + desktop notify.
             if (
               s.state === "ready" &&
-              isTurnDoneReadyTransition(prevLiveState, s.state)
+              shouldNotifyTurnDone({
+                previousHostState: prevHostState,
+                nextHostState: s.state,
+                prefs: c.notifyPrefsRef.current,
+              })
             ) {
-              if (
-                shouldShowDesktopNotify(
-                  "turn_done",
-                  c.notifyPrefsRef.current,
-                )
-              ) {
-                const notify = buildTurnDoneNotification({
-                  tr: c.trRef.current,
-                  sessionId: s.sessionId,
-                  sessionTitle: sessionTitleForNotification(
-                    c.sessionsRef.current,
-                    s.sessionId,
-                    s.title,
-                  ),
-                  messages: c.messagesBySessionRef.current.get(s.sessionId),
-                });
-                showDesktopNotification({
-                  kind: notify.kind,
-                  title: notify.title,
-                  subtitle: notify.subtitle,
-                  body: notify.body,
-                  tag: notify.tag,
-                  sessionId: notify.sessionId,
-                  force: background,
-                });
-              }
+              const notify = buildTurnDoneNotification({
+                tr: c.trRef.current,
+                sessionId: s.sessionId,
+                sessionTitle: sessionTitleForNotification(
+                  c.sessionsRef.current,
+                  s.sessionId,
+                  s.title,
+                ),
+                messages: c.messagesBySessionRef.current.get(s.sessionId),
+              });
+              showDesktopNotification({
+                kind: notify.kind,
+                title: notify.title,
+                subtitle: notify.subtitle,
+                body: notify.body,
+                tag: notify.tag,
+                sessionId: notify.sessionId,
+              });
             }
             // If user is viewing this demoted session, keep workbench state in sync.
             if (s.sessionId === c.viewingSessionIdRef.current) {

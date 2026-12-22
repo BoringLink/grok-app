@@ -97,7 +97,6 @@ export function registerGateAndMetaSubscriptions(
                   subtitle: notify.subtitle,
                   body: notify.body,
                   tag: notify.tag,
-                  force: true,
                   sessionId: notify.sessionId,
                 });
               }
@@ -122,7 +121,6 @@ export function registerGateAndMetaSubscriptions(
                 subtitle: notify.subtitle,
                 body: notify.body,
                 tag: notify.tag,
-                force: true,
                 sessionId: notify.sessionId,
               });
             }
@@ -165,7 +163,6 @@ export function registerGateAndMetaSubscriptions(
                   subtitle: notify.subtitle,
                   body: notify.body,
                   tag: notify.tag,
-                  force: true,
                   sessionId: notify.sessionId,
                 });
               }
@@ -191,7 +188,6 @@ export function registerGateAndMetaSubscriptions(
                 subtitle: notify.subtitle,
                 body: notify.body,
                 tag: notify.tag,
-                force: true,
                 sessionId: notify.sessionId,
               });
             }
@@ -328,7 +324,6 @@ export function registerGateAndMetaSubscriptions(
                     subtitle: notify.subtitle,
                     body: notify.body,
                     tag: notify.tag,
-                    force: true,
                     sessionId: notify.sessionId,
                   });
                 }

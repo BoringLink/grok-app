@@ -542,6 +542,17 @@ removes delivered alerts from Notification Center (macOS), clears Grok's toast
 history (Windows), and is a best-effort no-op on Linux. Clicking a notification
 also marks it read before opening the chat.
 
+**Notification timing — only when Grok App needs focus:** Desktop alerts are
+delivered only while the workbench is unfocused or hidden (`shouldDeliverDesktopNotify`
+via `isWorkbenchForeground`); while the user is already looking at the focused
+window, in-app UI carries the event and no system notification fires. Turn-done
+alerts additionally require a **Host-reported** `streaming` / `awaiting_permission`
+→ `ready` transition (`shouldNotifyTurnDone`). Optimistic UI `streaming` painted
+when a session is created/connected or a send starts never counts, so a freshly
+started session cannot emit a phantom "Turn complete" alert. Permission,
+ask-user, and plan-ready gates use the same foreground gate (no forced delivery
+for background chats — they still show the in-app toast).
+
 ## Who does `/compact`?
 
 | Layer | Behavior |

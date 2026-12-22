@@ -6,6 +6,8 @@ import {
   listenForNativeNotifyClicks,
   notificationSupport,
   setDesktopNotifySessionFocusHandler,
+  shouldDeliverDesktopNotify,
+  shouldNotifyTurnDone,
   shouldShowDesktopNotify,
   resolveNotifySoundEnabled,
   showDesktopNotification,
@@ -304,6 +306,54 @@ describe("desktopNotify", () => {
     }
   });
 
+  it("suppresses unforced notifications while the app is focused", () => {
+    const { ctor } = mockNotification("granted");
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    Object.defineProperty(globalThis, "document", {
+      value: { hasFocus: () => true, visibilityState: "visible" },
+      configurable: true,
+      writable: true,
+    });
+    try {
+      expect(showDesktopNotification({ title: "x" })).toBe(false);
+      expect(ctor).not.toHaveBeenCalled();
+    } finally {
+      if (prevDoc === undefined) {
+        delete (globalThis as { document?: unknown }).document;
+      } else {
+        Object.defineProperty(globalThis, "document", {
+          value: prevDoc,
+          configurable: true,
+          writable: true,
+        });
+      }
+    }
+  });
+
+  it("delivers unforced notifications when the app is unfocused", () => {
+    const { ctor } = mockNotification("granted");
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    Object.defineProperty(globalThis, "document", {
+      value: { hasFocus: () => false, visibilityState: "visible" },
+      configurable: true,
+      writable: true,
+    });
+    try {
+      expect(showDesktopNotification({ title: "x" })).toBe(true);
+      expect(ctor).toHaveBeenCalledOnce();
+    } finally {
+      if (prevDoc === undefined) {
+        delete (globalThis as { document?: unknown }).document;
+      } else {
+        Object.defineProperty(globalThis, "document", {
+          value: prevDoc,
+          configurable: true,
+          writable: true,
+        });
+      }
+    }
+  });
+
   it("does not notify when denied", () => {
     const { ctor } = mockNotification("denied");
     expect(showDesktopNotification({ title: "x", force: true })).toBe(false);
@@ -542,5 +592,125 @@ describe("shouldShowDesktopNotify", () => {
     ).toBe(
       shouldShowDesktopNotify("permission", { notifyOnPermission: true }),
     );
+  });
+});
+
+describe("shouldDeliverDesktopNotify", () => {
+  it("delivers only when the app is unfocused or hidden", () => {
+    expect(
+      shouldDeliverDesktopNotify({
+        hasFocus: true,
+        visibilityState: "visible",
+      }),
+    ).toBe(false);
+    expect(
+      shouldDeliverDesktopNotify({
+        hasFocus: false,
+        visibilityState: "visible",
+      }),
+    ).toBe(true);
+    expect(
+      shouldDeliverDesktopNotify({
+        hasFocus: true,
+        visibilityState: "hidden",
+      }),
+    ).toBe(true);
+    expect(
+      shouldDeliverDesktopNotify({
+        hasFocus: false,
+        visibilityState: "hidden",
+      }),
+    ).toBe(true);
+  });
+
+  it("force bypasses the foreground gate for test notifications", () => {
+    expect(
+      shouldDeliverDesktopNotify({
+        hasFocus: true,
+        visibilityState: "visible",
+        force: true,
+      }),
+    ).toBe(true);
+  });
+});
+
+describe("shouldNotifyTurnDone", () => {
+  const unfocused = { hasFocus: false, visibilityState: "visible" };
+  const focused = { hasFocus: true, visibilityState: "visible" };
+
+  it("notifies on a real Host turn completion while the app is unfocused", () => {
+    expect(
+      shouldNotifyTurnDone({
+        previousHostState: "streaming",
+        nextHostState: "ready",
+        prefs: {},
+        focus: unfocused,
+      }),
+    ).toBe(true);
+    expect(
+      shouldNotifyTurnDone({
+        previousHostState: "awaiting_permission",
+        nextHostState: "ready",
+        prefs: {},
+        focus: unfocused,
+      }),
+    ).toBe(true);
+  });
+
+  it("never notifies when a session is just starting or connecting", () => {
+    expect(
+      shouldNotifyTurnDone({
+        previousHostState: null,
+        nextHostState: "ready",
+        prefs: {},
+        focus: unfocused,
+      }),
+    ).toBe(false);
+    expect(
+      shouldNotifyTurnDone({
+        previousHostState: undefined,
+        nextHostState: "ready",
+        prefs: {},
+        focus: unfocused,
+      }),
+    ).toBe(false);
+    expect(
+      shouldNotifyTurnDone({
+        previousHostState: "connecting",
+        nextHostState: "ready",
+        prefs: {},
+        focus: unfocused,
+      }),
+    ).toBe(false);
+    expect(
+      shouldNotifyTurnDone({
+        previousHostState: "idle",
+        nextHostState: "ready",
+        prefs: {},
+        focus: unfocused,
+      }),
+    ).toBe(false);
+  });
+
+  it("suppresses turn-done alerts while the app is focused and visible", () => {
+    expect(
+      shouldNotifyTurnDone({
+        previousHostState: "streaming",
+        nextHostState: "ready",
+        prefs: {},
+        focus: focused,
+      }),
+    ).toBe(false);
+  });
+
+  it("respects the turn-done preference", () => {
+    expect(
+      shouldNotifyTurnDone({
+        previousHostState: "streaming",
+        nextHostState: "ready",
+        prefs: { notifyOnTurnDone: false },
+        focus: unfocused,
+      }),
+    ).toBe(false);
   });
 });
