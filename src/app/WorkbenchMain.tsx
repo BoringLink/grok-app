@@ -8,6 +8,12 @@ import { Tip } from "@/components/ui/tooltip";
 import { EnvInfoButton } from "@/components/side-workbench/EnvInfoButton";
 import { PaneToggleButton } from "@/components/PaneToggleButton";
 import { SubagentsEntry } from "@/components/SubagentsEntry";
+import { TerminalsEntry } from "@/components/TerminalsEntry";
+import { sessionKillBackgroundTask } from "@/lib/api/session";
+import {
+  removeAgentBackgroundTask,
+  type AgentBackgroundTask,
+} from "@/lib/agentBackgroundTaskStore";
 import {
   IconAttach,
   IconClock,
@@ -27,7 +33,11 @@ import { parseScheduledUserContent } from "@/lib/automations";
 import { isMirrorClient, mirrorToken } from "@/lib/mirrorTransport";
 import { deriveMirrorClientLinkStatus } from "@/lib/mirrorStatus";
 import { applySideContextOpen } from "@/lib/sideContextOpen";
-import { openSideTab, terminalScopeKey, type SideWorkbenchState } from "@/lib/sideWorkbench";
+import {
+  openSideTab,
+  terminalScopeKey,
+  type SideWorkbenchState,
+} from "@/lib/sideWorkbench";
 import type { SessionChangesSummary } from "@/lib/sessionChanges";
 import type { GitDirtySummary } from "@/lib/workspaceGit";
 
@@ -81,6 +91,8 @@ export type WorkbenchMainProps = {
   setSideWorkbench: Dispatch<SetStateAction<SideWorkbenchState>>;
   openAsidePane: () => void;
   showToast: (text: string, ms?: number) => void;
+  /** Switch to another chat (background terminal owner jump). */
+  onOpenSession: (sessionId: string) => void;
 };
 
 export function WorkbenchMain(props: WorkbenchMainProps) {
@@ -117,6 +129,7 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
     setSideWorkbench,
     openAsidePane,
     showToast,
+    onOpenSession,
   } = props;
 
   const cur = sessions.find((s) => s.id === session.sessionId);
@@ -132,6 +145,25 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
       (m) =>
         m.role === "user" && !!parseScheduledUserContent(m.content || ""),
     );
+
+  const openAgentTask = (task: AgentBackgroundTask) => {
+    if (task.sessionId && task.sessionId !== session.sessionId) {
+      onOpenSession(task.sessionId);
+    }
+  };
+
+  const terminateAgentTask = (task: AgentBackgroundTask) => {
+    void sessionKillBackgroundTask(task.sessionId, task.taskId)
+      .then(() => removeAgentBackgroundTask(task.taskId))
+      .catch((err) => {
+        const reason = err instanceof Error ? err.message : String(err);
+        showToast(tr("changes.actionFailed", { reason }), 3200);
+      });
+  };
+
+  const terminateAllAgentTasks = (tasks: AgentBackgroundTask[]) => {
+    tasks.forEach(terminateAgentTask);
+  };
 
   return (
     <>
@@ -271,7 +303,17 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
         </div>
         <div className="main__top-actions">
           {mainPane === "chat" ? (
-            <SubagentsEntry locale={locale} sessionId={session.sessionId} />
+            <>
+              <TerminalsEntry
+                locale={locale}
+                currentSessionId={session.sessionId}
+                sessions={sessions}
+                onOpenTask={openAgentTask}
+                onTerminateTask={terminateAgentTask}
+                onTerminateAllTasks={terminateAllAgentTasks}
+              />
+              <SubagentsEntry locale={locale} sessionId={session.sessionId} />
+            </>
           ) : null}
           {phoneLayout ? (
             <>

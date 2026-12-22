@@ -25,6 +25,10 @@ import {
   subagentStore,
   type SubagentEventPayload,
 } from "@/lib/subagentStore";
+import {
+  applyAgentBackgroundTask,
+  type AgentBackgroundTaskPayload,
+} from "@/lib/agentBackgroundTaskStore";
 import { applySubagentLivePayload, subagentLiveStore } from "@/lib/subagentLiveStore";
 import * as api from "@/lib/api";
 import { registerGateAndMetaSubscriptions } from "./sessionHostGateSubscriptions";
@@ -1468,6 +1472,16 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
               subagentLiveStore.registerChild(p.sessionId, p.subagentId);
             }
           }),
+        );
+       track(
+          listenWithRetry<AgentBackgroundTaskPayload>(
+            "session://background_task",
+            (p) => {
+              // App-level: background commands outlive the chat view, so the
+              // header entry must learn about them before the user switches.
+              applyAgentBackgroundTask(p);
+            },
+          ),
         );
        track(
           listenWithRetry<unknown>("session://subagent-activity", (p) => {

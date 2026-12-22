@@ -27,6 +27,7 @@ pub fn app_invoke_handler(
         session_api::session_api_remove_cli,
         session_api::session_api_reveal_cli_link,
         commands::session_interject,
+        commands::session_kill_background_task,
         commands::session_stop,
         commands::session_stop_report,
         commands::session_disconnect,

@@ -60,6 +60,11 @@ pub enum AcpEvent {
     ToolOpenReleased {
         tool_call_id: String,
     },
+    /// CLI background shell task lifecycle (`task_backgrounded` / `task_completed`).
+    ///
+    /// The App's header entry monitors commands the agent moved to the
+    /// background; user-started Side Workbench shells are separate processes.
+    BackgroundTask(BackgroundTaskUpdate),
     /// Live plan entries notification (sessionUpdate plan) and/or exit_plan_mode gate.
     Plan {
         entries: Value,
@@ -221,6 +226,47 @@ pub enum AcpEvent {
     Subagent(SubagentUpdate),
     /// 子代理 user-message 标记，仅用于消费事件，不保留提示词正文。
     SubagentUserMessage,
+}
+
+/// One background shell task reported by the CLI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackgroundTaskUpdate {
+    pub task_id: String,
+    pub tool_call_id: Option<String>,
+    /// `started` (task_backgrounded) or `completed` (task_completed).
+    pub phase: String,
+    pub command: Option<String>,
+    pub cwd: Option<String>,
+    pub description: Option<String>,
+    pub output_file: Option<String>,
+    pub exit_code: Option<i64>,
+    pub signal: Option<String>,
+    pub started_at_ms: Option<i64>,
+    pub ended_at_ms: Option<i64>,
+    pub explicitly_killed: bool,
+    pub will_wake: bool,
+}
+
+impl BackgroundTaskUpdate {
+    /// Wire payload for the frontend `session://background_task` listener.
+    pub fn to_wire(&self, app_session_id: &str) -> Value {
+        json!({
+            "sessionId": app_session_id,
+            "taskId": self.task_id,
+            "toolCallId": self.tool_call_id,
+            "phase": self.phase,
+            "command": self.command,
+            "cwd": self.cwd,
+            "description": self.description,
+            "outputFile": self.output_file,
+            "exitCode": self.exit_code,
+            "signal": self.signal,
+            "startedAt": self.started_at_ms,
+            "endedAt": self.ended_at_ms,
+            "explicitlyKilled": self.explicitly_killed,
+            "willWake": self.will_wake,
+        })
+    }
 }
 
 /// Lifecycle phase of a CLI subagent run (`spawn_subagent` / Task tool).
@@ -3836,6 +3882,37 @@ impl AcpClient {
         }
     }
 
+    /// Terminate one CLI background shell task (`x.ai/task/kill`).
+    ///
+    /// The CLI exposes the method on its extension surface; `_x.ai/` is kept
+    /// as a fallback for builds that still use the prefixed spelling.
+    pub async fn kill_task_for(&self, session_id: &str, task_id: &str) -> Result<(), String> {
+        let task_id = task_id.trim();
+        if task_id.is_empty() {
+            return Err("empty task id".into());
+        }
+        let params = json!({
+            "sessionId": session_id,
+            "taskId": task_id,
+        });
+        match self.request("x.ai/task/kill", params.clone()).await {
+            Ok(_) => {
+                info!("acp x.ai/task/kill ok session={session_id} task={task_id}");
+                Ok(())
+            }
+            Err(e) if rpc_looks_like_method_not_found(&e) => {
+                warn!("acp x.ai/task/kill not found ({e}); trying _x.ai/task/kill");
+                self.request("_x.ai/task/kill", params)
+                    .await
+                    .map(|_| {
+                        info!("acp _x.ai/task/kill ok session={session_id} task={task_id}");
+                    })
+                    .map_err(|e2| format!("kill task: {e2}"))
+            }
+            Err(e) => Err(format!("kill task: {e}")),
+        }
+    }
+
     /// Cancel in-flight prompt on the most recently bound session (no id).
     pub async fn cancel(&self) -> Result<(), String> {
         let sid = self
@@ -4822,6 +4899,9 @@ pub fn decode_session_update(params: &Value) -> Vec<AcpEvent> {
             if !tool_call_id.is_empty() {
                 out.push(AcpEvent::ToolOpenReleased { tool_call_id });
             }
+            if let Some(task) = parse_background_task_started(update) {
+                out.push(AcpEvent::BackgroundTask(task));
+            }
         }
         "task_completed" => {
             let tool_call_id = update
@@ -4835,6 +4915,9 @@ pub fn decode_session_update(params: &Value) -> Vec<AcpEvent> {
                 .to_string();
             if !tool_call_id.is_empty() {
                 out.push(AcpEvent::ToolOpenReleased { tool_call_id });
+            }
+            if let Some(task) = parse_background_task_completed(update) {
+                out.push(AcpEvent::BackgroundTask(task));
             }
         }
         // Subagent lifecycle. CLI 1.0.x reports these on the xAI
@@ -5014,6 +5097,86 @@ pub fn decode_session_update(params: &Value) -> Vec<AcpEvent> {
     }
 
     out
+}
+
+fn task_value_str(value: &Value, keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|key| {
+        value
+            .get(*key)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    })
+}
+
+fn task_epoch_ms(value: &Value, keys: &[&str]) -> Option<i64> {
+    let time = keys.iter().find_map(|key| value.get(*key))?;
+    let secs = time
+        .get("secs_since_epoch")
+        .or_else(|| time.get("secsSinceEpoch"))
+        .and_then(|v| v.as_i64())?;
+    let nanos = time
+        .get("nanos_since_epoch")
+        .or_else(|| time.get("nanosSinceEpoch"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    Some(secs.saturating_mul(1000).saturating_add(nanos / 1_000_000))
+}
+
+fn task_exit_code(value: &Value) -> Option<i64> {
+    value
+        .get("exit_code")
+        .or_else(|| value.get("exitCode"))
+        .and_then(|v| v.as_i64())
+}
+
+fn parse_background_task_started(update: &Value) -> Option<BackgroundTaskUpdate> {
+    let task_id = task_value_str(update, &["task_id", "taskId"])?;
+    Some(BackgroundTaskUpdate {
+        tool_call_id: task_value_str(update, &["tool_call_id", "toolCallId"]),
+        task_id,
+        phase: "started".into(),
+        command: task_value_str(update, &["command"]),
+        cwd: task_value_str(update, &["cwd"]),
+        description: task_value_str(update, &["description"]),
+        output_file: task_value_str(update, &["output_file", "outputFile"]),
+        exit_code: None,
+        signal: None,
+        started_at_ms: task_epoch_ms(update, &["start_time", "startTime"]),
+        ended_at_ms: None,
+        explicitly_killed: false,
+        will_wake: update.get("will_wake").and_then(|v| v.as_bool()).unwrap_or(false),
+    })
+}
+
+fn parse_background_task_completed(update: &Value) -> Option<BackgroundTaskUpdate> {
+    let snapshot = update
+        .get("task_snapshot")
+        .or_else(|| update.get("taskSnapshot"))
+        .unwrap_or(update);
+    let task_id = task_value_str(snapshot, &["task_id", "taskId"])
+        .or_else(|| task_value_str(update, &["task_id", "taskId"]))?;
+    Some(BackgroundTaskUpdate {
+        tool_call_id: task_value_str(snapshot, &["tool_call_id", "toolCallId"])
+            .or_else(|| task_value_str(update, &["tool_call_id", "toolCallId"])),
+        task_id,
+        phase: "completed".into(),
+        command: task_value_str(snapshot, &["command"]),
+        cwd: task_value_str(snapshot, &["cwd"]),
+        description: task_value_str(snapshot, &["description"]),
+        output_file: task_value_str(snapshot, &["output_file", "outputFile"]),
+        exit_code: task_exit_code(snapshot),
+        signal: task_value_str(snapshot, &["signal"]),
+        started_at_ms: task_epoch_ms(snapshot, &["start_time", "startTime"]),
+        ended_at_ms: task_epoch_ms(snapshot, &["end_time", "endTime"]),
+        explicitly_killed: snapshot
+            .get("explicitly_killed")
+            .or_else(|| snapshot.get("explicitlyKilled"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        will_wake: update.get("will_wake").and_then(|v| v.as_bool()).unwrap_or(false),
+    })
 }
 
 /// Decode one `subagent_spawned` / `subagent_progress` / `subagent_finished`
@@ -5435,12 +5598,22 @@ mod session_update_decode_tests {
                 "sessionUpdate": "task_backgrounded",
                 "tool_call_id": "call-f1b6b6f2-5e0f-413e-bafa-42a7ba048a01-10",
                 "task_id": "call-f1b6b6f2-5e0f-413e-bafa-42a7ba048a01-10",
+                "command": "pnpm dev",
+                "cwd": "/work/app",
+                "description": "Start dev server"
             }
         }));
         assert!(matches!(
             &bg[..],
-            [AcpEvent::ToolOpenReleased { tool_call_id }]
-                if tool_call_id == "call-f1b6b6f2-5e0f-413e-bafa-42a7ba048a01-10"
+            [
+                AcpEvent::ToolOpenReleased { tool_call_id },
+                AcpEvent::BackgroundTask(task),
+            ] if tool_call_id == "call-f1b6b6f2-5e0f-413e-bafa-42a7ba048a01-10"
+                && task.task_id == "call-f1b6b6f2-5e0f-413e-bafa-42a7ba048a01-10"
+                && task.phase == "started"
+                && task.command.as_deref() == Some("pnpm dev")
+                && task.cwd.as_deref() == Some("/work/app")
+                && task.description.as_deref() == Some("Start dev server")
         ));
 
         let done = decode_session_update(&json!({
@@ -5448,14 +5621,27 @@ mod session_update_decode_tests {
                 "sessionUpdate": "task_completed",
                 "task_snapshot": {
                     "task_id": "call-bg-1",
-                    "command": "sleep 1"
+                    "command": "sleep 1",
+                    "exit_code": 143,
+                    "explicitly_killed": true,
+                    "start_time": { "secs_since_epoch": 100, "nanos_since_epoch": 0 },
+                    "end_time": { "secs_since_epoch": 102, "nanos_since_epoch": 500_000_000 }
                 },
                 "will_wake": false
             }
         }));
         assert!(matches!(
             &done[..],
-            [AcpEvent::ToolOpenReleased { tool_call_id }] if tool_call_id == "call-bg-1"
+            [
+                AcpEvent::ToolOpenReleased { tool_call_id },
+                AcpEvent::BackgroundTask(task),
+            ] if tool_call_id == "call-bg-1"
+                && task.task_id == "call-bg-1"
+                && task.phase == "completed"
+                && task.exit_code == Some(143)
+                && task.explicitly_killed
+                && task.started_at_ms == Some(100_000)
+                && task.ended_at_ms == Some(102_500)
         ));
     }
 

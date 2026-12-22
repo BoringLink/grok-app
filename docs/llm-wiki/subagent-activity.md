@@ -32,8 +32,15 @@ Host 在转发 child tool 活动前，最多遍历 6 层、16 个 JSON 项，并
 
 超过任一活动预算时保留较新的活动，并把受影响 child 标记为已截断。超出会话数量上限时优先保留最近活跃会话。
 
+## 后台终端入口（Agent 后台任务）
+
+- 标题栏（`main__top-actions`，仅 chat 面板）在子代理入口旁提供“运行中的终端”入口，只统计 **Agent 启动并转为后台运行的长生命周期命令**（CLI `task_backgrounded` / `task_completed` 通知）。用户在右侧 Side Workbench 手动打开的终端不计入。
+- 入口在存在运行中任务时显示，徽标为运行中任务数；气泡列出当前进程内所有会话的后台任务（当前会话优先），显示描述/目录、所属会话与命令。单击任务行切到所属会话；每行提供终止按钮，多于一行时提供“全部终止”。
+- 终止调用 `session_kill_background_task`，Host 从 live / background / parked 会话槽找到 ACP 客户端并发送 `x.ai/task/kill`（`_x.ai/task/kill` 兼容回退），由 CLI 终止对应后台任务进程组。任务完成或被终止后从内存 store 移除；store 仅存在于当前进程，不持久化。
+
 ## 维护与验证
 
+- 后台终端：ACP 解码与 kill 在 `src-tauri/src/acp_client.rs`，会话转发与终止在 `src-tauri/src/session_manager/{events.rs,events_bg.rs,turn.rs}`；前端 store 与入口为 `src/lib/agentBackgroundTaskStore.ts`、`src/components/TerminalsEntry.tsx`、`src/styles/terminals-entry.css`，事件监听见 `src/hooks/useSessionHostEvents.ts`。
 - ACP 解码、Host process/session 路由：`src-tauri/src/acp_client.rs`、`src-tauri/src/session_manager/events.rs` 与相邻测试/fixtures。
 - 内存缓冲、订阅及标题栏入口：`src/lib/subagentLiveStore.ts`、`src/hooks/useSubagentLive.ts`、`src/components/SubagentsEntry.tsx`（气泡样式 `src/styles/subagents-entry.css`）。状态文案键由 `subagentStatusLabelKey`（`src/lib/session/subagents.ts`）统一给出。
 - 右侧活动视图：`src/components/side-workbench/SubagentActivityTab.tsx`。

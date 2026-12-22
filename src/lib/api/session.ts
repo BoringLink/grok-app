@@ -256,6 +256,14 @@ export async function sessionStopReport(
   );
 }
 
+/** Terminate one CLI background shell task started by the agent. */
+export async function sessionKillBackgroundTask(
+  sessionId: string,
+  taskId: string,
+): Promise<void> {
+  await invoke("session_kill_background_task", { sessionId, taskId });
+}
+
 export async function sessionDisconnect(): Promise<SessionSnapshot> {
   return invoke("session_disconnect");
 }

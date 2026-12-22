@@ -761,6 +761,46 @@ impl SessionManager {
         Ok(self.snapshot())
     }
 
+    /// Terminate one CLI background shell task owned by `app_sid`.
+    ///
+    /// Resolves the owning ACP client from the live, background, or parked
+    /// slot and forwards `x.ai/task/kill` with the agent session id.
+    pub async fn kill_background_task(&self, app_sid: &str, task_id: &str) -> Result<(), String> {
+        let app_sid = app_sid.trim();
+        let task_id = task_id.trim();
+        if app_sid.is_empty() || task_id.is_empty() {
+            return Err("background task: missing session or task id".into());
+        }
+        let (acp, agent_sid) = {
+            let live = {
+                let guard = self.inner.lock();
+                guard
+                    .as_ref()
+                    .filter(|s| s.app_session_id == app_sid)
+                    .map(|s| (s.acp.clone(), s.meta.agent_session_id.clone()))
+            };
+            if let Some(found) = live {
+                found
+            } else {
+                let background = self.background.lock();
+                if let Some(s) = background.get(app_sid) {
+                    (s.acp.clone(), s.meta.agent_session_id.clone())
+                } else {
+                    drop(background);
+                    let parked = self.parked.lock();
+                    let s = parked
+                        .get(app_sid)
+                        .ok_or_else(|| format!("background task: chat {app_sid} is not active"))?;
+                    (Some(s.acp.clone()), s.meta.agent_session_id.clone())
+                }
+            }
+        };
+        let client = acp.ok_or("background task: ACP client missing")?;
+        let agent_sid =
+            agent_sid.ok_or("background task: chat has no agent session id (reconnect)")?;
+        client.kill_task_for(&agent_sid, task_id).await
+    }
+
     /// Stop the turn on `session_id` (defaults to the live focus slot).
     ///
     /// Targets background turns too: the user can watch a demoted chat and hit

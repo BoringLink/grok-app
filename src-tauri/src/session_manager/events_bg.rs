@@ -549,6 +549,19 @@ impl SessionManager {
                 }
             }
             AcpEvent::SubagentUserMessage => {}
+            AcpEvent::BackgroundTask(task) => {
+                let owned = self
+                    .background
+                    .lock()
+                    .get(app_session_id)
+                    .is_some_and(|s| !Self::is_session_load_replay(s));
+                if owned && !app_session_id.is_empty() {
+                    let _ = app.emit(
+                        "session://background_task",
+                        task.to_wire(app_session_id),
+                    );
+                }
+            }
             AcpEvent::ToolOpenReleased { tool_call_id } => {
                 let mut pending_emits = Vec::new();
                 let mut pending_persists = Vec::new();
