@@ -13,17 +13,29 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
+> **Highlight:** Task sessions now coordinate with each other, and desktop alerts name the session that needs you.
+>
+> **中文 · 亮点：** 任务会话之间可以相互协调，桌面提醒会标明需要你处理的会话。
+
 ### Added
 - Each project now has a Tasks panel for tracking work with sessions and agents.
 - Agents can start a task session in its own worktree and land finished work locally.
 - Agent steps now show in the chat while a reply is in progress.
 - The Plan panel now shows the plan file itself.
+- Finished tasks can get a fix task that links back to them, so done work is never reopened.
+- Task sessions can message each other and announce the files they are about to change.
+- Running task branches are checked for conflicts, so clashes show up before either one lands.
 
 **中文 · 新增**
 - 每个项目新增「任务」面板，可与会话和智能体一起跟踪工作。
 - 智能体可为任务在独立工作树中启动会话，并在本地合入完成的工作。
 - 回复进行中时，聊天里会显示智能体的步骤。
 - 计划面板现在直接显示计划文件。
+- 已完成的任务可新建修复任务并与其关联，已完成的工作无需重新打开。
+- 任务会话之间可互发消息，并可声明即将修改的文件。
+- 运行中的任务分支会预先检查冲突，在任一分支合入前即可发现冲突。
 
 ### Changed
 - The Agent dashboard is removed. Use the sidebar agent kanban instead.
@@ -35,6 +47,8 @@ See `docs/llm-wiki/release.md`.
 - The brand logo swap and the share card logo are removed.
 - The duplicate Available models row is removed from General settings.
 - The tool-call Tasks overlay in chat is removed. Tasks now opens the project Tasks tab, and Stop all busy sessions is in the command palette.
+- Desktop alerts now name the session and are marked read when you return to the app.
+- Concurrent task lands are queued in order, and each session is told when its turn comes.
 
 **中文 · 变更**
 - 智能体仪表盘已移除，请使用侧栏的智能体看板。
@@ -46,6 +60,8 @@ See `docs/llm-wiki/release.md`.
 - 品牌标识替换与分享卡片标识已移除。
 - 通用设置中重复的「可用模型」一行已移除。
 - 聊天中显示工具调用的「任务」浮层已移除。「任务」现在打开项目任务标签页，「停止全部忙碌会话」移到命令面板。
+- 桌面提醒现会标明会话名称，回到应用后标记为已读。
+- 并发的任务合入按先后排队，轮到时会通知对应会话。
 
 ## [0.3.8] - 2026-12-18
 
