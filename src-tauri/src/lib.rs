@@ -581,6 +581,11 @@ pub fn run() {
                         app_active = ns_app_is_active(),
                         "main window focused transition"
                     );
+                    // Focusing Grok by hand counts as reading the alerts that
+                    // are waiting in Notification Center / Action Center.
+                    if *focused {
+                        desktop_notify::mark_delivered_read(window.app_handle());
+                    }
                 }
                 _ => {}
             }

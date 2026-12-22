@@ -526,6 +526,22 @@ action; Windows uses WinRT `on_activated`. Bare `tauri dev` osascript toasts
 cannot deep-link (they belong to Script Editor). Do **not** fold Windows
 taskbar overlay / message-bubble work into this click path.
 
+**Structured desktop notification content:** `src/lib/notifyContent.ts` builds
+every alert as `{ title, subtitle, body }`: title is the chat/session name
+(untitled fallback), subtitle is the localized event type (turn done /
+permission needed / agent question / plan ready), and body is the content
+preview (latest assistant reply excerpt, permission action + preview, first
+question, or plan summary). Host clamps lengths and maps them to UN subtitle
+(macOS), two WinRT text lines (Windows), and type line + body (Linux). Request
+ids use the `grok-notify:` prefix so repeated alerts per chat replace in place.
+
+**Focus marks notifications read:** When the main window gains focus by hand
+(Host `WindowEvent::Focused(true)`) or the WebView fires `focus` /
+`visibilitychange`, `desktop_notify_mark_read` / `desktop_notify::mark_delivered_read`
+removes delivered alerts from Notification Center (macOS), clears Grok's toast
+history (Windows), and is a best-effort no-op on Linux. Clicking a notification
+also marks it read before opening the chat.
+
 ## Who does `/compact`?
 
 | Layer | Behavior |

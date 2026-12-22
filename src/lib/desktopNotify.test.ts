@@ -109,6 +109,24 @@ describe("desktopNotify", () => {
     });
   });
 
+  it("folds the event type into the Web body when subtitle is set", () => {
+    const { ctor } = mockNotification("granted");
+    const ok = showDesktopNotification({
+      kind: "turn_done",
+      title: "Fix login flow",
+      subtitle: "Turn complete",
+      body: "Tests pass.",
+      force: true,
+      tag: "turn-done-sess-1",
+    });
+    expect(ok).toBe(true);
+    expect(ctor).toHaveBeenCalledWith("Fix login flow", {
+      body: "Turn complete\nTests pass.",
+      tag: "turn-done-sess-1",
+      silent: false,
+    });
+  });
+
   it("wires onclick to focus the app window", () => {
     const { instances } = mockNotification("granted");
     const focus = vi.fn();
@@ -498,6 +516,19 @@ describe("shouldShowDesktopNotify", () => {
     expect(
       shouldShowDesktopNotify("ask_user", { notifyOnPermission: true }),
     ).toBe(true);
+  });
+
+  it("plan_ready shares notifyOnPermission with permission", () => {
+    expect(
+      shouldShowDesktopNotify("plan_ready", { notifyOnPermission: false }),
+    ).toBe(
+      shouldShowDesktopNotify("permission", { notifyOnPermission: false }),
+    );
+    expect(
+      shouldShowDesktopNotify("plan_ready", { notifyOnPermission: true }),
+    ).toBe(
+      shouldShowDesktopNotify("permission", { notifyOnPermission: true }),
+    );
   });
 
   it("ask_user shares notifyOnPermission with permission", () => {

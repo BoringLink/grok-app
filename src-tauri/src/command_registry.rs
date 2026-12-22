@@ -365,6 +365,7 @@ pub fn app_invoke_handler(
         system_fonts::list_system_font_families,
         desktop_notify::desktop_notify_show,
         desktop_notify::desktop_notify_available,
+        desktop_notify::desktop_notify_mark_read,
         // ── App lifecycle & misc fs helpers ──
         commands::app_force_quit,
         commands::app_cancel_pending_quit,
