@@ -189,11 +189,11 @@ pub fn desktop_notify_show(
     let body = sanitize_notification_text(body.as_deref(), 320);
     let session_id = sanitize_session_id(session_id.as_deref());
     let sound = notify_sound_enabled(sound);
-    let notification_id =
-        notification_identifier(notification_id.as_deref(), session_id.as_deref(), "desktop");
 
     #[cfg(target_os = "macos")]
     {
+        let notification_id =
+            notification_identifier(notification_id.as_deref(), session_id.as_deref(), "desktop");
         match show_macos(
             &app,
             &title,
