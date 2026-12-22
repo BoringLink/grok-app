@@ -102,6 +102,16 @@ pub async fn session_interject(
         .await
 }
 
+/// Terminate one CLI background shell task started by the agent.
+#[tauri::command]
+pub async fn session_kill_background_task(
+    mgr: State<'_, Arc<SessionManager>>,
+    session_id: String,
+    task_id: String,
+) -> Result<(), String> {
+    mgr.kill_background_task(&session_id, &task_id).await
+}
+
 /// Drop last user turn on agent + local journal (edit & resend).
 #[tauri::command]
 pub async fn session_rewind_drop_last_user(

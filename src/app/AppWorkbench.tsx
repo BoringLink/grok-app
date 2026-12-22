@@ -11977,6 +11977,7 @@ export function AppWorkbench() {
           setSideWorkbench={setSideWorkbench}
           openAsidePane={openAsidePane}
           showToast={showToast}
+          onOpenSession={openSessionByIdHandler}
         >
           {mainPane === "kanban" ? (
             <Suspense fallback={null}>

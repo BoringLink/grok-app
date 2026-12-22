@@ -2382,6 +2382,7 @@ impl SessionManager {
             AcpEvent::StreamActivity => "stream_activity",
             AcpEvent::ToolCall { .. } => "tool_call",
             AcpEvent::ToolOpenReleased { .. } => "tool_open_released",
+            AcpEvent::BackgroundTask(_) => "background_task",
             AcpEvent::Plan { .. } => "plan",
             AcpEvent::AskUserQuestion { .. } => "ask_user",
             AcpEvent::PermissionRequest { .. } => "permission",
