@@ -1306,11 +1306,7 @@ impl SessionManager {
                 }
             }
             AcpEvent::BackgroundTask(task) => {
-                let app_sid = self
-                    .inner
-                    .lock()
-                    .as_ref()
-                    .map(|s| s.app_session_id.clone());
+                let app_sid = self.inner.lock().as_ref().map(|s| s.app_session_id.clone());
                 if let Some(app_sid) = app_sid.filter(|sid| !sid.is_empty()) {
                     let _ = app.emit("session://background_task", task.to_wire(&app_sid));
                 }

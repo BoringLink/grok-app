@@ -128,7 +128,8 @@
       "markdown-it": "14.3.3",
       "dompurify": "^3.5.0",
       "parse5": "^8.1.1",
-      "katex": "^0.18.2"
+      "katex": "^0.18.2",
+      "es-toolkit": "^1.53.1"
     },
     "patchedDependencies": {
       "mdast-util-gfm-autolink-literal@2.0.1": "patches/mdast-util-gfm-autolink-literal@2.0.1.patch"

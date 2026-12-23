@@ -5146,7 +5146,10 @@ fn parse_background_task_started(update: &Value) -> Option<BackgroundTaskUpdate>
         started_at_ms: task_epoch_ms(update, &["start_time", "startTime"]),
         ended_at_ms: None,
         explicitly_killed: false,
-        will_wake: update.get("will_wake").and_then(|v| v.as_bool()).unwrap_or(false),
+        will_wake: update
+            .get("will_wake")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
     })
 }
 
@@ -5175,7 +5178,10 @@ fn parse_background_task_completed(update: &Value) -> Option<BackgroundTaskUpdat
             .or_else(|| snapshot.get("explicitlyKilled"))
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
-        will_wake: update.get("will_wake").and_then(|v| v.as_bool()).unwrap_or(false),
+        will_wake: update
+            .get("will_wake")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
     })
 }
 
