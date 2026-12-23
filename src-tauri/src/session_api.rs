@@ -1077,8 +1077,8 @@ pub struct PreparedSend {
     pub session_id: String,
     pub project_path: Option<String>,
     pub prompt: String,
-    /// Who asked for this turn (`pr_monitor`, `external`): a prompt the Host
-    /// injected is marked (`auto_wake`) instead of reading as the user's.
+    /// Who asked for this turn (`pr_monitor`, `external`, `task_notice`,
+    /// `retry_continue`): a prompt the Host injected is marked (`auto_wake`).
     pub origin: &'static str,
 }
 

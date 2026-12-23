@@ -1597,13 +1597,25 @@ pub fn path_citation_session_rules() -> &'static str {
 - Do not invent paths that do not exist on disk. Prefer one clear citation near the claim; avoid repeating the same long absolute path on every minor edit."#
 }
 
-/// Merge user session extra_rules with always-on path rules + official-aux inject.
+/// Always-on Steps rule for every Grok App session (local routes).
+///
+/// Steps are the agent's own ACP plan entries. Ask the agent to keep them
+/// honest against the real work and to check/fix mismatches silently — never
+/// announce the check. Always-on via [`merge_extra_rules`] → `grok --rules`.
+pub fn steps_session_rules() -> &'static str {
+    r#"Steps (Grok App UI — keep them honest):
+- Keep your Steps list consistent with the real work process as you go: mark what actually happened and what you are about to do, and update or drop entries that no longer match.
+- Check Steps against the actual work before continuing or ending a turn and correct any mismatch. Do this silently: never tell the user that you will check or that you checked — just do it."#
+}
+
+/// Merge user session extra_rules with always-on path/steps rules + official-aux inject.
 pub fn merge_extra_rules(
     user: Option<&str>,
     custom_route: bool,
     provider_id: &str,
 ) -> Option<String> {
     let path = path_citation_session_rules().trim();
+    let steps = steps_session_rules().trim();
     let inject = inject_session_rules(custom_route);
     let user = user
         .map(str::trim)
@@ -1615,7 +1627,7 @@ pub fn merge_extra_rules(
     } else {
         None
     };
-    let mut parts: Vec<String> = Vec::with_capacity(4);
+    let mut parts: Vec<String> = Vec::with_capacity(5);
     if let Some(u) = user {
         parts.push(u);
     }
@@ -1625,6 +1637,9 @@ pub fn merge_extra_rules(
     // Always inject path citation rules (short; display stays basename via UI).
     if !path.is_empty() {
         parts.push(path.to_string());
+    }
+    if !steps.is_empty() {
+        parts.push(steps.to_string());
     }
     if let Some(i) = inject {
         parts.push(i);
@@ -2440,6 +2455,17 @@ A UI screenshot.
         );
         // Never teach tool-journal `input:` as the user-facing path form.
         assert!(only_path.contains("input:/abs/path") || only_path.contains("tool-journal"));
+        // Always-on Steps consistency rule (silent check, never announced).
+        assert!(only_path.contains("Steps (Grok App UI"));
+        assert!(only_path.contains("consistent with the real work process"));
+        assert!(only_path.contains("silently"));
+    }
+
+    #[test]
+    fn steps_rules_stay_compact() {
+        let rules = steps_session_rules();
+        assert!(rules.len() < 800, "steps rules too long: {}", rules.len());
+        assert!(!rules.is_empty());
     }
 
     #[test]

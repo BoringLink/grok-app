@@ -74,9 +74,38 @@ pub async fn session_send(
     display_text: Option<String>,
     attachments: Option<Vec<store::MessageAttachmentStored>>,
     session_id: Option<String>,
+    injected_origin: Option<String>,
 ) -> Result<SessionSnapshot, String> {
-    mgr.send_message(app, text, display_text, attachments, session_id)
-        .await
+    match injected_origin
+        .as_deref()
+        .map(str::trim)
+        .filter(|o| !o.is_empty())
+    {
+        Some(origin) => {
+            mgr.send_message_injected(
+                app,
+                text,
+                display_text,
+                attachments,
+                session_id,
+                origin,
+            )
+            .await
+        }
+        None => {
+            mgr.send_message(app, text, display_text, attachments, session_id)
+                .await
+        }
+    }
+}
+
+/// Discard one Grok App turn-error row from the journal (Retry operation).
+#[tauri::command]
+pub async fn session_dismiss_turn_error(
+    session_id: String,
+    message_id: String,
+) -> Result<bool, String> {
+    crate::store::remove_turn_error_message(&session_id, &message_id)
 }
 
 /// Pending command from an interrupted turn lease (Continue chip).

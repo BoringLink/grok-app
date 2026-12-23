@@ -2775,6 +2775,21 @@ pub fn append_message(session_id: &str, msg: ChatMessageStored) -> Result<(), St
     })
 }
 
+/// Discard one Grok App turn-error row (retry after error). Only an assistant
+/// row flagged `is_error` is eligible; transcript rows are never touched.
+pub fn remove_turn_error_message(session_id: &str, message_id: &str) -> Result<bool, String> {
+    let id = message_id.trim();
+    if id.is_empty() {
+        return Ok(false);
+    }
+    let changed = update_messages(session_id, |messages| {
+        let before = messages.len();
+        messages.retain(|m| !(m.id == id && m.role == "assistant" && m.is_error));
+        (before - messages.len()) as u32
+    })?;
+    Ok(changed > 0)
+}
+
 /// True for a normal user prompt turn. Mid-turn interjections belong to the
 /// surrounding turn and are excluded from rewind prompt indexes.
 pub fn is_user_prompt_message(message: &ChatMessageStored) -> bool {
@@ -5789,6 +5804,33 @@ mod tests {
             .map(|session| session.id)
             .collect();
         assert_eq!(ids, vec!["original"]);
+    }
+
+    #[test]
+    fn remove_turn_error_message_drops_only_assistant_error_rows() {
+        let _home = crate::test_support::TestAppHome::new("remove-turn-error");
+        let session = create_session(None, Some("retry".into()), false).expect("session");
+        let mut err = stored_msg("err-1", "assistant", "**NETWORK_PROVIDER**", None);
+        err.is_error = true;
+        let rows = vec![
+            stored_msg("u1", "user", "hi", None),
+            stored_msg("a1", "assistant", "answer", None),
+            err,
+        ];
+        save_messages(&session.id, &rows).expect("save");
+
+        // A normal assistant row id is never eligible.
+        assert!(!remove_turn_error_message(&session.id, "a1").expect("remove normal"));
+        assert_eq!(load_messages(&session.id).len(), 3);
+
+        assert!(remove_turn_error_message(&session.id, "err-1").expect("remove error"));
+        let left = load_messages(&session.id);
+        assert_eq!(
+            left.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            vec!["u1", "a1"]
+        );
+        // Idempotent: a second Retry click finds nothing left to discard.
+        assert!(!remove_turn_error_message(&session.id, "err-1").expect("again"));
     }
 
     #[test]

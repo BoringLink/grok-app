@@ -103,13 +103,24 @@ export async function sessionSend(
   displayText?: string | null,
   sessionId?: string | null,
   attachments?: { path: string; name: string; isDir?: boolean }[] | null,
+  injectedOrigin?: string | null,
 ): Promise<SessionSnapshot> {
   return invoke("session_send", {
     text,
     displayText: displayText ?? null,
     sessionId: sessionId ?? null,
     attachments: attachments?.length ? attachments : null,
+    injectedOrigin: injectedOrigin ?? null,
   });
+}
+
+/** Discard one Grok App turn-error row from the journal (retry operation). */
+export async function sessionDismissTurnError(
+  sessionId: string,
+  messageId: string,
+): Promise<boolean> {
+  if (!isTauri()) return false;
+  return invoke("session_dismiss_turn_error", { sessionId, messageId });
 }
 
 /**

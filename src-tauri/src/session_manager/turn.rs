@@ -24,6 +24,41 @@ impl SessionManager {
         attachments: Option<Vec<MessageAttachmentStored>>,
         session_id: Option<String>,
     ) -> Result<SessionSnapshot, String> {
+        self.send_message_inner(app, text, display_text, attachments, session_id, None)
+            .await
+    }
+
+    /// Send a Host-injected turn (retry after error): the journal row is marked
+    /// `auto_wake` so Grok App hides the prompt while the answer stays visible.
+    pub async fn send_message_injected(
+        self: &Arc<Self>,
+        app: AppHandle,
+        text: String,
+        display_text: Option<String>,
+        attachments: Option<Vec<MessageAttachmentStored>>,
+        session_id: Option<String>,
+        origin: &str,
+    ) -> Result<SessionSnapshot, String> {
+        self.send_message_inner(
+            app,
+            text,
+            display_text,
+            attachments,
+            session_id,
+            Some(origin),
+        )
+        .await
+    }
+
+    async fn send_message_inner(
+        self: &Arc<Self>,
+        app: AppHandle,
+        text: String,
+        display_text: Option<String>,
+        attachments: Option<Vec<MessageAttachmentStored>>,
+        session_id: Option<String>,
+        injected_origin: Option<&str>,
+    ) -> Result<SessionSnapshot, String> {
         let text = text.trim().to_string();
         // Journal stores UI form when provided (skill / attached-chat tokens).
         // Do not wholesale-trim display: that drops leading/trailing blank lines the user
@@ -105,6 +140,13 @@ impl SessionManager {
         let Some(app_sid) = target_sid else {
             return Err("no active session".into());
         };
+        // The turn runner takes this arm while it writes the user row. Drop
+        // clears it when the send fails before journaling, so a failed retry
+        // cannot leak the marker onto the user's next turn.
+        let _injected = injected_origin
+            .map(str::trim)
+            .filter(|o| !o.is_empty())
+            .map(|origin| crate::injected_prompts::ArmedSend::hold(&app_sid, origin));
 
         // 所有模型请求都先经过同一连续性门核验或恢复 Agent 上下文。
         // 在 `connect_lock` 下执行，确保核验与 dispatch 之间 warm slot 不会切换。

@@ -24,7 +24,11 @@ const attachLabels = {
   remove: "Remove",
 };
 
-function renderThread(messages: ChatMessage[], onRegenerateAssistant = vi.fn()) {
+function renderThread(
+  messages: ChatMessage[],
+  onRegenerateAssistant = vi.fn(),
+  onRetryTurnError = vi.fn(),
+) {
   const utils = render(
     <ConversationThread
       locale="en"
@@ -34,21 +38,22 @@ function renderThread(messages: ChatMessage[], onRegenerateAssistant = vi.fn()) 
       attachLabels={attachLabels}
       canRegenerate
       onRegenerateAssistant={onRegenerateAssistant}
+      onRetryTurnError={onRetryTurnError}
       onContinueInterrupted={() => {}}
     />,
   );
-  return { ...utils, onRegenerateAssistant };
+  return { ...utils, onRegenerateAssistant, onRetryTurnError };
 }
 
 describe("ConversationThread regenerate surfaces", () => {
-  it("renders one regenerate action on a turn-error notice", () => {
+  it("renders one retry action on a turn-error notice", () => {
     const error: ChatMessage = {
       id: "e1",
       role: "assistant",
       content: "Request failed.",
       isError: true,
     };
-    const { container, getByRole, onRegenerateAssistant } = renderThread([
+    const { container, getByRole, onRetryTurnError } = renderThread([
       { id: "u1", role: "user", content: "hi" },
       error,
     ]);
@@ -59,9 +64,9 @@ describe("ConversationThread regenerate surfaces", () => {
     expect(container.querySelector(".lobe-chat-regen")).toBeNull();
     expect(container.querySelector(".lobe-chat-regen__chevron")).toBeNull();
 
-    fireEvent.click(getByRole("button", { name: "Regenerate" }));
-    expect(onRegenerateAssistant).toHaveBeenCalledTimes(1);
-    expect(onRegenerateAssistant).toHaveBeenCalledWith(error);
+    fireEvent.click(getByRole("button", { name: "Retry" }));
+    expect(onRetryTurnError).toHaveBeenCalledTimes(1);
+    expect(onRetryTurnError).toHaveBeenCalledWith(error);
   });
 
   it("renders one regenerate action plus a plain continue after a user stop", () => {

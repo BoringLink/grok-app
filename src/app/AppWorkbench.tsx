@@ -712,6 +712,7 @@ import {
 import { useGitDirtyStatus } from "@/hooks/useGitDirtyStatus";
 import { useSessionFileChanges } from "@/hooks/useSessionFileChanges";
 import { ERROR_BANNER_SETTINGS_ROUTE, isErrorBannerDismissOnly } from "@/lib/errorBannerActions";
+import { useTurnErrorRetry } from "@/hooks/useTurnErrorRetry";
 import { WorkbenchSessionTree } from "@/app/WorkbenchSessionTree";
 import { WorkbenchSidebar } from "@/app/WorkbenchSidebar";
 import { WorkbenchMain } from "@/app/WorkbenchMain";
@@ -1146,6 +1147,8 @@ export function AppWorkbench() {
       fromQueue?: boolean;
       targetSessionId?: string | null;
       agentTextOverride?: string;
+      hidden?: boolean;
+      injectedOrigin?: string;
     }) => Promise<boolean>
   >(async () => false);
   const [showStatusModal, setShowStatusModal] = useState(false);
@@ -11130,6 +11133,26 @@ export function AppWorkbench() {
     ],
   );
 
+  const retryTurnError = useTurnErrorRetry({
+    canRetry: canEditLastUser && !editSubmitting,
+    tr,
+    showToast,
+    sessionId: session.sessionId,
+    sendContinue: (args) => executeSendLatestRef.current(args),
+    patchSessionMessages,
+    clearError: () => {
+      setLocalError(null);
+      setRetryStatus(null);
+      setSession((prev) =>
+        prev.lastError ? { ...prev, lastError: null } : prev,
+      );
+      setLiveHost((prev) =>
+        prev.lastError ? { ...prev, lastError: null } : prev,
+      );
+    },
+    dismissErrorRow: api.sessionDismissTurnError,
+  });
+
   const { endAndContinueBusy, endAndContinue, onThreadContinueInterrupted } =
     useEndAndContinue({
       stop,
@@ -12163,6 +12186,7 @@ export function AppWorkbench() {
             openRequestPlanChanges={openRequestPlanChanges}
             plan={plan}
             regenerateLastAssistant={regenerateLastAssistant}
+            retryTurnError={retryTurnError}
             requestClearLocalGoalOrchTimeline={requestClearLocalGoalOrchTimeline}
             retryAgentConnect={retryAgentConnect}
             runErrorBannerAction={runErrorBannerAction}

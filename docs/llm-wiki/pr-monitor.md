@@ -78,9 +78,9 @@ later poll that only clears that error is pushed too.
   is written. `isInjectedPromptMarker` (`auto_wake` + the older
   `interjection`)
   keeps such a row **inside the turn before it** — it opens no new turn, so the
-  answer reads as a continuation — and the thread draws one quiet line
-  (`.lobe-chat-auto-wake`, first line of the prompt, full text on hover) instead
-  of a user bubble.
+  answer reads as a continuation — and the paint list drops every
+  `auto_wake` row (`isHostInjectedPromptMessage`): the message sent to the
+  assistant never shows in the chat, while the assistant's answer stays.
 - A chat with **no live agent process** (never connected, or recycled after
   idling) is connected first, so a wake really reaches the chat it was mounted
   for.
