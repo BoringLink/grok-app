@@ -112,6 +112,10 @@ export type ExecuteSendOpts = {
   fromQueue?: boolean;
   targetSessionId?: string | null;
   agentTextOverride?: string;
+  /** Host-injected prompt (wake / retry): hidden from the transcript. */
+  hidden?: boolean;
+  /** Host origin for an injected prompt (`retry_continue` marks the row auto_wake). */
+  injectedOrigin?: string;
   /** Optional sink for the materialized session id (draft sends only). */
   outcome?: ExecuteSendOutcome;
 };
@@ -415,7 +419,9 @@ const executeSend = async (opts: ExecuteSendOpts): Promise<boolean> => {
     agentText = wrapAgentTextWithJsonSchema(agentText, schemaForSend);
   }
   // Intent from user-visible body only (not /goal prefix or attachment paths).
-  const userIntentText = serializeForAgent(segments, { pluginSkills }).trim();
+  const userIntentText = opts.hidden
+    ? ""
+    : serializeForAgent(segments, { pluginSkills }).trim();
   const explicitAutomationSticky =
     automationSetupDraftRef.current ||
     (!!sendTargetId &&
@@ -464,6 +470,7 @@ const executeSend = async (opts: ExecuteSendOpts): Promise<boolean> => {
         content: journalDisplay,
         attachments: att.length ? att : undefined,
         createdAt: nowIso,
+        marker: opts.hidden ? "auto_wake" : undefined,
       },
       {
         id: pendingAssistantId,
@@ -775,7 +782,13 @@ const executeSend = async (opts: ExecuteSendOpts): Promise<boolean> => {
     // warm connect racing this send cannot deliver it to another chat — and
     // a mid-send "new chat" still lets this turn complete.
     try {
-      await api.sessionSend(agentText, journalDisplay, sessionId, att);
+      await api.sessionSend(
+        agentText,
+        journalDisplay,
+        sessionId,
+        att,
+        opts.injectedOrigin ?? null,
+      );
       promptAccepted = true;
     } catch (sendErr) {
       // Stop / stall during Host vision/prepare: prompt never left.
@@ -822,7 +835,13 @@ const executeSend = async (opts: ExecuteSendOpts): Promise<boolean> => {
         throw sendErr;
       }
       if (!sendEpochCurrent()) return false;
-      await api.sessionSend(agentText, journalDisplay, sessionId, att);
+      await api.sessionSend(
+        agentText,
+        journalDisplay,
+        sessionId,
+        att,
+        opts.injectedOrigin ?? null,
+      );
       promptAccepted = true;
     }
     // Ghost heal / newer send superseded this await — do not re-dirty UI.
@@ -848,7 +867,8 @@ const executeSend = async (opts: ExecuteSendOpts): Promise<boolean> => {
     }
     // Cross-session recent prompts (localStorage ring, max 50).
     // Store display form so chips/skill tokens rehydrate in the composer.
-    if (storedDisplay.trim()) {
+    // Host-injected prompts are not user input.
+    if (storedDisplay.trim() && !opts.hidden) {
       setRecentPromptHistory(
         recordRecentPrompt({
           text: storedDisplay,

@@ -101,6 +101,7 @@ export type WorkbenchChatStageProps = {
   openRequestPlanChanges: () => void;
   plan: SessionPlanState;
   regenerateLastAssistant: (message: ChatMessage) => Promise<void>;
+  retryTurnError: (message: ChatMessage) => Promise<void>;
   requestClearLocalGoalOrchTimeline: () => void;
   retryAgentConnect: () => void;
   runErrorBannerAction: (action: ErrorDeckAction) => void;
@@ -160,7 +161,7 @@ export function WorkbenchChatStage(p: WorkbenchChatStageProps) {
     locale, mainPane, messageTimeFormat, mode,
     onForkFromAssistantMessage, onRewindToUserMessage, onThreadAddAttachmentToComposer, onThreadAddQuote, onThreadContinueInterrupted, endAndContinueBusy, onStallEndAndContinue, onThreadOpenError,
     onThreadOpenModifiedPath, onThreadOpenResource, onThreadOpenSessionChanges, onThreadRemoveEditAttachment, openExternalLinkFromChat, openPlanInResource,
-    openReliability, openRequestPlanChanges, plan, regenerateLastAssistant,
+    openReliability, openRequestPlanChanges, plan, regenerateLastAssistant, retryTurnError,
     requestClearLocalGoalOrchTimeline, retryAgentConnect, runErrorBannerAction, session, sessionChanges, sessionJsonSchema, sessionTranscriptStore,
     setErrorDetailOpen, setGoalMode, setShowChatFind,
     setStreamStall, shouldDisableReconnectBecauseConnecting, showChatFind, showMessageTimestamps,
@@ -451,6 +452,7 @@ export function WorkbenchChatStage(p: WorkbenchChatStageProps) {
             onRemoveEditAttachment={onThreadRemoveEditAttachment}
             canRegenerate={canEditLastUser && !editSubmitting}
             onRegenerateAssistant={regenerateLastAssistant}
+            onRetryTurnError={retryTurnError}
             canRewindSession={canRewindSession && !!session.sessionId}
             onRewindToUserMessage={onRewindToUserMessage}
             onForkFromAssistantMessage={onForkFromAssistantMessage}

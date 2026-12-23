@@ -55,15 +55,15 @@ export function buildContinueAfterStopPrompt(): string {
 }
 
 /**
- * The turn died on a dropped connection (network, timeout, disconnect, crash).
- * The visible retry must not rewind: agent rewind fails once the process is
- * gone, and the click then sends nothing (#1324).
+ * Turn-error Retry sends this hidden prompt to wake the agent and continue.
+ * It must not rewind: agent rewind fails once the process is gone.
  */
-export function buildContinueAfterTransportPrompt(): string {
+export function buildContinueAfterErrorPrompt(): string {
   return [
-    "The previous turn stopped because the connection to the model dropped.",
+    "The previous turn stopped with an error.",
+    "Wake up and continue the user's last request from the first unfinished step.",
     "Do not redo steps that already succeeded.",
-    "Continue the user's last request from the first unfinished step.",
+    "Check your Steps against the real work and update them to match what you are actually doing — do this silently.",
     "Do not assume a previous permission prompt is still open — request approval again if you need to run a command.",
   ].join("\n");
 }

@@ -421,6 +421,11 @@ finished (status `done`, or `landState: landed`) gets a **fix task** whose
   shows them as a step card at the live end of the thread while any step is
   pending or in progress (unless the user closed it); a fully finished list
   disappears and is never written into the transcript (`src/lib/stepCard.ts`).
+- The Host injects an always-on **Steps** rule into every local session's
+  `grok --rules` (`steps_session_rules` → `merge_extra_rules` in
+  `official_aux.rs`): keep Steps consistent with the real work process as it
+  happens, and check/correct mismatches silently — never tell the user that it
+  will check or that it checked.
 - **Plan** is plan mode's Markdown file. The Plan panel reads it through
   `session_plan_file_read`, which only reads the `plan.md` the host resolves
   for the session's agent session directory (symlinks are not followed;

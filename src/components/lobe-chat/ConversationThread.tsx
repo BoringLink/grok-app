@@ -21,9 +21,9 @@ import type { Locale } from "@/i18n";
 import { createT } from "@/i18n";
 import {
   formatTurnErrorBody,
-  turnErrorContinuesOnRetry,
   lastRegenerableAssistantId,
   displayMessageSegments,
+  isHostInjectedPromptMessage,
   isInjectedPromptMarker,
   isTurnPromptMessage,
   weaveToolsIntoAssistantSegments,
@@ -476,6 +476,8 @@ export interface ConversationThreadProps {
    */
   canRegenerate?: boolean;
   onRegenerateAssistant?: (message: ChatMessage) => void;
+  /** Retry after a turn error: wake the agent with a hidden continue prompt. */
+  onRetryTurnError?: (message: ChatMessage) => void;
   /** Idle session — allow rewind from user bubbles / fork from assistant. */
   canRewindSession?: boolean;
   onRewindToUserMessage?: (message: ChatMessage) => void;
@@ -675,6 +677,7 @@ type TranscriptMessageRowProps = {
   onSubmitEditUserMessage?: ConversationThreadProps["onSubmitEditUserMessage"];
   onRemoveEditAttachment?: ConversationThreadProps["onRemoveEditAttachment"];
   onRegenerateAssistant?: ConversationThreadProps["onRegenerateAssistant"];
+  onRetryTurnError?: ConversationThreadProps["onRetryTurnError"];
   onRewindToUserMessage?: ConversationThreadProps["onRewindToUserMessage"];
   onForkFromAssistantMessage?: ConversationThreadProps["onForkFromAssistantMessage"];
   canForkFromAssistant?: boolean;
@@ -720,6 +723,7 @@ function transcriptRowPropsEqual(
   if (a.canEditLastUser !== b.canEditLastUser) return false;
   if (a.canRegenerate !== b.canRegenerate) return false;
   if (a.onContinueInterrupted !== b.onContinueInterrupted) return false;
+  if (a.onRetryTurnError !== b.onRetryTurnError) return false;
   if (a.latestContinuableEndId !== b.latestContinuableEndId) return false;
   if (a.onOpenSessionChanges !== b.onOpenSessionChanges) return false;
   if (a.onOpenModifiedPath !== b.onOpenModifiedPath) return false;
@@ -812,6 +816,7 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
   onSubmitEditUserMessage,
   onRemoveEditAttachment,
   onRegenerateAssistant,
+  onRetryTurnError,
   onRewindToUserMessage,
   onForkFromAssistantMessage,
   canForkFromAssistant,
@@ -1029,22 +1034,20 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
     ) : null;
   }
 
-  // A turn the Host started on its own (PR-monitor wake, external send) is not
-  // the user speaking: one quiet line, and the assistant's answer below reads as
-  // a continuation of the turn above instead of a new question.
-  if (m.role === "user" && m.marker === "auto_wake") {
-    const preview = m.content.trim().split("\n")[0] ?? "";
-    return wrap(
+  // A turn the Host started on its own (PR-monitor wake, task notice, external
+  // send, retry continue) is a message sent to the assistant, not the user
+  // speaking: keep it out of the transcript (the paint list already filters it;
+  // this is a zero-height guard for any raw list).
+  if (isHostInjectedPromptMessage(m)) {
+    return virtualized ? (
       <div
-        className="lobe-chat-auto-wake"
         key={m.id}
-        id={m.id}
-        data-message-marker={m.marker}
-        title={m.content.trim()}
-      >
-        {preview}
-      </div>,
-    );
+        ref={measureRef(msgIndex)}
+        data-virt-index={msgIndex}
+        style={{ height: 0, overflow: "hidden" }}
+        aria-hidden
+      />
+    ) : null;
   }
 
   if (m.role === "user") {
@@ -1209,8 +1212,8 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
     const isFindHit = !!findHitMessageIds?.has(m.id);
     const isFindCurrent = findActive?.messageId === m.id;
     const isNodeFocus = focusMessageId === m.id;
-    const canRegenError =
-      !!onRegenerateAssistant && regenerableAssistantId === m.id;
+    const canRetryError =
+      !!onRetryTurnError && regenerableAssistantId === m.id;
     // Codex-style soft notice — muted pill, no red box.
     return wrap(
       <div
@@ -1244,24 +1247,15 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
               friendly
             )}
           </span>
-          {canRegenError ? (
+          {canRetryError ? (
             <span className="lobe-chat-error__actions">
               <MessageRegenerateButton
-                label={
-                  turnErrorContinuesOnRetry(m.content) && onContinueInterrupted
-                    ? tr("endOfTurn.continue")
-                    : tr("message.regenerate")
-                }
+                label={tr("error.action.retry")}
                 disabled={!canRegenerate}
                 iconSize={14}
-                onPrimary={
-                  turnErrorContinuesOnRetry(m.content) && onContinueInterrupted
-                    ? () => onContinueInterrupted("transport")
-                    : undefined
-                }
                 onRegenerate={() => {
                   if (!canRegenerate) return;
-                  onRegenerateAssistant?.(m);
+                  onRetryTurnError?.(m);
                 }}
               />
             </span>
@@ -1717,6 +1711,7 @@ export function ConversationThread({
   onRemoveEditAttachment,
   canRegenerate = false,
   onRegenerateAssistant,
+  onRetryTurnError,
   canRewindSession = false,
   onRewindToUserMessage,
   onForkFromAssistantMessage,
@@ -3037,6 +3032,7 @@ export function ConversationThread({
               onSubmitEditUserMessage={onSubmitEditUserMessage}
               onRemoveEditAttachment={onRemoveEditAttachment}
               onRegenerateAssistant={onRegenerateAssistant}
+              onRetryTurnError={onRetryTurnError}
               onRewindToUserMessage={onRewindToUserMessage}
               onForkFromAssistantMessage={onForkFromAssistantMessage}
               onOpenResource={onOpenResource}
@@ -3135,6 +3131,7 @@ export function ConversationThread({
                 onSubmitEditUserMessage={onSubmitEditUserMessage}
                 onRemoveEditAttachment={onRemoveEditAttachment}
                 onRegenerateAssistant={onRegenerateAssistant}
+                onRetryTurnError={onRetryTurnError}
                 onRewindToUserMessage={onRewindToUserMessage}
                 onForkFromAssistantMessage={onForkFromAssistantMessage}
                 onOpenResource={onOpenResource}

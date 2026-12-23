@@ -1,14 +1,15 @@
 import { currentTurnHasEndMarker } from "../endOfTurn";
 import { bashArgFromToolTitle, inferKindFromToolCallId } from "../toolDisplay";
 import { maybeCompactToolOutputForMemory } from "../toolOutputMemory";
-import type {
-  ChatMessage,
-  ContextCompactMeta,
-  ContextCompactPayload,
-  MessageSegment,
-  MessageToolSegment,
-  ToolEventPayload,
-  TurnMarkerPayload,
+import {
+  isHostInjectedPromptMessage,
+  type ChatMessage,
+  type ContextCompactMeta,
+  type ContextCompactPayload,
+  type MessageSegment,
+  type MessageToolSegment,
+  type ToolEventPayload,
+  type TurnMarkerPayload,
 } from "./types";
 import {
   appendContentToSegments,
@@ -294,8 +295,8 @@ export function filterTranscriptMessages(
   let out: ChatMessage[] | null = null;
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i]!;
-    let keep = true;
-    if (isToolStepMessage(m)) {
+    let keep = !isHostInjectedPromptMessage(m);
+    if (keep && isToolStepMessage(m)) {
       const tcid = toolCallIdOf(m);
       const title = toolStepDisplayTitle(m) || m.content;
       const fam = hostToolFamilyKey(tcid, m.toolKind, title);

@@ -8,7 +8,11 @@
  * and opening a new turn.
  */
 import { describe, expect, it } from "vitest";
-import { isInjectedPromptMarker, isTurnPromptMessage } from "@/lib/session/types";
+import {
+  isHostInjectedPromptMessage,
+  isInjectedPromptMarker,
+  isTurnPromptMessage,
+} from "@/lib/session/types";
 import type { ChatMessage } from "@/lib/session/types";
 
 function userRow(marker?: string | null): ChatMessage {
@@ -34,5 +38,12 @@ describe("injected prompt markers", () => {
     expect(
       isTurnPromptMessage({ id: "a1", role: "assistant", content: "好的" }),
     ).toBe(false);
+  });
+
+  it("marks only auto_wake rows as host-injected prompts to hide", () => {
+    expect(isHostInjectedPromptMessage(userRow("auto_wake"))).toBe(true);
+    expect(isHostInjectedPromptMessage(userRow("interjection"))).toBe(false);
+    expect(isHostInjectedPromptMessage(userRow())).toBe(false);
+    expect(isHostInjectedPromptMessage(undefined)).toBe(false);
   });
 });

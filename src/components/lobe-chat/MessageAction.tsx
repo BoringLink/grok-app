@@ -93,29 +93,19 @@ export function MessageRegenerateButton({
   label,
   disabled,
   onRegenerate,
-  onPrimary,
   iconSize = 15,
 }: {
-  /** Action tip (one-click regenerate). */
+  /** Action tip (one-click regenerate / retry). */
   label: string;
   disabled?: boolean;
-  /** Regenerate with the model currently selected in the composer. */
+  /** Regenerate or retry with the model currently selected in the composer. */
   onRegenerate: () => void;
-  /**
-   * Icon click override. Used when a dropped-connection error should continue,
-   * not rewind.
-   */
-  onPrimary?: () => void;
   iconSize?: number;
 }) {
   const onClick = useCallback(() => {
     if (disabled) return;
-    if (onPrimary) {
-      onPrimary();
-      return;
-    }
     onRegenerate();
-  }, [disabled, onPrimary, onRegenerate]);
+  }, [disabled, onRegenerate]);
 
   return (
     <MessageActionButton label={label} disabled={disabled} onClick={onClick}>
