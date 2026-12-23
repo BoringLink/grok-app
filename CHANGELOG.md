@@ -13,6 +13,32 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
+> **Highlight:** Manage background tasks from the chat header; retries now wake the agent to continue.
+>
+> **中文 · 亮点：** 可在聊天标题栏管理后台任务，出错后重试会唤醒智能体继续。
+
+### Added
+- Agent background tasks now appear in the chat header with terminate controls.
+
+### Changed
+- Messages Grok App sends to the assistant are hidden from the chat.
+- The agent now checks its Steps against real work and corrects mismatches silently.
+
+### Fixed
+- Retrying after an error now wakes the agent to continue and clears the error notice.
+
+**中文 · 新增**
+- 智能体的后台任务会显示在聊天标题栏，可终止单个或全部任务。
+
+**中文 · 变更**
+- Grok App 发给助手的内部消息不再显示在聊天记录中。
+- 智能体现在会检查步骤与实际工作是否一致，并静默修正不一致。
+
+**中文 · 修复**
+- 出错后重试会唤醒智能体继续执行，并清除错误提示。
+
 ## [0.4.0] - 2026-12-22
 
 > **Highlight:** Task sessions now coordinate with each other, and desktop alerts name the session that needs you.
