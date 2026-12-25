@@ -1566,7 +1566,7 @@ mod tests {
         assert!(is_valid_session_branch(&retried));
         assert_eq!(branch_with_suffix(&long_seed, "").as_deref(), Some(long_seed.as_str()));
         assert_eq!(branch_with_suffix("feat/ab", "-2").as_deref(), Some("feat/ab-2"));
-        assert!(branch_with_suffix("feat/a", "-very-long-suffix").is_none());
+        assert!(branch_with_suffix("feat/a", &"-".repeat(62)).is_none());
     }
 
     #[test]
