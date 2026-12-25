@@ -43,7 +43,22 @@ import {
 const OVERLAY_OR_MENU_SELECTOR = ".overlay:not(.session-mru-overlay), .context-menu";
 const CLOSED_REVEAL_SELECTOR = ".tree-reveal[aria-hidden='true'], [hidden], [inert]";
 
-/** Sidebar session ids in DOM visual order (expanded, non-closing rows). */
+function inZeroHeightReveal(el: HTMLElement): boolean {
+  for (let node = el.parentElement; node; node = node.parentElement) {
+    if (!node.classList.contains("tree-reveal")) continue;
+    // SidebarTreeReveal applies locked px as height + maxHeight; a collapsed
+    // reveal has 0px and is visually hidden even before aria-hidden flips.
+    const height = node.style.maxHeight || node.style.height;
+    if (height && parseFloat(height) === 0) return true;
+  }
+  return false;
+}
+
+/**
+ * Sidebar session ids in DOM visual order that render an inline hotkey badge.
+ * Skips collapsed/closing reveals, archived rows, and rows being renamed so
+ * consecutive slots 1..N land on consecutive visible badges without gaps.
+ */
 export function readVisibleSidebarSessionIds(
   root: ParentNode = document,
 ): string[] {
@@ -51,7 +66,9 @@ export function readVisibleSidebarSessionIds(
   if (!sidebar) return [];
   const ids: string[] = [];
   sidebar.querySelectorAll<HTMLElement>(".tree-l3[data-session-id]").forEach((el) => {
-    if (el.closest(CLOSED_REVEAL_SELECTOR)) return;
+    if (el.closest(CLOSED_REVEAL_SELECTOR) || inZeroHeightReveal(el)) return;
+    if (el.classList.contains("tree-l3--archived")) return;
+    if (el.classList.contains("tree-l3--renaming")) return;
     const id = (el.getAttribute("data-session-id") ?? "").trim();
     if (id) ids.push(id);
   });
