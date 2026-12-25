@@ -4,12 +4,14 @@ import { mapSessionListRow } from "@/lib/app/sidebarModels";
 import {
   shouldShowDesktopNotify,
   showDesktopNotification,
+  type DesktopNotifyKind,
 } from "@/lib/desktopNotify";
 import {
   buildAskUserNotification,
   buildPermissionNotification,
   buildPlanReadyNotification,
   sessionTitleForNotification,
+  type NotifyPayload,
 } from "@/lib/notifyContent";
 import { mapStoredMessagesToChat } from "@/lib/mapStoredMessages";
 import { planDisplayMarkdown } from "@/lib/planBody";
@@ -49,6 +51,14 @@ export function registerGateAndMetaSubscriptions(
   },
 ) {
   const { isCancelled, track, listenWithRetry } = env;
+  const sendGateNotify = (
+    kind: DesktopNotifyKind,
+    build: () => NotifyPayload,
+  ) => {
+    if (!shouldShowDesktopNotify(kind, c.notifyPrefsRef.current)) return;
+    showDesktopNotification(build());
+  };
+
        track(
           listenWithRetry<TurnErrorPayload>("session://turn_error", (p) => {
             if (isCancelled()) return;
@@ -76,13 +86,8 @@ export function registerGateAndMetaSubscriptions(
               // Multi-session stream: another chat needs approval — nudge user.
               c.setToast(c.trRef.current("session.backgroundPermission"));
               window.setTimeout(() => c.setToast(null), 4200);
-              if (
-                shouldShowDesktopNotify(
-                  "permission",
-                  c.notifyPrefsRef.current,
-                )
-              ) {
-                const notify = buildPermissionNotification({
+              sendGateNotify("permission", () =>
+                buildPermissionNotification({
                   tr: c.trRef.current,
                   sessionId: p.sessionId,
                   sessionTitle: sessionTitleForNotification(
@@ -90,23 +95,13 @@ export function registerGateAndMetaSubscriptions(
                     p.sessionId,
                   ),
                   payload: p,
-                });
-                showDesktopNotification({
-                  kind: notify.kind,
-                  title: notify.title,
-                  subtitle: notify.subtitle,
-                  body: notify.body,
-                  tag: notify.tag,
-                  sessionId: notify.sessionId,
-                });
-              }
+                }),
+              );
               return;
             }
             c.setPerm(p);
-            if (
-              shouldShowDesktopNotify("permission", c.notifyPrefsRef.current)
-            ) {
-              const notify = buildPermissionNotification({
+            sendGateNotify("permission", () =>
+              buildPermissionNotification({
                 tr: c.trRef.current,
                 sessionId: p.sessionId,
                 sessionTitle: sessionTitleForNotification(
@@ -114,16 +109,8 @@ export function registerGateAndMetaSubscriptions(
                   p.sessionId,
                 ),
                 payload: p,
-              });
-              showDesktopNotification({
-                kind: notify.kind,
-                title: notify.title,
-                subtitle: notify.subtitle,
-                body: notify.body,
-                tag: notify.tag,
-                sessionId: notify.sessionId,
-              });
-            }
+              }),
+            );
           }),
         );
        track(
@@ -145,10 +132,8 @@ export function registerGateAndMetaSubscriptions(
               // Background chat asked a question — answer it on reopen.
               c.setToast(c.trRef.current("session.backgroundPermission"));
               window.setTimeout(() => c.setToast(null), 4200);
-              if (
-                shouldShowDesktopNotify("ask_user", c.notifyPrefsRef.current)
-              ) {
-                const notify = buildAskUserNotification({
+              sendGateNotify("ask_user", () =>
+                buildAskUserNotification({
                   tr: c.trRef.current,
                   sessionId: p.sessionId,
                   sessionTitle: sessionTitleForNotification(
@@ -156,24 +141,14 @@ export function registerGateAndMetaSubscriptions(
                     p.sessionId,
                   ),
                   payload: p,
-                });
-                showDesktopNotification({
-                  kind: notify.kind,
-                  title: notify.title,
-                  subtitle: notify.subtitle,
-                  body: notify.body,
-                  tag: notify.tag,
-                  sessionId: notify.sessionId,
-                });
-              }
+                }),
+              );
               return;
             }
             c.setAskUser(p);
             // Agent is blocked on an answer — same as permission bar.
-            if (
-              shouldShowDesktopNotify("ask_user", c.notifyPrefsRef.current)
-            ) {
-              const notify = buildAskUserNotification({
+            sendGateNotify("ask_user", () =>
+              buildAskUserNotification({
                 tr: c.trRef.current,
                 sessionId: p.sessionId,
                 sessionTitle: sessionTitleForNotification(
@@ -181,16 +156,8 @@ export function registerGateAndMetaSubscriptions(
                   p.sessionId,
                 ),
                 payload: p,
-              });
-              showDesktopNotification({
-                kind: notify.kind,
-                title: notify.title,
-                subtitle: notify.subtitle,
-                body: notify.body,
-                tag: notify.tag,
-                sessionId: notify.sessionId,
-              });
-            }
+              }),
+            );
           }),
         );
         // Host stop / interject auto-cancels pending questionnaires — drop the modal.
@@ -302,13 +269,8 @@ export function registerGateAndMetaSubscriptions(
               if (becameReview) {
                 c.setToast(c.trRef.current("session.backgroundPlan"));
                 window.setTimeout(() => c.setToast(null), 4200);
-                if (
-                  shouldShowDesktopNotify(
-                    "plan_ready",
-                    c.notifyPrefsRef.current,
-                  )
-                ) {
-                  const notify = buildPlanReadyNotification({
+                sendGateNotify("plan_ready", () =>
+                  buildPlanReadyNotification({
                     tr: c.trRef.current,
                     sessionId: p.sessionId,
                     sessionTitle: sessionTitleForNotification(
@@ -317,16 +279,8 @@ export function registerGateAndMetaSubscriptions(
                     ),
                     planPreview: planDisplayMarkdown(next.body, next.entries),
                     rpcId: next.rpcId,
-                  });
-                  showDesktopNotification({
-                    kind: notify.kind,
-                    title: notify.title,
-                    subtitle: notify.subtitle,
-                    body: notify.body,
-                    tag: notify.tag,
-                    sessionId: notify.sessionId,
-                  });
-                }
+                  }),
+                );
               }
               return;
             }

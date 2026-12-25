@@ -549,9 +549,15 @@ window, in-app UI carries the event and no system notification fires. Turn-done
 alerts additionally require a **Host-reported** `streaming` / `awaiting_permission`
 → `ready` transition (`shouldNotifyTurnDone`). Optimistic UI `streaming` painted
 when a session is created/connected or a send starts never counts, so a freshly
-started session cannot emit a phantom "Turn complete" alert. Permission,
-ask-user, and plan-ready gates use the same foreground gate (no forced delivery
-for background chats — they still show the in-app toast).
+started session cannot emit a phantom "Turn complete" alert. Host state is seeded
+from `sessionGetState()` on mount (only when no live event for that session has
+arrived yet), so reloading mid-turn still notifies on completion. User-initiated
+Stop (`stopLatch`) suppresses the completion alert. Demoted sessions already
+streaming across a remount are seeded from their first non-`done` Host stream
+token (only while the session is untracked, so late chunks after `ready` never
+resurrect busy). Permission, ask-user, and plan-ready gates use the same
+foreground gate (no forced delivery for background chats — they still show the
+in-app toast).
 
 ## Who does `/compact`?
 

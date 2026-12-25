@@ -13,6 +13,12 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+### Fixed
+- Desktop alerts now appear only when Grok App needs your attention.
+
+**中文 · 修复**
+- 桌面通知只在 Grok App 需要关注时才提醒回合完成。
+
 ## [0.5.0] - 2026-12-23
 
 > **Highlight:** Manage background tasks from the chat header; retries now wake the agent to continue.

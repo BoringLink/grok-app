@@ -713,4 +713,16 @@ describe("shouldNotifyTurnDone", () => {
       }),
     ).toBe(false);
   });
+
+  it("suppresses turn-done alerts for a user-stopped turn", () => {
+    expect(
+      shouldNotifyTurnDone({
+        previousHostState: "streaming",
+        nextHostState: "ready",
+        prefs: {},
+        focus: unfocused,
+        suppressForUserStop: true,
+      }),
+    ).toBe(false);
+  });
 });

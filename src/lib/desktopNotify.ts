@@ -203,7 +203,9 @@ export function shouldNotifyTurnDone(opts: {
   nextHostState: string | null | undefined;
   prefs: DesktopNotifyPrefs | null | undefined;
   focus?: DesktopNotifyFocusContext;
+  suppressForUserStop?: boolean;
 }): boolean {
+  if (opts.suppressForUserStop) return false;
   if (!shouldShowDesktopNotify("turn_done", opts.prefs)) return false;
   if (!isTurnDoneReadyTransition(opts.previousHostState, opts.nextHostState)) {
     return false;
