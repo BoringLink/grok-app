@@ -1,34 +1,31 @@
 /**
  * Unified right-click / context menu (chat att-menu visual baseline).
  *
- * Solid surface, compact padding, optional leading icon, optional flyout submenus.
- * Always portaled to document.body; closes on outside mousedown + Escape.
+ * Solid surface, compact padding, optional leading icon, recursive flyout submenus.
+ * Always portaled to document.body (flat siblings); closes on outside mousedown;
+ * Escape closes the innermost open flyout first, then the root menu.
  *
- * Usage:
- *   <ContextMenu
- *     open={!!menu}
- *     x={menu.x}
- *     y={menu.y}
- *     onClose={() => setMenu(null)}
- *     items={[
- *       { label: "…", icon: <Icon… />, onClick: () => { … } },
- *       { label: "Export", children: [{ label: "PNG", onClick: () => { … } }] },
- *     ]}
- *   />
+ * Pointer movement between a parent row and its flyout follows Menu Aim (安全三角区 ABC).
  */
 
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
   useLayoutEffect,
   useRef,
-  useState,
-  type CSSProperties,
+  useState,  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import { IconChevronRight } from "@/components/icons";
+import {
+  MenuAimGuard,
+  isPointInRect,
+  type AimSide,
+} from "@/lib/menuAim";
 
 export type ContextMenuItem = {
   id?: string;
@@ -40,7 +37,7 @@ export type ContextMenuItem = {
   separator?: boolean;
   /** Leaf action. Optional when `children` is set (submenu parent). */
   onClick?: () => void;
-  /** Flyout submenu items. When set, row acts as a parent (no close on click). */
+  /** Flyout submenu items (supports recursive nesting). When set, row acts as a parent (no close on click). */
   children?: ContextMenuItem[];
 };
 
@@ -90,124 +87,185 @@ const FLYOUT_GAP = 4;
 /** Positioning estimate only — real width comes from content (max-content). */
 const FLYOUT_EST_W = 160;
 const FLYOUT_EST_H = 200;
+const ROOT_Z_INDEX = 13000;
 
-function computeFlyoutStyle(
+/**
+ * 计算 flyout 位置并返回实际展开方向（右侧优先，放不下向左翻，再钳制进视口）。
+ * 导出供测试直接验证边缘翻转与钳制行为。
+ */
+export function computeFlyoutStyle(
   anchor: DOMRect,
   panelW: number,
   panelH: number,
-): CSSProperties {
+  depth = 1,
+  viewport?: { width: number; height: number },
+): { style: CSSProperties; side: AimSide } {
   const vw =
-    typeof window.innerWidth === "number" ? window.innerWidth : 1024;
+    viewport?.width ??
+    (typeof window.innerWidth === "number" ? window.innerWidth : 1024);
   const vh =
-    typeof window.innerHeight === "number" ? window.innerHeight : 768;
+    viewport?.height ??
+    (typeof window.innerHeight === "number" ? window.innerHeight : 768);
   const margin = 8;
+  const w = Math.max(1, Math.min(panelW, vw - margin * 2));
+  const h = Math.max(1, Math.min(panelH, vh - margin * 2));
 
   let left = anchor.right + FLYOUT_GAP;
-  if (left + panelW > vw - margin) {
-    left = anchor.left - panelW - FLYOUT_GAP;
+  if (left + w > vw - margin) {
+    left = anchor.left - w - FLYOUT_GAP;
   }
-  left = Math.max(margin, Math.min(left, vw - panelW - margin));
+  left = Math.max(margin, Math.min(left, Math.max(margin, vw - w - margin)));
 
   let top = anchor.top;
-  if (top + panelH > vh - margin) {
-    top = vh - panelH - margin;
+  if (top + h > vh - margin) {
+    top = vh - h - margin;
   }
   top = Math.max(margin, top);
 
+  const side: AimSide =
+    left + w <= anchor.left + 2
+      ? "left"
+      : left >= anchor.right - 2
+        ? "right"
+        : left + w / 2 >= (anchor.left + anchor.right) / 2
+          ? "right"
+          : "left";
+
   return {
-    position: "fixed",
-    left,
-    top,
-    width: "max-content",
-    minWidth: 0,
-    zIndex: 13001,
+    style: {
+      position: "fixed",
+      left,
+      top,
+      width: "max-content",
+      minWidth: 0,
+      zIndex: ROOT_Z_INDEX + Math.max(1, depth),
+    },
+    side,
   };
 }
 
+type SubEntry = {
+  itemId: string;
+  anchorEl: HTMLElement;
+};
+
+function itemKey(item: ContextMenuItem, level: number, index: number): string {
+  return item.id ?? `ctx-item-${level}-${index}`;
+}
+
+function visibleChildren(item: ContextMenuItem | undefined): ContextMenuItem[] {
+  return (item?.children ?? []).filter(Boolean);
+}
+
+function hasItemChildren(item: ContextMenuItem): boolean {
+  return !item.separator && (item.children?.length ?? 0) > 0;
+}
+
+/** Direct-child menu buttons in visual DOM order (skips separators and extra slot nodes). */
+function enabledButtonsInPanel(panel: HTMLElement | null): HTMLButtonElement[] {
+  if (!panel) return [];
+  return Array.from(
+    panel.querySelectorAll<HTMLButtonElement>(":scope > button.context-menu__item"),
+  ).filter((btn) => !btn.disabled);
+}
+
+function focusEdgeButton(panel: HTMLElement | null, edge: "first" | "last"): boolean {
+  const btns = enabledButtonsInPanel(panel);
+  const target = edge === "first" ? btns[0] : btns[btns.length - 1];
+  if (!target) return false;
+  target.focus();
+  return target === document.activeElement;
+}
+
 function ContextMenuFlyout({
+  level,
   items,
   anchorEl,
-  onClose,
-  onItemClick,
-  onMouseEnter,
-  onMouseLeave,
+  sideRef,
+  onPositioned,
+  onPanelEnter,
+  onPanelLeave,
+  onKeyDown,
+  registerPanel,
+  children,
 }: {
+  level: number;
   items: ContextMenuItem[];
   anchorEl: HTMLElement;
-  onClose: () => void;
-  onItemClick: (item: ContextMenuItem) => void;
-  onMouseEnter: () => void;
-  onMouseLeave: () => void;
+  sideRef: { current: Map<number, AimSide> };
+  onPositioned: (level: number, side: AimSide) => void;
+  onPanelEnter: (level: number) => void;
+  onPanelLeave: (level: number) => void;
+  onKeyDown: (level: number, e: ReactKeyboardEvent) => void;
+  registerPanel: (level: number, el: HTMLDivElement | null) => void;
+  children?: ReactNode;
 }) {
-  const flyoutRef = useRef<HTMLDivElement>(null);
-  const [style, setStyle] = useState<CSSProperties>(() => {
-    const rect = anchorEl.getBoundingClientRect();
-    return computeFlyoutStyle(rect, FLYOUT_EST_W, FLYOUT_EST_H);
-  });
+  const flyoutRef = useRef<HTMLDivElement | null>(null);
+  const [placement, setPlacement] = useState(() =>
+    computeFlyoutStyle(
+      anchorEl.getBoundingClientRect(),
+      FLYOUT_EST_W,
+      FLYOUT_EST_H,
+      level,
+    ),
+  );
 
   const updatePos = useCallback(() => {
-    if (!flyoutRef.current) return;
-    const rect = anchorEl.getBoundingClientRect();
-    const fr = flyoutRef.current.getBoundingClientRect();
-    setStyle(
-      computeFlyoutStyle(
-        rect,
-        Math.ceil(fr.width) || FLYOUT_EST_W,
-        Math.ceil(fr.height) || FLYOUT_EST_H,
-      ),
+    const fr = flyoutRef.current?.getBoundingClientRect();
+    const pw = Math.ceil(fr?.width ?? 0) || FLYOUT_EST_W;
+    const ph = Math.ceil(fr?.height ?? 0) || FLYOUT_EST_H;
+    const next = computeFlyoutStyle(
+      anchorEl.getBoundingClientRect(),
+      pw,
+      ph,
+      level,
     );
-  }, [anchorEl]);
+    setPlacement((prev) =>
+      prev.style.left === next.style.left &&
+      prev.style.top === next.style.top &&
+      prev.side === next.side
+        ? prev
+        : next,
+    );
+  }, [anchorEl, level]);
 
   useLayoutEffect(() => {
     updatePos();
   }, [updatePos, items.length]);
+
+  useLayoutEffect(() => {
+    sideRef.current.set(level, placement.side);
+    onPositioned(level, placement.side);
+  }, [level, placement.side, sideRef, onPositioned]);
 
   useEffect(() => {
     window.addEventListener("resize", updatePos);
     return () => window.removeEventListener("resize", updatePos);
   }, [updatePos]);
 
-  const visible = items.filter(Boolean);
+  useEffect(() => {
+    registerPanel(level, flyoutRef.current);
+    return () => registerPanel(level, null);
+  }, [level, registerPanel]);
 
   return createPortal(
     <div
       ref={flyoutRef}
       className="menu-panel context-menu context-menu--flyout att-menu"
-      style={style}
+      style={placement.style}
       role="menu"
+      data-menu-level={level}
+      data-side={placement.side}
       onMouseDown={(e) => e.stopPropagation()}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
+      onMouseEnter={() => onPanelEnter(level)}
+      onMouseLeave={() => onPanelLeave(level)}
+      onKeyDown={(e) => onKeyDown(level, e)}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
       }}
     >
-      {visible.map((item, i) => (
-        <button
-          key={item.id ?? `ctx-flyout-${i}`}
-          type="button"
-          className={cx(
-            "context-menu__item",
-            "att-menu__item",
-            item.danger && "is-danger",
-          )}
-          role="menuitem"
-          disabled={item.disabled}
-          onClick={() => {
-            if (item.disabled) return;
-            onItemClick(item);
-            onClose();
-          }}
-        >
-          {item.icon != null ? (
-            <span className="context-menu__ico att-menu__ico" aria-hidden>
-              {item.icon}
-            </span>
-          ) : null}
-          <span className="context-menu__label">{item.label}</span>
-        </button>
-      ))}
+      {children}
     </div>,
     document.body,
   );
@@ -229,40 +287,379 @@ export function ContextMenu({
   const [pos, setPos] = useState(() =>
     clampContextMenuPos(x, y, estimatedWidth, estimatedHeight),
   );
-  const [openSubId, setOpenSubId] = useState<string | null>(null);
-  const [subAnchor, setSubAnchor] = useState<HTMLElement | null>(null);
-  const closeSubTimer = useRef<number | null>(null);
+  /**
+   * subStack[parentMenuLevel] 存在时，表示该层菜单的某行打开了下一层 flyout。
+   * 长度为 N 表示 flyout level 1..N 打开。
+   */
+  const [subStack, setSubStack] = useState<SubEntry[]>([]);
+  const subStackRef = useRef<SubEntry[]>(subStack);
+  subStackRef.current = subStack;
 
-  const clearCloseSubTimer = useCallback(() => {
-    if (closeSubTimer.current != null) {
-      window.clearTimeout(closeSubTimer.current);
-      closeSubTimer.current = null;
+  const panelsRef = useRef<Map<number, HTMLDivElement>>(new Map());
+  const aimGuardsRef = useRef<Map<number, MenuAimGuard>>(new Map());
+  const flyoutSideRef = useRef<Map<number, AimSide>>(new Map());
+  const closeSubTimerRef = useRef<number | null>(null);
+  const focusTimerRef = useRef<number | null>(null);
+  const clearFocusTimer = useCallback(() => {
+    if (focusTimerRef.current != null) {
+      window.clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = null;
     }
   }, []);
 
-  const scheduleCloseSub = useCallback(() => {
-    clearCloseSubTimer();
-    closeSubTimer.current = window.setTimeout(() => {
-      setOpenSubId(null);
-      setSubAnchor(null);
-    }, 180);
-  }, [clearCloseSubTimer]);
+  const clearCloseSubTimer = useCallback(() => {
+    if (closeSubTimerRef.current != null) {
+      window.clearTimeout(closeSubTimerRef.current);
+      closeSubTimerRef.current = null;
+    }
+  }, []);
 
-  const openSub = useCallback(
-    (id: string, el: HTMLElement) => {
+  const registerPanel = useCallback(
+    (level: number, el: HTMLDivElement | null) => {
+      if (level === 0) return;
+      if (el) {
+        panelsRef.current.set(level, el);
+      } else {
+        panelsRef.current.delete(level);
+      }
+    },
+    [],
+  );
+
+  const disposeAimFromFlyoutLevel = useCallback((fromFlyoutLevel: number) => {
+    for (const [lvl, guard] of Array.from(aimGuardsRef.current.entries())) {
+      if (lvl >= fromFlyoutLevel) {
+        guard.dispose();
+        aimGuardsRef.current.delete(lvl);
+      }
+    }
+  }, []);
+
+  /** 关闭 flyout level >= level 的所有子菜单（保留 level 以下层级）。 */
+  const closeFlyoutsFromLevel = useCallback(
+    (level: number, opts?: { restoreFocus?: boolean }) => {
       clearCloseSubTimer();
-      setOpenSubId(id);
-      setSubAnchor(el);
+      clearFocusTimer();
+      const safeLevel = Math.max(1, level);
+      disposeAimFromFlyoutLevel(safeLevel);
+      const anchorToFocus =
+        opts?.restoreFocus === false
+          ? null
+          : subStackRef.current[safeLevel - 1]?.anchorEl ?? null;
+      setSubStack((prev) => prev.slice(0, safeLevel - 1));
+      if (anchorToFocus) {
+        // 立即尝试聚焦（父行仍在 DOM 中）；若尚未挂载则延后一帧。
+        if (anchorToFocus.isConnected) {
+          anchorToFocus.focus();
+        } else {
+          window.setTimeout(() => {
+            if (anchorToFocus.isConnected) anchorToFocus.focus();
+          }, 0);
+        }
+      }
+    },
+    [clearCloseSubTimer, clearFocusTimer, disposeAimFromFlyoutLevel],
+  );
+
+  const closeAllSubmenus = useCallback(() => {
+    clearCloseSubTimer();
+    clearFocusTimer();
+    disposeAimFromFlyoutLevel(1);
+    setSubStack([]);
+  }, [clearCloseSubTimer, clearFocusTimer, disposeAimFromFlyoutLevel]);
+
+  /** 在父面板 level 中打开行 id 的子菜单（替换该层已有子菜单并截断更深层）。 */
+  const openSubmenuAt = useCallback(
+    (
+      parentLevel: number,
+      itemId: string,
+      anchorEl: HTMLElement,
+      opts?: { focusFirst?: boolean; focusLast?: boolean },
+    ) => {
+      clearCloseSubTimer();
+      clearFocusTimer();
+      disposeAimFromFlyoutLevel(parentLevel + 2);
+      setSubStack((prev) => [
+        ...prev.slice(0, parentLevel),
+        { itemId, anchorEl },
+      ]);
+      if (opts?.focusFirst || opts?.focusLast) {
+        const targetFlyoutLevel = parentLevel + 1;
+        const edge = opts.focusLast ? "last" : "first";
+        focusTimerRef.current = window.setTimeout(() => {
+          focusTimerRef.current = null;
+          focusEdgeButton(panelsRef.current.get(targetFlyoutLevel) ?? null, edge);
+        }, 0);
+      }
+    },
+    [clearCloseSubTimer, clearFocusTimer, disposeAimFromFlyoutLevel],
+  );
+
+  const onPositioned = useCallback(
+    (level: number, _side: AimSide) => {
+      aimGuardsRef.current.get(level)?.refresh();
+    },
+    [],
+  );
+
+  // 同步各 flyout level 的 MenuAimGuard：挂载/切换时 open，子菜单矩形变化时 refresh，消失时 dispose。
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (root) panelsRef.current.set(0, root);
+
+    const openFlyoutLevels = new Set<number>();
+    for (let parentLevel = 0; parentLevel < subStack.length; parentLevel += 1) {
+      const entry = subStack[parentLevel]!;
+      const flyoutLevel = parentLevel + 1;
+      openFlyoutLevels.add(flyoutLevel);
+
+      let guard = aimGuardsRef.current.get(flyoutLevel);
+      if (!guard) {
+        guard = new MenuAimGuard();
+        aimGuardsRef.current.set(flyoutLevel, guard);
+      }
+      guard.open({
+        token: entry.itemId,
+        anchor: entry.anchorEl,
+        submenu: () => panelsRef.current.get(flyoutLevel) ?? null,
+        side: flyoutSideRef.current.get(flyoutLevel) ?? "right",
+        onKeep: clearCloseSubTimer,
+        isExtraProtected: (p) => {
+          // 更深层 flyout 仍在保护中，或指针已位于更深层 flyout 面板内 → 本层保持展开。
+          for (const [deeperLevel, deeperGuard] of aimGuardsRef.current) {
+            if (deeperLevel > flyoutLevel && deeperGuard.isProtecting()) {
+              return true;
+            }
+          }
+          for (const [panelLevel, panelEl] of panelsRef.current) {
+            if (panelLevel > flyoutLevel && isPointInRect(p, panelEl.getBoundingClientRect())) {
+              return true;
+            }
+          }
+          return false;
+        },
+        onLeaveSafeZone: () => {
+          closeFlyoutsFromLevel(flyoutLevel, { restoreFocus: false });
+        },
+      });
+    }
+
+    for (const [flyoutLevel, guard] of Array.from(aimGuardsRef.current.entries())) {
+      if (!openFlyoutLevels.has(flyoutLevel)) {
+        guard.dispose();
+        aimGuardsRef.current.delete(flyoutLevel);
+      }
+    }
+  }, [subStack, clearCloseSubTimer, closeFlyoutsFromLevel]);
+
+  // 卸载时释放全部 aim 守卫与定时器。
+  useEffect(
+    () => () => {
+      disposeAimFromFlyoutLevel(1);
+      clearCloseSubTimer();
+      clearFocusTimer();
+    },
+    [disposeAimFromFlyoutLevel, clearCloseSubTimer, clearFocusTimer],
+  );
+
+  const activateRow = useCallback(
+    (
+      item: ContextMenuItem,
+      parentLevel: number,
+      id: string,
+      el: HTMLElement,
+    ) => {
+      if (item.disabled) return;
+      if (hasItemChildren(item)) {
+        // 指针进入父行时已经展开子菜单，点击保持展开并聚焦首项，避免「hover 开、click 关」。
+        openSubmenuAt(parentLevel, id, el, { focusFirst: true });
+        return;
+      }
+      // 叶子项：先关闭整个菜单，再执行动作（动作若打开对话框/新菜单不会被本菜单抢焦点）。
+      closeAllSubmenus();
+      onClose();
+      item.onClick?.();
+    },
+    [closeAllSubmenus, onClose, openSubmenuAt],
+  );
+
+  const handleRowMouseEnter = useCallback(
+    (
+      item: ContextMenuItem,
+      parentLevel: number,
+      id: string,
+      el: HTMLElement,
+      point?: { x: number; y: number },
+    ) => {
+      if (item.disabled) return;
+      const currentChild = subStackRef.current[parentLevel];
+      if (currentChild?.itemId === id) {
+        // 重新进入当前已展开的父行：取消关闭意图并收起比它更深但非本行子树的 flyout。
+        clearCloseSubTimer();
+        const guard = aimGuardsRef.current.get(parentLevel + 1);
+        if (guard) guard.refresh();
+        return;
+      }
+
+      const applySwitch = () => {
+        clearCloseSubTimer();
+        if (hasItemChildren(item)) {
+          openSubmenuAt(parentLevel, id, el);
+        } else {
+          // 叶子兄弟行：关闭由本层打开的 flyout（level = parentLevel + 1）及更深层。
+          closeFlyoutsFromLevel(parentLevel + 1, { restoreFocus: false });
+        }
+      };
+
+      // 当前父面板有打开的 flyout（位于 level = parentLevel + 1）时，先看指针是否在其安全三角区内。
+      const parentFlyoutGuard = aimGuardsRef.current.get(parentLevel + 1);
+      if (parentFlyoutGuard) {
+        const intercepted = parentFlyoutGuard.interceptRowEnter(
+          applySwitch,
+          el,
+          point,
+        );
+        if (intercepted) return;
+      }
+      applySwitch();
+    },
+    [clearCloseSubTimer, closeFlyoutsFromLevel, openSubmenuAt],
+  );
+
+  const handlePanelEnter = useCallback(
+    (flyoutLevel: number) => {
+      clearCloseSubTimer();
+      // 指针进入 flyoutLevel：解除其自身及浅层指向它的三角保护。
+      // 注意：React 的 mouseenter 进入内层行时也会触发祖先面板 onMouseEnter，
+      // 因此绝不能在这里截断更深层 flyout（否则会误关刚打开的孙菜单）。
+      // 收起更深层由行 hover 切换（handleRowMouseEnter）与 MenuAimGuard 离开安全区裁决负责。
+      for (const [lvl, guard] of aimGuardsRef.current.entries()) {
+        if (lvl <= flyoutLevel) guard.enterSubmenu();
+      }
     },
     [clearCloseSubTimer],
+  );
+
+  const handlePanelLeave = useCallback(
+    (flyoutLevel: number) => {
+      const guard = aimGuardsRef.current.get(flyoutLevel);
+      if (guard) {
+        guard.leaveSubmenu();
+        return;
+      }
+      clearCloseSubTimer();
+      closeSubTimerRef.current = window.setTimeout(() => {
+        setSubStack((prev) => prev.slice(0, flyoutLevel - 1));
+      }, 180);
+    },
+    [clearCloseSubTimer],
+  );
+
+  const handlePanelKeyDown = useCallback(
+    (panelLevel: number, e: ReactKeyboardEvent<Element>) => {
+      const panel = panelsRef.current.get(panelLevel) ?? null;
+      if (!panel) return;
+      const btns = Array.from(
+        panel.querySelectorAll<HTMLButtonElement>(":scope > button.context-menu__item"),
+      );
+      const enabledBtns = btns.filter((b) => !b.disabled);
+      const active = document.activeElement as HTMLButtonElement | null;
+      const currentIdx = btns.indexOf(active ?? ({} as HTMLButtonElement));
+
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (enabledBtns.length === 0) return;
+        const delta = e.key === "ArrowDown" ? 1 : -1;
+        let target: HTMLButtonElement | undefined;
+        if (currentIdx < 0) {
+          target = delta === 1 ? enabledBtns[0] : enabledBtns[enabledBtns.length - 1];
+        } else {
+          for (let step = 1; step <= btns.length; step += 1) {
+            const nextIdx = (((currentIdx + delta * step) % btns.length) + btns.length) % btns.length;
+            const candidate = btns[nextIdx];
+            if (candidate && !candidate.disabled) {
+              target = candidate;
+              break;
+            }
+          }
+        }
+        if (target) {
+          if (panelLevel < subStackRef.current.length) {
+            closeFlyoutsFromLevel(panelLevel + 1, { restoreFocus: false });
+          }
+          target.focus();
+        }
+        return;
+      }
+
+      if (e.key === "Home" || e.key === "End") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (panelLevel < subStackRef.current.length) {
+          closeFlyoutsFromLevel(panelLevel + 1, { restoreFocus: false });
+        }
+        focusEdgeButton(panel, e.key === "Home" ? "first" : "last");
+        return;
+      }
+
+      if (e.key === "ArrowRight") {
+        if (!active || !panel.contains(active) || active.disabled) return;
+        if (active.dataset.menuHasChildren === "1") {
+          e.preventDefault();
+          e.stopPropagation();
+          const key = active.dataset.menuItemKey ?? "";
+          openSubmenuAt(panelLevel, key, active, { focusFirst: true });
+        }
+        return;
+      }
+
+      if (e.key === "ArrowLeft") {
+        if (panelLevel === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        closeFlyoutsFromLevel(panelLevel, { restoreFocus: true });
+        return;
+      }
+
+      if (e.key === "Enter" || e.key === " ") {
+        if (!active || !panel.contains(active) || active.disabled) return;
+        if (active.dataset.menuHasChildren === "1") {
+          // 父行 Enter/Space 展开并聚焦子菜单首项（叶子行保留原生 button click）。
+          e.preventDefault();
+          e.stopPropagation();
+          const key = active.dataset.menuItemKey ?? "";
+          const isOpen = subStackRef.current[panelLevel]?.itemId === key;
+          if (isOpen && e.key === "Enter") {
+            closeFlyoutsFromLevel(panelLevel + 1, { restoreFocus: false });
+          } else {
+            openSubmenuAt(panelLevel, key, active, { focusFirst: true });
+          }
+        }
+      }
+    },
+    [closeFlyoutsFromLevel, openSubmenuAt],
   );
 
   useLayoutEffect(() => {
     if (!open) return;
     setPos(clampContextMenuPos(x, y, estimatedWidth, estimatedHeight));
-    setOpenSubId(null);
-    setSubAnchor(null);
-  }, [open, x, y, estimatedWidth, estimatedHeight]);
+    setSubStack([]);
+    disposeAimFromFlyoutLevel(1);
+    clearCloseSubTimer();
+    clearFocusTimer();
+    // 菜单打开后将键盘焦点放到首个可用项，使 ArrowUp/Down/Right/Escape 立即可用。
+    focusTimerRef.current = window.setTimeout(() => {
+      focusTimerRef.current = null;
+      const root = rootRef.current;
+      if (!root) return;
+      if (root.contains(document.activeElement)) return;
+      if (!focusEdgeButton(root, "first")) {
+        root.focus();
+      }
+    }, 0);
+    return () => clearFocusTimer();
+  }, [open, x, y, estimatedWidth, estimatedHeight, clearCloseSubTimer, clearFocusTimer, disposeAimFromFlyoutLevel]);
 
   // After paint, re-clamp using real menu size if available.
   useLayoutEffect(() => {
@@ -279,143 +676,88 @@ export function ContextMenu({
   }, [open, x, y, items.length, estimatedWidth, estimatedHeight]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setSubStack([]);
+      disposeAimFromFlyoutLevel(1);
+      clearCloseSubTimer();
+      return;
+    }
     const onDoc = (e: MouseEvent) => {
       const t = e.target as HTMLElement | null;
       if (t?.closest?.(".context-menu")) return;
       onClose();
     };
+    // 在 window 捕获阶段接管 Escape：先于 AppWorkbench 的 document 捕获 Esc-stop，
+    // 子菜单打开时只收起最内层子菜单；无子菜单时关闭整个菜单。
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape" || e.isComposing) return;
+      const stack = subStackRef.current;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      if (stack.length > 0) {
+        // stack.length 即当前最深 flyout 的 level。
+        closeFlyoutsFromLevel(stack.length, { restoreFocus: true });
+      } else {
+        onClose();
+      }
     };
     // Defer so the opening contextmenu / click does not immediately dismiss.
     const timer = window.setTimeout(() => {
       document.addEventListener("mousedown", onDoc, true);
     }, 0);
-    document.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener("mousedown", onDoc, true);
-      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
     };
-  }, [open, onClose]);
+  }, [open, onClose, closeFlyoutsFromLevel, clearCloseSubTimer, disposeAimFromFlyoutLevel]);
 
-  useEffect(() => {
-    if (!open) {
-      setOpenSubId(null);
-      setSubAnchor(null);
-      clearCloseSubTimer();
-    }
-  }, [open, clearCloseSubTimer]);
+  const renderPanelItems = useCallback(
+    (panelItems: ContextMenuItem[], level: number) => {
+      const openChild = subStack[level];
+      const visible = panelItems.filter(Boolean);
+      return visible.map((item, i) => {
+        const id = itemKey(item, level, i);
+        if (item.separator) {
+          return (
+            <div
+              key={id}
+              className="context-menu__sep open-loc-menu__sep"
+              role="separator"
+            />
+          );
+        }
+        const hasChildren = hasItemChildren(item);
+        const isSubOpen = openChild?.itemId === id && !item.disabled;
 
-  if (!open || typeof document === "undefined") return null;
-
-  const visibleItems = items.filter(Boolean);
-  const openSubItem =
-    openSubId != null
-      ? visibleItems.find(
-          (it, i) => (it.id ?? `ctx-item-${i}`) === openSubId,
-        )
-      : null;
-  const openSubChildren = openSubItem?.children?.filter(Boolean) ?? [];
-
-  return createPortal(
-    <>
-      <div
-        ref={rootRef}
-        id={menuId}
-        className={cx("menu-panel context-menu att-menu", className)}
-        style={{ left: pos.left, top: pos.top }}
-        role="menu"
-        onMouseDown={(e) => e.stopPropagation()}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-        }}
-      >
-        {visibleItems.map((item, i) => {
-          const id = item.id ?? `ctx-item-${i}`;
-          if (item.separator) {
-            return (
-              <div
-                key={id}
-                className="context-menu__sep open-loc-menu__sep"
-                role="separator"
-              />
-            );
-          }
-          const hasChildren = (item.children?.length ?? 0) > 0;
-          const isSubOpen = openSubId === id;
-
-          if (hasChildren) {
-            return (
-              <button
-                key={id}
-                type="button"
-                className={cx(
-                  "context-menu__item",
-                  "context-menu__item--submenu",
-                  "att-menu__item",
-                  isSubOpen && "is-open",
-                  item.danger && "is-danger",
-                )}
-                role="menuitem"
-                aria-haspopup="menu"
-                aria-expanded={isSubOpen}
-                disabled={item.disabled}
-                onClick={(e) => {
-                  if (item.disabled) return;
-                  if (isSubOpen) {
-                    setOpenSubId(null);
-                    setSubAnchor(null);
-                  } else {
-                    openSub(id, e.currentTarget);
-                  }
-                }}
-                onMouseEnter={(e) => {
-                  if (item.disabled) return;
-                  openSub(id, e.currentTarget);
-                }}
-                onMouseLeave={scheduleCloseSub}
-              >
-                {item.icon != null ? (
-                  <span className="context-menu__ico att-menu__ico" aria-hidden>
-                    {item.icon}
-                  </span>
-                ) : null}
-                <span className="context-menu__label">{item.label}</span>
-                <IconChevronRight
-                  size={14}
-                  className="context-menu__sub-chev"
-                  aria-hidden
-                />
-              </button>
-            );
-          }
-
+        if (hasChildren) {
           return (
             <button
               key={id}
               type="button"
               className={cx(
                 "context-menu__item",
+                "context-menu__item--submenu",
                 "att-menu__item",
+                isSubOpen && "is-open",
                 item.danger && "is-danger",
               )}
               role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={isSubOpen}
               disabled={item.disabled}
-              onClick={() => {
-                if (item.disabled) return;
-                onClose();
-                item.onClick?.();
+              data-menu-item-key={id}
+              data-menu-has-children="1"
+              onClick={(e) => {
+                activateRow(item, level, id, e.currentTarget);
               }}
-              onMouseEnter={() => {
-                // Close flyout when hovering a leaf sibling.
-                if (openSubId != null) {
-                  clearCloseSubTimer();
-                  setOpenSubId(null);
-                  setSubAnchor(null);
-                }
+              onMouseEnter={(e) => {
+                handleRowMouseEnter(item, level, id, e.currentTarget, {
+                  x: e.clientX,
+                  y: e.clientY,
+                });
               }}
             >
               {item.icon != null ? (
@@ -424,24 +766,120 @@ export function ContextMenu({
                 </span>
               ) : null}
               <span className="context-menu__label">{item.label}</span>
+              <IconChevronRight
+                size={14}
+                className="context-menu__sub-chev"
+                aria-hidden
+              />
             </button>
           );
-        })}
-        {extra}
-      </div>
-      {openSubId && subAnchor && openSubChildren.length > 0 ? (
+        }
+
+        return (
+          <button
+            key={id}
+            type="button"
+            className={cx(
+              "context-menu__item",
+              "att-menu__item",
+              item.danger && "is-danger",
+            )}
+            role="menuitem"
+            disabled={item.disabled}
+            data-menu-item-key={id}
+            onClick={(e) => {
+              activateRow(item, level, id, e.currentTarget);
+            }}
+            onMouseEnter={(e) => {
+              handleRowMouseEnter(item, level, id, e.currentTarget);
+            }}
+          >
+            {item.icon != null ? (
+              <span className="context-menu__ico att-menu__ico" aria-hidden>
+                {item.icon}
+              </span>
+            ) : null}
+            <span className="context-menu__label">{item.label}</span>
+          </button>
+        );
+      });
+    },
+    [subStack, activateRow, handleRowMouseEnter],
+  );
+
+  const renderLevel = (
+    panelItems: ContextMenuItem[],
+    level: number,
+    anchorEl: HTMLElement | null,
+  ): ReactNode => {
+    const visible = panelItems.filter(Boolean);
+    let childrenNodes: ReactNode = null;
+    const openChild = subStack[level];
+    if (openChild) {
+      const owner = visible.find(
+        (it, i) => itemKey(it, level, i) === openChild.itemId,
+      );
+      const childItems = visibleChildren(owner);
+      if (owner && !owner.disabled && childItems.length > 0) {
+        childrenNodes = renderLevel(childItems, level + 1, openChild.anchorEl);
+      }
+    }
+
+    if (level === 0) {
+      return (
+        <Fragment key="ctx-root">
+          <div
+            ref={(el) => {
+              rootRef.current = el;
+              if (el) panelsRef.current.set(0, el);
+              else panelsRef.current.delete(0);
+            }}
+            id={menuId}
+            className={cx("menu-panel context-menu att-menu", className)}
+            style={{ left: pos.left, top: pos.top, zIndex: ROOT_Z_INDEX }}
+            role="menu"
+            tabIndex={-1}
+            data-menu-level={0}
+            onKeyDown={(e) => handlePanelKeyDown(0, e)}
+            onMouseDown={(e) => e.stopPropagation()}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+          >
+            {renderPanelItems(visible, 0)}
+            {extra}
+          </div>
+          {childrenNodes}
+        </Fragment>
+      );
+    }
+
+    if (!anchorEl) return null;
+    return (
+      <Fragment key={`ctx-flyout-${level}`}>
         <ContextMenuFlyout
-          items={openSubChildren}
-          anchorEl={subAnchor}
-          onClose={onClose}
-          onItemClick={(item) => {
-            item.onClick?.();
-          }}
-          onMouseEnter={clearCloseSubTimer}
-          onMouseLeave={scheduleCloseSub}
-        />
-      ) : null}
-    </>,
+          level={level}
+          items={visible}
+          anchorEl={anchorEl}
+          sideRef={flyoutSideRef}
+          onPositioned={onPositioned}
+          onPanelEnter={handlePanelEnter}
+          onPanelLeave={handlePanelLeave}
+          onKeyDown={handlePanelKeyDown}
+          registerPanel={registerPanel}
+        >
+          {renderPanelItems(visible, level)}
+        </ContextMenuFlyout>
+        {childrenNodes}
+      </Fragment>
+    );
+  };
+
+  if (!open || typeof document === "undefined") return null;
+
+  return createPortal(
+    renderLevel(items, 0, null),
     document.body,
   );
 }

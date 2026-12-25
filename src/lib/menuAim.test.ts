@@ -103,7 +103,8 @@ describe("menuAimTriangle / resolveAimSide / isInMenuAimZone", () => {
     expect(isInMenuAimZone({ x: 198, y: 120 }, parent, sub, "left")).toBe(true);
     expect(isInMenuAimZone({ x: 198, y: 300 }, parent, sub, "left")).toBe(false);
     expect(isInMenuAimZone({ x: 197, y: 120 }, parent, sub, "left", { x: 200, y: 116 })).toBe(true);
-    // 兄弟行区域（在父行矩形内）始终命中父行；离开父行下方则不再被保护
+    // 兄弟行区域之外（下方 y=150 在 x=240 处，三角形在 x=196 附近有效，x=240 属于三角形内下方超出边界的点？）：
+    // A=(200,116), B=(196,80), C=(196,280) 极窄，x=240 在子菜单 (20..196) 之外且不在三角形内。
     expect(isInMenuAimZone({ x: 240, y: 150 }, parent, sub, "left")).toBe(false);
   });
 
@@ -116,7 +117,6 @@ describe("menuAimTriangle / resolveAimSide / isInMenuAimZone", () => {
   });
 
   it("handles zero-gap / overlapping flyouts and zero-height far edge without false positives", () => {
-    const parent = rect(100, 100, 160, 32);
     const touching = rect(260, 100, 180, 200);
     expect(isPointInRect({ x: 262, y: 120 }, touching)).toBe(true);
     // 退化：B 与 C 重合（高度 0）时不产生假三角
@@ -168,7 +168,7 @@ describe("MenuAimGuard lifecycle & timers", () => {
     const { guard, onLeaveSafeZone } = setup();
     movePointer(150, 115);
     movePointer(158, 115);
-    movePointer(230, 118); // 仍在走廊内 (y 上界约 80+...，中点附近)
+    movePointer(161, 118); // 仍在走廊内（sub.left=164，x=161 在父行与子菜单间隙）
     // 突然向下方区域外移动（远离走廊）
     movePointer(120, 300);
     expect(onLeaveSafeZone).not.toHaveBeenCalled();
@@ -196,22 +196,35 @@ describe("MenuAimGuard lifecycle & timers", () => {
 
   it("intercepts sibling hover inside the triangle and defers switching until intent expires", () => {
     const { guard, onLeaveSafeZone } = setup();
+    // 兄弟行（紧贴父行下方）：(0..160, 136..168)
     const rowRect = rect(0, 136, 160, 32);
     const rowEl = fakeEl(rowRect);
     const switchRow = vi.fn();
 
-    movePointer(150, 115);
-    // 指针移到对角路径中间（y=134 在三角形内？A=(160,115), B=(164,80), C=(164,320) 几乎覆盖整个 x=160..164，
-    // 在 x=158, y=142 也仍在三角形内）
-    movePointer(158, 142);
+    movePointer(100, 115); // 父行内最后位置 A=(100, 115)
+    // 斜向去子菜单（A(100,115), B(164,80), C(164,320)），经过 (130, 145)（在兄弟行矩形内且在三角形内）
+    movePointer(130, 145);
     const intercepted = guard.interceptRowEnter(switchRow, rowEl);
     expect(intercepted).toBe(true);
     expect(switchRow).not.toHaveBeenCalled();
 
-    // 指针停留在该兄弟行上 → intent 到期后切换
+    // 指针持续停留在该兄弟行上 → intent 到期后切换到该行
     vi.advanceTimersByTime(MENU_AIM_INTENT_DELAY_MS + 10);
     expect(switchRow).toHaveBeenCalledTimes(1);
     expect(onLeaveSafeZone).not.toHaveBeenCalled();
+    guard.dispose();
+  });
+
+  it("does not intercept vertical movement straight down into a sibling row (outside apex cone)", () => {
+    const { guard } = setup();
+    const rowEl = fakeEl(rect(0, 136, 160, 32));
+    const switchRow = vi.fn();
+    movePointer(100, 115); // A=(100, 115)
+    // 直接从 x=100 竖直向下移入兄弟行（在 x=100 处三角形截面收敛于 y=115 一点）
+    movePointer(100, 145);
+    const intercepted = guard.interceptRowEnter(switchRow, rowEl);
+    expect(intercepted).toBe(false);
+    expect(switchRow).toHaveBeenCalledTimes(1);
     guard.dispose();
   });
 

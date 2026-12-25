@@ -217,6 +217,7 @@ export class MenuAimGuard {
   private frozenApex: AimPoint | null = null;
   private lastInAnchor: AimPoint | null = null;
   private wasInAnchor = false;
+  private inSubmenu = false;
   private graceTimer: ReturnType<typeof setTimeout> | null = null;
   private intentTimer: ReturnType<typeof setTimeout> | null = null;
   private phase: "idle" | "grace" | "intent" = "idle";
@@ -239,8 +240,7 @@ export class MenuAimGuard {
   }
 
   /** 开启或同步当前保护目标。token 不变时保留冻结的顶点 A 和进行中的定时器。 */
-  open(target: MenuAimTarget): void {
-    const prev = this.target;
+  open(target: MenuAimTarget): void {    const prev = this.target;
     const sameToken = prev !== null && prev.token === target.token;
     this.target = target;
     this.attach();
@@ -249,6 +249,8 @@ export class MenuAimGuard {
       this.frozenApex = null;
       this.lastInAnchor = null;
       this.wasInAnchor = false;
+      this.pendingRow = null;
+      this.inSubmenu = false;
       const p = this.pointer;
       if (p) {
         const anchorRect = readRect(target.anchor);
@@ -258,24 +260,18 @@ export class MenuAimGuard {
           this.frozenApex = p;
         }
       }
-      this.evaluate();
-      // 鼠标静止悬停进入时 evaluate 在父行内会开启 grace；若尚无任何窗口（例如指针未知）也补一段初始保护。
-      if (this.phase === "idle" && this.graceMs > 0 && !this.isPointerInSubmenu()) {
+      if (this.isPointerInSubmenu()) {
+        target.onKeep?.();
+      } else if (this.graceMs > 0) {
         this.startGrace();
+      } else {
+        this.evaluate();
       }
       return;
     }
-    // 同 token 同步时，anchor/submenu DOM 可能刚在 commit 后挂上：若仍处于 idle 且不在子菜单内则恢复评估。
-    if (this.phase === "idle" && !this.isPointerInSubmenu()) {
-      const p = this.pointer;
-      const anchorRect = readRect(target.anchor);
-      if (
-        !p ||
-        (anchorRect && isPointInRect(p, anchorRect)) ||
-        this.isInsideTriangle(p, target)
-      ) {
-        this.evaluate();
-      }
+    // 同 token 同步：若因异步定位刚进入保护条件，补评估一次（不覆盖进行中的 intent）。
+    if (this.phase === "idle" && !this.inSubmenu) {
+      this.evaluate();
     }
   }
 
@@ -284,17 +280,24 @@ export class MenuAimGuard {
     if (this.target) this.evaluate();
   }
 
-  /** 进入子菜单面板：解除三角区保护。 */
+  /** 进入子菜单面板：解除三角区保护，子菜单靠自身 hover 保持。 */
   enterSubmenu(): void {
+    this.inSubmenu = true;
+    this.pendingRow = null;
     this.clearTimers();
+    this.frozenApex = null;
     this.target?.onKeep?.();
   }
 
-  /** 离开子菜单面板：清掉保护窗口并按当前位置裁决（在父行内保持，否则走短延迟关闭）。 */
+  /** 离开子菜单面板：清掉保护窗口并进入短意图延迟；随后的 mousemove 会按新位置改判三角区或父行。 */
   leaveSubmenu(): void {
+    this.inSubmenu = false;
     this.clearTimers();
-    this.frozenApex = null;
-    this.evaluate();
+    this.frozenApex = this.pointer ? { ...this.pointer } : null;
+    this.pendingRow = null;
+    if (this.target) {
+      this.startIntent();
+    }
   }
 
   /**
@@ -303,7 +306,8 @@ export class MenuAimGuard {
    * 指针不在安全三角区内（如直接下移点击兄弟项）时立即执行 run。
    * 返回值 true 表示本次已被安全三角区拦截（未立即执行 run）。
    */
-  interceptRowEnter(run: () => void, rowEl?: HTMLElement | null): boolean {
+  interceptRowEnter(run: () => void, rowEl?: HTMLElement | null, point?: AimPoint | null): boolean {
+    if (point) this.pointer = { x: point.x, y: point.y };
     const target = this.target;
     if (!target) {
       this.pendingRow = null;
@@ -320,6 +324,9 @@ export class MenuAimGuard {
     if (anchorRect && isPointInRect(p, anchorRect)) {
       return false;
     }
+    if (!this.frozenApex && anchorRect) {
+      this.frozenApex = this.computeLeaveApex(p, anchorRect, target);
+    }
     if (this.isInsideTriangle(p, target)) {
       this.pendingRow = { run, el: rowEl ?? null };
       target.onKeep?.();
@@ -335,12 +342,12 @@ export class MenuAimGuard {
   /** 当前是否仍处于无需关闭的安全保持状态（grace 中或指针在子菜单/父行内）。 */
   isProtecting(): boolean {
     if (!this.target) return false;
-    if (this.phase === "grace") return true;
+    if (this.inSubmenu || this.phase === "grace") return true;
     const p = this.pointer;
     if (p && this.target.anchor && isPointInRect(p, readRect(this.target.anchor))) {
       return true;
     }
-    return this.isPointerInSubmenu();
+    return false;
   }
 
   /** 关闭保护并清理全部定时器与 document 监听（不影响调用方的开关状态）。 */
@@ -351,6 +358,7 @@ export class MenuAimGuard {
     this.frozenApex = null;
     this.lastInAnchor = null;
     this.wasInAnchor = false;
+    this.inSubmenu = false;
     this.detach();
   }
 
@@ -389,14 +397,17 @@ export class MenuAimGuard {
     const p = this.pointer;
     if (!p) return;
 
-    // 1. 指针在子菜单面板内：解除保护，子菜单靠自身 hover 保持。
-    if (this.isPointerInSubmenu()) {
+    // 1. 指针在子菜单面板内（或 enterSubmenu 已触发但尚无新 mousemove）：解除保护。
+    const inSubRect = this.isPointerInSubmenu();
+    if (inSubRect || (this.inSubmenu && !p)) {
+      this.inSubmenu = true;
       this.pendingRow = null;
       if (this.phase !== "idle") this.clearTimers();
       this.frozenApex = null;
       target.onKeep?.();
       return;
     }
+    this.inSubmenu = false;
 
     // 2. 指针在父行内：跟随父行内最后位置更新 A，并保持保护。
     const anchorRect = readRect(target.anchor);
@@ -441,38 +452,39 @@ export class MenuAimGuard {
     }
 
     if (this.phase === "intent") {
+      // 已有明确待切换候选行时，即使路径短暂擦过三角区也不反复重置延迟，避免兄弟项难以选中。
       if (inTriangle && !this.pendingRow && this.graceMs > 0) {
         this.clearIntentTimer();
         this.startGrace();
         target.onKeep?.();
       }
-      // 否则保持 intent 定时器，到期后统一裁决一次（避免抖动反复重排定时器）。
       return;
     }
 
-    // phase === "idle"：保护已在进入子菜单时解除（或 leaveSubmenu 主动释放）。
-    // 此时在父行外不再重新构建三角区，按短意图延迟切换/关闭即可。
-    this.startIntent();
+    // phase === "idle"（超时后回到 idle）：若重新回到三角走廊则恢复保护，否则按短延迟关闭。
+    if (inTriangle && this.graceMs > 0) {
+      this.startGrace();
+      target.onKeep?.();
+    } else {
+      this.startIntent();
+    }
   }
 
   private computeLeaveApex(
     p: AimPoint,
     anchorRect: AimRect | null,
-    target: MenuAimTarget,
+    _target: MenuAimTarget,
   ): AimPoint {
-    if (!anchorRect) return { x: p.x, y: p.y };
-    const subRect = readRect(target.submenu);
-    const side = subRect
-      ? resolveAimSide(anchorRect, subRect, target.side ?? "right")
-      : target.side ?? "right";
-    // 用父行内最后位置（若存在）的纵坐标，吸附到朝向子菜单一侧的边缘。
-    const source = this.lastInAnchor ?? p;
-    const y = Math.min(anchorRect.bottom, Math.max(anchorRect.top, source.y));
-    // 若指针从父行上下边缘离开（纵向朝兄弟项移动），直接以当前位置为顶点，让后续兄弟行接管。
-    const leftBySide =
-      side === "right" ? p.x >= anchorRect.right - 1 : p.x <= anchorRect.left + 1;
-    if (!leftBySide) return { x: p.x, y: p.y };
-    return { x: side === "right" ? anchorRect.right : anchorRect.left, y };
+    // A 取父行内最后记录的指针位置（不能吸附到父行边缘，否则 A 与子菜单近边只剩几像素间隙，
+    // 斜穿下方兄弟行去子菜单的对角轨迹会落在三角形之外）。
+    if (this.lastInAnchor) {
+      if (!anchorRect) return { ...this.lastInAnchor };
+      return {
+        x: Math.min(anchorRect.right, Math.max(anchorRect.left, this.lastInAnchor.x)),
+        y: Math.min(anchorRect.bottom, Math.max(anchorRect.top, this.lastInAnchor.y)),
+      };
+    }
+    return { x: p.x, y: p.y };
   }
 
   private isInsideTriangle(p: AimPoint, target: MenuAimTarget): boolean {
@@ -480,8 +492,8 @@ export class MenuAimGuard {
     if (!subRect) return false;
     const anchorRect = readRect(target.anchor);
     const side = resolveAimSide(anchorRect, subRect, target.side ?? "right");
-    const apex = this.frozenApex ?? p;
-    return isInMenuAimZone(p, anchorRect, subRect, side, apex);
+    // 注意：不能把 p 自身作为默认 apex，否则光标恒等于顶点 A 而误判一切位置都在三角形内。
+    return isInMenuAimZone(p, anchorRect, subRect, side, this.frozenApex);
   }
 
   private isPointerInSubmenu(): boolean {
@@ -504,11 +516,13 @@ export class MenuAimGuard {
     if (!target || this.phase !== "grace") return;
     const p = this.pointer;
     if (
+      this.inSubmenu ||
       this.isPointerInSubmenu() ||
       (p && target.anchor && isPointInRect(p, readRect(target.anchor))) ||
       (p && target.isExtraProtected?.(p))
     ) {
       this.phase = "idle";
+      this.pendingRow = null;
       target.onKeep?.();
       return;
     }
@@ -529,6 +543,7 @@ export class MenuAimGuard {
       // 到期前最后一刻若已进入子菜单/父行/额外保护区，不关闭。
       const p = this.pointer;
       if (
+        this.inSubmenu ||
         this.isPointerInSubmenu() ||
         (p && target.anchor && isPointInRect(p, readRect(target.anchor))) ||
         (p && target.isExtraProtected?.(p))
@@ -594,7 +609,11 @@ export interface UseMenuAimApi {
   /** 绑定到子菜单容器 onMouseLeave（调用方原有的延迟关闭逻辑可继续接在后面或由此触发）。 */
   onFlyoutLeave: () => void;
   /** 兄弟行 onMouseEnter 先调用：返回 true 表示已被安全三角区拦截，不要立即切换。 */
-  interceptRowEnter: (run: () => void, rowEl?: HTMLElement | null) => boolean;
+  interceptRowEnter: (
+    run: () => void,
+    rowEl?: HTMLElement | null,
+    point?: AimPoint | null,
+  ) => boolean;
   /** 立即关闭子菜单 / 键盘导航前调用，清掉全部 aim 状态。 */
   reset: () => void;
   guard: MenuAimGuard;
@@ -647,8 +666,11 @@ export function useMenuAim(args: UseMenuAimArgs): UseMenuAimApi {
     () => ({
       onFlyoutEnter: () => guard.enterSubmenu(),
       onFlyoutLeave: () => guard.leaveSubmenu(),
-      interceptRowEnter: (run: () => void, rowEl?: HTMLElement | null) =>
-        guard.interceptRowEnter(run, rowEl),
+      interceptRowEnter: (
+        run: () => void,
+        rowEl?: HTMLElement | null,
+        point?: AimPoint | null,
+      ) => guard.interceptRowEnter(run, rowEl, point),
       reset: () => guard.reset(),
       guard,
     }),
