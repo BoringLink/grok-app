@@ -12,6 +12,7 @@ import { SessionMruSwitcher } from "@/components/SessionMruSwitcher";
 import { ShortcutsHelpModal } from "@/components/workbench-modals/ShortcutsHelpModal";
 import { WorktreeGcModal } from "@/components/workbench-modals/WorktreeGcModal";
 import { WorktreeShipModal } from "@/components/workbench-modals/WorktreeShipModal";
+import { WorktreeCollectIndicator } from "@/components/WorktreeCollectIndicator";
 import type { Locale } from "@/i18n";
 import type { AppPlatform } from "@/lib/appPlatform";
 import type { ComposerSendKeyPref } from "@/lib/composerSendKey";
@@ -106,6 +107,7 @@ export function WorkbenchChromeOverlays(p: WorkbenchChromeOverlaysProps) {
   return (
     <>
       <SessionMruSwitcher locale={p.locale} />
+      <WorktreeCollectIndicator locale={p.locale} variant="pill" />
       {p.showDoctor ? (
         <Suspense fallback={null}>
           <DoctorModal

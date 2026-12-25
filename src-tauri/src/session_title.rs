@@ -224,7 +224,6 @@ fn title_cli_home_from(
             &agent_home,
             None,
             false,
-            false,
         )?;
         return Ok((sealed.clone(), Some(sealed)));
     }

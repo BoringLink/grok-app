@@ -140,6 +140,7 @@ pub fn app_invoke_handler(
         commands::session_set_pinned,
         commands::session_set_worktree,
         commands::worktree_provision_for_session,
+        commands::worktree_collect_active_list,
         commands::worktree_create_named,
         commands::session_set_json_schema,
         commands::session_set_project,
