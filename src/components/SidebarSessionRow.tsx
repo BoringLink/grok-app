@@ -8,6 +8,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
@@ -30,6 +31,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tip } from "@/components/ui/tooltip";
 import { SidebarSessionName } from "@/components/SidebarSessionName";
 import { SidebarSessionRelativeTime } from "@/components/SidebarSessionRelativeTime";
+import { SessionOrderBadge } from "@/components/SessionHotkeyBadges";
+import {
+  getSessionHotkeyState,
+  subscribeSessionHotkeyState,
+} from "@/lib/sessionHotkeyStore";
 
 export type SidebarSessionRowSession = {
   id: string;
@@ -144,6 +150,20 @@ function SidebarSessionRowInner({
   const inputRef = useRef<HTMLInputElement>(null);
   /** Cmd/Ctrl mousedown already toggled — ignore the following click. */
   const modSelectLockRef = useRef(false);
+
+  const hotkeyState = useSyncExternalStore(
+    subscribeSessionHotkeyState,
+    getSessionHotkeyState,
+    getSessionHotkeyState,
+  );
+  const hotkeySlotIndex = hotkeyState.active
+    ? hotkeyState.slots.indexOf(session.id)
+    : -1;
+  const hotkeySlot =
+    hotkeySlotIndex >= 0 && hotkeySlotIndex < 9 && !session.archived
+      ? hotkeySlotIndex + 1
+      : null;
+  const showHotkeyBadge = hotkeySlot !== null && !editing && !selectMode;
 
   const className =
     (variant === "orphan" ? "tree-l3 tree-l3--orphan" : "tree-l3") +
@@ -407,12 +427,20 @@ function SidebarSessionRowInner({
           <SidebarSessionName title={displayTitle} />
         )}
       </span>
-      <SidebarSessionRelativeTime
-        updatedAt={session.updatedAt}
-        locale={locale}
-        enabled={showRelativeTime}
-      />
-      {selectMode ? null : (
+      {showHotkeyBadge ? (
+        <SessionOrderBadge
+          slot={hotkeySlot}
+          modifier={hotkeyState.modifier}
+          locale={locale}
+        />
+      ) : (
+        <SidebarSessionRelativeTime
+          updatedAt={session.updatedAt}
+          locale={locale}
+          enabled={showRelativeTime}
+        />
+      )}
+      {selectMode || showHotkeyBadge ? null : (
         <span className="tree-l3__actions tree-l3__actions--triple">
           <Tip label={pinLabel}>
             <button

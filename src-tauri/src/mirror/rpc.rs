@@ -374,14 +374,20 @@ fn param_attachments(params: &Value) -> Option<Vec<store::MessageAttachmentStore
     let arr = raw.as_array()?;
     let mut out = Vec::new();
     for item in arr {
-        let Some(path) = item
+        let path = item
             .get("path")
             .and_then(|v| v.as_str())
             .map(str::trim)
+            .unwrap_or("");
+        let id = item
+            .get("id")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
             .filter(|s| !s.is_empty())
-        else {
+            .map(str::to_string);
+        if path.is_empty() && id.is_none() {
             continue;
-        };
+        }
         let name = item
             .get("name")
             .and_then(|v| v.as_str())
@@ -392,6 +398,7 @@ fn param_attachments(params: &Value) -> Option<Vec<store::MessageAttachmentStore
                 std::path::Path::new(path)
                     .file_name()
                     .map(|s| s.to_string_lossy().into_owned())
+                    .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| path.to_string())
             });
         let is_dir = item
@@ -399,11 +406,20 @@ fn param_attachments(params: &Value) -> Option<Vec<store::MessageAttachmentStore
             .or_else(|| item.get("is_dir"))
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
+        let kind = item
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let size = item.get("size").and_then(|v| v.as_u64());
         out.push(store::MessageAttachmentStored {
+            id,
             path: path.to_string(),
             name,
             is_dir,
-            ..Default::default()
+            kind,
+            size,
         });
     }
     if out.is_empty() {

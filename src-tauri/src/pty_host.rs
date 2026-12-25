@@ -296,7 +296,7 @@ impl PtyCommandSpec {
     }
 
     #[cfg(not(target_os = "macos"))]
-    fn into_portable_builder(&self) -> CommandBuilder {
+    fn portable_builder(&self) -> CommandBuilder {
         let mut cmd = CommandBuilder::new(&self.program);
         cmd.args(&self.args);
         if let Some(cwd) = &self.cwd {
@@ -814,7 +814,7 @@ pub fn spawn(
         #[cfg(not(target_os = "macos"))]
         {
             pair.slave
-                .spawn_command(cmd.into_portable_builder())
+                .spawn_command(cmd.portable_builder())
                 .map_err(|e| format!("spawn shell: {e}"))?
         }
     };

@@ -95,6 +95,8 @@ export const DEFAULT_SHORTCUT_CHORDS: Record<ShortcutId, ChordString> = {
   sidebarSessionNav: "j",
   // Display-only Ctrl+Tab pair (Shift = previous). Cmd+Tab is the OS switcher.
   recentSessionMru: "ctrl+tab",
+  // Display-only number range (1–9); not a single remappable chord.
+  sessionNumberSelect: "mod+1",
   settings: "mod+,",
   help: "mod+/",
   zoomIn: "mod+=",
@@ -419,6 +421,7 @@ export function buildEffectiveChordMap(
  * collision in the App mod-key path:
  * - `sidebarSessionNav` — j/k when the sidebar list is focused (not a single global chord)
  * - `recentSessionMru` — Ctrl+Tab / Ctrl+Shift+Tab (ctrl-only)
+ * - `sessionNumberSelect` — Cmd/Ctrl+1…9 range (yields to custom remaps)
  * - `send` / `newline` — Composer Enter / mod-enter preference (not remappable here)
  * - `closeSideTab` — SideWorkbench ⌘W only while tabs exist (else window close)
  * - `zoomIn` / `zoomOut` / `zoomReset` — host zoom capture in `main`
@@ -427,6 +430,7 @@ export function buildEffectiveChordMap(
 export const CHORD_CONFLICT_IGNORE_IDS: ReadonlySet<ShortcutId> = new Set([
   "sidebarSessionNav",
   "recentSessionMru",
+  "sessionNumberSelect",
   "send",
   "newline",
   "steer",

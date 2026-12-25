@@ -3,6 +3,12 @@
 import {
   invoke,
 } from "./host";
+import type { WorktreeCollectEvent } from "../gitWorktree";
+
+/** Snapshot of worktree collections currently running in the host. */
+export async function worktreeCollectActiveList() {
+  return invoke<WorktreeCollectEvent[]>("worktree_collect_active_list");
+}
 
 /** One linked git worktree from `git worktree list --porcelain`. */
 export interface WorktreeProvisionResult {

@@ -25,6 +25,8 @@ import {
   registerSessionMruPanelPick,
   setSessionMruPanelState,
 } from "@/lib/sessionMruPanelStore";
+import { registerSessionHotkeyBridge } from "@/lib/sessionHotkeyStore";
+import { matchSessionNumberSlot } from "@/lib/sessionHotkeys";
 
 export type SessionMruRowLookup = {
   title: string;
@@ -60,11 +62,18 @@ export function useSessionMruNav(opts: {
     publish(null);
   };
 
-  const commitCycle = () => {
+  const commitCycle = (overrideIndex?: number) => {
     const cycle = cycleRef.current;
     if (!cycle) return;
+    const chosen =
+      overrideIndex !== undefined
+        ? {
+            snapshot: cycle.snapshot,
+            index: Math.max(0, Math.min(cycle.snapshot.length - 1, overrideIndex)),
+          }
+        : cycle;
     hidePanel();
-    const target = sessionMruCycleTarget(cycle);
+    const target = sessionMruCycleTarget(chosen);
     if (!target) return;
     persist(touchSessionMru(listRef.current, target));
     const current = (optsRef.current.getCurrentId() ?? "").trim();
@@ -118,12 +127,52 @@ export function useSessionMruNav(opts: {
   }, []);
 
   useEffect(() => {
+    registerSessionHotkeyBridge({
+      getCurrentId: () => optsRef.current.getCurrentId(),
+      getLiveIds: () => optsRef.current.getLiveIds(),
+      openById: (id) => optsRef.current.openById(id),
+      isEnabled: () => {
+        const enabledFn = optsRef.current.isEnabled;
+        return enabledFn ? enabledFn() : true;
+      },
+    });
+    return () => registerSessionHotkeyBridge(null);
+  }, []);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (cycleRef.current && e.key === "Escape" && !e.isComposing) {
         e.preventDefault();
         e.stopPropagation();
         hidePanel();
         return;
+      }
+      // Ctrl+1..9 while the MRU panel is open commits that row immediately.
+      // Cmd+digit is left for session-number hotkeys (Cmd+Tab stays OS-owned).
+      if (cycleRef.current && e.ctrlKey && !e.metaKey && !e.altKey) {
+        const slot = matchSessionNumberSlot(e);
+        if (slot !== null) {
+          const o = optsRef.current;
+          const blocked =
+            isShortcutRecordingActive() ||
+            (typeof document !== "undefined" &&
+              document.querySelector(
+                ".overlay:not(.session-mru-overlay), .context-menu, .settings-page",
+              ) !== null);
+          if (blocked) return;
+          // Consume Ctrl+digit unconditionally while the panel owns it so an
+          // out-of-range index never leaks to App's capture handler or composer.
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (!(o.isEnabled && !o.isEnabled())) {
+            const cycle = cycleRef.current;
+            const targetIndex = slot - 1;
+            if (targetIndex < cycle.snapshot.length) {
+              commitCycle(targetIndex);
+            }
+          }
+          return;
+        }
       }
       const dir = matchSessionMruChord({
         key: e.key,

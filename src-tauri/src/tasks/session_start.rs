@@ -272,7 +272,12 @@ pub async fn start_task_session<S: StartSteps>(
     };
     undo.worktree = Some(worktree.path.clone());
 
-    let title = format!("{} {}", task.key, task.title);
+    let clean_task_title = crate::commands::clean_task_title(&task.title);
+    let title = if clean_task_title.is_empty() {
+        task.key.clone()
+    } else {
+        format!("{} {}", task.key, clean_task_title)
+    };
     let session = {
         let (steps, path, wt, prefs, title) = (
             steps.clone(),

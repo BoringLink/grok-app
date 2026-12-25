@@ -107,11 +107,15 @@ One call, all or nothing (`tasks/session_start.rs`):
 2. Require a local git repository with a commit (`no_git`; SSH projects
    included). The base is the main checkout's current branch, or its HEAD
    commit when detached.
-3. Create a worktree on a new branch `t-<seq>-<title slug>` (ASCII slug,
-   ≤ 48 characters, e.g. `t-12-add-login`; `t-12` when the title yields no
-   slug; `-2`…`-5` on a name clash), placed like the sidebar's *New worktree
-   session* for the current session data mode.
-4. Create a session bound to that worktree: title `T-12 <title>`, `source`
+3. Create a worktree on a new branch `t-<seq>-<clean-slug>`: the task title is
+   cleaned by `clean_task_slug` (strip leading list markers `- ` / `* ` / `1. `
+   and `Refactor the` / `Fix the` filler, drop stop words, lowercase ASCII
+   kebab-case, ≤ 5 words) and cut at **word boundaries** so `t-<seq>-` plus slug
+   fits in **48 characters total** (e.g. `t-12-add-login`); `t-<seq>` when the
+   title yields no ASCII slug (e.g. CJK-only); `-2`…`-5` on a name clash. Placed
+   like the sidebar's *New worktree session* for the current session data mode.
+4. Create a session bound to that worktree: title `T-12 <clean-task-title>`
+   (leading list markers stripped, original task wording preserved), `source`
    `task`, in the task's project.
 5. Claim the task for the new session (history actor: the calling session, or
    the user from the UI) and record `task_worktrees` (path, branch, base) —

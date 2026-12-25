@@ -188,6 +188,11 @@
   margin-left: auto;
 }
 
+/* 向左展开的 flyout 中，嵌套子菜单箭头同步朝左，方向与视觉层级一致。 */
+.context-menu--flyout[data-side="left"] .context-menu__sub-chev {
+  transform: rotate(180deg);
+}
+
 .context-menu__ico {
   width: var(--menu-icon);
   height: var(--menu-icon);
@@ -243,6 +248,22 @@
 .rp-open-menu__item:hover,
 .auto-row__menu button:hover,
 .context-menu__item:hover {
+  background: var(--menu-hover);
+  color: var(--text-primary);
+}
+
+.context-menu__item:disabled:hover {
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.context-menu__item.is-danger:disabled:hover {
+  background: transparent;
+  color: var(--danger);
+}
+
+/* 全局 focus-visible 去掉了 outline，键盘导航到菜单行时用与 hover 一致的底色提示当前焦点。 */
+.context-menu__item:focus-visible {
   background: var(--menu-hover);
   color: var(--text-primary);
 }

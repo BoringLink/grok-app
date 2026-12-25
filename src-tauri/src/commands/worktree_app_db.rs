@@ -265,49 +265,9 @@ pub async fn app_worktrees_rebuild() -> Result<AppWorktreeRebuildResult, String>
     .map_err(|e| format!("app worktrees rebuild worker panicked: {e}"))?
 }
 
-/// 由会话标题派生分支名。
-///
-/// 规则：空白与 git 非法字符折叠为 `-`；保留字母 / 数字（含非 ASCII）与 `_` `.`；
-/// 不以 `-` `.` 开头，不以 `.` / `.lock` 结尾，不含 `..`；最长 60 字符。
-/// 无法派生时返回 `None`（调用方回退到会话 id）。
-pub fn worktree_branch_slug(title: &str) -> Option<String> {
-    let mut out = String::new();
-    let mut pending_dash = false;
-    for ch in title.trim().chars() {
-        if ch.is_alphanumeric() || ch == '_' || ch == '.' {
-            if pending_dash && !out.is_empty() {
-                out.push('-');
-            }
-            pending_dash = false;
-            out.push(ch);
-        } else {
-            pending_dash = true;
-        }
-    }
-    // 截断后再清理边界字符，避免截断制造非法结尾。
-    let mut slug: String = out.chars().take(60).collect();
-    while slug.ends_with('-') || slug.ends_with('.') {
-        slug.pop();
-    }
-    let slug = slug.trim_start_matches(['-', '.']).to_string();
-    if slug.is_empty() || slug.contains("..") || slug.ends_with(".lock") {
-        return None;
-    }
-    Some(slug)
-}
-
 #[cfg(test)]
 mod worktree_app_db_tests {
     use super::*;
-
-    #[test]
-    fn slug_folds_unsafe_characters() {
-        assert_eq!(
-            worktree_branch_slug("Fix login bug!"),
-            Some("Fix-login-bug".into())
-        );
-        assert_eq!(worktree_branch_slug("修复 登录"), Some("修复-登录".into()));
-    }
 
     #[test]
     fn registry_round_trips_and_forgets_by_path() {

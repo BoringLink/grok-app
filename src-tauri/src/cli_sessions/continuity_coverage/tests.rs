@@ -230,7 +230,7 @@ fn text_and_attachment_prompt_rejects_a_different_agent_path() {
 }
 
 #[test]
-fn text_and_attachment_prompt_matches_host_vision_path_evidence() {
+fn legacy_image_description_block_still_matches_path_evidence() {
     let fixture = setup(&[("user", "describe this image")]);
     set_attachments(&fixture, "m0", vec![path_attachment("/tmp/expected.png")]);
     write_history(
@@ -257,7 +257,7 @@ fn text_and_attachment_prompt_matches_the_same_agent_path() {
 }
 
 #[test]
-fn recorded_agent_prompt_digest_covers_host_vision_transformations() {
+fn recorded_agent_prompt_digest_covers_transformed_prompt_text() {
     let fixture = setup(&[("user", "describe this image")]);
     set_attachments(&fixture, "m0", vec![path_attachment("/tmp/image.png")]);
     let agent_prompt =
@@ -855,4 +855,448 @@ fn restart_after_unflushed_bootstrap_prompt_requires_recovery() {
         Some("m1"),
         "the unflushed turn must stay marked until history proves it"
     );
+}
+
+fn write_native_image_history(
+    fixture: &Fixture,
+    body: &str,
+    image_b64: Option<&str>,
+    dropped: bool,
+) {
+    let mut content = vec![serde_json::json!({
+        "type": "text",
+        "text": format!("<image_files>\nThe following images were provided by the user and saved to the workspace for future use:\n1. /agent/assets/image-1.png\n\nThese images can be copied for use in other locations.\n</image_files>\n\n<user_query>\n{body}\n</user_query>")
+    })];
+    if let Some(b64) = image_b64 {
+        content.push(serde_json::json!({
+            "type": "image",
+            "url": format!("data:image/png;base64,{b64}")
+        }));
+    }
+    if dropped {
+        content[0]["text"] = serde_json::Value::String(format!("{}\n<system-reminder>\n<image_dropped_notice>\nImage 1 was dropped before send: too small.\n</image_dropped_notice>\n</system-reminder>", content[0]["text"].as_str().unwrap()));
+    }
+    let row = serde_json::json!({"type": "user", "content": content, "prompt_index": 0});
+    let assistant = serde_json::json!({"type": "assistant", "content": "I see the screenshot."});
+    let body = format!("{row}\n{assistant}\n");
+    fs::write(fixture.agent_dir.join("chat_history.jsonl"), body).unwrap();
+}
+
+#[test]
+fn native_image_turn_is_complete_without_at_path_in_history_text() {
+    let fixture = setup(&[
+        ("user", "what does this show"),
+        ("assistant", "I see the screenshot."),
+    ]);
+    set_attachments(
+        &fixture,
+        "m0",
+        vec![MessageAttachmentStored {
+            path: "/tmp/expected.png".into(),
+            name: "expected.png".into(),
+            ..Default::default()
+        }],
+    );
+    write_native_image_history(&fixture, "what does this show", Some("aGVsbG8="), false);
+
+    let report = inspect(&fixture);
+    assert_eq!(report.verdict, CoverageVerdict::Complete, "{report:?}");
+    assert_eq!(report.covered_message_ids, vec!["m0", "m1"]);
+}
+
+#[test]
+fn native_image_only_turn_is_complete_with_empty_query() {
+    let fixture = setup(&[("user", ""), ("assistant", "I see the screenshot.")]);
+    set_attachments(
+        &fixture,
+        "m0",
+        vec![MessageAttachmentStored {
+            path: "/tmp/shot.webp".into(),
+            name: "shot.webp".into(),
+            ..Default::default()
+        }],
+    );
+    write_native_image_history(&fixture, "", Some("d2VicA=="), false);
+
+    let report = inspect(&fixture);
+    assert_eq!(report.verdict, CoverageVerdict::Complete, "{report:?}");
+    assert_eq!(report.covered_message_ids, vec!["m0", "m1"]);
+}
+
+#[test]
+fn native_image_turn_rejects_when_image_missing_from_agent_history() {
+    let fixture = setup(&[("user", "describe this image")]);
+    set_attachments(&fixture, "m0", vec![path_attachment("/tmp/expected.png")]);
+    // Agent history has the text but NO image block and NO drop notice.
+    let row = serde_json::json!({"type": "user", "content": "<user_query>\ndescribe this image\n</user_query>"});
+    let assistant = serde_json::json!({"type": "assistant", "content": "I see the screenshot."});
+    fs::write(
+        fixture.agent_dir.join("chat_history.jsonl"),
+        format!("{row}\n{assistant}\n"),
+    )
+    .unwrap();
+
+    let report = inspect(&fixture);
+    assert_ne!(report.verdict, CoverageVerdict::Complete, "{report:?}");
+    assert!(!report.covered_message_ids.contains(&"m0".to_string()));
+}
+
+#[test]
+fn native_image_turn_accepts_explicit_cli_dropped_image_notice() {
+    // Tiny <8x8 images are dropped by CLI itself with an explicit notice; the
+    // prompt WAS delivered natively and the model was told why.
+    let fixture = setup(&[
+        ("user", "tiny icon"),
+        ("assistant", "I see the screenshot."),
+    ]);
+    set_attachments(
+        &fixture,
+        "m0",
+        vec![MessageAttachmentStored {
+            path: "/tmp/icon.png".into(),
+            name: "icon.png".into(),
+            ..Default::default()
+        }],
+    );
+    write_native_image_history(&fixture, "tiny icon", None, true);
+
+    let report = inspect(&fixture);
+    assert_eq!(report.verdict, CoverageVerdict::Complete, "{report:?}");
+}
+
+#[test]
+fn non_image_attachment_still_requires_at_path_in_agent_history() {
+    let fixture = setup(&[("user", "read notes")]);
+    set_attachments(&fixture, "m0", vec![path_attachment("/tmp/notes.md")]);
+    write_native_image_history(&fixture, "read notes", Some("aGVsbG8="), false);
+
+    let report = inspect(&fixture);
+    assert_ne!(report.verdict, CoverageVerdict::Complete, "{report:?}");
+}
+
+#[test]
+fn verified_checkpoint_without_text_transform_does_not_force_recovery_on_next_send() {
+    let fixture = setup(&[
+        ("user", "look at this"),
+        ("assistant", "I see the screenshot."),
+    ]);
+    set_attachments(
+        &fixture,
+        "m0",
+        vec![MessageAttachmentStored {
+            path: "/tmp/expected.png".into(),
+            name: "expected.png".into(),
+            ..Default::default()
+        }],
+    );
+    write_native_image_history(&fixture, "look at this", Some("aGVsbG8="), false);
+
+    // First-turn post-turn flow: prepared digest recorded from text prompt,
+    // then mark_verified stores it.
+    let journal = store::load_messages_strict(&fixture.session_id).unwrap();
+    let mut checkpoint = crate::continuity::ContinuityCheckpoint::default();
+    checkpoint.attach_route(
+        &fixture.agent_id,
+        &crate::continuity::ContinuityRoute::new("custom-relay", "/tmp", "independent"),
+    );
+    checkpoint.begin_turn("m0");
+    checkpoint.record_prepared_prompt_digests(
+        crate::continuity::journal_prompt_digest(&journal[0].content, &journal[0].attachments),
+        super::agent_prompt_digest_for_content("look at this"),
+    );
+    checkpoint.mark_verified(&["m0".into(), "m1".into()], 1);
+    crate::continuity::save(&fixture.session_id, &checkpoint).unwrap();
+
+    // Next turn: send gate inspects coverage for a brand-new turn with same image.
+    let report = inspect(&fixture);
+    assert_eq!(report.verdict, CoverageVerdict::Complete, "{report:?}");
+    let decision = crate::continuity::decide_coverage_for_send(checkpoint.reason, &report);
+    assert_eq!(decision, crate::continuity::CoverageDecision::Verified);
+}
+
+#[test]
+fn native_image_turn_matches_inline_typed_image_ref_without_path_in_agent_text() {
+    let fixture = setup(&[
+        ("user", "look at @/tmp/inline.png and compare"),
+        ("assistant", "I see the screenshot."),
+    ]);
+    set_attachments(
+        &fixture,
+        "m0",
+        vec![MessageAttachmentStored {
+            path: "/tmp/inline.png".into(),
+            name: "inline.png".into(),
+            ..Default::default()
+        }],
+    );
+    write_native_image_history(&fixture, "look at and compare", Some("aGVsbG8="), false);
+
+    let report = inspect(&fixture);
+    assert_eq!(report.verdict, CoverageVerdict::Complete, "{report:?}");
+}
+
+fn write_user_rows_with_images(fixture: &Fixture, rows: &[(String, bool, Vec<String>)]) {
+    let mut all = Vec::new();
+    for (text, is_interjection, b64s) in rows {
+        let mut content = vec![serde_json::json!({
+            "type": "text",
+            "text": format!("<image_files>\nassets/img.png\n</image_files>\n\n<user_query>\n{text}\n</user_query>")
+        })];
+        for b64 in b64s {
+            content.push(
+                serde_json::json!({"type": "image", "url": format!("data:image/png;base64,{b64}")}),
+            );
+        }
+        let mut row = serde_json::json!({"type": "user", "content": content});
+        if *is_interjection {
+            row["synthetic_reason"] = serde_json::json!("interjection");
+        }
+        all.push(row.to_string());
+        all.push(serde_json::json!({"type":"assistant","content":"OK"}).to_string());
+    }
+    fs::write(
+        fixture.agent_dir.join("chat_history.jsonl"),
+        all.join("\n") + "\n",
+    )
+    .unwrap();
+}
+
+fn native_att(path: &str) -> MessageAttachmentStored {
+    MessageAttachmentStored {
+        path: path.into(),
+        name: path.rsplit('/').next().unwrap_or(path).into(),
+        kind: Some("image".into()),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn image_interjection_is_verified_and_does_not_force_recovery_on_next_send() {
+    let fixture = setup(&[
+        ("user", "start work"),
+        ("user", "steer with screenshot"),
+        ("assistant", "OK"),
+    ]);
+    let mut j = store::load_messages_strict(&fixture.session_id).unwrap();
+    j[1].marker = Some("interjection".into());
+    j[1].attachments = Some(vec![native_att("/tmp/steer.png")]);
+    store::replace_messages(&fixture.session_id, &j).unwrap();
+
+    let b64 = "aGVsbG8=";
+    let r0 = serde_json::json!({"type":"user","prompt_index":0,"content":"<user_query>\nstart work\n</user_query>"}).to_string();
+
+    let r1 = serde_json::json!({"type":"user","synthetic_reason":"interjection","content":[
+        {"type":"text","text":"<image_files>\n1. assets/i.png\n</image_files>\nThe user sent a message while you were working:\n<user_query>\nsteer with screenshot\n</user_query>\nIf the user is asking for a response, address the user first."},
+        {"type":"image","url":format!("data:image/png;base64,{b64}")}
+    ]})
+    .to_string();
+    // Journal context: after m0, assistant context rows include m2 ("OK"), which history has (r1 then final assistant row).
+    let a1 = serde_json::json!({"type":"assistant","content":"OK"}).to_string();
+    fs::write(
+        fixture.agent_dir.join("chat_history.jsonl"),
+        format!("{r0}\n{r1}\n{a1}\n"),
+    )
+    .unwrap();
+
+    let report = inspect(&fixture);
+    assert_eq!(report.verdict, CoverageVerdict::Complete, "{report:?}");
+    assert_eq!(
+        crate::continuity::decide_coverage(&report),
+        crate::continuity::CoverageDecision::Verified
+    );
+}
+
+#[test]
+fn native_branch_rejects_wrong_image_bytes_when_body_empty_and_count_equal() {
+    let fixture = setup(&[("user", ""), ("assistant", "OK")]);
+    set_attachments(&fixture, "m0", vec![native_att("/tmp/a.png")]);
+    let sent_b64 = "aGVsbG8=";
+    let wrong_b64 = "d29ybGQ=";
+    write_user_rows_with_images(&fixture, &[("".into(), false, vec![sent_b64.into()])]);
+
+    let mut checkpoint = crate::continuity::ContinuityCheckpoint::default();
+    checkpoint.begin_turn("m0");
+    let journal = store::load_messages_strict(&fixture.session_id).unwrap();
+    checkpoint.record_prepared_prompt_digests(
+        crate::continuity::journal_prompt_digest(&journal[0].content, &journal[0].attachments),
+        super::agent_native_prompt_digest_for_turn(
+            "",
+            &[serde_json::json!({"type":"image","data":sent_b64,"mimeType":"image/png"})],
+        )
+        .unwrap(),
+    );
+    crate::continuity::save(&fixture.session_id, &checkpoint).unwrap();
+    assert_eq!(inspect(&fixture).verdict, CoverageVerdict::Complete);
+
+    // Exact-digest checkpoint: replace image with different bytes -> must NOT match Complete.
+    write_user_rows_with_images(&fixture, &[("".into(), false, vec![wrong_b64.into()])]);
+    assert_ne!(
+        inspect(&fixture).verdict,
+        CoverageVerdict::Complete,
+        "wrong image bytes must not match recorded native digest"
+    );
+}
+
+#[test]
+fn image_only_prompt_rejects_when_expected_image_count_is_greater_than_delivered() {
+    // Real journal rows from send_message_inner dual-write card paths as sole-line @path refs.
+    let fixture = setup(&[("user", "@/tmp/1.png\n@/tmp/2.png"), ("assistant", "OK")]);
+    set_attachments(
+        &fixture,
+        "m0",
+        vec![native_att("/tmp/1.png"), native_att("/tmp/2.png")],
+    );
+    write_user_rows_with_images(&fixture, &[("".into(), false, vec!["aGVsbG8=".into()])]);
+    assert_ne!(
+        inspect(&fixture).verdict,
+        CoverageVerdict::Complete,
+        "fewer images than expected must fail coverage"
+    );
+}
+
+#[test]
+fn text_only_turn_does_not_match_unrelated_image_row() {
+    let fixture = setup(&[("user", "same caption"), ("assistant", "OK")]);
+    write_user_rows_with_images(
+        &fixture,
+        &[("same caption".into(), false, vec!["aGVsbG8=".into()])],
+    );
+    assert_ne!(inspect(&fixture).verdict, CoverageVerdict::Complete);
+}
+
+#[test]
+fn missing_image_fallback_at_path_must_still_appear_in_agent_text() {
+    let fixture = setup(&[
+        ("user", "look at this\n\n@/tmp/good.png\n@/tmp/missing.png"),
+        ("assistant", "OK"),
+    ]);
+    set_attachments(
+        &fixture,
+        "m0",
+        vec![native_att("/tmp/good.png"), native_att("/tmp/missing.png")],
+    );
+    let b64 = "aGVsbG8=";
+    let rows = [
+        serde_json::json!({"type":"user","content":[
+            {"type":"text","text":"<image_files>\n1. assets/a.png\n</image_files>\n\n<user_query>\nlook at this\n\n@/tmp/missing.png\n</user_query>"},
+            {"type":"image","url":format!("data:image/png;base64,{b64}")}
+        ]})
+        .to_string(),
+        serde_json::json!({"type":"assistant","content":"OK"}).to_string(),
+    ];
+    fs::write(
+        fixture.agent_dir.join("chat_history.jsonl"),
+        rows.join("\n") + "\n",
+    )
+    .unwrap();
+    assert_eq!(inspect(&fixture).verdict, CoverageVerdict::Complete);
+
+    let bad_rows = [
+        serde_json::json!({"type":"user","content":[
+            {"type":"text","text":"<user_query>\nlook at this\n</user_query>"},
+            {"type":"image","url":format!("data:image/png;base64,{b64}")}
+        ]})
+        .to_string(),
+        serde_json::json!({"type":"assistant","content":"OK"}).to_string(),
+    ];
+    fs::write(
+        fixture.agent_dir.join("chat_history.jsonl"),
+        bad_rows.join("\n") + "\n",
+    )
+    .unwrap();
+    assert_ne!(inspect(&fixture).verdict, CoverageVerdict::Complete);
+}
+
+#[test]
+fn partial_delivery_with_unmaterialized_id_only_card_does_not_force_recovery() {
+    let fixture = setup(&[("user", "look"), ("assistant", "OK")]);
+    // Journal has one path-backed image card and one id-only card (path empty) whose blob is missing.
+    set_attachments(
+        &fixture,
+        "m0",
+        vec![
+            native_att("/tmp/ok.png"),
+            MessageAttachmentStored {
+                id: Some("019b0000-0000-7000-8000-000000000099".into()),
+                path: String::new(),
+                name: "gone.png".into(),
+                kind: Some("image".into()),
+                ..Default::default()
+            },
+        ],
+    );
+    let b64 = "aGVsbG8=";
+    // Agent history has the one delivered native image and text "look".
+    write_user_rows_with_images(&fixture, &[("look".into(), false, vec![b64.into()])]);
+    let report = inspect(&fixture);
+    assert_eq!(report.verdict, CoverageVerdict::Complete, "{report:?}");
+}
+
+use base64::Engine as _;
+
+#[test]
+fn reencoded_image_with_cli_compression_notice_matches_by_count_and_text() {
+    // Grok Build 会把超过分辨率阈值的 PNG 转码为 JPEG 再写入 chat_history.jsonl。
+    // Host 记录的是原 PNG 字节哈希；只要 CLI 行内带有 <image_compression_notice>，
+    // 覆盖核验应回退到「数量 + 文本正文」匹配而不是误判 Mismatch 触发会话重建。
+    let fixture = setup(&[("user", "describe this screenshot")]);
+    set_attachments(&fixture, "m0", vec![native_att("/tmp/shot.png")]);
+    let original_bytes = vec![0x89u8, b'P', b'N', b'G', 1, 2, 3, 4, 5];
+    let reencoded_bytes = vec![0xFFu8, 0xD8, 0xFF, 0xE0, 9, 8, 7, 6, 5, 4, 3];
+    let orig_b64 = base64::engine::general_purpose::STANDARD.encode(&original_bytes);
+    let reenc_b64 = base64::engine::general_purpose::STANDARD.encode(&reencoded_bytes);
+
+    let img_blocks =
+        vec![serde_json::json!({"type":"image","mimeType":"image/png","data": orig_b64})];
+    let digest =
+        agent_native_prompt_digest_for_turn("describe this screenshot", &img_blocks).unwrap();
+    let j = store::load_messages_strict(&fixture.session_id).unwrap();
+    let jd = crate::continuity::journal_prompt_digest(&j[0].content, &j[0].attachments);
+    let cp = crate::continuity::ContinuityCheckpoint {
+        pending_prompt_id: Some("m0".into()),
+        pending_journal_prompt_digest: Some(jd),
+        pending_agent_prompt_digest: Some(digest),
+        ..Default::default()
+    };
+    crate::continuity::save(&fixture.session_id, &cp).unwrap();
+
+    let row = serde_json::json!({"type":"user","prompt_index":0,"content":[
+        {"type":"text","text":"<image_files>\n1. /tmp/assets/a.jpg\n</image_files>\n\n<user_query>\ndescribe this screenshot\n</user_query>\n\n<system-reminder>\n<image_compression_notice>\nImage 1 was over the max input resolution and was re-encoded from 2400x1800 to 1791x1343.\n</image_compression_notice>\n</system-reminder>"},
+        {"type":"image","url": format!("data:image/jpeg;base64,{reenc_b64}")}
+    ]})
+    .to_string();
+    fs::write(fixture.agent_dir.join("chat_history.jsonl"), row + "\n").unwrap();
+
+    let report = inspect(&fixture);
+    assert_eq!(report.verdict, CoverageVerdict::Complete, "{report:?}");
+}
+
+#[test]
+fn mismatched_image_bytes_without_reencode_notice_still_reject() {
+    // 非重编码情况下字节哈希不一致（例如替换成了另一张图）仍必须判 Mismatch。
+    let fixture = setup(&[("user", "describe this screenshot")]);
+    set_attachments(&fixture, "m0", vec![native_att("/tmp/shot.png")]);
+    let orig_b64 = base64::engine::general_purpose::STANDARD.encode(b"original-png-bytes");
+    let other_b64 = base64::engine::general_purpose::STANDARD.encode(b"different-png-bytes");
+
+    let img_blocks =
+        vec![serde_json::json!({"type":"image","mimeType":"image/png","data": orig_b64})];
+    let digest =
+        agent_native_prompt_digest_for_turn("describe this screenshot", &img_blocks).unwrap();
+    let j = store::load_messages_strict(&fixture.session_id).unwrap();
+    let jd = crate::continuity::journal_prompt_digest(&j[0].content, &j[0].attachments);
+    let cp = crate::continuity::ContinuityCheckpoint {
+        pending_prompt_id: Some("m0".into()),
+        pending_journal_prompt_digest: Some(jd),
+        pending_agent_prompt_digest: Some(digest),
+        ..Default::default()
+    };
+    crate::continuity::save(&fixture.session_id, &cp).unwrap();
+
+    write_user_rows_with_images(
+        &fixture,
+        &[("describe this screenshot".into(), false, vec![other_b64])],
+    );
+    let report = inspect(&fixture);
+    assert_ne!(report.verdict, CoverageVerdict::Complete, "{report:?}");
 }

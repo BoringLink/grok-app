@@ -17,6 +17,10 @@ import {
   IconUpload,
 } from "@/components/icons";
 import { Tip } from "@/components/ui/tooltip";
+import { Spinner } from "@/components/ui/spinner";
+import { WorktreeCollectChipSpinner } from "@/components/WorktreeCollectIndicator";
+import { createT, resolveLocale } from "@/i18n";
+import { useWorktreeCollectStatus } from "@/hooks/useWorktreeCollectStatus";
 import { useFloatingMenu } from "@/lib/floatingMenu";
 import {
   canOpenCliWorktreeAsCwd,
@@ -167,6 +171,12 @@ export function ComposerWorktreeMenu({
 }: Props) {
   const [open, setOpen] = useState(false);
   const [branchQuery, setBranchQuery] = useState("");
+  const { isPathBusy } = useWorktreeCollectStatus();
+  const collectChipLabel = createT(
+    resolveLocale(
+      typeof document !== "undefined" ? document.documentElement.lang : undefined,
+    ),
+  )("worktreeCollect.chipBusy");
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
@@ -272,6 +282,7 @@ export function ComposerWorktreeMenu({
   }, [open]);
 
   const isContext = variant === "context";
+  const currentBusy = isPathBusy(current?.path);
   const tip = current?.path
     ? `${labels.worktreeTip}\n${current.path}`
     : labels.worktreeTip;
@@ -296,12 +307,17 @@ export function ComposerWorktreeMenu({
                 (showLoading ? " is-loading" : "")
           }
           disabled={disabled}
+          aria-busy={currentBusy || undefined}
           aria-haspopup="menu"
           aria-expanded={open}
           aria-label={labels.worktreeTip}
           onClick={() => setOpen((v) => !v)}
         >
-          <IconGitBranch size={14} aria-hidden />
+          {currentBusy ? (
+            <Spinner variant="ring" size={12} />
+          ) : (
+            <IconGitBranch size={14} aria-hidden />
+          )}
           <span
             className={isContext ? "composer__context-label" : "chip__label"}
           >
@@ -468,6 +484,7 @@ export function ComposerWorktreeMenu({
                     .join(" · ");
                   const showRemove =
                     !!onRemove && canRemoveWorktree(wt);
+                  const rowCollecting = isPathBusy(wt.path);
                   return (
                     <li key={wt.path} className="cwm__row">
                       <div className="cwm__row-inner">
@@ -479,9 +496,10 @@ export function ComposerWorktreeMenu({
                             (isCurrent ? " is-active" : "")
                           }
                           title={wt.path}
-                          disabled={isCurrent}
+                          disabled={isCurrent || rowCollecting}
+                          aria-busy={rowCollecting || undefined}
                           onClick={() => {
-                            if (isCurrent) return;
+                            if (isCurrent || rowCollecting) return;
                             setOpen(false);
                             onSwitch(wt);
                           }}
@@ -492,7 +510,11 @@ export function ComposerWorktreeMenu({
                               <span className="cwm__item-meta">{meta}</span>
                             ) : null}
                           </span>
-                          {isCurrent ? (
+                          {rowCollecting ? (
+                            <WorktreeCollectChipSpinner
+                              label={collectChipLabel}
+                            />
+                          ) : isCurrent ? (
                             <span className="cmm__opt-check" aria-hidden>
                               <IconCheck size={16} />
                             </span>
@@ -508,11 +530,15 @@ export function ComposerWorktreeMenu({
                               }
                               title={removeLabel}
                               disabled={
-                                disabled || worktreesLoading || showLoading
+                                disabled ||
+                                worktreesLoading ||
+                                showLoading ||
+                                rowCollecting
                               }
                               onClick={(e) => {
                                 e.preventDefault();
                                 e.stopPropagation();
+                                if (rowCollecting) return;
                                 setOpen(false);
                                 onRemove?.(wt);
                               }}
@@ -569,8 +595,10 @@ export function ComposerWorktreeMenu({
                   type="button"
                   role="menuitem"
                   className="cwm__action"
+                  disabled={currentBusy}
                   title={labels.worktreeShipTip || labels.worktreeShip}
                   onClick={() => {
+                    if (currentBusy) return;
                     setOpen(false);
                     onShip?.();
                   }}
