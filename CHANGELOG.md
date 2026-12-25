@@ -22,11 +22,13 @@ See `docs/llm-wiki/release.md`.
 - 左侧主导航远程入口名称统一为「远程控制」。
 
 ### Fixed
+- Session worktree branches now use standard git naming with clean prefixes.
 - Desktop alerts now appear only when Grok App needs your attention.
 - Shared mode now applies `~/.grok/config.toml` to custom provider chats too. App custom model sections are overlaid into a private sealed home so `~/.grok/config.toml` stays untouched.
 - Session number badges now follow visible sidebar order (1,2,3…).
 
 **中文 · 修复**
+- 会话 worktree 分支名现在遵循 git 分支命名规范并使用清晰的 conventional 前缀。
 - 桌面通知只在 Grok App 需要关注时才提醒回合完成。
 - 共享模式下自定义模型会话也会读取 `~/.grok/config.toml`，App 自定义模型段落仅在私有密封目录叠加。
 - 会话数字角标按侧栏可见顺序依次显示（1、2、3…）。

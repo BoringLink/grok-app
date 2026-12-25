@@ -16,7 +16,6 @@
  * No DOM / Tauri side effects. Callers own toasts and dialogs (no window.confirm).
  */
 
-import { sanitizeWorktreeName } from "@/lib/gitWorktree";
 
 /** Minimal git-status shape used for dirty / availability checks. */
 export type ForkGitStatusSnapshot = {
@@ -217,8 +216,8 @@ export function canRestoreCodeOnFork(
 }
 
 /**
- * Sanitize a short fragment from a session id for worktree branch names.
- * Keeps letters, digits, `.` `_` `-` only; empty → `"chat"`.
+ * Sanitize a short ASCII kebab-case fragment from a session id for worktree branch slugs.
+ * Output is a single clean slug segment (lowercase a-z0-9 plus inner hyphens).
  */
 export function sanitizeForkNameFragment(
   raw: string | null | undefined,
@@ -226,17 +225,20 @@ export function sanitizeForkNameFragment(
 ): string {
   const cleaned = (raw ?? "")
     .trim()
-    .replace(/[^A-Za-z0-9._-]/g, "")
-    .replace(/^-+/, "");
-  const slice = cleaned.slice(0, Math.max(1, maxLen));
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const slice = cleaned.slice(0, Math.max(1, maxLen)).replace(/-+$/g, "");
   return slice || "chat";
 }
 
 /**
- * Unique-ish worktree / branch name for a fork restore:
- *   `fork-<sessionFrag>-<base36time>[-<attempt>]`
+ * Unique-ish worktree branch name for a fork restore:
+ *   `chore/fork-<sessionFrag>-<base36time>[-<attempt>]`
  *
- * Safe for `git worktree add -b` via {@link sanitizeWorktreeName}.
+ * Passes host branch spec (`chore/<clean-slug>` + git ref check); the host maps
+ * the branch to a flat worktree directory name.
  */
 export function buildForkWorktreeName(
   sourceSessionId: string | null | undefined,
@@ -245,18 +247,10 @@ export function buildForkWorktreeName(
   const frag = sanitizeForkNameFragment(sourceSessionId, 8);
   const now = opts?.now ?? Date.now();
   const attempt = Math.max(0, opts?.attempt ?? 0);
-  const time = Math.abs(now).toString(36);
-  let candidate =
-    attempt > 0 ? `fork-${frag}-${time}-${attempt}` : `fork-${frag}-${time}`;
-  // hard cap before sanitize (64 max inside sanitizeWorktreeName)
-  if (candidate.length > 64) {
-    candidate = candidate.slice(0, 64).replace(/-+$/, "") || `fork-${time}`;
-  }
-  // Must not start with '-' after truncation edge cases
-  if (candidate.startsWith("-")) {
-    candidate = `fork${candidate}`;
-  }
-  return sanitizeWorktreeName(candidate);
+  const time = Math.abs(Math.floor(now)).toString(36).toLowerCase();
+  const suffix = attempt > 0 ? `-${Math.floor(attempt)}` : "";
+  const slug = `fork-${frag}-${time}${suffix}`.slice(0, 40).replace(/-+$/g, "");
+  return `chore/${slug}`;
 }
 
 // ── Dirty / worktree soft-fail ───────────────────────────────────────────────

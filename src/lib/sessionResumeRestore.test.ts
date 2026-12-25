@@ -92,14 +92,14 @@ describe("canOfferResumeWithCodeRestore", () => {
 });
 
 describe("buildResumeWorktreeName", () => {
-  it("builds a stable sanitize-safe name", () => {
+  it("builds a branch-spec compliant chore/<slug> name", () => {
     const name = buildResumeWorktreeName("a1b2c3d4-eeee-ffff", {
       now: 1_700_000_000_000,
       attempt: 0,
     });
-    expect(name).toMatch(/^resume-a1b2c3d4-[a-z0-9]+$/);
+    expect(name).toMatch(/^chore\/resume-a1b2c3d4-[a-z0-9]+$/);
+    expect(name.split("/")[1].length).toBeLessThanOrEqual(40);
     expect(name.length).toBeLessThanOrEqual(64);
-    expect(name.startsWith("-")).toBe(false);
   });
 
   it("includes attempt suffix when retrying", () => {
@@ -107,13 +107,13 @@ describe("buildResumeWorktreeName", () => {
       now: 42,
       attempt: 2,
     });
-    expect(name).toContain("-2");
-    expect(name.startsWith("resume-")).toBe(true);
+    expect(name).toMatch(/-2$/);
+    expect(name.startsWith("chore/resume-")).toBe(true);
   });
 
   it("falls back when session id is empty", () => {
     const name = buildResumeWorktreeName("", { now: 99, attempt: 0 });
-    expect(name.startsWith("resume-chat-")).toBe(true);
+    expect(name.startsWith("chore/resume-chat-")).toBe(true);
   });
 });
 

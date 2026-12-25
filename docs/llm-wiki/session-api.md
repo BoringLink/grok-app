@@ -73,13 +73,13 @@ App 启动后 Host 绑定 `127.0.0.1:0`，把 `{url, token, pid}` 写到：
 
 只跑 `worktree list --porcelain`。不跑 `worktree add` / `remove`。符号链接如果指到仓库外，canonicalize 之后对不上列表，同样 400。
 
-`createWorktree: true` 新建并绑定一个 worktree。显式给定的合法 `worktreeName` 原样保留（沿用 `valid_worktree_seed` / `valid_provision_name` 契约）；省略 `worktreeName` 时按任务文本提炼干净的小写 kebab-case slug（优先取 `title`，没有 `title` 时取 `prompt` 原文而非先截断的标题）：去掉列表标记（`- `、`* `、`1. `、`- [ ] ` 等）与 `Refactor the` / `Fix the` 等填充开头，过滤虚词，最多 5 个词、总长 ≤ 48 字符，且只在词边界截断（例如 `- Refactor the naming of worktree and branch …` → `naming-worktree-branch`，绝不出现 `…-wo` 这类断词）。派生不出 ASCII slug（如纯中文标题）时回退为 `session-<id 前 8 位字母数字>`。重名自动加 `-2`…`-5`。`createWorktree: true` 且未传 `title` 时，会话行标题直接写成 `heuristic_title(prompt)`（去列表标记、按词边界 ≤28 字符），不再停留在占位名。worktree 在幂等记录占位之后才创建，会话行落盘失败时用安全删除（不带 `--force`，删分支用 `-d`）收回。校验失败一律 400，且什么都不建：
+`createWorktree: true` 新建并绑定一个 worktree。分支名统一遵循严格 git branch spec：任何分支都必须通过纯 Rust `git check-ref-format --branch` 规则镜像 + 真实 `git check-ref-format --branch` 双重校验，且总长 ≤ 120 UTF-8 字节（拒绝前导 `-`、首尾 `/`、连续 `//`、`..`、`@{`、尾部 `.`、组件以 `.` 开头或以 `.lock` 结尾、空白/控制字符/`~^:?*[\`、裸 `@` 与 `HEAD` 等）。显式给定的 `worktreeName`（先 trim 首尾空白再校验）**不强制类型前缀**：只要本身是合法 git 分支名（如 `my-branch`、`feat/foo`、`BoringLink/123-slug`）就原样保留；不合法（如 `feat//foo`、`feat/a..b`、`.hidden`、含空格）直接 400，绝不静默改写。省略 `worktreeName` 时自动派生 `<type>/<slug>`：`<type>` ∈ `feat` / `fix` / `refactor` / `chore`（映射见 `git-worktrees.md` 的 `branch_type_for`），`<slug>` 为小写 ASCII kebab-case，2–5 个实词、≤ 48 字符、按词边界截断（例如 `Fix crash on login` → `fix/crash-login`；`- Refactor the naming of worktree and branch …` → `refactor/naming-worktree-branch-creating`）。派生不出 ASCII slug（如纯中文提示词）时回退确定性的 `<type>/task-<SHA-256(prompt) 前 8 位 hex>`。worktree 目录名是分支名的扁平映射（`flat_worktree_name` 把 `/` 换成 `-`，超过 64 字节时截断并附 8 位哈希后缀，如分支 `feat/login` 对应目录名 `feat-login`），重名自动在目录名与分支名同时加 `-2`…`-5`（shared 模式到 `-8`）。`createWorktree: true` 且未传 `title` 时，会话行标题直接写成 `heuristic_title(prompt)`（去列表标记、按词边界 ≤28 字符），不再停留在占位名。worktree 在幂等记录占位之后才创建，会话行落盘失败时用安全删除（不带 `--force`，删分支用 `-d`）收回。校验失败一律 400，且什么都不建：
 
 | 条件 | 失败文案 |
 |------|----------|
 | 不和 `worktreePath` 同时出现 | `createWorktree and worktreePath are mutually exclusive` |
 | `worktreeName` 只在 `createWorktree` 时出现 | `worktreeName needs createWorktree` |
-| `worktreeName` 是合法分支名、无空格 | `worktreeName must be a valid git branch name without spaces` |
+| `worktreeName` 不是合法 git 分支名（不满足 `git check-ref-format --branch` 规则或超过 120 字节） | `worktreeName must be a valid git branch name (git check-ref-format, <= 120 bytes)` |
 | 不是 SSH 项目 | `createWorktree is not supported for SSH projects` |
 | 项目是 git 仓库 | `createWorktree needs a git repository` |
 

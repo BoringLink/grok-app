@@ -1294,6 +1294,50 @@ mod worktree_collect_tests {
     }
 
     #[test]
+    fn collect_deletes_conventional_branch_whose_name_differs_from_flat_dir() {
+        let _home = crate::test_support::TestAppHome::new("worktree-collect-slash-branch");
+        let repo = scratch_repo("branch-slash");
+        let branch = "fix/login-retry";
+        let flat_name = "fix-login-retry";
+        let linked_str = crate::commands::build_worktree_sibling_path(
+            repo.to_str().unwrap(),
+            flat_name,
+        )
+        .unwrap();
+        let linked = std::path::PathBuf::from(&linked_str);
+        assert!(git(
+            &repo,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                branch,
+                linked_str.as_str(),
+            ]
+        )
+        .status
+        .success());
+        record_app_worktree(new_app_worktree_row(
+            &linked_str,
+            repo.to_str().unwrap(),
+            flat_name,
+            Some(branch.to_string()),
+            "independent",
+        ))
+        .expect("record");
+
+        assert_eq!(
+            collect_worktree_blocking(linked.to_str().unwrap()),
+            CollectResult::Removed
+        );
+        assert!(!linked.exists());
+        assert!(!branch_exists(&repo, branch), "{branch} should be deleted via row.branch");
+        assert!(branch_exists(&repo, "main"));
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[test]
     fn squash_merged_branch_with_matching_tree_is_deleted() {
         let _home = crate::test_support::TestAppHome::new("worktree-collect-branch-squash");
         let repo = scratch_repo("branch-squash");
