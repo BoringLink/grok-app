@@ -35,9 +35,8 @@ workspace's Files tree in the right rail without switching computers.
 
 - **Menu surface**: clicking the row opens a portaled solid
   `menu-panel context-menu` (`env-computer-menu`) via `useFloatingMenu`, listed
-  in `envPanelRef` roots so outside clicks inside the Env panel do not close the
-  panel and vice versa. Escape closes the computer menu first; the Env dropdown
-  stays open. Pinning the Env panel into the dock keeps the selector working.
+  in `envPanelRef` roots so clicks inside the Env panel do not count as
+  outside clicks for the computer menu.
 - **Data source**: while the panel is open and visible, `useEnvComputers`
   calls `ssh_list_hosts` (`api.sshListHosts`) — all concrete aliases from
   `~/.ssh/config`, **not** only watched aliases. No remote connections are
@@ -57,28 +56,41 @@ workspace's Files tree in the right rail without switching computers.
 - **Switching**:
   - *SSH host*: clicking an alias closes the Env dropdown (a pinned dock stays
     open) and opens `SshPathPickerModal` (`ssh_list_dir` browse, home / parent /
-    go). Browse failures show an inline `composer.remote.loadError` alert and
-    never leave an empty silent modal. Confirming the folder runs
-    `project_add_ssh(alias, path, false)` and moves the workspace context.
+    go). Browse requests are generation-guarded: late responses from a previous
+    click never clobber a newer folder, and text typed while the initial load
+    is in flight is never overwritten. Browse failures (thrown or soft-fail
+    `listing.ok === false`) show an inline alert (`composer.remote.loadError` or
+    the host error) and disable **Open** until a browse succeeds or the user
+    edits and re-submits the path. Confirming runs
+    `project_add_ssh(alias, path, false)` and moves/binds the workspace. Opening
+    the currently active alias + unchanged path simply closes the menu/panel.
   - *Local*: shown as an action when currently on an SSH project; runs the
     native directory picker (`pick_directory`) then `project_add(path, false)`.
     Selecting it while already on Local simply closes the menu.
   - *Commit path*: draft chats (no persisted session row) bind
-    `activeProject` directly. Persisted chats move via
-    `session_move_to_project` — untrusted folders confirm trust first
-    (`project_trust`), then a `session.move.confirm` in-app dialog confirms
-    the move before the host drops the old agent process and resets worktree /
-    agent identity. Cancelled dialogs reset `switching`. Failures surface as a
+    `activeProject` directly — untrusted folders confirm trust first via
+    `project_trust` so a draft is never left bound to an unconnectable
+    untrusted project. Persisted chats confirm trust first when untrusted,
+    then always confirm `session.move.confirm` before `session_move_to_project`
+    resets the agent process and worktree/agent identity. Cancelled dialogs do
+    not move the chat and leave `switching` false. Failures surface as a
     localized `side.env.computer*` toast and never close silently.
+  - *Menu keyboard / dismissal*: Escape on the computer menu is handled in
+    capture phase on `document`, closing only the computer menu and keeping
+    the Env panel open. Clicking outside both menus closes both in one click.
+  - *Workspace Files button*: `env-local-open-files` opens a `file` Side Workbench
+    tab at `path = effectiveProjectPath` (`FilesWorkspace` skips reading a path
+    equal to its own root and renders the Files tree) with `treeVisible: true`.
 - **Remote context honesty**:
   - Branch, dirty count, PR list, and Commit/push are local-disk / local `gh`
     features today: for an `sshAlias` project, `useGitEnvSnapshot` and
     `useGitDirtyStatus` skip `git_status`, `useGitWorktreeChrome` and
-    `useSideWorkbenchChrome` skip local worktree/git probes, Changes / Branch /
-    Commit-or-push rows are disabled with a remote-hint tooltip, and the Pull
-    request block shows `env-pr-remote` (`side.env.computerRemotePr`) instead of
-    running `gh` against a nonexistent local path. `EnvVarsBlock` already shows
-    its local-only notice (`env-vars-remote`).
+    `useSideWorkbenchChrome` skip local worktree/git probes, Changes / Branch
+    (server icon) / Commit-or-push rows are disabled with a remote-hint tooltip,
+    and the Pull request block shows `env-pr-remote` (`side.env.computerRemotePr`:
+    PRs are not checked for the SSH host here) instead of running `gh` against
+    a nonexistent local path. `EnvVarsBlock` already shows its local-only
+    notice (`env-vars-remote`).
 
 ### Subagents and running terminals blocks
 

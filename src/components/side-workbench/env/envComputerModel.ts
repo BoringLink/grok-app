@@ -13,7 +13,6 @@ export type EnvComputerTarget =
 export type EnvComputerHostRow = {
   host: SshHost;
   meta: string;
-  active: boolean;
 };
 
 export function normalizeSshAlias(alias: string | null | undefined): string {
@@ -34,13 +33,7 @@ export function formatSshHostMeta(
   return parts.join(" · ");
 }
 
-export function sshHostRows(
-  hosts: readonly SshHost[],
-  activeAlias: string | null | undefined,
-  activePath: string | null | undefined,
-): EnvComputerHostRow[] {
-  const currentAlias = normalizeSshAlias(activeAlias);
-  const currentPath = (activePath || "").trim();
+export function sshHostRows(hosts: readonly SshHost[]): EnvComputerHostRow[] {
   const seen = new Set<string>();
   const out: EnvComputerHostRow[] = [];
   for (const host of hosts) {
@@ -50,7 +43,6 @@ export function sshHostRows(
     out.push({
       host: { ...host, alias },
       meta: formatSshHostMeta(host),
-      active: !!currentAlias && currentAlias === alias && !!currentPath,
     });
   }
   return out;

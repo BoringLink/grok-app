@@ -66,13 +66,16 @@ export function EnvComputerSelector({
 
   useEffect(() => {
     if (!open) return;
+    // Capture phase so outer useFloatingMenu bubble listeners never see Escape
+    // while the computer menu is open.
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       e.preventDefault();
+      e.stopPropagation();
       setOpen(false);
     };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
   }, [open]);
 
   const { pos, style: popStyle } = useFloatingMenu({
@@ -96,7 +99,7 @@ export function EnvComputerSelector({
     ],
   });
 
-  const hostRows = sshHostRows(computers.list?.hosts ?? [], activeAlias, projectPath);
+  const hostRows = sshHostRows(computers.list?.hosts ?? []);
   const notice = computers.desktop ? envComputerNotice(computers.list, hostRows.length) : null;
   const apiError =
     !computers.loading && computers.list?.error && computers.list.error !== "desktop-only"

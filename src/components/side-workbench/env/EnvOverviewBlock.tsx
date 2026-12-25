@@ -11,6 +11,7 @@ import {
   IconFileDiff,
   IconGitBranch,
   IconGitCommit,
+  IconServer,
 } from "@/components/icons";
 import { envReviewJumpEnabled } from "@/lib/sideWorkbench";
 import type { useEnvComputers } from "./useEnvComputers";
@@ -82,7 +83,6 @@ export function EnvOverviewBlock({
     </button>
   );
 
-  const remoteBranchLabel = branchName || tr("side.env.computerRemoteBranch");
 
   return (
     <div className="sw-env-overview" data-testid="env-block-overview">
@@ -110,8 +110,8 @@ export function EnvOverviewBlock({
       />
       {row(
         "branch",
-        <IconGitBranch size={16} />,
-        isRemote ? remoteBranchLabel : branchLabel,
+        isRemote ? <IconServer size={16} /> : <IconGitBranch size={16} />,
+        isRemote ? tr("side.env.branch") : branchLabel,
         isRemote ? (
           <span className="sw-env-menu__right-text" title={cleanAlias}>
             {cleanAlias}

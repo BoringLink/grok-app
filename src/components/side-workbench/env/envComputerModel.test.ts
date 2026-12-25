@@ -20,22 +20,15 @@ describe("envComputerModel", () => {
     expect(formatSshHostMeta({ user: null, hostname: null, port: null })).toBe("");
   });
 
-  it("deduplicates blank/duplicate aliases and marks only the matching alias with a path active", () => {
-    const rows = sshHostRows(
-      [
-        { alias: " devbox ", hostname: "a" },
-        { alias: "devbox", hostname: "b" },
-        { alias: "  " },
-        { alias: "gpu" },
-      ],
-      "devbox",
-      "/srv/api",
-    );
+  it("deduplicates blank/duplicate aliases by normalized alias", () => {
+    const rows = sshHostRows([
+      { alias: " devbox ", hostname: "a" },
+      { alias: "devbox", hostname: "b" },
+      { alias: "  " },
+      { alias: "gpu" },
+    ]);
     expect(rows.map((r) => r.host.alias)).toEqual(["devbox", "gpu"]);
     expect(rows[0]!.host.hostname).toBe("a");
-    expect(rows.map((r) => r.active)).toEqual([true, false]);
-    expect(sshHostRows([{ alias: "devbox" }], "devbox", "").every((r) => !r.active)).toBe(true);
-    expect(sshHostRows([{ alias: "devbox" }], null, "/srv/api").every((r) => !r.active)).toBe(true);
   });
 
   it("classifies SSH notices only when there are no concrete hosts", () => {

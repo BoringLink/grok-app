@@ -999,11 +999,6 @@ html[data-wallpaper="1"]
 }
 
 .sw-env-computer-pop {
-  max-height: min(440px, calc(100vh - 24px));
-  overflow-y: auto;
-}
-
-.sw-env-computer-pop {
   display: flex;
   flex-direction: column;
   gap: 2px;

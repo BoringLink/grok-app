@@ -3,8 +3,10 @@
  * the workspace between this computer and an SSH host folder.
  *
  * Existing chats move through `session_move_to_project` (the same Host write
- * path as *Move chat*): untrusted targets and cwd changes confirm via the in-app
- * dialog before the agent process is dropped and reopened in the new folder.
+ * path as *Move chat*). Untrusted targets always confirm trust first via the
+ * in-app dialog; persisted chats then confirm the cwd move (`session.move.confirm`)
+ * before the host drops the old agent process. Draft chats (no persisted session
+ * row) bind `activeProject` directly once the folder is trusted.
  */
 
 import {
@@ -75,6 +77,7 @@ export function useEnvComputers({
   bridgeRef.current = bridge;
   const onSwitchedRef = useRef(onSwitched);
   onSwitchedRef.current = onSwitched;
+  const switchingRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -126,24 +129,117 @@ export function useEnvComputers({
     [tr],
   );
 
+  const reportFailure = useCallback((err: unknown) => {
+    const message = formatError(err);
+    if (mountedRef.current) setSwitchError(message);
+    bridgeRef.current?.showToast(message, 4500);
+  }, [formatError]);
+
+  const finishSwitching = useCallback(() => {
+    switchingRef.current = false;
+    if (mountedRef.current) setSwitching(false);
+  }, []);
+
+  const applyLocalProjectBinding = useCallback((project: Project) => {
+    const b = bridgeRef.current;
+    if (!b) return;
+    b.setActiveProject(project);
+    b.setExpandedProjects((prev) => ({ ...prev, [project.id]: true }));
+    if (mountedRef.current) onSwitchedRef.current?.();
+  }, []);
+
+  const openMoveConfirm = useCallback(
+    (project: Project, row: SessionRow) => {
+      const b = bridgeRef.current;
+      if (!b) return;
+      b.setAppDialog({
+        kind: "confirm",
+        title: tr("session.move.title"),
+        message: tr("session.move.confirm", {
+          name: (row.title || tr("session.untitled")).trim(),
+          project: projectDisplayName(project, tr),
+        }),
+        confirmLabel: tr("session.move.action"),
+        onConfirm: async () => {
+          const cur = bridgeRef.current;
+          if (!cur) return;
+          // Re-check the target session still exists before dropping its agent.
+          const targetPid = normalizeProjectId(project.id);
+          switchingRef.current = true;
+          if (mountedRef.current) setSwitching(true);
+          try {
+            await api.sessionMoveToProject(row.id, targetPid);
+            cur.setSessions((list) =>
+              list.map((s) =>
+                s.id === row.id ? applySessionMoveMeta(s, targetPid) : s,
+              ),
+            );
+            cur.setActiveProject(project);
+            cur.setExpandedProjects((prev) => ({ ...prev, [project.id]: true }));
+            cur.resetLiveAfterMove(row.id);
+            await cur.refreshSessions();
+            await cur.refreshProjects();
+            cur.showToast(
+              tr("session.move.ok", {
+                name: (row.title || tr("session.untitled")).trim(),
+                project: projectDisplayName(project, tr),
+              }),
+              3200,
+            );
+            if (mountedRef.current) onSwitchedRef.current?.();
+          } catch (err) {
+            const kind = classifySessionMoveError(err);
+            const message =
+              kind === "other"
+                ? formatError(err)
+                : tr(sessionMoveErrorKey(kind), {
+                    name: projectDisplayName(project, tr),
+                  });
+            if (mountedRef.current) setSwitchError(message);
+            cur.showToast(message, 4500);
+          } finally {
+            finishSwitching();
+          }
+        },
+      });
+    },
+    [finishSwitching, formatError, tr],
+  );
+
   const commitSwitch = useCallback(
     async (project: Project) => {
       const b = bridgeRef.current;
-      if (!b) return;
+      if (!b) {
+        finishSwitching();
+        return;
+      }
       await b.refreshProjects();
       const sid = (b.sessionId || "").trim();
       const row = sid ? b.sessions.find((s) => s.id === sid) : undefined;
 
-      // Draft chat (no persisted session row): bind its workspace directly.
+      // Draft chat (no persisted session row): bind after ensuring trust.
       if (!row) {
-        setSwitching(true);
-        try {
-          b.setActiveProject(project);
-          b.setExpandedProjects((prev) => ({ ...prev, [project.id]: true }));
-          if (mountedRef.current) onSwitchedRef.current?.();
-        } finally {
-          if (mountedRef.current) setSwitching(false);
+        if (!project.trusted) {
+          b.setAppDialog({
+            kind: "confirm",
+            title: tr("project.trustTitle"),
+            message: tr("project.trustConfirm", {
+              name: project.name,
+              path: project.path,
+            }),
+            confirmLabel: tr("project.trustToSend", { name: project.name }),
+            onConfirm: async () => {
+              try {
+                await api.projectTrust(project.id);
+                applyLocalProjectBinding({ ...project, trusted: true });
+              } catch (err) {
+                reportFailure(err);
+              }
+            },
+          });
+          return;
         }
+        applyLocalProjectBinding(project);
         return;
       }
 
@@ -152,49 +248,6 @@ export function useEnvComputers({
         b.setActiveProject(project);
         return;
       }
-
-      const executeMove = async (trustedTarget: Project) => {
-        setSwitching(true);
-        setSwitchError(null);
-        try {
-          await api.sessionMoveToProject(row.id, targetPid);
-          const cur = bridgeRef.current;
-          if (!cur) return;
-          cur.setSessions((list) =>
-            list.map((s) =>
-              s.id === row.id ? applySessionMoveMeta(s, targetPid) : s,
-            ),
-          );
-          cur.setActiveProject(trustedTarget);
-          cur.setExpandedProjects((prev) => ({
-            ...prev,
-            [trustedTarget.id]: true,
-          }));
-          cur.resetLiveAfterMove(row.id);
-          await cur.refreshSessions();
-          await cur.refreshProjects();
-          cur.showToast(
-            tr("session.move.ok", {
-              name: (row.title || tr("session.untitled")).trim(),
-              project: projectDisplayName(trustedTarget, tr),
-            }),
-            3200,
-          );
-          if (mountedRef.current) onSwitchedRef.current?.();
-        } catch (err) {
-          const kind = classifySessionMoveError(err);
-          const message =
-            kind === "other"
-              ? formatError(err)
-              : tr(sessionMoveErrorKey(kind), {
-                  name: projectDisplayName(trustedTarget, tr),
-                });
-          if (mountedRef.current) setSwitchError(message);
-          b.showToast(message, 4500);
-        } finally {
-          if (mountedRef.current) setSwitching(false);
-        }
-      };
 
       if (!project.trusted) {
         b.setAppDialog({
@@ -207,43 +260,34 @@ export function useEnvComputers({
           confirmLabel: tr("project.trustToSend", { name: project.name }),
           onConfirm: async () => {
             try {
-              const trusted = (await api.projectTrust(project.id)) as Project;
-              await executeMove({ ...project, ...trusted, trusted: true });
+              await api.projectTrust(project.id);
+              // Moving a persisted chat resets agent identity: confirm after trust.
+              openMoveConfirm({ ...project, trusted: true }, row);
             } catch (err) {
-              const message = formatError(err);
-              if (mountedRef.current) setSwitchError(message);
-              b.showToast(message, 4500);
+              reportFailure(err);
             }
           },
         });
         return;
       }
 
-      b.setAppDialog({
-        kind: "confirm",
-        title: tr("session.move.title"),
-        message: tr("session.move.confirm", {
-          name: (row.title || tr("session.untitled")).trim(),
-          project: projectDisplayName(project, tr),
-        }),
-        confirmLabel: tr("session.move.action"),
-        onConfirm: () => {
-          void executeMove(project);
-        },
-      });
+      openMoveConfirm(project, row);
     },
-    [formatError, tr],
+    [applyLocalProjectBinding, finishSwitching, openMoveConfirm, reportFailure, tr],
   );
 
   const chooseLocal = useCallback(async () => {
     const b = bridgeRef.current;
-    if (!b || switching) return;
+    if (!b || switchingRef.current) return;
     const activeSsh = (b.activeProject?.sshAlias || "").trim();
     if (!activeSsh) return;
     if (!api.isDesktopHost()) {
-      setSwitchError(tr("side.env.computerHostOnly"));
+      const message = tr("side.env.computerHostOnly");
+      setSwitchError(message);
+      b.showToast(message, 4000);
       return;
     }
+    switchingRef.current = true;
     setSwitching(true);
     setSwitchError(null);
     try {
@@ -252,54 +296,49 @@ export function useEnvComputers({
       const project = normalizeProject((await api.projectAdd(path, false)) as Project);
       await commitSwitch(project);
     } catch (err) {
-      const message = formatError(err);
-      if (mountedRef.current) setSwitchError(message);
-      b.showToast(message, 4500);
+      reportFailure(err);
     } finally {
-      if (mountedRef.current) setSwitching(false);
+      finishSwitching();
     }
-  }, [commitSwitch, formatError, switching, tr]);
+  }, [commitSwitch, finishSwitching, reportFailure, tr]);
 
-  const chooseSshHost = useCallback(
-    (alias: string) => {
-      if (switching) return;
-      const clean = alias.trim();
-      if (!clean) return;
-      setSwitchError(null);
-      setPickerAlias(clean);
-    },
-    [switching],
-  );
+  const chooseSshHost = useCallback((alias: string) => {
+    if (switchingRef.current) return;
+    const clean = alias.trim();
+    if (!clean) return;
+    setSwitchError(null);
+    setPickerAlias(clean);
+  }, []);
 
   const openRemotePath = useCallback(
-    async (path: string) => {
+    async (alias: string, path: string) => {
       const b = bridgeRef.current;
-      const alias = (pickerAlias || "").trim();
-      if (!b || !alias) return;
-      setPickerAlias(null);
+      const cleanAlias = (alias || "").trim();
       const cleanPath = path.trim();
+      if (!b || !cleanAlias || !cleanPath) return;
+      setPickerAlias(null);
       const currentPath = (b.activeProject?.path || "").trim();
-      if (b.activeProject?.sshAlias === alias && currentPath === cleanPath) {
+      if (b.activeProject?.sshAlias === cleanAlias && currentPath === cleanPath) {
+        if (mountedRef.current) onSwitchedRef.current?.();
         return;
       }
+      switchingRef.current = true;
       setSwitching(true);
       setSwitchError(null);
       try {
-        const raw = (await api.projectAddSsh(alias, cleanPath, false)) as Project;
+        const raw = (await api.projectAddSsh(cleanAlias, cleanPath, false)) as Project;
         const project = normalizeProject({
           ...raw,
-          sshAlias: raw.sshAlias || alias,
+          sshAlias: raw.sshAlias || cleanAlias,
         });
         await commitSwitch(project);
       } catch (err) {
-        const message = formatError(err);
-        if (mountedRef.current) setSwitchError(message);
-        b.showToast(message, 4500);
+        reportFailure(err);
       } finally {
-        if (mountedRef.current) setSwitching(false);
+        finishSwitching();
       }
     },
-    [commitSwitch, formatError, pickerAlias],
+    [commitSwitch, finishSwitching, reportFailure],
   );
 
   const closePicker = useCallback(() => setPickerAlias(null), []);

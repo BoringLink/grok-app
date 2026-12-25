@@ -227,15 +227,11 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
             return;
           }
           if (jump.type === "local") {
-            const name = activeProject
-              ? projectDisplayName(activeProject, tr)
-              : undefined;
-            // Open the Files tree rooted at the current workspace (local or
-            // remote); passing a directory as a file path would fail to read.
+            const filePath = (effectiveProjectPath || "").trim() || undefined;
             const next = openSideTab(
               sideWorkbench,
               "file",
-              name ? { name } : undefined,
+              filePath ? { path: filePath } : undefined,
               undefined,
               terminalScope,
             );

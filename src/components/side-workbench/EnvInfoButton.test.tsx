@@ -159,9 +159,21 @@ describe("EnvInfoButton active-env indicator", () => {
 describe("EnvInfoButton Local / SSH computer selector", () => {
   function makeBridge(over: Partial<EnvComputerHostBridge> = {}) {
     let dialog: AppDialog = null;
+    // Mimic WorkbenchAppDialogStage: confirm dismisses current dialog first, then runs.
     const setAppDialog = vi.fn((d: AppDialog) => {
       dialog = d;
     });
+    const confirmCurrentDialog = async () => {
+      const d = dialog;
+      expect(d?.kind).toBe("confirm");
+      dialog = null;
+      if (d && d.kind === "confirm") await d.onConfirm();
+    };
+    const dismissCurrentDialog = () => {
+      const d = dialog;
+      dialog = null;
+      if (d && "onDismiss" in d) d.onDismiss?.();
+    };
     const sessions: SessionRow[] = [
       {
         id: "s1",
@@ -196,6 +208,8 @@ describe("EnvInfoButton Local / SSH computer selector", () => {
     return {
       bridge,
       getDialog: () => dialog,
+      confirmCurrentDialog,
+      dismissCurrentDialog,
       setAppDialog,
       setSessions,
       setActiveProject,
@@ -354,7 +368,13 @@ describe("EnvInfoButton Local / SSH computer selector", () => {
     apiMock.projectAddSsh.mockResolvedValue(remoteProject);
     apiMock.projectTrust.mockResolvedValue({ ...remoteProject, trusted: true });
     apiMock.sessionMoveToProject.mockResolvedValue({ id: "s1", projectId: "proj-remote" });
-    const { bridge, getDialog, setActiveProject, resetLiveAfterMove } = makeBridge();
+    const {
+      bridge,
+      confirmCurrentDialog,
+      dismissCurrentDialog,
+      setActiveProject,
+      resetLiveAfterMove,
+    } = makeBridge();
 
     render(
       <EnvInfoButton
@@ -367,28 +387,112 @@ describe("EnvInfoButton Local / SSH computer selector", () => {
     await openComputerMenuInMounted();
     fireEvent.click(await screen.findByTestId("env-computer-option-ssh-devbox"));
 
-    // Path picker modal opens and browses the remote home directory.
     expect(await screen.findByDisplayValue("/home/soren")).toBeTruthy();
     await waitFor(() => expect(apiMock.sshListDir).toHaveBeenCalledWith("devbox", null));
 
-    // Trigger Open button in SshPathPickerModal footer.
     const openButtons = screen.getAllByRole("button", { name: "Open" });
     fireEvent.click(openButtons[openButtons.length - 1]!);
 
     await waitFor(() =>
       expect(apiMock.projectAddSsh).toHaveBeenCalledWith("devbox", "/home/soren", false),
     );
-    const firstDialog = getDialog();
-    if (!firstDialog || firstDialog.kind !== "confirm") {
-      throw new Error("expected a confirm dialog for untrusted project");
-    }
-    // Trust confirmation first (project untrusted).
-    await firstDialog.onConfirm();
-    await waitFor(() => expect(apiMock.sessionMoveToProject).toHaveBeenCalledWith("s1", "proj-remote"));
+    // Step 1: trust confirm. Confirming it must NOT move the chat yet.
+    await confirmCurrentDialog();
     expect(apiMock.projectTrust).toHaveBeenCalledWith("proj-remote");
+    expect(apiMock.sessionMoveToProject).not.toHaveBeenCalled();
+
+    // Step 2: session.move.confirm is now shown. Test Cancel on it first:
+    // canceling must leave chat unmoved and clear switching so next attempt works.
+    dismissCurrentDialog();
+    expect(apiMock.sessionMoveToProject).not.toHaveBeenCalled();
+
+    // Re-run after project is trusted now (projectAddSsh dedups to trusted row).
+    apiMock.projectAddSsh.mockResolvedValueOnce({ ...remoteProject, trusted: true });
+    await openComputerMenuInMounted();
+    fireEvent.click(await screen.findByTestId("env-computer-option-ssh-devbox"));
+    await screen.findByDisplayValue("/home/soren");
+    const openBtns = screen.getAllByRole("button", { name: "Open" });
+    fireEvent.click(openBtns[openBtns.length - 1]!);
+    await waitFor(() => expect(apiMock.projectAddSsh).toHaveBeenCalledTimes(2));
+    // Already trusted now -> straight to move confirm.
+    await confirmCurrentDialog();
+    await waitFor(() =>
+      expect(apiMock.sessionMoveToProject).toHaveBeenCalledWith("s1", "proj-remote"),
+    );
     expect(setActiveProject).toHaveBeenCalledWith(expect.objectContaining({ id: "proj-remote" }));
     expect(resetLiveAfterMove).toHaveBeenCalledWith("s1");
-    expect(bridge.showToast).toHaveBeenCalled();
+  });
+
+  it("confirms move for an already-trusted target and never moves on cancel", async () => {
+    const remoteProject = {
+      id: "proj-trusted",
+      name: "devbox:home",
+      path: "/home/soren",
+      trusted: true,
+      pathOk: true,
+      sshAlias: "devbox",
+    } as Project;
+    apiMock.projectAddSsh.mockResolvedValue(remoteProject);
+    const { bridge, getDialog, confirmCurrentDialog, dismissCurrentDialog } = makeBridge();
+    render(<EnvInfoButton locale="en" projectPath="/repo/grok-app" computerBridge={bridge} />);
+    await openComputerMenuInMounted();
+    fireEvent.click(await screen.findByTestId("env-computer-option-ssh-devbox"));
+    await screen.findByDisplayValue("/home/soren");
+    const openBtns = screen.getAllByRole("button", { name: "Open" });
+    fireEvent.click(openBtns[openBtns.length - 1]!);
+    await waitFor(() => expect(apiMock.projectAddSsh).toHaveBeenCalled());
+    const d = getDialog();
+    expect(d?.kind === "confirm" ? d.title : "").toContain("Move chat");
+    expect(apiMock.projectTrust).not.toHaveBeenCalled();
+    dismissCurrentDialog();
+    expect(apiMock.sessionMoveToProject).not.toHaveBeenCalled();
+
+    await openComputerMenuInMounted();
+    fireEvent.click(await screen.findByTestId("env-computer-option-ssh-devbox"));
+    await screen.findByDisplayValue("/home/soren");
+    const openBtns2 = screen.getAllByRole("button", { name: "Open" });
+    fireEvent.click(openBtns2[openBtns2.length - 1]!);
+    await waitFor(() => expect(apiMock.projectAddSsh).toHaveBeenCalledTimes(2));
+    await confirmCurrentDialog();
+    expect(apiMock.sessionMoveToProject).toHaveBeenCalledWith("s1", "proj-trusted");
+  });
+
+  it("closes both computer menu and Env dropdown on outside click", async () => {
+    render(<EnvInfoButton locale="en" />);
+    await openComputerMenuInMounted();
+    await screen.findByTestId("env-computer-option-ssh-devbox");
+    fireEvent.mouseDown(document.body);
+    await waitFor(() => {
+      expect(screen.queryByTestId("env-computer-menu")).toBeNull();
+      expect(screen.queryByTestId("env-info-menu")).toBeNull();
+    });
+  });
+
+  it("binds a draft chat to an untrusted local folder only after trust confirm", async () => {
+    const untrusted = { id: "p-local2", name: "local2", path: "/repo/local2", trusted: false, pathOk: true };
+    apiMock.pickDirectory.mockResolvedValueOnce("/repo/local2");
+    apiMock.projectAdd.mockResolvedValueOnce(untrusted);
+    apiMock.projectTrust.mockResolvedValueOnce({ ...untrusted, trusted: true });
+    // Draft chat: no matching session row on disk.
+    const { bridge, setActiveProject, confirmCurrentDialog } = makeBridge({
+      activeProject: {
+        id: "p-remote",
+        name: "devbox:src",
+        path: "/srv/src",
+        trusted: true,
+        pathOk: true,
+        sshAlias: "devbox",
+      } as Project,
+      sessionId: null,
+    });
+    render(<EnvInfoButton locale="en" projectPath="/srv/src" sshAlias="devbox" computerBridge={bridge} />);
+    await openComputerMenuInMounted();
+    fireEvent.click(await screen.findByTestId("env-computer-option-local"));
+    await waitFor(() => expect(apiMock.projectAdd).toHaveBeenCalledWith("/repo/local2", false));
+    expect(setActiveProject).not.toHaveBeenCalled();
+    await confirmCurrentDialog();
+    expect(apiMock.projectTrust).toHaveBeenCalledWith("p-local2");
+    expect(setActiveProject).toHaveBeenCalledWith(expect.objectContaining({ id: "p-local2", trusted: true }));
   });
 
   it("surfaces switch failures via toast when projectAddSsh fails", async () => {
@@ -409,13 +513,37 @@ describe("EnvInfoButton Local / SSH computer selector", () => {
     );
   });
 
-  it("shows an inline error when browsing a remote folder fails", async () => {
+  it("shows an inline error when browsing a remote folder fails and disables Open while failed", async () => {
     apiMock.sshListDir.mockRejectedValueOnce(new Error("ssh: connect timed out"));
     render(<EnvInfoButton locale="en" projectPath="/repo/grok-app" computerBridge={makeBridge().bridge} />);
     await openComputerMenuInMounted();
     fireEvent.click(await screen.findByTestId("env-computer-option-ssh-devbox"));
     expect((await screen.findByTestId("ssh-path-browse-error")).textContent).toContain(
       "ssh: connect timed out",
+    );
+    const openBtn = screen
+      .getAllByRole("button", { name: "Open" })
+      .find((b) => b.className.includes("btn--primary")) as HTMLButtonElement;
+    expect(openBtn.disabled).toBe(true);
+  });
+
+  it("does not overwrite text typed during the initial directory browse", async () => {
+    let resolveBrowse!: (v: unknown) => void;
+    apiMock.sshListDir.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveBrowse = resolve; }),
+    );
+    render(<EnvInfoButton locale="en" projectPath="/repo/grok-app" computerBridge={makeBridge().bridge} />);
+    await openComputerMenuInMounted();
+    fireEvent.click(await screen.findByTestId("env-computer-option-ssh-devbox"));
+    const input = (await screen.findByPlaceholderText("Remote path, e.g. /home/you/src")) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "/custom/typed" } });
+    resolveBrowse({
+      ok: true, alias: "devbox", path: "/home/soren",
+      entries: [],
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect((screen.getByPlaceholderText("Remote path, e.g. /home/you/src") as HTMLInputElement).value).toBe(
+      "/custom/typed",
     );
   });
 });

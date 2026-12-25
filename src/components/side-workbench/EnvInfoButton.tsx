@@ -134,7 +134,6 @@ export function EnvInfoButton({
     triggerRef,
     panelRef,
     onClose: () => {
-      if (document.querySelector('[data-testid="env-computer-menu"]')) return;
       if (!pinnedRef.current) setOpen(false);
     },
     placement: "down",
@@ -214,7 +213,6 @@ export function EnvInfoButton({
       ) {
         return;
       }
-      if (document.querySelector('[data-testid="env-computer-menu"]')) return;
       if (document.querySelector(".overlay .modal")) return;
       setOpen(false);
     };
@@ -464,6 +462,7 @@ export function EnvInfoButton({
       {overlay}
       {computers.pickerAlias ? (
         <SshPathPickerModal
+          key={computers.pickerAlias}
           open
           alias={computers.pickerAlias}
           initialPath={
@@ -473,9 +472,10 @@ export function EnvInfoButton({
           onClose={computers.closePicker}
           onOpen={(path) => {
             if (!pinned) setOpen(false);
-            void computers.openRemotePath(path);
+            void computers.openRemotePath(computers.pickerAlias || "", path);
           }}
-        />      ) : null}
+        />
+      ) : null}
     </>
   );
 }

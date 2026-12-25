@@ -1217,8 +1217,7 @@ export function AppWorkbench() {
    */
   const [generalWorkspacePath, setGeneralWorkspacePath] = useState<string | null>(null);
   const newSessionWorktree = useNewSessionWorktree({ projectId: activeProject?.id ?? null });
-  const activeSessionRow = session.sessionId
-    ? sessions.find((s) => s.id === session.sessionId) ?? null
+  const activeSessionRow = session.sessionId    ? sessions.find((s) => s.id === session.sessionId) ?? null
     : null;
   /**
    * Effective agent / resource root for the open chat: session worktree,
@@ -9616,6 +9615,7 @@ export function AppWorkbench() {
   const addProject = async (autoTrust = false) => {
     await addProjectFromPicker({ bindSession: false, autoTrust });
   };
+
   const trustProject = async (proj?: Project | null) => {
     const target = proj || activeProject;
     if (!target) return;
