@@ -144,7 +144,7 @@ pub struct CreateSessionBody {
     pub worktree_path: Option<String>,
     #[serde(default)]
     pub create_worktree: bool,
-    /// Conventional branch (`<type>/<slug>`) of the created worktree; needs `createWorktree`.
+    /// Branch name of the created worktree (valid git ref, e.g. `my-branch` or `feat/foo`); needs `createWorktree`.
     #[serde(default)]
     pub worktree_name: Option<String>,
     #[serde(default)]
@@ -1222,7 +1222,7 @@ struct ParsedCreate {
     source: Option<String>,
     /// Canonical worktree directory plus the branch name from porcelain, when known.
     worktree: Option<ResolvedWorktree>,
-    /// `createWorktree`: the branch name (`<type>/<slug>`) to create before the session row.
+    /// `createWorktree`: the branch name to create before the session row.
     create_worktree: Option<String>,
     prefs: SessionPrefs,
 }
@@ -1386,7 +1386,7 @@ fn parse_create_body(body: &CreateSessionBody) -> Result<ParsedCreate, Box<TurnR
     }
     if worktree_name.is_some_and(|name| !crate::commands::valid_worktree_seed(name)) {
         return Err(Box::new(fail_create(
-            "worktreeName must be a valid branch of the form feat/<slug>, fix/<slug> or chore/<slug>",
+            "worktreeName must be a valid git branch name (git check-ref-format, <= 120 bytes)",
         )));
     }
     let project = match resolve_trusted_project(

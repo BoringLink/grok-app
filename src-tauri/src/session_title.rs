@@ -584,11 +584,11 @@ fn work_name_prompt(snippet: &str) -> String {
     format!(
         "Name this coding task. Return JSON only: {{\"title\": \"short session title, at most 8 words in the message language\", \"branch\": \"conventional branch name like feat/add-dark-mode or fix/login-retry\"}}.\n\
 Branch requirements:\n\
-- format `<type>/<slug>` where `<type>` is one of `feat`, `fix`, `chore` (use `fix` for bug fixes, `chore` for refactors/docs/tests/build, `feat` for features)\n\
+- format `<type>/<slug>` following git branch naming conventions (`git check-ref-format`), where `<type>` is one of `feat`, `fix`, `refactor`, `chore` (`fix` for bug fixes, `refactor` for refactoring/rename/cleanup, `chore` for docs/tests/ci/build/deps, `feat` for features)\n\
 - `<slug>` is 2 to 5 meaningful English words joined by single hyphens; lowercase a-z and digits only\n\
 - describe the core task (for example \"feat/worktree-branch-naming\" or \"fix/login-retry-backoff\")\n\
 - omit articles and filler prepositions (the, a, an, of, to, and, in, for, on, with, when); never end on one\n\
-- no dots, underscores, list markers, quotes, spaces, or trailing hyphens; only one `/` after `<type>`; `<slug>` at most 40 characters total\n\
+- no dots, underscores, list markers, quotes, spaces, or trailing hyphens; only one `/` after `<type>`; `<slug>` at most 48 characters total\n\
 \nUser message:\n{snippet}"
     )
 }
@@ -904,7 +904,7 @@ printf '{"title":"Clean Title","branch":"clean-title"}'
         let parsed = parse_work_name(&String::from_utf8_lossy(&out.stdout));
         assert_eq!(
             parsed,
-            Some((Some("Clean Title".into()), Some("chore/clean-title".into())))
+            Some((Some("Clean Title".into()), Some("feat/clean-title".into())))
         );
         // 临时 cwd 下没有任何残留 session 目录或 prompt_history
         let remaining_dirs: Vec<_> = std::fs::read_dir(grok_home.join("sessions"))
@@ -1065,7 +1065,7 @@ printf '{"title":"Clean Title","branch":"clean-title"}'
     fn work_name_prompt_asks_for_conventional_branch_prefix_and_clean_slug() {
         let prompt = work_name_prompt("Refactor worktree naming");
         assert!(prompt.contains("`<type>/<slug>`"));
-        assert!(prompt.contains("`feat`, `fix`, `chore`"));
+        assert!(prompt.contains("`feat`, `fix`, `refactor`, `chore`"));
         assert!(prompt.contains("2 to 5 meaningful English words"));
         assert!(prompt.contains("Refactor worktree naming"));
     }

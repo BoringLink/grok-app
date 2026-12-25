@@ -293,7 +293,10 @@ async fn start_names_worktree_branch_and_session_title_after_the_task() {
 
     let started = start(&fake, &s.tasks, user_start("T-1")).await.unwrap();
 
-    assert_eq!(started.branch, "chore/t-1-naming-worktree-branch-creating");
+    assert_eq!(
+        started.branch,
+        "refactor/t-1-naming-worktree-branch-creating-sessions"
+    );
     let logged = fake.log();
     assert!(
         logged.iter().any(|line| line

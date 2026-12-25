@@ -200,6 +200,23 @@ async fn create_worktree_makes_a_branch_off_the_main_checkout_and_binds_it() {
         Some("feat/custom-wt")
     );
 
+    // 显式合法 git 分支名（即使不带类型前缀，如 `my-custom-branch`）原样保留。
+    let (code, plain_branch) = execute_create(
+        CreateSessionBody {
+            create_worktree: true,
+            worktree_name: Some("my-custom-branch".into()),
+            ..body(&project)
+        },
+        |sid, _prompt| async move { TurnResult::started(sid) },
+        |_| {},
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{:?}", plain_branch.message);
+    assert_eq!(
+        session(&plain_branch.session_id).worktree_branch.as_deref(),
+        Some("my-custom-branch")
+    );
+
     // 省略 worktreeName 与 title 时从 prompt 提炼干净分支（去 `- ` 与虚词，加 type 前缀）。
     let (code, prompted) = execute_create(
         CreateSessionBody {
@@ -218,11 +235,16 @@ async fn create_worktree_makes_a_branch_off_the_main_checkout_and_binds_it() {
     let prompt_row = session(&prompted.session_id);
     assert_eq!(
         prompt_row.worktree_branch.as_deref(),
-        Some("chore/naming-worktree-branch-create-session")
+        Some("refactor/naming-worktree-branch-create-session")
     );
     assert_eq!(prompt_row.title, "Refactor the naming…");
 
-    for row in [row, session(&named.session_id), prompt_row] {
+    for row in [
+        row,
+        session(&named.session_id),
+        session(&plain_branch.session_id),
+        prompt_row,
+    ] {
         crate::commands::remove_created_worktree(row.worktree_path.as_deref().unwrap()).unwrap();
     }
     assert_eq!(git(&repo, &["branch", "--list", "fix/login"]), "");
@@ -258,15 +280,31 @@ async fn create_worktree_is_refused_without_side_effects() {
                 worktree_name: Some("bad name".into()),
                 ..body(&project)
             },
-            "worktreeName must be a valid branch",
+            "worktreeName must be a valid git branch name",
         ),
         (
             CreateSessionBody {
                 create_worktree: true,
-                worktree_name: Some("loose-name".into()),
+                worktree_name: Some("feat//foo".into()),
                 ..body(&project)
             },
-            "worktreeName must be a valid branch",
+            "worktreeName must be a valid git branch name",
+        ),
+        (
+            CreateSessionBody {
+                create_worktree: true,
+                worktree_name: Some("feat/a..b".into()),
+                ..body(&project)
+            },
+            "worktreeName must be a valid git branch name",
+        ),
+        (
+            CreateSessionBody {
+                create_worktree: true,
+                worktree_name: Some(".hidden".into()),
+                ..body(&project)
+            },
+            "worktreeName must be a valid git branch name",
         ),
         (
             CreateSessionBody {

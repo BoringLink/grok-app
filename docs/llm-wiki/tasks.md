@@ -107,15 +107,16 @@ One call, all or nothing (`tasks/session_start.rs`):
 2. Require a local git repository with a commit (`no_git`; SSH projects
    included). The base is the main checkout's current branch, or its HEAD
    commit when detached.
-3. Create a worktree on a new branch `<type>/t-<seq>-<clean-slug>` (`feat` / `fix` / `chore` chosen from the task title by `branch_type_for`; `<type>` is `fix` for fix/bug signals, `chore` for refactor/docs/tests/etc., else `feat`): the task title is
-   cleaned by `clean_task_slug` (strip leading list markers `- ` / `* ` / `1. `
-   and `Refactor the` / `Fix the` filler, drop stop words, ≤ 5 words; leading `<type>-` stripped from the slug)
-   and cut at **word boundaries** so the slug (`t-<seq>-` plus task slug) fits in **40 characters**
-   (full branch ≤ 48 chars, e.g. `feat/t-12-add-login`); `<type>/t-<seq>` when the
-   title yields no ASCII slug (e.g. CJK-only); `-2`…`-5` on a name clash (applied to both the branch
-   and the flat worktree directory name `<type>-t-<seq>-…`, since branch names may contain `/` while
-   directory names do not). Every branch passes `is_valid_session_branch` (type prefix + ASCII kebab
-   slug) and `git check-ref-format --branch`. Placed
+3. Create a worktree on a new branch `<type>/t-<seq>-<clean-ascii-slug>` (`<type>` ∈ `feat` / `fix` / `refactor` / `chore` chosen from the task title by `branch_type_for` — see `git-worktrees.md` for the exact keyword table): the task title is
+   cleaned by `clean_ascii_slug` (strip leading list markers `- ` / `* ` / `1. ` and `T-n` / `#n` refs,
+   `Refactor the` / `Fix the` filler, drop stop words, lowercase ASCII kebab-case only, ≤ 5 words;
+   leading `<type>-` stripped from the slug)
+   and cut at **word boundaries** so the slug (`t-<seq>-` plus task slug) fits in **48 characters**
+   (full branch well under the 120-byte cap, e.g. `feat/t-12-add-login`); `<type>/t-<seq>-<8 hex of SHA-256(title)>`
+   when the title yields no ASCII slug (e.g. CJK-only, deterministic and pure ASCII); `-2`…`-5` on a name clash
+   (applied to both the branch leaf and the flat worktree directory name `<type>-t-<seq>-…`, since branch
+   names may contain `/` while directory names do not). Every task branch passes `is_valid_session_branch`
+   (strict git ref rules + 120-byte cap) and `git check-ref-format --branch`. Placed
    like the sidebar's *New worktree session* for the current session data mode.
 4. Create a session bound to that worktree: title `T-12 <clean-task-title>`
    (leading list markers stripped, original task wording preserved), `source`
