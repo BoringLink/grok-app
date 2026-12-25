@@ -199,6 +199,9 @@ export async function bridgeTestConnection(input: {
   channel: RemoteChannelId;
   instanceId: string;
   hasCredentials: boolean;
+  credentials?: Record<string, string>;
+  options?: Record<string, unknown>;
+  acl?: Record<string, unknown>;
 }): Promise<TestConnectionResult> {
   const host = await invokeSafe<{
     ok: boolean;
@@ -207,11 +210,14 @@ export async function bridgeTestConnection(input: {
   }>("remote_im_test_connection", {
     channel: input.channel,
     instanceId: input.instanceId,
+    credentials: input.credentials ?? null,
+    options: input.options ?? null,
+    acl: input.acl ?? null,
   });
   if (host) {
     return { ok: host.ok, message: host.message, mock: host.mock };
   }
-  if (!input.hasCredentials) {
+  if (!input.hasCredentials && (!input.credentials || Object.values(input.credentials).every((v) => !v.trim()))) {
     return { ok: false, message: "missing_credentials", mock: true };
   }
   return { ok: true, message: "mock_ok", mock: true };

@@ -41,15 +41,17 @@ describe("sanitizeChannelError", () => {
 });
 
 describe("transportForChannel", () => {
-  it("feishu and lark are websocket; anything else is unknown", () => {
+  it("maps each supported channel transport; unknown channels degrade to unknown", () => {
     expect(transportForChannel("feishu")).toBe("websocket");
     expect(transportForChannel("lark")).toBe("websocket");
-    expect(transportForChannel("telegram")).toBe("unknown");
+    expect(transportForChannel("telegram")).toBe("long_poll");
+    expect(transportForChannel("qqbot")).toBe("websocket");
+    expect(transportForChannel("weixin")).toBe("unknown");
   });
 });
 
 describe("channelModeLabel", () => {
-  it("summarises the feishu/lark domain only", () => {
+  it("summarises feishu domain, telegram proxy, and qqbot sandbox", () => {
     expect(channelModeLabel("feishu", { domain: "feishu" })).toBe(
       "domain=feishu",
     );
@@ -57,7 +59,9 @@ describe("channelModeLabel", () => {
     expect(channelModeLabel("feishu", { domain: "custom" })).toBe(
       "domain=custom",
     );
-    expect(channelModeLabel("telegram", { proxy: "socks5://x" })).toBeNull();
+    expect(channelModeLabel("telegram", { proxy: "socks5://x" })).toBe("proxy=on");
+    expect(channelModeLabel("qqbot", { sandbox: false })).toBe("env=production");
+    expect(channelModeLabel("qqbot", { sandbox: true })).toBe("env=sandbox");
   });
 });
 
@@ -143,7 +147,7 @@ describe("classifyChannelHealth", () => {
   it("degrades a host-reported unknown channel to a plain badge without throwing", () => {
     const legacy = {
       ...inst("feishu", { hasCredentials: true, enabled: true }),
-      channel: "telegram",
+      channel: "weixin",
     } as unknown as ChannelInstance;
     const h = classifyChannelHealth({
       instance: legacy,
@@ -153,6 +157,58 @@ describe("classifyChannelHealth", () => {
     expect(h.transport).toBe("unknown");
     expect(h.credentialsReady).toBe(false);
     expect(h.modeLabel).toBeNull();
-    expect(channelHasDeepHealth("telegram")).toBe(false);
+    expect(channelHasDeepHealth("weixin")).toBe(false);
+  });
+
+  it("classifies telegram readiness and transport hints honestly", () => {
+    const draft = classifyChannelHealth({
+      instance: inst("telegram"),
+      bridgeRunning: true,
+      bridgeLinked: true,
+      secretKeysFilled: new Set(["token"]),
+      draftSecrets: { token: "123456789:AAHtokenvalue1234567890" },
+    });
+    expect(draft.transport).toBe("long_poll");
+    expect(draft.transportKey).toBe("settings.remoteIm.conn.longPoll");
+    expect(draft.credentialsReady).toBe(true);
+    expect(draft.tone).toBe("unconfigured"); // not saved to vault yet — never "connected"
+    expect(draft.hintKeys).toContain("settings.remoteIm.health.hint.telegramPoll");
+
+    const saved = inst("telegram", {
+      hasCredentials: true,
+      enabled: true,
+      options: { token: "123456789:AAHtokenvalue1234567890" },
+    });
+    const live = classifyChannelHealth({
+      instance: saved,
+      bridgeRunning: true,
+      bridgeLinked: true,
+    });
+    expect(live.tone).toBe("connected");
+    expect(channelHasDeepHealth("telegram")).toBe(true);
+  });
+
+  it("classifies qqbot readiness and flags open ACL + app id format", () => {
+    const badId = classifyChannelHealth({
+      instance: inst("qqbot", { options: { app_id: "bad id" } }),
+      bridgeRunning: false,
+      secretKeysFilled: new Set(["app_secret"]),
+    });
+    expect(badId.credentialsReady).toBe(false);
+    expect(badId.missingKeys).toContain("app_id");
+
+    const ok = classifyChannelHealth({
+      instance: inst("qqbot", {
+        hasCredentials: true,
+        enabled: true,
+        options: { app_id: "102012345" },
+      }),
+      bridgeRunning: true,
+      bridgeLinked: true,
+    });
+    expect(ok.credentialsReady).toBe(true);
+    expect(ok.tone).toBe("connected");
+    expect(ok.hintKeys).toContain("settings.remoteIm.health.hint.qqbotGateway");
+    expect(ok.hintKeys).toContain("settings.remoteIm.health.hint.openAcl");
   });
 });

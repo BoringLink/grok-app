@@ -1,4 +1,4 @@
-//! Bridge runtime: **in-process Rust** Feishu / Lark connectors (no Node / agent-connect).
+//! Bridge runtime: **in-process Rust** connectors (Feishu / Lark, Telegram, QQ Bot).
 
 use super::config;
 use super::resilience::{

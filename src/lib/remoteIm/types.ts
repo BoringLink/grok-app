@@ -3,8 +3,8 @@
  * Spec: docs/llm-wiki/remote-im.md
  */
 
-/** Feishu and Lark share one connector (remote-im.md §6.1). */
-export const REMOTE_CHANNEL_IDS = ["feishu", "lark"] as const;
+/** Supported Remote IM channels: Feishu / Lark share one connector; Telegram Bot; QQ Bot (official). */
+export const REMOTE_CHANNEL_IDS = ["feishu", "lark", "telegram", "qqbot"] as const;
 export type RemoteChannelId = (typeof REMOTE_CHANNEL_IDS)[number];
 
 /** Sidebar status light */
@@ -143,6 +143,19 @@ export type ChannelSchema = {
   connectionKey: string;
   nameKey: string;
   fields: ChannelFieldSchema[];
+  /** i18n key prefix holding `.guide.title/step1..3(/4)/softFail` */
+  guideKeyPrefix?: string;
+  guideValidateName?: string;
+  /** Show the qqbot default-intents callout */
+  showIntentsNote?: boolean;
+  /** Guide step count (default 4) */
+  guideStepCount?: number;
+  /** Feishu-family guide marker */
+  guideFeishu?: boolean;
+  /** Show the Feishu `app_id:app_secret` clipboard splitter (only app_id/app_secret pairs) */
+  pairPaste?: boolean;
+  allowFromHelpKey?: string;
+  allowFromPlaceholder?: string;
 };
 
 export type RemoteImSelection =

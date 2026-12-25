@@ -58,7 +58,7 @@
         "Edit in place with disk sync, review changes as a visual Git diff, and preview images, video, audio, PDFs, and Office files.",
       "workbench.c6.title": "Remote IM bridge",
       "workbench.c6.body":
-        "Reach the local agent from Feishu and Lark. One bridge, loopback by default, token-gated when exposed.",
+        "Reach the local agent from Feishu / Lark, QQ Bot, and Telegram. One bridge, loopback by default, token-gated when exposed.",
 
       "files.eyebrow": "THE CREATION LOOP",
       "files.title": "Files stay in the conversation.",
@@ -199,7 +199,7 @@
         "就地编辑并实时同步磁盘，用可视化 Git Diff 审阅改动，预览图片、视频、音频、PDF 与 Office 文件。",
       "workbench.c6.title": "远程 IM 桥接",
       "workbench.c6.body":
-        "从飞书与 Lark 触达本地 Agent。一个桥接，默认仅回环，对外时用 Token 保护。",
+        "从飞书 / Lark、QQ 或 Telegram 触达本地 Agent。一个桥接，默认仅回环，对外时用 Token 保护。",
 
       "files.eyebrow": "创作闭环",
       "files.title": "文件，留在会话里。",

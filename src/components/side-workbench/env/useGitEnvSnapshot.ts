@@ -16,16 +16,23 @@ export function useGitEnvSnapshot(opts: {
   projectPath: string | null;
   isGitProject: boolean;
   branchProp?: string | null;
+  sshAlias?: string | null;
 }): GitEnvSnapshot {
-  const { active, projectPath, isGitProject, branchProp } = opts;
+  const { active, projectPath, isGitProject, branchProp, sshAlias } = opts;
+  const remote = !!(sshAlias || "").trim();
   const [snap, setSnap] = useState<GitEnvSnapshot>(() =>
-    emptySnapshot(isGitProject),
+    emptySnapshot(isGitProject && !remote),
   );
   const genRef = useRef(0);
 
   const load = useCallback(async () => {
     const path = (projectPath || "").trim();
     const gen = ++genRef.current;
+    if (remote) {
+      // git_status reads local disk — never probe a remote cwd locally.
+      setSnap(emptySnapshot(false));
+      return;
+    }
     if (!path || !api.isTauri()) {
       setSnap(emptySnapshot(isGitProject));
       return;
@@ -54,7 +61,7 @@ export function useGitEnvSnapshot(opts: {
         loading: false,
       });
     }
-  }, [branchProp, isGitProject, projectPath]);
+  }, [branchProp, isGitProject, projectPath, remote]);
 
   useEffect(() => {
     if (!active) return;

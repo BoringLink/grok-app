@@ -138,6 +138,7 @@ export const ukComposer = {
   "composer.remote.pathTitle": "Тека на {alias}",
   "composer.remote.pathPlaceholder": "Віддалений шлях, напр. /home/you/src",
   "composer.remote.browse": "Go",
+  "composer.remote.loadError": "Не вдалося отримати список папки: {reason}",
   "composer.remote.parent": "Parent",
   "composer.remote.open": "Open",
   "composer.remote.home": "Home",

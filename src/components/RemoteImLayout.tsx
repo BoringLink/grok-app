@@ -273,13 +273,25 @@ export function RemoteImLayout({
   );
 
   const onTestConnection = useCallback(
-    async (channel: RemoteChannelId, instanceId: string, hasCreds: boolean) => {
+    async (
+      channel: RemoteChannelId,
+      instanceId: string,
+      hasCreds: boolean,
+      draft?: {
+        credentials?: Record<string, string>;
+        options?: Record<string, unknown>;
+        acl?: Record<string, unknown>;
+      },
+    ) => {
       setBusy("test");
       try {
         const result = await bridgeTestConnection({
           channel,
           instanceId,
           hasCredentials: hasCreds,
+          credentials: draft?.credentials,
+          options: draft?.options,
+          acl: draft?.acl,
         });
         recordRimBridgeEvent({
           type: result.ok ? "test_ok" : "test_fail",

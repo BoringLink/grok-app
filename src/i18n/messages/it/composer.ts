@@ -138,6 +138,7 @@ export const itComposer = {
   "composer.remote.pathTitle": "Cartella su {alias}",
   "composer.remote.pathPlaceholder": "Percorso remoto, es. /home/you/src",
   "composer.remote.browse": "Go",
+  "composer.remote.loadError": "Impossibile elencare la cartella: {reason}",
   "composer.remote.parent": "Parent",
   "composer.remote.open": "Open",
   "composer.remote.home": "Home",

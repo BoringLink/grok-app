@@ -138,6 +138,7 @@ export const ruComposer = {
   "composer.remote.pathTitle": "Папка на {alias}",
   "composer.remote.pathPlaceholder": "Удалённый путь, например /home/you/src",
   "composer.remote.browse": "Go",
+  "composer.remote.loadError": "Не удалось получить список папки: {reason}",
   "composer.remote.parent": "Parent",
   "composer.remote.open": "Open",
   "composer.remote.home": "Home",

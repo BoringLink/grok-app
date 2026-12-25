@@ -138,6 +138,7 @@ export const filComposer = {
   "composer.remote.pathTitle": "Folder sa {alias}",
   "composer.remote.pathPlaceholder": "Remote na path, hal. /home/you/src",
   "composer.remote.browse": "Punta",
+  "composer.remote.loadError": "Hindi mala-listahan ang folder: {reason}",
   "composer.remote.parent": "Parent",
   "composer.remote.open": "Buksan",
   "composer.remote.home": "Home",
