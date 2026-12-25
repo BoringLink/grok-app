@@ -117,6 +117,8 @@ export const zhTWCore = {
   "shortcuts.recentSessionMru": "最近用過的對話（上一個 / 下一個）",
   "shortcuts.recentSessionMruPanel": "最近用過的對話",
   "shortcuts.recentSessionMruPanelHint": "放開 Ctrl 開啟",
+  "shortcuts.sessionNumberSelect": "選擇工作階段 1–9",
+  "shortcuts.sessionNumberBadge": "切換到工作階段 {n}",
   "shortcuts.doctor": "體檢",
   "shortcuts.liveVoice": "開始即時語音",
   "shortcuts.off": "關閉",

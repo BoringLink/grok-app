@@ -117,6 +117,8 @@ export const ukCore = {
   "shortcuts.recentSessionMru": "Наступний / попередній нещодавно використаний чат",
   "shortcuts.recentSessionMruPanel": "Нещодавні чати",
   "shortcuts.recentSessionMruPanelHint": "Відпустіть Ctrl, щоб відкрити",
+  "shortcuts.sessionNumberSelect": "Вибрати сесію 1–9",
+  "shortcuts.sessionNumberBadge": "Перейти до сесії {n}",
   "shortcuts.doctor": "Діагностика",
   "shortcuts.liveVoice": "Запустити Live Voice",
   "shortcuts.off": "Вимкнено",

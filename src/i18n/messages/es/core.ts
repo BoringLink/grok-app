@@ -117,6 +117,8 @@ export const esCore = {
   "shortcuts.recentSessionMru": "Chat reciente siguiente / anterior",
   "shortcuts.recentSessionMruPanel": "Chats recientes",
   "shortcuts.recentSessionMruPanelHint": "Suelta Ctrl para abrir",
+  "shortcuts.sessionNumberSelect": "Seleccionar sesión 1–9",
+  "shortcuts.sessionNumberBadge": "Ir a la sesión {n}",
   "shortcuts.doctor": "Doctor",
   "shortcuts.liveVoice": "Iniciar Live Voice",
   "shortcuts.off": "Desactivado",

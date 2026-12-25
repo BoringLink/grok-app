@@ -260,7 +260,10 @@ export function useSessionNavigation(opts: {
     },
     openById: (id) => {
       const row = hostRef.current.catalog.findRow(id);
-      if (row) void mruOpenRef.current(row);
+      if (!row) return;
+      const proj = hostRef.current.catalog.resolveProject(row);
+      hostRef.current.catalog.revealInSidebar(proj);
+      void mruOpenRef.current(row);
     },
     isEnabled: () => {
       try {

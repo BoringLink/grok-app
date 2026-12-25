@@ -117,6 +117,8 @@ export const itCore = {
   "shortcuts.recentSessionMru": "Chat recente successiva / precedente",
   "shortcuts.recentSessionMruPanel": "Chat recenti",
   "shortcuts.recentSessionMruPanelHint": "Rilascia Ctrl per aprire",
+  "shortcuts.sessionNumberSelect": "Seleziona sessione 1–9",
+  "shortcuts.sessionNumberBadge": "Vai alla sessione {n}",
   "shortcuts.doctor": "Doctor",
   "shortcuts.liveVoice": "Avvia Live Voice",
   "shortcuts.off": "Disattivato",

@@ -117,6 +117,8 @@ export const ruCore = {
   "shortcuts.recentSessionMru": "Следующий / предыдущий недавно использованный чат",
   "shortcuts.recentSessionMruPanel": "Недавние чаты",
   "shortcuts.recentSessionMruPanelHint": "Отпустите Ctrl, чтобы открыть",
+  "shortcuts.sessionNumberSelect": "Выбрать сессию 1–9",
+  "shortcuts.sessionNumberBadge": "Перейти к сессии {n}",
   "shortcuts.doctor": "Диагностика",
   "shortcuts.liveVoice": "Начать Live Voice",
   "shortcuts.off": "Выкл.",

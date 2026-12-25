@@ -8,17 +8,23 @@ import {
   getSessionMruPanelState,
   setSessionMruPanelState,
 } from "@/lib/sessionMruPanelStore";
+import {
+  getSessionHotkeyBridge,
+  resetSessionHotkeyStoreForTests,
+} from "@/lib/sessionHotkeyStore";
 import { useSessionMruNav } from "./useSessionMruNav";
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
   setSessionMruPanelState(null);
+  resetSessionHotkeyStoreForTests();
 });
 
 beforeEach(() => {
   localStorage.clear();
   setSessionMruPanelState(null);
+  resetSessionHotkeyStoreForTests();
 });
 
 function tab(
@@ -138,5 +144,102 @@ describe("useSessionMruNav", () => {
     window.dispatchEvent(tab({ metaKey: true, ctrlKey: false }));
     expect(openById).not.toHaveBeenCalled();
     expect(getSessionMruPanelState()).toBeNull();
+  });
+
+  it("registers a session hotkey bridge that opens via openById and reports live ids", () => {
+    let current = "b";
+    const opened: string[] = [];
+    renderHook(() =>
+      useSessionMruNav({
+        getCurrentId: () => current,
+        getLiveIds: () => ["a", "b", "c"],
+        getRow,
+        openById: (id) => {
+          opened.push(id);
+          current = id;
+        },
+      }),
+    );
+    const bridge = getSessionHotkeyBridge();
+    expect(bridge).not.toBeNull();
+    expect(bridge!.getLiveIds()).toEqual(["a", "b", "c"]);
+    expect(bridge!.getCurrentId()).toBe("b");
+    expect(bridge!.isEnabled?.()).toBe(true);
+    bridge!.openById("c");
+    expect(opened).toEqual(["c"]);
+    expect(bridge!.getCurrentId()).toBe("c");
+  });
+
+  it("Ctrl+digit while the MRU panel is open commits that index immediately", () => {
+    localStorage.setItem(
+      SESSION_MRU_STORAGE_KEY,
+      JSON.stringify(["c", "b", "a"]),
+    );
+    const opened: string[] = [];
+    let current = "c";
+    renderHook(() =>
+      useSessionMruNav({
+        getCurrentId: () => current,
+        getLiveIds: () => ["a", "b", "c"],
+        getRow,
+        openById: (id) => {
+          opened.push(id);
+          current = id;
+        },
+      }),
+    );
+    window.dispatchEvent(tab());
+    expect(getSessionMruPanelState()).not.toBeNull();
+    // Slot 3 = index 2 ("a" in snapshot ["c","b","a"] since current is "c" -> index 1 is "c" or "b")
+    const thirdId = getSessionMruPanelState()!.rows[2]!.id;
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "3",
+        code: "Digit3",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(opened).toEqual([thirdId]);
+    expect(getSessionMruPanelState()).toBeNull();
+  });
+
+  it("Ctrl+digit does not commit past the end of the MRU list and leaves Cmd+digit alone", () => {
+    localStorage.setItem(SESSION_MRU_STORAGE_KEY, JSON.stringify(["b", "a"]));
+    const openById = vi.fn();
+    renderHook(() =>
+      useSessionMruNav({
+        getCurrentId: () => "a",
+        getLiveIds: () => ["a", "b"],
+        getRow,
+        openById,
+      }),
+    );
+    window.dispatchEvent(tab());
+    const rows = getSessionMruPanelState()!.rows.length;
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "9",
+        code: "Digit9",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(openById).not.toHaveBeenCalled();
+    expect(getSessionMruPanelState()?.rows).toHaveLength(rows);
+
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "2",
+        code: "Digit2",
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(getSessionMruPanelState()).not.toBeNull();
+    expect(openById).not.toHaveBeenCalled();
   });
 });

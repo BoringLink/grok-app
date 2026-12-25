@@ -117,6 +117,8 @@ export const idCore = {
   "shortcuts.recentSessionMru": "Obrolan terbaru berikutnya / sebelumnya",
   "shortcuts.recentSessionMruPanel": "Obrolan terbaru",
   "shortcuts.recentSessionMruPanelHint": "Lepas Ctrl untuk membuka",
+  "shortcuts.sessionNumberSelect": "Pilih sesi 1–9",
+  "shortcuts.sessionNumberBadge": "Buka sesi {n}",
   "shortcuts.doctor": "Doctor",
   "shortcuts.liveVoice": "Mulai Live Voice",
   "shortcuts.off": "Mati",

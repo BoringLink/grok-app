@@ -4,6 +4,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Spinner } from "@/components/ui/spinner";
+import { SessionOrderBadge } from "@/components/SessionHotkeyBadges";
 import { useLiveMapBusyIds } from "@/hooks/useSessionLiveMap";
 import { createT, type Locale } from "@/i18n";
 import {
@@ -74,6 +75,14 @@ export function SessionMruSwitcher({ locale }: { locale: Locale }) {
                 aria-selected={active}
                 onClick={() => pickSessionMruPanelIndex(index)}
               >
+                {index < 9 ? (
+                  <SessionOrderBadge
+                    slot={index + 1}
+                    modifier={null}
+                    locale={locale}
+                    className="session-mru-panel__num"
+                  />
+                ) : null}
                 <span className="search-panel__body">
                   <span className="search-panel__title">{title}</span>
                   {row.projectName ? (
