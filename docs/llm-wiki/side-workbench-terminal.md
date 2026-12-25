@@ -8,21 +8,21 @@ the open panel (Cursor-style). State lives in `src/lib/terminalDock.ts` +
 `grok.terminalDock.height`); styles live in `src/styles/side-workbench-terminal.css`
 (imported from `side-workbench.css`):
 
-- **Entry and layout**: the Side Workbench tab-bar toggle opens or hides the
-  current scope's active dock tab (creating the first tab if needed). The
-  Terminal picker (`+` → Terminal) and `sideTerminal` shortcut each add a fresh
-  tab and open the dock. With another panel open (files / browser / tasks /
-  review / …), the dock splits below it; with no side panel open, it fills the
-  pane (`.sw--terminal-only`, `data-fill="true"`, no empty picker above it).
+- **Entry and layout**: the Terminal entry in the side picker (`+` → Terminal,
+  empty-state picker, and `sideTerminal` shortcut) is the only entry point.
+  Each pick adds a fresh tab and opens the dock; there is no terminal toggle in
+  the Side Workbench tab bar and no add or restart button in the dock header.
+  With another panel open (files / browser / tasks / review / …), the dock
+  splits below it; with no side panel open, it fills the pane
+  (`.sw--terminal-only`, `data-fill="true"`, no empty picker above it).
   Hiding the dock collapses the aside only when no side tabs are visible. There
   is no terminal block in the Environment panel.
 - **Tabs and lifecycle**: each chat scope (`session:<id>` / `draft:<path>`) owns
   an ordered set of tabs, each with a persistent `tabId`/PTY and the scope's
   active tab id. The strip labels tabs by position, exposes `projectPath` on
-  hover, and supports selection, add, close, and restart of the active tab.
-  Selection opens the dock; closing a tab unmounts and kills its PTY, and
-  closing the last tab removes the scope and closes the dock. Restart replaces
-  the active tab id so its shell respawns.
+  hover, and supports selection and close; the close control lives inside the
+  tab chip. Selection opens the dock; closing a tab unmounts and kills its PTY,
+  and closing the last tab removes the scope and closes the dock.
 - Hiding the dock or switching chats keeps all scopes mounted but shows only the
   active chat's tab set; metadata changes sync across that scope's tabs.
   Deleting a chat (`closeSessionTerminals`) drops its scope and kills every PTY.
@@ -32,8 +32,8 @@ the open panel (Cursor-style). State lives in `src/lib/terminalDock.ts` +
 - Shells spawn in the current workspace path (`projectPath`), and carry the chat
   scope as `ownerKey` so they stay grouped with the owning chat.
 - Resizable by dragging the top edge or with ↑/↓ on the focused separator (min
-  120 px, max 60% of the aside; height persisted on pointer-up); header has
-  restart (remounts a fresh shell) and hide. Hidden state is `inert` and
+  120 px, max 60% of the aside; height persisted on pointer-up); the header
+  holds the tab strip and hide control. Hidden state is `inert` and
   `visibility: hidden` so its controls leave the tab order.
 - Opening the picker's Terminal entry while the aside is collapsed opens the
   aside with the dock visible.

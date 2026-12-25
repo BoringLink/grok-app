@@ -18,8 +18,6 @@ import { createT, type Locale } from "@/i18n";
 import {
   IconChevronDown,
   IconClose,
-  IconPlus,
-  IconRefresh,
   IconTerminal,
 } from "@/components/icons";
 import { PATH_TIP_MAX_W, Tip } from "@/components/ui/tooltip";
@@ -44,10 +42,8 @@ export type TerminalDockProps = {
   activeScope: string;
   paneActive: boolean;
   onClose: () => void;
-  onNewTab: (scope: string) => void;
   onSelectTab: (scope: string, tabId: string) => void;
   onCloseTab: (scope: string, tabId: string) => void;
-  onRestart: (scope: string) => void;
   onHeightChange: (height: number, maxPx?: number) => void;
 };
 
@@ -58,10 +54,8 @@ export function TerminalDock({
   activeScope,
   paneActive,
   onClose,
-  onNewTab,
   onSelectTab,
   onCloseTab,
-  onRestart,
   onHeightChange,
 }: TerminalDockProps) {
   const tr = useMemo(() => createT(locale as Locale), [locale]);
@@ -86,7 +80,6 @@ export function TerminalDock({
   const currentScope = state.scopes[activeScope];
   const tabs: TerminalDockTab[] = currentScope?.tabs ?? [];
   const activeTabId = currentScope?.activeTabId ?? null;
-  const activeTab = tabs.find((tab) => tab.tabId === activeTabId);
   const hasHosts = hosts.length > 0;
 
   const onTabKeyDown = useCallback(
@@ -211,105 +204,76 @@ export function TerminalDock({
         onKeyDown={onResizeKeyDown}
       />
       <div className="sw-dock-term__bar">
-        <div className="sw-dock-term__tab-strip">
-          <div
-            className="sw-dock-term__tabs"
-            role="tablist"
-            aria-label={tr("side.terminal.title")}
-            data-testid="terminal-dock-tablist"
-          >
-            {tabs.map((tab, index) => {
-              const label = tr("side.terminalDock.tab", { n: index + 1 });
-              const closeLabel = tr("side.terminalDock.closeTab", {
-                tab: label,
-              });
-              const selected = tab.tabId === activeTabId;
-              return (
-                <div
-                  key={tab.tabId}
-                  className={
-                    "sw-dock-term__tab-item" +
-                    (selected ? " is-active" : "")
-                  }
-                >
-                  <Tip label={tab.projectPath ?? ""} maxWidth={PATH_TIP_MAX_W}>
-                    <button
-                      ref={(node) => {
-                        if (node) tabRefs.current.set(tab.tabId, node);
-                        else tabRefs.current.delete(tab.tabId);
-                      }}
-                      type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      tabIndex={selected ? 0 : -1}
-                      title={tab.projectPath ?? undefined}
-                      className={
-                        "rp-tab rp-tab--named sw-dock-term__tab " +
-                        (selected ? "is-active" : "is-inactive")
-                      }
-                      data-testid={`terminal-dock-tab-${tab.tabId}`}
-                      data-terminal-dock-tab-id={tab.tabId}
-                      onClick={() => onSelectTab(activeScope, tab.tabId)}
-                      onKeyDown={(e) => onTabKeyDown(e, index)}
-                    >
-                      <IconTerminal size={14} aria-hidden />
-                      <span className="rp-tab__name">{label}</span>
-                    </button>
-                  </Tip>
-                  <Tip label={closeLabel}>
-                    <button
-                      type="button"
-                      className="rp-tab__x sw-dock-term__tab-close"
-                      aria-label={closeLabel}
-                      data-testid={`terminal-dock-close-${tab.tabId}`}
-                      onClick={() => onCloseTab(activeScope, tab.tabId)}
-                    >
-                      <IconClose size={12} aria-hidden />
-                    </button>
-                  </Tip>
-                </div>
-              );
-            })}
-          </div>
-          <Tip label={tr("side.terminalDock.newTab")}>
-            <button
-              type="button"
-              className="sw-dock-term__btn sw-dock-term__new"
-              aria-label={tr("side.terminalDock.newTab")}
-              data-testid="terminal-dock-new-tab"
-              onClick={() => onNewTab(activeScope)}
-            >
-              <IconPlus size={14} aria-hidden />
-            </button>
-          </Tip>
+        <div
+          className="sw-dock-term__tabs"
+          role="tablist"
+          aria-label={tr("side.terminal.title")}
+          data-testid="terminal-dock-tablist"
+        >
+          {tabs.map((tab, index) => {
+            const label = tr("side.terminalDock.tab", { n: index + 1 });
+            const closeLabel = tr("side.terminalDock.closeTab", {
+              tab: label,
+            });
+            const selected = tab.tabId === activeTabId;
+            return (
+              <div
+                key={tab.tabId}
+                className={
+                  "sw-dock-term__tab-item" + (selected ? " is-active" : "")
+                }
+              >
+                <Tip label={tab.projectPath ?? ""} maxWidth={PATH_TIP_MAX_W}>
+                  <button
+                    ref={(node) => {
+                      if (node) tabRefs.current.set(tab.tabId, node);
+                      else tabRefs.current.delete(tab.tabId);
+                    }}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    aria-label={label}
+                    tabIndex={selected ? 0 : -1}
+                    title={tab.projectPath ?? undefined}
+                    className={
+                      "rp-tab rp-tab--named sw-dock-term__tab " +
+                      (selected ? "is-active" : "is-inactive")
+                    }
+                    data-testid={`terminal-dock-tab-${tab.tabId}`}
+                    data-terminal-dock-tab-id={tab.tabId}
+                    onClick={() => onSelectTab(activeScope, tab.tabId)}
+                    onKeyDown={(e) => onTabKeyDown(e, index)}
+                  >
+                    <IconTerminal size={14} aria-hidden />
+                    <span className="rp-tab__name">{label}</span>
+                  </button>
+                </Tip>
+                <Tip label={closeLabel}>
+                  <button
+                    type="button"
+                    className="rp-tab__x sw-dock-term__tab-close"
+                    aria-label={closeLabel}
+                    data-testid={`terminal-dock-close-${tab.tabId}`}
+                    onClick={() => onCloseTab(activeScope, tab.tabId)}
+                  >
+                    <IconClose size={12} aria-hidden />
+                  </button>
+                </Tip>
+              </div>
+            );
+          })}
         </div>
-        <span className="sw-dock-term__actions">
-          <Tip label={tr("side.terminal.restart")}>
-            <button
-              type="button"
-              className="sw-dock-term__btn"
-              aria-label={tr("side.terminal.restart")}
-              data-testid="terminal-dock-restart"
-              disabled={!activeTab}
-              onClick={() => {
-                if (activeTab) onRestart(activeScope);
-              }}
-            >
-              <IconRefresh size={14} aria-hidden />
-            </button>
-          </Tip>
-          <Tip label={tr("side.terminalDock.hide")}>
-            <button
-              type="button"
-              className="sw-dock-term__btn"
-              aria-label={tr("side.terminalDock.hide")}
-              data-testid="terminal-dock-hide"
-              onClick={onClose}
-            >
-              <IconChevronDown size={14} aria-hidden />
-            </button>
-          </Tip>
-        </span>
+        <Tip label={tr("side.terminalDock.hide")}>
+          <button
+            type="button"
+            className="sw-dock-term__btn"
+            aria-label={tr("side.terminalDock.hide")}
+            data-testid="terminal-dock-hide"
+            onClick={onClose}
+          >
+            <IconChevronDown size={14} aria-hidden />
+          </button>
+        </Tip>
       </div>
       <div className="sw-dock-term__body" hidden={!state.open}>
         {hosts.map(({ scope, host }) => {

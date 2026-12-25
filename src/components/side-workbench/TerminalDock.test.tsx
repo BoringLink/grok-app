@@ -75,10 +75,8 @@ describe("TerminalDock", () => {
         activeScope="session:a"
         paneActive
         onClose={() => {}}
-        onNewTab={() => {}}
         onSelectTab={() => {}}
         onCloseTab={() => {}}
-        onRestart={() => {}}
         onHeightChange={() => {}}
       />,
     );
@@ -105,10 +103,8 @@ describe("TerminalDock", () => {
       () => "sd_b",
     );
     const onClose = vi.fn();
-    const onNewTab = vi.fn();
     const onSelectTab = vi.fn();
     const onCloseTab = vi.fn();
-    const onRestart = vi.fn();
     const onHeightChange = vi.fn();
     const { rerender } = render(
       <TerminalDock
@@ -117,10 +113,8 @@ describe("TerminalDock", () => {
         activeScope="session:a"
         paneActive
         onClose={onClose}
-        onNewTab={onNewTab}
         onSelectTab={onSelectTab}
         onCloseTab={onCloseTab}
-        onRestart={onRestart}
         onHeightChange={onHeightChange}
       />,
     );
@@ -149,20 +143,27 @@ describe("TerminalDock", () => {
     expect(tabs[0].getAttribute("aria-selected")).toBe("false");
     expect(tabs[1].getAttribute("aria-selected")).toBe("true");
     expect(tabs[0].getAttribute("title")).toBe("/repo");
-    expect(screen.getByRole("button", { name: "Close Terminal 1" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "New terminal" })).toBeTruthy();
+
+    const closeFirst = screen.getByRole("button", {
+      name: "Close Terminal 1",
+    });
+    expect(closeFirst.closest(".sw-dock-term__tab-item")).toBe(
+      tabs[0].closest(".sw-dock-term__tab-item"),
+    );
+    expect(screen.queryByTestId("terminal-dock-new-tab")).toBeNull();
+    expect(screen.queryByTestId("terminal-dock-restart")).toBeNull();
 
     fireEvent.keyDown(tabs[1], { key: "ArrowLeft" });
     expect(onSelectTab).toHaveBeenCalledWith("session:a", "sd_a");
     expect(document.activeElement).toBe(tabs[0]);
     fireEvent.click(tabs[0]);
     expect(onSelectTab).toHaveBeenLastCalledWith("session:a", "sd_a");
-    fireEvent.click(screen.getByTestId("terminal-dock-new-tab"));
-    expect(onNewTab).toHaveBeenCalledWith("session:a");
-    fireEvent.click(screen.getByTestId("terminal-dock-close-sd_a"));
+
+    const selectCalls = onSelectTab.mock.calls.length;
+    fireEvent.click(closeFirst);
     expect(onCloseTab).toHaveBeenCalledWith("session:a", "sd_a");
-    fireEvent.click(screen.getByTestId("terminal-dock-restart"));
-    expect(onRestart).toHaveBeenCalledWith("session:a");
+    expect(onSelectTab).toHaveBeenCalledTimes(selectCalls);
+
     fireEvent.click(screen.getByTestId("terminal-dock-hide"));
     expect(onClose).toHaveBeenCalledOnce();
 
@@ -173,10 +174,8 @@ describe("TerminalDock", () => {
         activeScope="session:b"
         paneActive
         onClose={onClose}
-        onNewTab={onNewTab}
         onSelectTab={onSelectTab}
         onCloseTab={onCloseTab}
-        onRestart={onRestart}
         onHeightChange={onHeightChange}
       />,
     );
@@ -192,10 +191,8 @@ describe("TerminalDock", () => {
         activeScope="session:b"
         paneActive
         onClose={onClose}
-        onNewTab={onNewTab}
         onSelectTab={onSelectTab}
         onCloseTab={onCloseTab}
-        onRestart={onRestart}
         onHeightChange={onHeightChange}
       />,
     );
@@ -229,84 +226,88 @@ function SideWorkbenchHarness({
   );
 }
 
-describe("SideWorkbench terminal dock toggle", () => {
-  it("toggles the dock and keeps all scoped tabs mounted while hidden", async () => {
+function pickTerminalFromPlusMenu() {
+  fireEvent.click(screen.getByTestId("side-plus"));
+  const menu = screen.getByTestId("side-plus-menu");
+  fireEvent.click(menu.querySelector('[data-testid="side-picker-terminal"]')!);
+}
+
+describe("SideWorkbench terminal dock", () => {
+  it("opens only from the picker, supports multiple tabs, and keeps them mounted while hidden", async () => {
     render(<SideWorkbenchHarness />);
-    const toggle = screen.getByTestId("side-terminal-dock-toggle");
-    expect(toggle.getAttribute("aria-pressed")).toBe("false");
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByTestId("side-terminal-dock-toggle")).toBeNull();
+    fireEvent.click(await screen.findByTestId("side-picker-terminal"));
     const dock = await screen.findByTestId("terminal-dock");
     expect(dock.getAttribute("data-open")).toBe("true");
     // With no other panel open the terminal fills the side workbench.
     expect(dock.getAttribute("data-fill")).toBe("true");
-    expect(screen.getByTestId("side-workbench").getAttribute("data-terminal-only")).toBe(
-      "true",
-    );
+    expect(
+      screen.getByTestId("side-workbench").getAttribute("data-terminal-only"),
+    ).toBe("true");
+    expect(screen.queryByTestId("terminal-dock-new-tab")).toBeNull();
+    expect(screen.queryByTestId("terminal-dock-restart")).toBeNull();
     const rendered = await screen.findByTestId(/mock-dock-term-/);
     expect(rendered).toBeTruthy();
     const host = rendered.closest(".sw-dock-term__host") as HTMLElement;
     expect(host.dataset.terminalDockScope).toBe("session:chat-1");
 
-    fireEvent.click(screen.getByTestId("terminal-dock-new-tab"));
+    pickTerminalFromPlusMenu();
     expect(screen.getAllByRole("tab")).toHaveLength(2);
     expect(screen.getAllByTestId(/mock-dock-term-/)).toHaveLength(2);
     expect(
-      Array.from(document.querySelectorAll<HTMLElement>(".sw-dock-term__host"))
-        .filter((node) => !node.hidden),
+      Array.from(
+        document.querySelectorAll<HTMLElement>(".sw-dock-term__host"),
+      ).filter((node) => !node.hidden),
     ).toHaveLength(1);
-
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getAllByRole("tab", { hidden: true })).toHaveLength(2);
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getAllByRole("tab")).toHaveLength(2);
 
     fireEvent.click(screen.getByTestId("terminal-dock-hide"));
     expect(screen.getByTestId("terminal-dock").getAttribute("data-open")).toBe(
       "false",
     );
+    expect(screen.getAllByRole("tab", { hidden: true })).toHaveLength(2);
     expect(screen.getAllByTestId(/mock-dock-term-/)).toHaveLength(2);
     expect(
       (document.querySelector(".sw-dock-term__body") as HTMLElement).hidden,
     ).toBe(true);
+
+    pickTerminalFromPlusMenu();
+    expect(screen.getByTestId("terminal-dock").getAttribute("data-open")).toBe(
+      "true",
+    );
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
   });
 
-  it("restarts the active tab, closes neighbors, and collapses after the last tab", async () => {
+  it("selects tabs, closes neighbors, and collapses after the last tab", async () => {
     const onCloseSide = vi.fn();
     render(<SideWorkbenchHarness onCloseSide={onCloseSide} />);
-    fireEvent.click(screen.getByTestId("side-terminal-dock-toggle"));
+    fireEvent.click(await screen.findByTestId("side-picker-terminal"));
     await screen.findByTestId(/mock-dock-term-/);
     const firstTab = screen.getByRole("tab", { name: "Terminal 1" });
     const firstId = firstTab.getAttribute("data-terminal-dock-tab-id")!;
 
-    fireEvent.click(screen.getByTestId("terminal-dock-new-tab"));
+    pickTerminalFromPlusMenu();
     const secondTab = screen.getByRole("tab", { name: "Terminal 2" });
     const secondId = secondTab.getAttribute("data-terminal-dock-tab-id")!;
     fireEvent.click(firstTab);
 
-    const oldActiveHost = document.querySelector(
+    const activeHost = document.querySelector(
       ".sw-dock-term__host:not([hidden])",
     ) as HTMLElement;
-    const oldActiveId = oldActiveHost.dataset.terminalDockTabId!;
-    expect(oldActiveId).toBe(firstId);
-    fireEvent.click(screen.getByTestId("terminal-dock-restart"));
-    expect(screen.queryByTestId(`mock-dock-term-${oldActiveId}`)).toBeNull();
-    const restartedHost = document.querySelector(
-      ".sw-dock-term__host:not([hidden])",
-    ) as HTMLElement;
-    const restartedId = restartedHost.dataset.terminalDockTabId!;
-    expect(restartedId).not.toBe(oldActiveId);
+    expect(activeHost.dataset.terminalDockTabId).toBe(firstId);
 
-    fireEvent.click(screen.getByTestId(`terminal-dock-close-${restartedId}`));
+    fireEvent.click(screen.getByTestId(`terminal-dock-close-${firstId}`));
     expect(screen.getAllByRole("tab")).toHaveLength(1);
-    expect(screen.getByRole("tab", { name: "Terminal 1" }).getAttribute("aria-selected")).toBe(
-      "true",
-    );
     expect(
-      (document.querySelector(".sw-dock-term__host:not([hidden])") as HTMLElement)
-        .dataset.terminalDockTabId,
+      screen
+        .getByRole("tab", { name: "Terminal 1" })
+        .getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(
+      (
+        document.querySelector(
+          ".sw-dock-term__host:not([hidden])",
+        ) as HTMLElement
+      ).dataset.terminalDockTabId,
     ).toBe(secondId);
 
     fireEvent.click(screen.getByTestId(`terminal-dock-close-${secondId}`));
@@ -338,15 +339,17 @@ describe("SideWorkbench terminal dock toggle", () => {
     render(<FilesHarness />);
     const content = document.querySelector(".sw__content") as HTMLElement;
     expect(content).toBeTruthy();
-    fireEvent.click(screen.getByTestId("side-terminal-dock-toggle"));
+    pickTerminalFromPlusMenu();
     const dock = await screen.findByTestId("terminal-dock");
     expect(dock.getAttribute("data-open")).toBe("true");
     // The files panel stays mounted above the dock (top/bottom split).
     expect(dock.getAttribute("data-fill")).toBeNull();
-    expect(screen.getByTestId("side-workbench").getAttribute("data-terminal-only")).toBeNull();
-    expect(screen.getByTestId("side-tab-file").classList.contains("is-active")).toBe(
-      true,
-    );
+    expect(
+      screen.getByTestId("side-workbench").getAttribute("data-terminal-only"),
+    ).toBeNull();
+    expect(
+      screen.getByTestId("side-tab-file").classList.contains("is-active"),
+    ).toBe(true);
     await screen.findByTestId(/mock-dock-term-/);
     expect(screen.getByTestId("mock-files").textContent).toBe("/repo/a.ts");
   });
@@ -361,16 +364,14 @@ describe("SideWorkbench terminal dock toggle", () => {
     await screen.findByTestId(/mock-dock-term-/);
     expect(screen.getAllByRole("tab")).toHaveLength(1);
 
-    fireEvent.click(screen.getByTestId("side-plus"));
-    const menu = await screen.findByTestId("side-plus-menu");
-    fireEvent.click(menu.querySelector('[data-testid="side-picker-terminal"]')!);
+    pickTerminalFromPlusMenu();
     expect(screen.getAllByRole("tab")).toHaveLength(2);
     expect(screen.getAllByTestId(/mock-dock-term-/)).toHaveLength(2);
   });
 
   it("turns a full-height terminal into a top/bottom split when a panel opens", async () => {
     render(<SideWorkbenchHarness />);
-    fireEvent.click(screen.getByTestId("side-terminal-dock-toggle"));
+    fireEvent.click(await screen.findByTestId("side-picker-terminal"));
     const dock = await screen.findByTestId("terminal-dock");
     expect(dock.getAttribute("data-fill")).toBe("true");
 
