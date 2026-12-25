@@ -129,7 +129,7 @@ describe("composer model effort menu", () => {
     ).toBe(false);
   });
 
-  it("does not accent a custom trailing tier such as Instant", async () => {
+  it("marks the highest effort purple by position instead of max/xhigh ids", async () => {
     const user = userEvent.setup();
     render(
       <ComposerModelMenu
@@ -138,6 +138,8 @@ describe("composer model effort menu", () => {
         effort="instant"
         efforts={[
           { id: "low", label: "Low" },
+          { id: "max", label: "Max" },
+          { id: "xhigh", label: "Extra high" },
           { id: "instant", label: "Instant" },
         ]}
         labels={baseLabels}
@@ -146,16 +148,51 @@ describe("composer model effort menu", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Model" }));
+    const slider = screen.getByRole("slider", { name: "Effort" });
+    expect(slider.getAttribute("aria-valuetext")).toBe("Instant");
+    expect(slider.classList.contains("is-ultra")).toBe(true);
     expect(
-      screen.getByRole("slider", { name: "Effort" }).getAttribute(
-        "aria-valuetext",
-      ),
-    ).toBe("Instant");
-    expect(bodyPop()!.querySelector(".cmm__stops-rail.is-ultra")).toBeNull();
-    expect(bodyPop()!.querySelector(".cmm__simple-title.is-ultra")).toBeNull();
+      bodyPop()!.querySelector(".cmm__simple-title")?.classList.contains("is-ultra"),
+    ).toBe(true);
     expect(
       document.querySelector(".cmm--model")?.classList.contains("cmm--extra"),
+    ).toBe(true);
+    const dots = bodyPop()!.querySelectorAll(".cmm__stops-dot");
+    expect(dots[1]?.classList.contains("is-ultra")).toBe(false);
+    expect(dots[2]?.classList.contains("is-ultra")).toBe(false);
+    expect(dots[3]?.classList.contains("is-ultra")).toBe(true);
+  });
+
+  it("does not mark non-top xhigh/max stops or Off purple", async () => {
+    const user = userEvent.setup();
+    render(
+      <ComposerModelMenu
+        providerRoute={{ providerId: null }}
+        modelId="m-custom-top"
+        effort="xhigh"
+        efforts={[
+          { id: "none", label: "none" },
+          { id: "xhigh", label: "Extra high" },
+          { id: "max", label: "Max" },
+          { id: "deep", label: "Deep" },
+        ]}
+        labels={{ ...baseLabels, effortNone: "Off" }}
+        onEffort={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Model" }));
+    expect(
+      bodyPop()!.querySelector(".cmm__stops-rail")?.classList.contains("is-ultra"),
     ).toBe(false);
+    expect(
+      bodyPop()!.querySelector(".cmm__simple-title")?.classList.contains("is-ultra"),
+    ).toBe(false);
+    const dots = bodyPop()!.querySelectorAll(".cmm__stops-dot");
+    expect(dots[0]?.classList.contains("is-ultra")).toBe(false);
+    expect(dots[1]?.classList.contains("is-ultra")).toBe(false);
+    expect(dots[2]?.classList.contains("is-ultra")).toBe(false);
+    expect(dots[3]?.classList.contains("is-ultra")).toBe(true);
   });
 
   it("does not render stale Off when the model does not advertise it", async () => {

@@ -258,6 +258,21 @@ export function pickDefaultEffort(
 }
 
 /**
+ * Id of the highest thinking effort in the model's advertised ladder.
+ * Options are ordered low → high (Off `none` sits first), so the last non-`none`
+ * option is highest — never matched by hardcoded id like `max` or `xhigh`.
+ */
+export function highestEffortId(
+  options: ReadonlyArray<Pick<EffortOption, "id">>,
+): string | null {
+  return (
+    options
+      .filter((option) => option.id.trim().toLowerCase() !== "none")
+      .at(-1)?.id ?? null
+  );
+}
+
+/**
  * Whether a string is safe to pass as CLI `--reasoning-effort <id>`.
  * Catalog may expose low/medium/high, custom `max`, or channel-specific tiers.
  * Host spawn must not hard-allowlist only Grok 3-tier ids.

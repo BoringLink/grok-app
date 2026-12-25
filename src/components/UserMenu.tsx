@@ -29,6 +29,7 @@ import {
   useFloatingMenu,
 } from "@/lib/floatingMenu";
 import { OPEN_PRESENCE_MS, useOpenPresence } from "@/lib/openPresence";
+import { useMenuAim } from "@/lib/menuAim";
 import type { AccountStatus, CustomProvider, SavedAccount } from "@/lib/api";
 import { formatQuotaResetTime } from "@/lib/accountUi";
 import {
@@ -127,7 +128,7 @@ function computeThemeFlyoutStyle(
   anchor: DOMRect,
   panelW: number,
   panelH: number,
-): CSSProperties {
+): { style: CSSProperties; side: "left" | "right" } {
   const vw =
     typeof window.innerWidth === "number" ? window.innerWidth : 1024;
   const vh =
@@ -136,22 +137,29 @@ function computeThemeFlyoutStyle(
 
   // Prefer open to the right of the theme row (sidebar sits left).
   let left = anchor.right + FLYOUT_GAP;
+  let side: "left" | "right" = "right";
   if (left + panelW > vw - margin) {
     left = anchor.left - FLYOUT_GAP - panelW;
+    side = "left";
   }
   left = Math.max(margin, Math.min(left, vw - margin - panelW));
+  if (left + panelW <= anchor.left + 2) side = "left";
+  else if (left >= anchor.right - 2) side = "right";
 
   // Vertically center the flyout on the theme menu item.
   let top = anchor.top + anchor.height / 2 - panelH / 2;
   top = Math.max(margin, Math.min(top, vh - margin - panelH));
 
   return {
-    position: "fixed",
-    top,
-    left,
-    minWidth: FLYOUT_MIN_W,
-    // Above the account menu (FLOATING_MENU_Z_INDEX) so the flyout is not clipped under it.
-    zIndex: FLOATING_MENU_Z_INDEX + 1,
+    style: {
+      position: "fixed",
+      top,
+      left,
+      minWidth: FLYOUT_MIN_W,
+      // Above the account menu (FLOATING_MENU_Z_INDEX) so the flyout is not clipped under it.
+      zIndex: FLOATING_MENU_Z_INDEX + 1,
+    },
+    side,
   };
 }
 
@@ -188,7 +196,7 @@ export function UserMenu({
   const themeFlyoutRef = useRef<HTMLDivElement>(null);
   const [themeSubOpen, setThemeSubOpen] = useState(false);
   const [flyoutStyle, setFlyoutStyle] = useState<CSSProperties | null>(null);
-  const closeTimerRef = useRef<number | null>(null);
+  const [themeFlySide, setThemeFlySide] = useState<"left" | "right">("right");
 
   useEffect(() => {
     if (!open) setThemeSubOpen(false);
@@ -198,27 +206,40 @@ export function UserMenu({
     if (closeImmediately && open) onClose();
   }, [closeImmediately, onClose, open]);
 
-  const clearCloseTimer = useCallback(() => {
-    if (closeTimerRef.current != null) {
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-  }, []);
+  const themeAim = useMenuAim({
+    open: open && themeSubOpen && !closeImmediately,
+    token: "theme-flyout",
+    anchorRef: themeItemRef,
+    flyoutRef: themeFlyoutRef,
+    side: themeFlySide,
+    onClose: () => setThemeSubOpen(false),
+  });
 
   const scheduleCloseThemeSub = useCallback(() => {
-    clearCloseTimer();
-    closeTimerRef.current = window.setTimeout(() => {
-      setThemeSubOpen(false);
-      closeTimerRef.current = null;
-    }, 160);
-  }, [clearCloseTimer]);
+    themeAim.onAnchorAreaLeave();
+  }, [themeAim]);
 
-  const openThemeSub = useCallback(() => {
-    clearCloseTimer();
+  const openThemeSub = useCallback((point?: { x: number; y: number }) => {
+    if (point && point.x !== 0 && point.y !== 0) themeAim.setPointer(point);
+    themeAim.keepOpen();
     setThemeSubOpen(true);
-  }, [clearCloseTimer]);
+  }, [themeAim]);
 
-  useEffect(() => () => clearCloseTimer(), [clearCloseTimer]);
+  // 主题子菜单打开时，Escape 先收起子菜单并把焦点还给 Theme 行；无子菜单时交给 useFloatingMenu 关闭整单。
+  useEffect(() => {
+    if (!open || !themeSubOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      themeAim.reset();
+      setThemeSubOpen(false);
+      themeItemRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open, themeSubOpen, themeAim]);
 
   const updateFlyoutPos = useCallback(() => {
     const el = themeItemRef.current;
@@ -227,7 +248,9 @@ export function UserMenu({
     const fly = themeFlyoutRef.current;
     const pw = fly?.offsetWidth || FLYOUT_MIN_W;
     const ph = fly?.offsetHeight || FLYOUT_EST_H;
-    setFlyoutStyle(computeThemeFlyoutStyle(r, pw, ph));
+    const next = computeThemeFlyoutStyle(r, pw, ph);
+    setFlyoutStyle(next.style);
+    setThemeFlySide(next.side);
   }, []);
 
   useLayoutEffect(() => {
@@ -318,9 +341,10 @@ export function UserMenu({
             }
             role="menu"
             aria-label={labels.theme}
+            data-side={themeFlySide}
             style={flyoutStyle}
-            onMouseEnter={openThemeSub}
-            onMouseLeave={scheduleCloseThemeSub}
+            onMouseEnter={() => themeAim.onFlyoutEnter()}
+            onMouseLeave={() => themeAim.onFlyoutLeave()}
           >
             {THEME_OPTIONS.map((pref) => {
               const selected = themePreference === pref;
@@ -336,6 +360,7 @@ export function UserMenu({
                   aria-checked={selected}
                   onClick={() => {
                     onTheme(pref);
+                    themeAim.reset();
                     setThemeSubOpen(false);
                     onClose();
                   }}
@@ -358,6 +383,7 @@ export function UserMenu({
                   role="menuitem"
                   onClick={() => {
                     onThemeEditor();
+                    themeAim.reset();
                     setThemeSubOpen(false);
                     onClose();
                   }}
@@ -632,8 +658,9 @@ export function UserMenu({
               role="menuitem"
               aria-haspopup="menu"
               aria-expanded={themeSubOpen}
-              onClick={openThemeSub}
-              onMouseEnter={openThemeSub}
+              data-side={themeSubOpen ? themeFlySide : undefined}
+              onClick={() => openThemeSub()}
+              onMouseEnter={(e) => openThemeSub({ x: e.clientX, y: e.clientY })}
               onMouseLeave={scheduleCloseThemeSub}
             >
               {theme === "dark" ? (

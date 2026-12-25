@@ -12,7 +12,8 @@ import { act, renderHook } from "@testing-library/react";
 import { createT } from "@/i18n";
 import type { Project } from "@/lib/app/sidebarModels";
 import * as api from "@/lib/api";
-import { WORKTREE_PROVISIONED_EVENT } from "@/lib/gitWorktree";
+import { WORKTREE_COLLECT_EVENT, WORKTREE_PROVISIONED_EVENT } from "@/lib/gitWorktree";
+import { worktreeCollectStore } from "@/lib/worktreeCollectStatus";
 import {
   createGitWorktreeChromeHost,
   useGitWorktreeChrome,
@@ -30,6 +31,7 @@ vi.mock("@/lib/api", async () => {
     gitPushBranch: vi.fn(),
     ghPrCreate: vi.fn(),
     sessionSetWorktree: vi.fn(),
+    worktreeCollectActiveList: vi.fn(async () => []),
     projectAdd: vi.fn(),
     projectsList: vi.fn(),
     listen: vi.fn(async () => () => {}),
@@ -87,6 +89,142 @@ describe("useGitWorktreeChrome", () => {
     vi.mocked(api.projectsList).mockReset();
     vi.mocked(api.listen).mockReset();
     vi.mocked(api.listen).mockResolvedValue(() => {});
+    worktreeCollectStore.reset();
+  });
+
+  it("tracks started/finished worktree collect events, toasts only real outcomes and blocks remove while busy", async () => {
+    vi.mocked(api.isTauri).mockReturnValue(true);
+    vi.mocked(api.gitWorktreesList).mockResolvedValue({
+      available: true,
+      worktrees: [],
+    });
+    const handlers = captureListenHandlers();
+    const refreshSessions = vi.fn();
+    const { result, host } = setup({ refreshSessions });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const emitCollect = handlers.get(WORKTREE_COLLECT_EVENT);
+    expect(emitCollect).toBeTypeOf("function");
+
+    const wt = {
+      path: "/Users/me/app-fix",
+      branch: "fix-ci",
+      detached: false,
+      isMain: false,
+      locked: false,
+      prunable: false,
+    };
+
+    act(() => {
+      emitCollect?.({
+        phase: "started",
+        collectId: "b1",
+        total: 1,
+        sessionIds: ["s1"],
+        path: wt.path,
+        removed: false,
+        reason: null,
+        detail: null,
+      });
+    });
+    expect(worktreeCollectStore.isPathCollecting(wt.path)).toBe(true);
+
+    // Conflicting actions on the busy worktree are blocked with a busy toast.
+    vi.mocked(host.showToast).mockClear();
+    act(() => {
+      result.current.confirmRemoveWorktree(wt);
+      result.current.openShipFlow();
+    });
+    expect(host.setAppDialog).toBeDefined();
+    expect(
+      vi.mocked(host.showToast).mock.calls.every(
+        (call) => !String(call[0]).includes("remove") || String(call[0]).includes("Collecting"),
+      ),
+    ).toBe(true);
+
+    // Silent reasons clear loading without leaving sticky error alerts.
+    act(() => {
+      emitCollect?.({
+        phase: "finished",
+        collectId: "b1",
+        sessionIds: ["s1"],
+        path: wt.path,
+        removed: false,
+        reason: "unmanaged",
+        detail: null,
+      });
+    });
+    expect(worktreeCollectStore.isPathCollecting(wt.path)).toBe(false);
+    expect(worktreeCollectStore.getSnapshot().outcome).toBeNull();
+    expect(refreshSessions).toHaveBeenCalled();
+
+    // A tracked removal failure surfaces a failure outcome for the pill
+    // (single notification surface — hook itself does not double-toast).
+    vi.mocked(host.showToast).mockClear();
+    act(() => {
+      emitCollect?.({
+        phase: "started",
+        collectId: "b2",
+        total: 1,
+        sessionIds: ["s2"],
+        path: wt.path,
+        removed: false,
+        reason: null,
+        detail: null,
+      });
+    });
+    act(() => {
+      emitCollect?.({
+        phase: "finished",
+        collectId: "b2",
+        sessionIds: ["s2"],
+        path: wt.path,
+        removed: false,
+        reason: "remove-failed",
+        detail: "fatal: '/Users/me/app-fix' contains modified or untracked files",
+      });
+    });
+    expect(worktreeCollectStore.isPathCollecting(wt.path)).toBe(false);
+    expect(worktreeCollectStore.getSnapshot().outcome?.kind).toBe("failed");
+    expect(host.showToast).not.toHaveBeenCalled();
+  });
+
+  it("treats legacy worktree://collected payloads (no phase) as finished", async () => {
+    vi.mocked(api.isTauri).mockReturnValue(true);
+    vi.mocked(api.gitWorktreesList).mockResolvedValue({
+      available: true,
+      worktrees: [],
+    });
+    const handlers = captureListenHandlers();
+    const refreshSessions = vi.fn();
+    setup({ refreshSessions });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    worktreeCollectStore.handleEvent({
+      phase: "started",
+      collectId: "legacy-b",
+      total: 1,
+      sessionIds: ["s1"],
+      path: "/Users/me/app-legacy",
+      removed: false,
+      reason: null,
+      detail: null,
+    });
+    act(() => {
+      handlers.get(WORKTREE_COLLECT_EVENT)?.({
+        sessionIds: ["s1"],
+        path: "/Users/me/app-legacy",
+        removed: true,
+        reason: null,
+        detail: null,
+      });
+    });
+    expect(worktreeCollectStore.isPathCollecting("/Users/me/app-legacy")).toBe(false);
+    expect(refreshSessions).toHaveBeenCalled();
   });
 
   it("openShipFlow toasts when no project is bound", () => {

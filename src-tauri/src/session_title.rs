@@ -193,7 +193,6 @@ fn title_cli_home_from(
             &agent_home,
             None,
             false,
-            true,
         )?;
         return Ok((sealed.clone(), Some(sealed)));
     }

@@ -14,8 +14,8 @@ use crate::acp_client::{
     parse_ask_user_question_params, parse_subagent_update, rewind_execute_method_candidates,
     wire_ask_user_result, wire_exit_plan_mode_result, wire_initialize_params, wire_jsonrpc_result,
     wire_permission_result, wire_session_cancel_params, wire_session_interject_params,
-    wire_session_new_params, wire_session_prompt_params, AcpEvent, AskUserOutcome,
-    PermissionOutcome, StreamKind,
+    wire_session_new_params, wire_session_prompt_blocks_params, wire_session_prompt_params,
+    AcpEvent, AskUserOutcome, PermissionOutcome, StreamKind,
 };
 use crate::mock_acp::{chunk_text, mock_reply_for, spawn_fake_stream_channel};
 use crate::permission::pick_option_id;
@@ -75,6 +75,18 @@ fn session_prompt_and_cancel_wire_shapes() {
         prompt["prompt"],
         json!([{ "type": "text", "text": "hello" }])
     );
+    let blocks = vec![
+        json!({ "type": "text", "text": "/goal\ninspect" }),
+        json!({ "type": "image", "data": "aGVsbG8=", "mimeType": "image/png" }),
+        json!({ "type": "image", "data": "d29ybGQ=", "mimeType": "image/jpeg" }),
+    ];
+    let multi = wire_session_prompt_blocks_params("sess-a", blocks.clone());
+    assert_eq!(multi["sessionId"], "sess-a");
+    assert_eq!(multi["prompt"], json!(blocks));
+    assert_eq!(multi["prompt"][0]["type"], "text");
+    assert_eq!(multi["prompt"][1]["type"], "image");
+    assert_eq!(multi["prompt"][1]["mimeType"], "image/png");
+    assert_eq!(multi["prompt"][1]["data"], "aGVsbG8=");
     assert_eq!(
         wire_session_interject_params("sess-a", "use the existing component"),
         json!({

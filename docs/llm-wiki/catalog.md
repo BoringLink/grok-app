@@ -63,6 +63,7 @@ Composer 按**当前会话解析出的 provider / model** 读取该模型自己�
 - 模型行 `supportsReasoningEffort = false` 且没有显式配置推理档位或“支持关闭推理”设置时，Composer 隐藏档位并显示本地化不可用说明；模型行配置了 API / 用户推理档位或启用了 Off 时，该配置本身表示支持扩展推理。Host 按该会话的 provider + model 解析有效档位；真正不支持的模型不借用通道或其它模型行，spawn 时省略 `--reasoning-effort`。进程复用、parked/unpark 和 `session/load` 的 state 同样按有效档位对齐。
 - `none` 表示关闭扩展推理：模型目录明确列出 `none`，或设置中的“支持关闭推理”开关启用时，Composer 才提供 Off。开关启用但目录未列出 `none` 时，App 将 `none` 作为该模型的原始档位追加；Host 仅对此模型接受并原样下发。Off 不会伪装成最低档。
 - 展示标签：已知 id（`low` / `medium` / `high` / `xhigh` / `max` / `none`）走 i18n（`effort.*`）；其它 id 用 catalog 的 name/label，再回退原始 id。
+- 紫色最高档标记：Composer effort 滑块（轨道、thumb、最高档圆点）与触发器 / 标题的紫色高亮，按当前 `effortOptions` 中最后一个非 `none` 档位判定（`src/lib/grokCatalog.ts` 的 `highestEffortId`），不写死 `max` / `xhigh` 等 id；仅全 `none` 或空阶梯不高亮。
 
 Spawn / 应用：`--reasoning-effort <raw id>`，该 id 必须已出现在模型的 CLI `reasoning_efforts` 菜单中。Host 透传 catalog / 模型 id（含 `max`、`none` 与自定义 id），不硬白名单仅 low/medium/high；模型不支持推理时完全省略该 flag，`none` 仍是真实参数值而不是 Rust `None`。Composer 菜单与手机工具面板共用同一档位列表；自动默认 reconciliation 与用户选档进入同一 composer 写入队列，按入队顺序应用；异步结果只更新仍匹配的 session/model，慢响应不会覆盖后到的选择。
 
