@@ -114,14 +114,12 @@ pub async fn worktree_provision_for_session(
         let (title, named_branch) =
             crate::session_title::name_work_for_provision(&id, &first_message).unwrap_or_default();
         let seed = named_branch
+            .as_deref()
+            .map(str::trim)
             .filter(|name| valid_provision_name(name))
-            .or_else(|| {
-                crate::commands::worktree_branch_slug(&crate::session_title::heuristic_title(
-                    &first_message,
-                ))
-                .map(|slug| slugify_name(&slug))
-                .filter(|name| valid_provision_name(name))
-            })
+            .map(str::to_string)
+            .or_else(|| title.as_deref().and_then(clean_branch_slug))
+            .or_else(|| clean_branch_slug(&first_message))
             .unwrap_or_else(|| {
                 format!(
                     "wt-{}",
@@ -131,6 +129,12 @@ pub async fn worktree_provision_for_session(
                         .collect::<String>()
                 )
             });
+        // 离线回退用与 sessionAutoTitle 一致的 heuristic_title：之后 refine_title_in_background
+        // 仍能用 LLM 标题替换它；已拿到 LLM 标题时保留，不被覆盖。
+        let title = title.or_else(|| {
+            let fallback = crate::session_title::heuristic_title(&first_message);
+            (!fallback.is_empty()).then_some(fallback)
+        });
         let created = create_worktree_core(&project.path, &seed, None)?;
         // 绑定失败时这个 worktree 没有任何会话认领：回滚掉，避免留下既不在
         // 会话里、也不会被归档回收的孤儿目录。
@@ -152,6 +156,12 @@ pub async fn worktree_provision_for_session(
             if let Err(error) = crate::store::rename_session(&id, &title) {
                 tracing::warn!("worktree provisioning: session rename failed: {error}");
                 applied_title = None;
+            } else {
+                // 复用既有标题事件同步侧栏与当前会话头部，无需前端二次拉取。
+                let _ = app.emit(
+                    "session://title",
+                    serde_json::json!({ "sessionId": id, "title": title }),
+                );
             }
         }
         let result = WorktreeProvisionResult {
@@ -488,21 +498,255 @@ pub fn remove_created_worktree(path: &str) -> Result<(), String> {
     }
 }
 
-/// 任务会话的 worktree / 分支名：`t-12-add-login`，标题部分转成 ASCII
-/// slug，总长不超过 48；标题派生不出时为 `t-12`。
+/// 自动生成的分支 / worktree 名最大长度（不含 `-2` 等冲突后缀，后缀另有 64 字符上限兜底）。
+pub(crate) const AUTO_SEED_MAX_CHARS: usize = 48;
+
+const SLUG_MAX_WORDS: usize = 5;
+
+const SLUG_STOP_WORDS: &[&str] = &[
+    "a", "an", "the", "of", "to", "and", "or", "in", "for", "on", "with", "when", "at", "by",
+    "from", "into", "after", "before", "so", "that", "then", "than", "as", "is", "are", "be",
+    "this", "these", "those",
+];
+
+const POLITE_LEAD_INS: &[&str] = &[
+    "please ",
+    "can you ",
+    "could you ",
+    "would you ",
+    "help me ",
+    "help us ",
+    "let's ",
+    "lets ",
+    "i want to ",
+    "i need to ",
+    "we need to ",
+];
+
+const LEAD_IN_VERBS: &[&str] = &[
+    "refactor",
+    "improve",
+    "implement",
+    "fix",
+    "add",
+    "create",
+    "update",
+    "remove",
+    "build",
+    "make",
+    "clean",
+    "simplify",
+    "optimize",
+    "rename",
+    "redesign",
+    "enhance",
+];
+
+fn is_slug_stop_word(word: &str) -> bool {
+    SLUG_STOP_WORDS.contains(&word)
+}
+
+fn strip_prefix_ci<'a>(value: &'a str, prefix: &str) -> Option<&'a str> {
+    value
+        .get(..prefix.len())
+        .filter(|head| head.eq_ignore_ascii_case(prefix))
+        // `head` 与 ASCII `prefix` 忽略大小写相等，说明这段全是 ASCII 字节，
+        // 因此 `prefix.len()` 一定落在字符边界上。
+        .map(|_| &value[prefix.len()..])
+}
+
+/// 单次剥离一层列表 / 标题 / 复选框 / 任务编号前缀；由调用方做有限次定点组合。
+fn strip_list_marker_once(raw: &str) -> &str {
+    let s = raw.trim().trim_start_matches('>').trim_start();
+
+    let after_hashes = s.trim_start_matches('#');
+    let s = if after_hashes.len() != s.len()
+        && (after_hashes.is_empty() || after_hashes.starts_with(char::is_whitespace))
+    {
+        after_hashes.trim_start()
+    } else {
+        s
+    };
+
+    let after_checkbox = ["[ ]", "[x]", "[X]"]
+        .iter()
+        .filter_map(|mark| s.strip_prefix(mark))
+        .find(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace));
+    let s = after_checkbox.map(str::trim_start).unwrap_or(s);
+
+    let mut chars = s.chars();
+    let after_bullet = chars.next().and_then(|first| {
+        if !matches!(first, '-' | '*' | '+' | '•' | '—' | '–') {
+            return None;
+        }
+        let rest = chars.as_str();
+        (rest.is_empty() || rest.starts_with(char::is_whitespace)).then_some(rest.trim_start())
+    });
+    let s = after_bullet.unwrap_or(s);
+
+    let digits = s.bytes().take_while(|b| b.is_ascii_digit()).count();
+    let after_number = if digits > 0 {
+        s[digits..]
+            .strip_prefix('.')
+            .or_else(|| s[digits..].strip_prefix(')'))
+            .filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+            .map(str::trim_start)
+    } else {
+        None
+    };
+    let s = after_number.unwrap_or(s);
+
+    strip_leading_ref_key(s).unwrap_or(s).trim()
+}
+
+fn strip_leading_list_markers(raw: &str) -> &str {
+    // 固定 8 层上限：对 `- [ ] 1. # T-2 …` 这类组合前缀足够，且永不死循环。
+    (0..8).fold(raw.trim(), |acc, _| strip_list_marker_once(acc))
+}
+
+/// 去掉开头的 `T-12` / `#42` 引用键，避免与任务种子自带的 `t-<seq>` 重复。
+fn strip_leading_ref_key(s: &str) -> Option<&str> {
+    let body = if let Some(rest) = strip_prefix_ci(s, "t-") {
+        rest
+    } else {
+        s.strip_prefix('#')?
+    };
+    let digits = body.bytes().take_while(|b| b.is_ascii_digit()).count();
+    if digits == 0 {
+        return None;
+    }
+    let rest = &body[digits..];
+    if rest.is_empty() || rest.starts_with(char::is_whitespace) || rest.starts_with(':') {
+        let trimmed = rest.trim_start_matches(':').trim_start();
+        Some(trimmed)
+    } else {
+        None
+    }
+}
+
+/// 会话标题里的干净任务文本：取首个非空行、剥离列表标记并折叠空白。
+pub fn clean_task_title(title: &str) -> String {
+    let line = title
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
+    let stripped = strip_leading_list_markers(line);
+    let collapsed = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        title.trim().to_string()
+    } else {
+        collapsed
+    }
+}
+
+fn strip_filler_once(s: &str) -> &str {
+    let s = POLITE_LEAD_INS
+        .iter()
+        .find_map(|lead| strip_prefix_ci(s, lead))
+        .map(str::trim_start)
+        .unwrap_or(s);
+    let after_verb_article = LEAD_IN_VERBS
+        .iter()
+        .filter_map(|verb| strip_prefix_ci(s, verb))
+        .filter(|after_verb| after_verb.starts_with(char::is_whitespace))
+        .flat_map(|after_verb| {
+            let after_space = after_verb.trim_start();
+            ["the ", "a ", "an "]
+                .iter()
+                .filter_map(move |article| strip_prefix_ci(after_space, article))
+        })
+        .next();
+    after_verb_article.map(str::trim_start).unwrap_or(s).trim()
+}
+
+/// 剥离客套话、`Refactor the` / `Fix the` 这类「动词 + 冠词」开头与句首冠词。
+fn strip_filler_lead_ins(raw: &str) -> &str {
+    // 固定 6 轮剥离：客套话 + 动词冠词 + 句首冠词的多层叠加在 6 轮内必定收敛。
+    (0..6).fold(raw.trim(), |acc, _| strip_filler_once(acc))
+}
+
+fn split_camel_case(part: &str) -> Vec<&str> {
+    let (pieces, _, _) = part
+        .char_indices()
+        // 末尾哨兵触发最后一段词的收尾，避免额外可变的循环状态。
+        .chain(std::iter::once((part.len(), '\0')))
+        .fold(
+            (Vec::new(), 0usize, false),
+            |(mut acc, start, prev_lower_or_digit), (idx, ch)| {
+                let next_prev = ch.is_ascii_lowercase() || ch.is_ascii_digit();
+                if idx > start && (ch == '\0' || (ch.is_ascii_uppercase() && prev_lower_or_digit)) {
+                    acc.push(&part[start..idx]);
+                    return (acc, idx, next_prev);
+                }
+                (acc, start, next_prev)
+            },
+        );
+    pieces
+}
+
+/// 从任务文本提炼干净的 kebab-case 分支 slug：去列表标记与填充开头，过滤虚词，
+/// 最多 `max_words` 个词，总长不超过 `max_chars` 且按整词截断（绝不切断单词）。
+pub(crate) fn clean_task_slug(text: &str, max_chars: usize, max_words: usize) -> Option<String> {
+    if max_chars == 0 || max_words == 0 {
+        return None;
+    }
+    let title = clean_task_title(text);
+    let source = strip_filler_lead_ins(&title);
+    let raw_words: Vec<String> = source
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .flat_map(split_camel_case)
+        .map(|word| word.to_ascii_lowercase())
+        .collect();
+    let last_idx = raw_words.len().saturating_sub(1);
+    let words: Vec<String> = raw_words
+        .iter()
+        .enumerate()
+        .filter(|(i, word)| {
+            if !is_slug_stop_word(word) {
+                return true;
+            }
+            // 保留 `end-to-end` 这类连接相同两端词的 `to`。
+            *i > 0 && *i < last_idx && raw_words[*i - 1] == raw_words[*i + 1]
+        })
+        .map(|(_, word)| word.clone())
+        .collect();
+
+    let first = words.first()?;
+    // 首词先按 max_chars 截断（仅单个超长词会触发）；后续词只在整词放得下时追加。
+    let (budget_slug, _) = words.iter().take(max_words).skip(1).fold(
+        (first.chars().take(max_chars).collect::<String>(), false),
+        |(mut out, full), word| {
+            if full || out.len() + 1 + word.len() > max_chars {
+                return (out, true);
+            }
+            out.push('-');
+            out.push_str(word);
+            (out, false)
+        },
+    );
+
+    (!budget_slug.is_empty() && valid_provision_name(&budget_slug)).then_some(budget_slug)
+}
+
+/// LLM / 标题 / 提示词派生的干净分支名：小写 kebab-case、≤ 48 字符、按词边界截断。
+pub(crate) fn clean_branch_slug(text: &str) -> Option<String> {
+    clean_task_slug(text, AUTO_SEED_MAX_CHARS, SLUG_MAX_WORDS)
+        .filter(|slug| valid_provision_name(slug))
+}
+
+/// 任务会话的 worktree / 分支名：`t-12-add-login`，标题提炼为干净 ASCII
+/// kebab-case 词组，含 `t-<seq>-` 前缀总长不超过 48；标题派生不出时为 `t-12`。
 pub fn task_worktree_seed(seq: i64, title: &str) -> String {
     let prefix = format!("t-{seq}");
-    let slug = worktree_branch_slug(title)
-        .map(|slug| slugify_name(&slug))
-        .unwrap_or_default();
+    let budget = AUTO_SEED_MAX_CHARS.saturating_sub(prefix.len() + 1);
+    let slug = clean_task_slug(title, budget, SLUG_MAX_WORDS).unwrap_or_default();
     if slug.is_empty() {
         return prefix;
     }
-    let mut seed: String = format!("{prefix}-{slug}").chars().take(48).collect();
-    while seed.ends_with(['-', '.']) {
-        seed.pop();
-    }
-    if valid_provision_name(&seed) {
+    let seed = format!("{prefix}-{slug}");
+    if seed.len() <= AUTO_SEED_MAX_CHARS && valid_provision_name(&seed) {
         seed
     } else {
         prefix
@@ -514,18 +758,13 @@ pub fn valid_worktree_seed(name: &str) -> bool {
     valid_provision_name(name)
 }
 
-/// 会话 API `createWorktree` 的 worktree 名：调用方给的名字，否则由标题
-/// 派生，都不可用时为 `session-<短 id>`。
+/// 会话 API `createWorktree` 的 worktree 名：显式给定的合法名字原样保留；
+/// 省略时由标题（或提示词）提炼干净的任务 slug；都不可用时为 `session-<短 id>`。
 pub fn session_worktree_seed(name: Option<&str>, title: &str, fallback_id: &str) -> String {
     name.map(str::trim)
         .filter(|name| valid_provision_name(name))
         .map(str::to_string)
-        .or_else(|| {
-            worktree_branch_slug(title)
-                .map(|slug| slugify_name(&slug).chars().take(48).collect::<String>())
-                .map(|slug| slug.trim_end_matches(['-', '.']).to_string())
-                .filter(|slug| valid_provision_name(slug))
-        })
+        .or_else(|| clean_branch_slug(title))
         .unwrap_or_else(|| {
             format!(
                 "session-{}",
@@ -536,23 +775,6 @@ pub fn session_worktree_seed(name: Option<&str>, title: &str, fallback_id: &str)
                     .collect::<String>()
             )
         })
-}
-
-fn slugify_name(value: &str) -> String {
-    let mut slug = String::new();
-    let mut separator = false;
-    for character in value.chars() {
-        if character.is_ascii_alphanumeric() {
-            if separator && !slug.is_empty() {
-                slug.push('-');
-            }
-            separator = false;
-            slug.push(character.to_ascii_lowercase());
-        } else {
-            separator = true;
-        }
-    }
-    slug.chars().take(64).collect()
 }
 
 fn valid_provision_name(value: &str) -> bool {
@@ -623,10 +845,14 @@ mod tests {
             uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&path).expect("create repository directory");
-        assert!(git_output(&path, &["init", "-q", "-b", "main"]).status.success());
-        assert!(git_output(&path, &["config", "user.email", "test@example.com"])
+        assert!(git_output(&path, &["init", "-q", "-b", "main"])
             .status
             .success());
+        assert!(
+            git_output(&path, &["config", "user.email", "test@example.com"])
+                .status
+                .success()
+        );
         assert!(git_output(&path, &["config", "user.name", "Test"])
             .status
             .success());
@@ -635,7 +861,14 @@ mod tests {
         // 本机可能有全局 `commit.gpgsign`，临时仓库没有签名密钥。
         assert!(git_output(
             &path,
-            &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "initial"]
+            &[
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "-m",
+                "initial"
+            ]
         )
         .status
         .success());
@@ -643,10 +876,75 @@ mod tests {
     }
 
     #[test]
-    fn slugifies_names_and_truncates_to_branch_limit() {
-        assert_eq!(slugify_name("Fix Login Bug!"), "fix-login-bug");
-        assert_eq!(slugify_name("修复 登录"), "");
-        assert_eq!(slugify_name(&"a".repeat(70)), "a".repeat(64));
+    fn clean_branch_slug_strips_markers_lead_ins_and_stop_words() {
+        assert_eq!(
+            clean_branch_slug(
+                "- Refactor the naming of worktree and branch when create a session with worktree creation in Grok App."
+            )
+            .as_deref(),
+            Some("naming-worktree-branch-create-session")
+        );
+        assert_eq!(
+            clean_branch_slug("* 1. [ ] Please fix the login redirect loop when token expires")
+                .as_deref(),
+            Some("login-redirect-loop-token-expires")
+        );
+        assert_eq!(
+            clean_branch_slug("Improve the session title generator").as_deref(),
+            Some("session-title-generator")
+        );
+        assert_eq!(
+            clean_branch_slug("Add dark mode support to settings").as_deref(),
+            Some("add-dark-mode-support-settings")
+        );
+        assert_eq!(
+            clean_branch_slug("T-12 Fix the ~bug~ in retry").as_deref(),
+            Some("bug-retry")
+        );
+        assert_eq!(
+            clean_branch_slug("Refactor `useSessionConnect` to share claim state").as_deref(),
+            Some("refactor-use-session-connect-share")
+        );
+        assert_eq!(
+            clean_branch_slug("End-to-end encrypted sync").as_deref(),
+            Some("end-to-end-encrypted-sync")
+        );
+        assert_eq!(clean_branch_slug("修复 登录"), None);
+        assert_eq!(clean_branch_slug("the of and when"), None);
+    }
+
+    #[test]
+    fn clean_branch_slug_cuts_at_word_boundaries_and_never_ends_on_stop_word() {
+        for text in [
+            &"supercalifragilistic ".repeat(8),
+            "Implement websocket reconnect backoff with exponential delay for remote sessions",
+            "Add internationalization pluralization rules for notification messages",
+        ] {
+            let slug = clean_branch_slug(text).expect("non-empty slug");
+            assert!(slug.len() <= 48, "{slug}");
+            assert!(slug.split('-').count() <= 5, "{slug}");
+            assert!(!slug.ends_with('-') && !slug.contains("--"), "{slug}");
+            for word in slug.split('-') {
+                assert!(
+                    !is_slug_stop_word(word) || word == "to",
+                    "stop word leaked in {slug}"
+                );
+            }
+        }
+        // `supercalifragilistic` 单词本身未超限，第二个长词放不下就整体停在词边界。
+        let long = clean_branch_slug(
+            "Internationalization configuration management for enterprise administration consoles",
+        )
+        .unwrap();
+        assert!(long.len() <= 48 && !long.ends_with("configur"), "{long}");
+        assert_eq!(
+            clean_branch_slug(
+                "Websocket reconnect backoff with exponential delay for remote sessions"
+            )
+            .as_deref(),
+            Some("websocket-reconnect-backoff-exponential-delay")
+        );
+        assert_eq!(clean_branch_slug(&"a".repeat(70)).unwrap().len(), 48);
     }
 
     #[test]
@@ -654,7 +952,16 @@ mod tests {
         for valid in ["feature-1", "fix.login", "release_v2"] {
             assert!(valid_provision_name(valid), "{valid}");
         }
-        for invalid in ["", "-feature", ".feature", "feature-", "feature.", "a..b", "name.lock", "bad name"] {
+        for invalid in [
+            "",
+            "-feature",
+            ".feature",
+            "feature-",
+            "feature.",
+            "a..b",
+            "name.lock",
+            "bad name",
+        ] {
             assert!(!valid_branch_name(invalid), "{invalid}");
         }
         assert!(!valid_provision_name("bad name"));
@@ -680,8 +987,13 @@ mod tests {
         let target = crate::commands::build_worktree_sibling_path(main, name).unwrap();
         git(main, &["worktree", "add", "-b", name, &target]).expect("create independent worktree");
         crate::commands::record_app_worktree(crate::commands::new_app_worktree_row(
-            &target, main, name, Some(name.to_string()), "independent",
-        )).expect("record worktree");
+            &target,
+            main,
+            name,
+            Some(name.to_string()),
+            "independent",
+        ))
+        .expect("record worktree");
         let meta: crate::store::SessionMeta = serde_json::from_value(json!({
             "id": "provision-session",
             "title": "Test",
@@ -689,7 +1001,8 @@ mod tests {
             "updatedAt": "2026-01-01T00:00:00Z",
             "worktreePath": target,
             "worktreeBranch": name,
-        })).expect("session metadata");
+        }))
+        .expect("session metadata");
         let reused = existing_binding(&meta).expect("existing binding");
         assert!(reused.reused);
         assert_eq!(reused.path.as_deref(), Some(target.as_str()));
@@ -718,11 +1031,18 @@ mod tests {
         assert_eq!(skipped.mode, "none");
         assert!(skipped.path.is_none());
         assert!(!skipped.reused);
-        assert!(!Path::new(&target).exists(), "opt-out must not create a worktree");
+        assert!(
+            !Path::new(&target).exists(),
+            "opt-out must not create a worktree"
+        );
 
         git(main, &["worktree", "add", "-b", name, &target]).expect("create independent worktree");
         crate::commands::record_app_worktree(crate::commands::new_app_worktree_row(
-            &target, main, name, Some(name.to_string()), "independent",
+            &target,
+            main,
+            name,
+            Some(name.to_string()),
+            "independent",
         ))
         .expect("record worktree");
         let bound: crate::store::SessionMeta = serde_json::from_value(json!({
@@ -775,7 +1095,10 @@ mod tests {
         git(main, &["worktree", "add", "--detach", &target]).expect("recreate worktree");
         std::fs::write(Path::new(&target).join("dirty.txt"), "wip\n").expect("dirty the worktree");
         let left = rollback_created_worktree(&created).expect("a dirty tree must be reported");
-        assert!(left.contains(&target), "leftover detail must name the path: {left}");
+        assert!(
+            left.contains(&target),
+            "leftover detail must name the path: {left}"
+        );
         assert!(Path::new(&target).exists());
         let error = rollback_error(&created, "bind failed".to_string());
         assert!(error.contains("bind failed") && error.contains(&target));
@@ -785,20 +1108,54 @@ mod tests {
     }
 
     #[test]
-    fn task_seeds_carry_the_key_and_an_ascii_title_slug() {
+    fn task_seeds_carry_the_key_and_a_clean_task_slug() {
         assert_eq!(task_worktree_seed(12, "Add login"), "t-12-add-login");
         assert_eq!(task_worktree_seed(3, "修复 登录"), "t-3");
         assert_eq!(task_worktree_seed(4, "  "), "t-4");
+        assert_eq!(task_worktree_seed(5, "- Add login"), "t-5-add-login");
+        assert_eq!(
+            task_worktree_seed(
+                7,
+                "Name worktree and branch after task title when creating worktree sessions"
+            ),
+            "t-7-name-worktree-branch-task-title"
+        );
+        assert_eq!(
+            task_worktree_seed(
+                12,
+                "Refactor the naming of worktree and branch when creating sessions"
+            ),
+            "t-12-naming-worktree-branch-creating-sessions"
+        );
         let long = task_worktree_seed(7, &"word ".repeat(30));
-        assert!(long.len() <= 48 && long.starts_with("t-7-word"), "{long}");
+        assert!(
+            long.len() <= 48 && long.starts_with("t-7-word-word"),
+            "{long}"
+        );
+        assert!(!long.trim_start_matches("t-7-").ends_with("wor"), "{long}");
         assert!(valid_provision_name(&long), "{long}");
-        assert_eq!(task_worktree_seed(9, "Fix: the ~bug~?"), "t-9-fix-the-bug");
+        assert_eq!(task_worktree_seed(9, "Fix: the ~bug~?"), "t-9-fix-bug");
     }
 
     #[test]
-    fn session_seeds_prefer_a_valid_name_then_the_title() {
-        assert_eq!(session_worktree_seed(Some("my-wt"), "Title", "abc"), "my-wt");
+    fn session_seeds_prefer_a_valid_name_then_a_clean_task_slug() {
+        assert_eq!(
+            session_worktree_seed(Some("my-wt"), "Title", "abc"),
+            "my-wt"
+        );
+        assert_eq!(
+            session_worktree_seed(Some("Release_v2.1"), "Title", "abc"),
+            "Release_v2.1"
+        );
         assert_eq!(session_worktree_seed(None, "Fix Login", "abc"), "fix-login");
+        assert_eq!(
+            session_worktree_seed(
+                None,
+                "- Refactor the naming of worktree and branch when creating sessions",
+                "abc"
+            ),
+            "naming-worktree-branch-creating-sessions"
+        );
         assert_eq!(
             session_worktree_seed(None, "修复", "1234-5678-90"),
             "session-12345678"
@@ -814,7 +1171,9 @@ mod tests {
         crate::store::save_settings(&settings).unwrap();
         let repo = scratch_repo();
         let main = repo.to_str().expect("UTF-8 temp path");
-        assert!(git_output(&repo, &["switch", "-q", "-c", "develop"]).status.success());
+        assert!(git_output(&repo, &["switch", "-q", "-c", "develop"])
+            .status
+            .success());
 
         assert_eq!(main_checkout_base(main).as_deref(), Some("develop"));
         let first = create_worktree_from_main(main, "t-1-login").unwrap();
@@ -837,7 +1196,9 @@ mod tests {
 
         let detached = git_output(&repo, &["rev-parse", "HEAD"]);
         let sha = String::from_utf8_lossy(&detached.stdout).trim().to_string();
-        assert!(git_output(&repo, &["switch", "-q", "--detach"]).status.success());
+        assert!(git_output(&repo, &["switch", "-q", "--detach"])
+            .status
+            .success());
         assert_eq!(main_checkout_base(main), Some(sha));
         let _ = std::fs::remove_dir_all(repo);
     }

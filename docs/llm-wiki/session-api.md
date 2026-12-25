@@ -73,7 +73,7 @@ App 启动后 Host 绑定 `127.0.0.1:0`，把 `{url, token, pid}` 写到：
 
 只跑 `worktree list --porcelain`。不跑 `worktree add` / `remove`。符号链接如果指到仓库外，canonicalize 之后对不上列表，同样 400。
 
-`createWorktree: true` 新建并绑定一个 worktree。分支名取 `worktreeName`，省略时用标题（没有标题就用提示词的启发式标题）生成的 slug；重名自动加 `-2`…`-5`。worktree 在幂等记录占位之后才创建，会话行落盘失败时用安全删除（不带 `--force`，删分支用 `-d`）收回。校验失败一律 400，且什么都不建：
+`createWorktree: true` 新建并绑定一个 worktree。显式给定的合法 `worktreeName` 原样保留（沿用 `valid_worktree_seed` / `valid_provision_name` 契约）；省略 `worktreeName` 时按任务文本提炼干净的小写 kebab-case slug（优先取 `title`，没有 `title` 时取 `prompt` 原文而非先截断的标题）：去掉列表标记（`- `、`* `、`1. `、`- [ ] ` 等）与 `Refactor the` / `Fix the` 等填充开头，过滤虚词，最多 5 个词、总长 ≤ 48 字符，且只在词边界截断（例如 `- Refactor the naming of worktree and branch …` → `naming-worktree-branch`，绝不出现 `…-wo` 这类断词）。派生不出 ASCII slug（如纯中文标题）时回退为 `session-<id 前 8 位字母数字>`。重名自动加 `-2`…`-5`。`createWorktree: true` 且未传 `title` 时，会话行标题直接写成 `heuristic_title(prompt)`（去列表标记、按词边界 ≤28 字符），不再停留在占位名。worktree 在幂等记录占位之后才创建，会话行落盘失败时用安全删除（不带 `--force`，删分支用 `-d`）收回。校验失败一律 400，且什么都不建：
 
 | 条件 | 失败文案 |
 |------|----------|

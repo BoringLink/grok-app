@@ -49,15 +49,45 @@ pub fn is_placeholder_title(title: &str) -> bool {
     })
 }
 
-/// Offline title: first non-empty line, collapsed whitespace, max ~28 display chars.
+/// Offline title: first non-empty line without list markers, collapsed whitespace,
+/// word-boundary cut at 28 display chars (never slices an English word in half).
 pub fn heuristic_title(message: &str) -> String {
-    let line = message
-        .lines()
-        .map(|l| l.trim())
-        .find(|l| !l.is_empty())
-        .unwrap_or("Chat");
-    let collapsed: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
-    truncate_chars(&collapsed, 28)
+    let cleaned = crate::commands::clean_task_title(message);
+    if cleaned.is_empty() {
+        return "Chat".to_string();
+    }
+    truncate_words(&cleaned, 28)
+}
+
+fn truncate_words(s: &str, max: usize) -> String {
+    if s.chars().count() <= max || max == 0 {
+        return s.to_string();
+    }
+    if max == 1 {
+        return "…".to_string();
+    }
+    let prefix: String = s.chars().take(max - 1).collect();
+    if let Some(space) = prefix.rfind(char::is_whitespace) {
+        let head = prefix[..space].trim_end_matches(|c: char| !c.is_alphanumeric());
+        // 按词截断后若末尾停在短虚词（of / in / to …）上，一并去掉虚词更自然。
+        let head = (0..8).fold(head, |acc, _| {
+            let last_word = acc.rsplit(char::is_whitespace).next().unwrap_or("");
+            if matches!(
+                last_word,
+                "of" | "in" | "on" | "to" | "by" | "at" | "as" | "or" | "an"
+            ) {
+                acc.rfind(char::is_whitespace)
+                    .map(|last_space| &acc[..last_space])
+                    .unwrap_or("")
+            } else {
+                acc
+            }
+        });
+        if !head.is_empty() {
+            return format!("{head}…");
+        }
+    }
+    format!("{}…", prefix.trim_end())
 }
 
 fn truncate_chars(s: &str, max: usize) -> String {
@@ -336,7 +366,7 @@ pub fn name_work_for_provision(
     );
     let (home, sealed) = title_cli_home(&settings, custom_route).ok()?;
     let snippet: String = message.chars().take(2000).collect();
-    let prompt = format!("Name this coding task. Return JSON only: {{\"title\": \"short session title, at most 8 words in the message language\", \"branch\": \"kebab-case branch name, 2-5 words describing the work\"}}.\nUser message:\n{snippet}");
+    let prompt = work_name_prompt(&snippet);
     let mut cmd = Command::new(path);
     cmd.arg("-p").arg(prompt);
     if !model.trim().is_empty() {
@@ -368,6 +398,18 @@ pub fn name_work_for_provision(
     parse_work_name(&String::from_utf8_lossy(&output.stdout))
 }
 
+fn work_name_prompt(snippet: &str) -> String {
+    format!(
+        "Name this coding task. Return JSON only: {{\"title\": \"short session title, at most 8 words in the message language\", \"branch\": \"concise kebab-case branch name\"}}.\n\
+Branch requirements:\n\
+- 2 to 5 meaningful English words joined by single hyphens; lowercase a-z and digits only\n\
+- describe the core task (for example \"worktree-branch-naming\" or \"login-retry-backoff\")\n\
+- omit articles and filler prepositions (the, a, an, of, to, and, in, for, on, with, when); never end on one\n\
+- no slashes, dots, underscores, list markers, quotes, or trailing hyphens; at most 48 characters total\n\
+\nUser message:\n{snippet}"
+    )
+}
+
 fn parse_work_name(output: &str) -> Option<(Option<String>, Option<String>)> {
     let start = output.find('{')?;
     let end = output.rfind('}')?;
@@ -379,31 +421,7 @@ fn parse_work_name(output: &str) -> Option<(Option<String>, Option<String>)> {
     let branch = value
         .get("branch")
         .and_then(serde_json::Value::as_str)
-        .and_then(|raw| {
-            let slug: String = raw
-                .trim()
-                .chars()
-                .map(|c| {
-                    if c.is_ascii_alphanumeric() {
-                        c.to_ascii_lowercase()
-                    } else if c == '-' || c == '_' || c == '.' {
-                        c
-                    } else {
-                        '-'
-                    }
-                })
-                .collect();
-            let slug = slug
-                .split('-')
-                .filter(|part| !part.is_empty())
-                .collect::<Vec<_>>()
-                .join("-");
-            (crate::commands::sanitize_worktree_name(&slug).is_ok()
-                && !slug.contains("..")
-                && !slug.ends_with(".lock")
-                && !slug.ends_with('.'))
-            .then_some(slug)
-        });
+        .and_then(crate::commands::clean_branch_slug);
     (title.is_some() || branch.is_some()).then_some((title, branch))
 }
 
@@ -651,12 +669,40 @@ mod tests {
             parsed,
             Some((Some("Fix login".into()), Some("fix-login-flow".into())))
         );
+        // 点、下划线、路径斜杠、虚词尾巴与超长都必须归一成干净 kebab-case 并在词边界截断。
+        let messy =
+            parse_work_name(r#"{"title":"Name worktrees","branch":"feat/fix.the_login_when.of."}"#)
+                .unwrap();
+        assert_eq!(messy.1.as_deref(), Some("feat-fix-login"));
+
+        let long = parse_work_name(
+            r#"{"branch":"internationalization-configuration-management-enterprise-console"}"#,
+        )
+        .unwrap();
+        let slug = long.1.unwrap();
+        assert!(slug.len() <= 48 && !slug.ends_with('-'), "{slug}");
+        assert!(slug
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'));
     }
 
     #[test]
     fn work_name_parser_rejects_unusable_values() {
         assert_eq!(parse_work_name("no json"), None);
         assert_eq!(parse_work_name("{\"title\":\"\",\"branch\":\"..\"}"), None);
+        assert_eq!(
+            parse_work_name("{\"title\":\"\",\"branch\":\"修复\"}"),
+            None
+        );
+    }
+
+    #[test]
+    fn work_name_prompt_asks_for_kebab_case_without_stop_words() {
+        let prompt = work_name_prompt("Refactor worktree naming");
+        assert!(prompt.contains("kebab-case"));
+        assert!(prompt.contains("2 to 5 meaningful English words"));
+        assert!(prompt.contains("48 characters"));
+        assert!(prompt.contains("Refactor worktree naming"));
     }
 
     #[test]
@@ -664,6 +710,20 @@ mod tests {
         let t = heuristic_title("  帮我改一下登录页样式\n第二行");
         assert!(t.contains("登录") || t.contains("帮我"));
         assert!(t.chars().count() <= 28);
+    }
+
+    #[test]
+    fn heuristic_strips_list_markers_and_cuts_at_word_boundary() {
+        assert_eq!(
+            heuristic_title("- Refactor the naming of worktree and branch when creating sessions"),
+            "Refactor the naming…"
+        );
+        assert!(!heuristic_title("- Refactor the naming of worktree").contains("wo…"));
+        assert_eq!(
+            heuristic_title("1. [x] Fix login redirect"),
+            "Fix login redirect"
+        );
+        assert_eq!(heuristic_title("   "), "Chat");
     }
 
     #[test]

@@ -551,6 +551,21 @@ export function useSessionConnect(opts: {
             // 绑定信息写进会话索引后要让侧栏行立刻带上 worktreePath，
             // 否则同一帧里的 composer 分支条 / 终端仍会沿用工作区根目录。
             if (provision.path || provision.title) await h.refreshSessions();
+            // provision.title 只在原会话仍是占位标题时由宿主返回：同步头部与 liveHost，
+            // 并保留后续 session://title 或 sessionConnect 返回值覆盖的通道。
+            if (provision.title) {
+              h.setLiveHost((prev) =>
+                prev.sessionId === sessionId ? { ...prev, title: provision.title! } : prev,
+              );
+              if (
+                sessionId &&
+                shouldAdoptView(originView, h.currentViewFocus(), sessionId)
+              ) {
+                h.setSession((prev) =>
+                  prev.sessionId === sessionId ? { ...prev, title: provision.title! } : prev,
+                );
+              }
+            }
           } catch (error) {
             // 会话保留：发送会重排，重试通过 `onSessionMaterialized` 复用这个
             // 会话并在它上面重新尝试创建 worktree。删掉会话会让视图停在一个

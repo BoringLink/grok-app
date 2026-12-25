@@ -1415,20 +1415,26 @@ fn parse_create_body(body: &CreateSessionBody) -> Result<ParsedCreate, Box<TurnR
                 "createWorktree needs a git repository",
             )));
         }
-        let seed_title = title
-            .clone()
-            .unwrap_or_else(|| crate::session_title::heuristic_title(prompt));
+        let seed_source = title.as_deref().unwrap_or(prompt);
         Some(crate::commands::session_worktree_seed(
             worktree_name,
-            &seed_title,
+            seed_source,
             &uuid::Uuid::new_v4().to_string(),
         ))
     } else {
         None
     };
+    // `createWorktree` 分支创建时就把标题定为干净任务标题，避免省略 title 时会话一直叫 New chat。
+    let create_title = match title {
+        Some(t) => Some(t),
+        None if create_worktree.is_some() => {
+            Some(crate::session_title::heuristic_title(prompt))
+        }
+        None => None,
+    };
     Ok(ParsedCreate {
         project,
-        title,
+        title: create_title,
         prompt: prompt.to_string(),
         idempotency_key: non_empty(body.idempotency_key.as_deref()).map(str::to_string),
         source,

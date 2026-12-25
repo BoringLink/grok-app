@@ -198,7 +198,29 @@ async fn create_worktree_makes_a_branch_off_the_main_checkout_and_binds_it() {
         Some("custom-wt")
     );
 
-    for row in [row, session(&named.session_id)] {
+    // 省略 worktreeName 与 title 时从 prompt 提炼干净任务 slug（去 `- ` 与虚词，≤48 按词截断）。
+    let (code, prompted) = execute_create(
+        CreateSessionBody {
+            title: None,
+            prompt:
+                "- Refactor the naming of worktree and branch when create a session with worktree creation in Grok App."
+                    .into(),
+            create_worktree: true,
+            ..body(&project)
+        },
+        |sid, _prompt| async move { TurnResult::started(sid) },
+        |_| {},
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{:?}", prompted.message);
+    let prompt_row = session(&prompted.session_id);
+    assert_eq!(
+        prompt_row.worktree_branch.as_deref(),
+        Some("naming-worktree-branch-create-session")
+    );
+    assert_eq!(prompt_row.title, "Refactor the naming…");
+
+    for row in [row, session(&named.session_id), prompt_row] {
         crate::commands::remove_created_worktree(row.worktree_path.as_deref().unwrap()).unwrap();
     }
     assert_eq!(git(&repo, &["branch", "--list", "fix-login"]), "");

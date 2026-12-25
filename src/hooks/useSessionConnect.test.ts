@@ -213,6 +213,62 @@ describe("useSessionConnect", () => {
     expect(connected).toBe("session-a");
   });
 
+  it("applies the provisioned title to the header and live host for the provisioned session", async () => {
+    vi.spyOn(api, "hasHost").mockReturnValue(true);
+    vi.spyOn(api, "isTauri").mockReturnValue(true);
+    vi.spyOn(api, "worktreeProvisionForSession").mockResolvedValue({
+      path: "/Users/me/app-worktree-branch-naming",
+      branch: "worktree-branch-naming",
+      name: "worktree-branch-naming",
+      mode: "independent",
+      reused: false,
+      title: "Worktree branch naming",
+    });
+    vi.spyOn(api, "sessionConnect").mockResolvedValue({
+      ...IDLE_SNAPSHOT,
+      sessionId: "session-a",
+      state: "ready",
+      title: "Worktree branch naming",
+    });
+
+    const host = createSessionConnectHost();
+    host.session = { ...IDLE_SNAPSHOT, sessionId: "session-a", title: "New chat" };
+    host.liveHostRef.current = { ...IDLE_SNAPSHOT, sessionId: "session-a", title: "New chat" };
+    host.viewingSessionIdRef.current = "session-a";
+    host.currentViewFocus = () => ({
+      sessionId: host.viewingSessionIdRef.current,
+      epoch: 0,
+    });
+    host.setSession = vi.fn((updater) => {
+      const next = typeof updater === "function" ? updater(host.session) : updater;
+      host.session = next;
+    });
+    host.setLiveHost = vi.fn((updater) => {
+      const next =
+        typeof updater === "function" ? updater(host.liveHostRef.current) : updater;
+      host.liveHostRef.current = next;
+    });
+    const { result } = renderHook(() =>
+      useSessionConnect({
+        hostRef: { current: host },
+        liveMapEnabled: false,
+        viewedSessionId: "session-a",
+      }),
+    );
+
+    await act(async () => {
+      await result.current.ensureConnected({
+        force: true,
+        sessionId: "session-a",
+        firstMessage: "- Refactor the naming of worktree and branch",
+        createWorktree: true,
+      });
+    });
+
+    expect(host.session.title).toBe("Worktree branch naming");
+    expect(host.liveHostRef.current.title).toBe("Worktree branch naming");
+  });
+
   it("refreshes sessions after provisioning even when no title was applied", async () => {
     vi.spyOn(api, "hasHost").mockReturnValue(true);
     vi.spyOn(api, "isTauri").mockReturnValue(true);

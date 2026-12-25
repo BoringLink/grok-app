@@ -283,6 +283,29 @@ async fn start_creates_worktree_session_claim_and_sends_the_opening_prompt() {
 }
 
 #[tokio::test]
+async fn start_names_worktree_branch_and_session_title_after_the_task() {
+    let s = setup("task-start-title-slug");
+    add(
+        &s.tasks,
+        "- Refactor the naming of worktree and branch when creating sessions",
+    );
+    let fake = Fake::new(FailAt::Nothing, SendOutcome::Started);
+
+    let started = start(&fake, &s.tasks, user_start("T-1")).await.unwrap();
+
+    assert_eq!(
+        started.branch,
+        "t-1-naming-worktree-branch-creating-sessions"
+    );
+    let logged = fake.log();
+    assert!(
+        logged.iter().any(|line| line
+            == "session T-1 Refactor the naming of worktree and branch when creating sessions"),
+        "{logged:?}"
+    );
+}
+
+#[tokio::test]
 async fn queued_opening_prompt_still_counts_as_started() {
     let s = setup("task-start-queued");
     add(&s.tasks, "Busy");
