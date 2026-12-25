@@ -832,6 +832,7 @@ mod tests {
         assert_eq!(remaining, vec![other_sid]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn headless_naming_cleanup_follows_sealed_sessions_symlink() {
         let home = crate::test_support::TestAppHome::new("session-title-sealed-cleanup");
@@ -847,7 +848,6 @@ mod tests {
 
         let sealed = home.path().join("agent-proc").join("sealed-1");
         std::fs::create_dir_all(&sealed).unwrap();
-        #[cfg(unix)]
         std::os::unix::fs::symlink(canonical.join("sessions"), sealed.join("sessions")).unwrap();
 
         cleanup_headless_naming_session(&sealed, &cwd, &sid);

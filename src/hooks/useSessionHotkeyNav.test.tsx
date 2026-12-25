@@ -6,6 +6,8 @@ import "@testing-library/jest-dom/vitest";
 import "@/test/jsdomStubs";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { SidebarSessionRow, type SidebarSessionRowLabels } from "@/components/SidebarSessionRow";
+import { SidebarTreeReveal } from "@/components/SidebarTreeReveal";
+import { computeSessionHotkeySlots } from "@/hooks/useSessionHotkeyNav";
 import { SessionHotkeyBadges } from "@/components/SessionHotkeyBadges";
 import { setShortcutRecordingActive } from "@/lib/shortcutRemap";
 import { SESSION_MRU_STORAGE_KEY } from "@/lib/sessionMru";
@@ -34,31 +36,48 @@ const labels: SidebarSessionRowLabels = {
   renamePlaceholder: "Chat title",
 };
 
-function Row({ id, title = id, archived = false }: { id: string; title?: string; archived?: boolean }) {
-  return (
-    <SidebarSessionRow
-      session={{ id, title, archived, updatedAt: "2026-12-25T10:00:00Z" }}
-      variant="project"
-      active={false}
-      working={false}
-      unread={false}
-      checked={false}
-      selectMode={false}
-      muted={false}
-      noteTitle={null}
-      worktreeBadge={null}
-      labels={labels}
-      locale="en"
-      showRelativeTime
-      onOpen={vi.fn()}
-      onContextMenu={vi.fn()}
-      onToggleSelect={vi.fn()}
-      onPin={vi.fn()}
-      onArchive={vi.fn()}
-      onMenu={vi.fn()}
-      onRename={vi.fn()}
-    />
-  );
+function Row({
+  id,
+  title = id,
+  archived = false,
+  variant = "project",
+}: {
+  id: string;
+  title?: string;
+  archived?: boolean;
+  variant?: "project" | "orphan";
+}) {
+  return <SidebarSessionRow {...rowProps(id, variant, archived, title)} />;
+}
+
+function rowProps(
+  id: string,
+  variant: "project" | "orphan" = "project",
+  archived = false,
+  title = id,
+) {
+  return {
+    session: { id, title, archived, updatedAt: "2026-12-25T10:00:00Z" },
+    variant,
+    active: false,
+    working: false,
+    unread: false,
+    checked: false,
+    selectMode: false,
+    muted: false,
+    noteTitle: null,
+    worktreeBadge: null,
+    labels,
+    locale: "en" as const,
+    showRelativeTime: true,
+    onOpen: vi.fn(),
+    onContextMenu: vi.fn(),
+    onToggleSelect: vi.fn(),
+    onPin: vi.fn(),
+    onArchive: vi.fn(),
+    onMenu: vi.fn(),
+    onRename: vi.fn(),
+  };
 }
 
 function renderWorkbench(
@@ -158,7 +177,7 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     expect(container.querySelector(".tree-l3__time")).not.toBeNull();
   });
 
-  it("keeps badge number === Cmd+number target for every badged row", () => {
+  it("numbers visible rows sequentially 1,2,3… in visual order and keeps badge number === Cmd+number target", () => {
     const ids = Array.from({ length: 12 }, (_, i) => `s${i + 1}`);
     localStorage.setItem(SESSION_MRU_STORAGE_KEY, JSON.stringify(["s5", "s4", "s2"]));
     const { container, opened } = renderWorkbench(ids, {
@@ -168,37 +187,31 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
     localStorage.setItem(SESSION_MRU_STORAGE_KEY, JSON.stringify(["s5", "s4", "s2"]));
 
-    // 1. Static rendering matches the shared pure slot function exactly.
-    const expectedSlots = sessionNumberSlots(
-      ["s5", "s4", "s2"],
-      ids,
-      "s2",
-      ids,
+    // 1. Visible rows carry consecutive badges 1..9 top-to-bottom; rows 10..12 have none.
+    const visibleBadges = Array.from(
+      container.querySelectorAll<HTMLElement>(".sidebar > .tree-l3[data-session-id]"),
+    ).map((row) => ({
+      id: row.getAttribute("data-session-id"),
+      slot: row
+        .querySelector<HTMLElement>('[data-testid="session-order-badge"]')
+        ?.getAttribute("data-slot"),
+    }));
+    expect(visibleBadges).toEqual(
+      ids.map((id, i) => ({ id, slot: i < 9 ? String(i + 1) : undefined })),
     );
-    const badgeBySlot = new Map<number, string>();
-    container
-      .querySelectorAll<HTMLElement>(".tree-l3[data-session-id]")
-      .forEach((row) => {
-        const slotAttr = row
-          .querySelector<HTMLElement>('[data-testid="session-order-badge"]')
-          ?.getAttribute("data-slot");
-        if (!slotAttr) return;
-        const slot = Number(slotAttr);
-        expect(row.getAttribute("data-session-id")).toBe(expectedSlots[slot - 1]);
-        expect(badgeBySlot.has(slot)).toBe(false);
-        badgeBySlot.set(slot, row.getAttribute("data-session-id")!);
-      });
-    expect(badgeBySlot.size).toBe(9);
 
-    // 2. Even after MRU/current shifts on each open, the badge currently on a row
-    //    always matches what pressing that slot opens right now.
-    const currentBefore = "s2";
-    let curId = currentBefore;
+    const expectedSlots = sessionNumberSlots(["s5", "s4", "s2"], ids, "s2", ids);
+    expect(expectedSlots).toEqual(ids.slice(0, 9));
+
+    // 2. Even after MRU/current shifts on each open, pressing Cmd+n opens the row showing badge n.
+    let curId: string | null = "s2";
     for (let slot = 1; slot <= 9; slot++) {
       const rowWithBadge = container.querySelector<HTMLElement>(
         `.tree-l3[data-session-id]:has([data-testid="session-order-badge"][data-slot="${slot}"])`,
       );
       expect(rowWithBadge, `row with badge ${slot}`).not.toBeNull();
+      expect(rowWithBadge!.getAttribute("data-session-id")).toBe(ids[slot - 1]);
+      expect(rowWithBadge!.getAttribute("data-session-id")).toBe(expectedSlots[slot - 1]);
       const expectedId = rowWithBadge!.getAttribute("data-session-id")!;
       opened.length = 0;
       const e = key("keydown", {
@@ -216,6 +229,161 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     }
   });
 
+  it("gives slots only to live catalog rows so an archived row between live rows leaves no badge gap", () => {
+    const { container } = render(
+      <div className="workbench">
+        <aside className="sidebar">
+          <Row id="s1" />
+          <Row id="arch" archived />
+          <Row id="s2" />
+          <Row id="s3" />
+        </aside>
+        <SessionHotkeyBadges />
+      </div>,
+    );
+    act(() => {
+      registerSessionHotkeyBridge({
+        getCurrentId: () => "arch",
+        getLiveIds: () => ["s1", "s2", "s3"],
+        openById: () => {},
+      });
+    });
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    expect(
+      container.querySelector('[data-session-id="s1"] [data-testid="session-order-badge"]')?.getAttribute("data-slot"),
+    ).toBe("1");
+    expect(
+      container.querySelector('[data-session-id="arch"] [data-testid="session-order-badge"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-session-id="s2"] [data-testid="session-order-badge"]')?.getAttribute("data-slot"),
+    ).toBe("2");
+    expect(
+      container.querySelector('[data-session-id="s3"] [data-testid="session-order-badge"]')?.getAttribute("data-slot"),
+    ).toBe("3");
+  });
+
+  it("skips rows being renamed so remaining visible badges stay consecutive", () => {
+    const { container } = renderWorkbench(["s1", "s2", "s3", "s4"]);
+    const s2Row = container.querySelector<HTMLElement>('[data-session-id="s2"]')!;
+    act(() => {
+      s2Row.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+    });
+    expect(s2Row.classList.contains("tree-l3--renaming")).toBe(true);
+
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    expect(
+      container.querySelector('[data-session-id="s1"] [data-testid="session-order-badge"]')?.getAttribute("data-slot"),
+    ).toBe("1");
+    expect(s2Row.querySelector('[data-testid="session-order-badge"]')).toBeNull();
+    expect(
+      container.querySelector('[data-session-id="s3"] [data-testid="session-order-badge"]')?.getAttribute("data-slot"),
+    ).toBe("2");
+    expect(
+      container.querySelector('[data-session-id="s4"] [data-testid="session-order-badge"]')?.getAttribute("data-slot"),
+    ).toBe("3");
+  });
+
+  it("skips archived orphan rows via data-archived so orphan badges never have gaps", () => {
+    const { container } = render(
+      <div className="workbench">
+        <aside className="sidebar">
+          <SidebarSessionRow {...rowProps("o1", "orphan")} />
+          <SidebarSessionRow {...rowProps("o-arch", "orphan", true)} />
+          <SidebarSessionRow {...rowProps("o2", "orphan")} />
+        </aside>
+        <SessionHotkeyBadges />
+      </div>,
+    );
+    act(() => {
+      registerSessionHotkeyBridge({
+        getCurrentId: () => "o-arch",
+        getLiveIds: () => ["o1", "o2"],
+        openById: () => {},
+      });
+    });
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    expect(
+      container.querySelector('[data-session-id="o1"] [data-testid="session-order-badge"]')?.getAttribute("data-slot"),
+    ).toBe("1");
+    expect(
+      container.querySelector('[data-session-id="o-arch"] [data-testid="session-order-badge"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-session-id="o2"] [data-testid="session-order-badge"]')?.getAttribute("data-slot"),
+    ).toBe("2");
+  });
+
+  it("re-syncs badges when a folder expands via SidebarTreeReveal while Meta is held so badge n still matches Cmd+n", async () => {
+    const opened: string[] = [];
+    let current: string | null = "c1";
+    registerSessionHotkeyBridge({
+      getCurrentId: () => current,
+      getLiveIds: () => ["a1", "a2", "c1"],
+      openById: (id) => {
+        opened.push(id);
+        current = id;
+      },
+      isEnabled: () => true,
+    });
+
+    function Host({ folderOpen }: { folderOpen: boolean }) {
+      return (
+        <div className="workbench">
+          <aside className="sidebar">
+            <SidebarTreeReveal open={folderOpen}>
+              <div className="tree-l3-list">
+                <Row id="a1" />
+                <Row id="a2" />
+              </div>
+            </SidebarTreeReveal>
+            <Row id="c1" />
+          </aside>
+          <SessionHotkeyBadges />
+        </div>
+      );
+    }
+
+    const { container, rerender } = render(<Host folderOpen={false} />);
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    // Collapsed folder renders nothing (or inert/aria-hidden); c1 is slot 1.
+    expect(
+      container.querySelector('[data-session-id="c1"] [data-testid="session-order-badge"]')?.getAttribute("data-slot"),
+    ).toBe("1");
+
+    // Expand folder while Meta stays held (SidebarTreeReveal locks height at 0 briefly).
+    rerender(<Host folderOpen={true} />);
+    await awaitMutation();
+
+    const slotsNow = Array.from(container.querySelectorAll(".tree-l3[data-session-id]"))
+      .map((el) => ({
+        id: el.getAttribute("data-session-id"),
+        slot: el.querySelector('[data-testid="session-order-badge"]')?.getAttribute("data-slot"),
+      }));
+    expect(slotsNow).toEqual([
+      { id: "a1", slot: "1" },
+      { id: "a2", slot: "2" },
+      { id: "c1", slot: "3" },
+    ]);
+    expect(computeSessionHotkeySlots()).toEqual(["a1", "a2", "c1"]);
+
+    key("keydown", { key: "1", code: "Digit1", metaKey: true });
+    expect(opened).toEqual(["a1"]);
+  });
+
+  it("uses current → MRU → catalog order when the sidebar is hidden (no visible badges)", () => {
+    const { opened } = renderWorkbench(["s1", "s2", "s3", "s4"], {
+      currentId: "s3",
+      liveIds: ["s1", "s2", "s3", "s4"],
+    });
+    localStorage.setItem(SESSION_MRU_STORAGE_KEY, JSON.stringify(["s2", "s1"]));
+    screen.getByTestId("sidebar").classList.add("sidebar--collapsed");
+
+    expect(computeSessionHotkeySlots()).toEqual(["s3", "s2", "s1", "s4"]);
+    expect(key("keydown", { key: "2", code: "Digit2", metaKey: true }).defaultPrevented).toBe(true);
+    expect(opened).toEqual(["s2"]);
+  });
+
   it("opens slot 2 on Meta+2, prevents default, and updates MRU via bridge pipeline", () => {
     const { opened } = renderWorkbench(["s1", "s2", "s3"], {
       liveIds: ["s1", "s2", "s3"],
@@ -226,7 +394,7 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     expect(opened).toEqual(["s2"]);
   });
 
-  it("supports Ctrl+1..9 on non-mac (Ctrl+number opens slot) and Numpad digits", () => {
+  it("supports Ctrl+1..9 on non-mac (Ctrl+number opens visual slot) and Numpad digits", () => {
     const { opened } = renderWorkbench(["s1", "s2", "s3"]);
     const e1 = key("keydown", { key: "3", code: "Digit3", ctrlKey: true });
     expect(e1.defaultPrevented).toBe(true);
@@ -234,8 +402,8 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
 
     const e2 = key("keydown", { key: "1", code: "Numpad1", metaKey: true });
     expect(e2.defaultPrevented).toBe(true);
-    // After opening s3, s3 is current so slot 1 points at s3 (no-op reload skipped).
-    expect(opened).toEqual(["s3"]);
+    // With visible sidebar rows, slot 1 is the first row s1 (not current s3).
+    expect(opened).toEqual(["s3", "s1"]);
   });
 
   it("never intercepts Cmd+0 (zoom reset), Shift+digit, Alt+digit, or plain typing", () => {
@@ -459,7 +627,7 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     opened.length = 0;
 
     // Open modal while Meta held → suppressed clears held flags; even after removing modal,
-    // no badges come back and Cmd+1 while stale metaKey=true still requires real Meta keydown.
+    // badges do not resurrect from the DOM mutation without a fresh Meta press.
     key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
     expect(badgesIn(container)).toHaveLength(3);
     const overlay = document.createElement("div");
@@ -468,7 +636,8 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     await awaitMutation();
     expect(badgesIn(container)).toHaveLength(0);
     overlay.remove();
-    key("keydown", { key: "1", code: "Digit1", metaKey: true });
+    await awaitMutation();
+    expect(badgesIn(container)).toHaveLength(0);
     expect(opened).toEqual([]);
   });
 
