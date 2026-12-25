@@ -25,6 +25,22 @@ import {
 } from "@/lib/worktreeCollectStatus";
 import { useWorktreeCollectStatus } from "@/hooks/useWorktreeCollectStatus";
 
+/** Lightweight presentational chip spinner (no store subscription / timers). */
+export function WorktreeCollectChipSpinner({ label }: { label: string }) {
+  return (
+    <span
+      className="wt-collect-chip"
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      aria-label={label}
+      title={label}
+    >
+      <Spinner variant="ring" size={12} className="wt-collect-chip__spinner" />
+    </span>
+  );
+}
+
 type IndicatorProps = {
   locale?: Locale | string;
   variant?: "chip" | "pill";
@@ -49,7 +65,7 @@ export function WorktreeCollectIndicator({
       );
   const [catalogTick, setCatalogTick] = useState(0);
   useEffect(() => {
-    if (isLocaleCatalogReady(resolvedLocale)) return;
+    if (variant !== "pill" || isLocaleCatalogReady(resolvedLocale)) return;
     let cancelled = false;
     void loadLocaleCatalog(resolvedLocale)
       .then(() => {
@@ -61,11 +77,11 @@ export function WorktreeCollectIndicator({
     return () => {
       cancelled = true;
     };
-  }, [resolvedLocale]);
-  const tr = useMemo(
-    () => createT(resolvedLocale),
-    [resolvedLocale, catalogTick],
-  );
+  }, [variant, resolvedLocale]);
+  const tr = useMemo(() => {
+    void catalogTick;
+    return createT(resolvedLocale);
+  }, [resolvedLocale, catalogTick]);
   const snapshot = useWorktreeCollectStatus();
   const dismiss = useCallback(() => {
     if (dismissAction) dismissAction();
@@ -82,28 +98,23 @@ export function WorktreeCollectIndicator({
 
   const isBusy = relevantItems.length > 0;
 
-  // Brief completion feedback: auto-dismiss success after ~2.5s.
+  // Brief completion feedback: auto-dismiss success after ~2.5s (pill only).
   useEffect(() => {
-    if (isBusy || !snapshot.outcome || snapshot.outcome.kind !== "removed") return;
+    if (
+      variant !== "pill" ||
+      isBusy ||
+      !snapshot.outcome ||
+      snapshot.outcome.kind !== "removed"
+    ) {
+      return;
+    }
     const id = window.setTimeout(dismiss, WORKTREE_COLLECT_DONE_VISIBLE_MS);
     return () => window.clearTimeout(id);
-  }, [isBusy, snapshot.outcome, dismiss]);
+  }, [variant, isBusy, snapshot.outcome, dismiss]);
 
   if (variant === "chip") {
     if (!isBusy) return null;
-    const label = tr("worktreeCollect.chipBusy");
-    return (
-      <span
-        className="wt-collect-chip"
-        role="status"
-        aria-live="polite"
-        aria-busy="true"
-        aria-label={label}
-        title={label}
-      >
-        <Spinner variant="ring" size={12} className="wt-collect-chip__spinner" />
-      </span>
-    );
+    return <WorktreeCollectChipSpinner label={tr("worktreeCollect.chipBusy")} />;
   }
 
   let content: React.ReactNode = null;
@@ -129,7 +140,7 @@ export function WorktreeCollectIndicator({
         <Spinner variant="ring" size={14} className="wt-collect-pill__icon" />
         <span className="wt-collect-pill__text">{text}</span>
         {name ? (
-          <span className="wt-collect-pill__name" title={firstPath ?? undefined}>
+          <span className="wt-collect-pill__name" title={name}>
             {name}
           </span>
         ) : null}
@@ -138,6 +149,8 @@ export function WorktreeCollectIndicator({
   } else if (snapshot.outcome) {
     const outcome = snapshot.outcome;
     const name = pathBasename(outcome.path);
+    const multipleRemoved =
+      (outcome.removedCount ?? 0) > 1 && !outcome.failedCount;
     if (outcome.kind === "removed") {
       content = (
         <div
@@ -147,26 +160,32 @@ export function WorktreeCollectIndicator({
         >
           <IconCheck size={14} className="wt-collect-pill__icon" aria-hidden />
           <span className="wt-collect-pill__text">
-            {tr("worktreeCollect.collected")}
+            {multipleRemoved
+              ? tr("worktreeCollect.collectedMany", {
+                  count: String(outcome.removedCount),
+                })
+              : tr("worktreeCollect.collected")}
           </span>
-          {name ? <span className="wt-collect-pill__name">{name}</span> : null}
+          {name && !multipleRemoved ? (
+            <span className="wt-collect-pill__name">{name}</span>
+          ) : null}
         </div>
       );
     } else {
-      const detail = sanitizeCollectDetail(outcome.detail);
+      const detail = sanitizeCollectDetail(outcome.detail, outcome.path);
+      // Never interpolate a raw machine token like "cancelled" / "interrupted".
+      const reason =
+        detail && outcome.reason === "remove-failed"
+          ? detail
+          : tr("worktreeCollect.reasonDirtyOrLocked");
       const message =
         outcome.kind === "timeout"
           ? name
             ? tr("worktreeCollect.timeoutNamed", { name })
             : tr("worktreeCollect.timeoutGeneric")
           : name
-            ? tr("worktreeCollect.failedNamed", {
-                name,
-                reason: detail || outcome.reason || "remove-failed",
-              })
-            : tr("worktreeCollect.failedGeneric", {
-                reason: detail || outcome.reason || "remove-failed",
-              });
+            ? tr("worktreeCollect.failedNamed", { name, reason })
+            : tr("worktreeCollect.failedGeneric", { reason });
       content = (
         <div
           className="wt-collect-pill wt-collect-pill--error"

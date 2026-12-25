@@ -618,11 +618,11 @@ export const ukWorkspace = {
   "worktreeCollect.progress": "Очищення worktree ({done}/{total})…",
   "worktreeCollect.chipBusy": "Очищення worktree",
   "worktreeCollect.collected": "Worktree очищено",
-  "worktreeCollect.collectedToast": "Worktree видалено та очищено.",
-  "worktreeCollect.collectedToastNamed": "Worktree {name} видалено та очищено.",
   "worktreeCollect.failedNamed": "Worktree {name} залишено на диску: {reason}",
   "worktreeCollect.failedGeneric": "Не вдалося очистити worktree: {reason}",
   "worktreeCollect.timeoutNamed": "Час очищення worktree минув ({name}). Перевірте Налаштування, якщо процес ще триває.",
   "worktreeCollect.timeoutGeneric": "Час очищення worktree минув. Перевірте Налаштування, якщо процес ще триває.",
   "worktreeCollect.actionBusy": "Worktree зараз очищується — зачекайте трохи.",
+  "worktreeCollect.collectedMany": "Очищено worktree: {count}",
+  "worktreeCollect.reasonDirtyOrLocked": "є незакомічені зміни або каталог заблоковано",
 };

@@ -618,11 +618,11 @@ export const esWorkspace = {
   "worktreeCollect.progress": "Limpiando worktrees ({done}/{total})…",
   "worktreeCollect.chipBusy": "Limpiando worktree",
   "worktreeCollect.collected": "Worktree limpiado",
-  "worktreeCollect.collectedToast": "Worktree eliminado y limpiado.",
-  "worktreeCollect.collectedToastNamed": "Worktree {name} eliminado y limpiado.",
   "worktreeCollect.failedNamed": "El worktree {name} se conserva en disco: {reason}",
   "worktreeCollect.failedGeneric": "No se pudo limpiar el worktree: {reason}",
   "worktreeCollect.timeoutNamed": "Tiempo de espera agotado al limpiar ({name}). Revisa Ajustes si sigue en curso.",
   "worktreeCollect.timeoutGeneric": "Tiempo de espera agotado al limpiar el worktree. Revisa Ajustes si sigue en curso.",
   "worktreeCollect.actionBusy": "El worktree se está limpiando; espera un momento.",
+  "worktreeCollect.collectedMany": "{count} worktrees limpiados",
+  "worktreeCollect.reasonDirtyOrLocked": "cambios sin confirmar o bloqueado",
 };

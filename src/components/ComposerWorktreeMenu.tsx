@@ -18,7 +18,8 @@ import {
 } from "@/components/icons";
 import { Tip } from "@/components/ui/tooltip";
 import { Spinner } from "@/components/ui/spinner";
-import { WorktreeCollectIndicator } from "@/components/WorktreeCollectIndicator";
+import { WorktreeCollectChipSpinner } from "@/components/WorktreeCollectIndicator";
+import { createT, resolveLocale } from "@/i18n";
 import { useWorktreeCollectStatus } from "@/hooks/useWorktreeCollectStatus";
 import { useFloatingMenu } from "@/lib/floatingMenu";
 import {
@@ -171,6 +172,11 @@ export function ComposerWorktreeMenu({
   const [open, setOpen] = useState(false);
   const [branchQuery, setBranchQuery] = useState("");
   const { isPathBusy } = useWorktreeCollectStatus();
+  const collectChipLabel = createT(
+    resolveLocale(
+      typeof document !== "undefined" ? document.documentElement.lang : undefined,
+    ),
+  )("worktreeCollect.chipBusy");
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
@@ -505,9 +511,8 @@ export function ComposerWorktreeMenu({
                             ) : null}
                           </span>
                           {rowCollecting ? (
-                            <WorktreeCollectIndicator
-                              variant="chip"
-                              path={wt.path}
+                            <WorktreeCollectChipSpinner
+                              label={collectChipLabel}
                             />
                           ) : isCurrent ? (
                             <span className="cmm__opt-check" aria-hidden>

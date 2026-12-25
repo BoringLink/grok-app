@@ -1000,7 +1000,7 @@ pub async fn session_delete(
         .cloned()
         .collect();
     let candidates = plan_worktree_collects(&all_sessions, &store::load_projects(), &going);
-    let batch = WorktreeCollectBatch::from_planned(&app, candidates);
+    let mut batch = WorktreeCollectBatch::from_planned(&app, candidates);
     let gone_meta = match delete_session_record(&app, &mgr, &id).await {
         Ok(meta) => meta,
         Err(err) => {
@@ -1011,6 +1011,9 @@ pub async fn session_delete(
     // Last chat on a linked worktree → collect the checkout (safe remove).
     if let Some(meta) = gone_meta {
         collect_session_worktrees_with_batch(&app, &mgr, vec![meta], batch).await;
+    } else {
+        // Row vanished while we were deleting: close the batch silently.
+        batch.cancel();
     }
     Ok(())
 }

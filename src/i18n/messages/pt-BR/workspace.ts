@@ -618,11 +618,11 @@ export const ptBRWorkspace = {
   "worktreeCollect.progress": "Limpando worktrees ({done}/{total})…",
   "worktreeCollect.chipBusy": "Limpando worktree",
   "worktreeCollect.collected": "Worktree limpo",
-  "worktreeCollect.collectedToast": "Worktree removido e limpo.",
-  "worktreeCollect.collectedToastNamed": "Worktree {name} removido e limpo.",
   "worktreeCollect.failedNamed": "O worktree {name} foi mantido em disco: {reason}",
   "worktreeCollect.failedGeneric": "Não foi possível limpar o worktree: {reason}",
   "worktreeCollect.timeoutNamed": "Tempo esgotado ao limpar ({name}). Verifique Configurações se ainda estiver em andamento.",
   "worktreeCollect.timeoutGeneric": "Tempo esgotado ao limpar o worktree. Verifique Configurações se ainda estiver em andamento.",
   "worktreeCollect.actionBusy": "O worktree está sendo limpo — aguarde.",
+  "worktreeCollect.collectedMany": "{count} worktrees limpos",
+  "worktreeCollect.reasonDirtyOrLocked": "alterações não commitadas ou bloqueado",
 };

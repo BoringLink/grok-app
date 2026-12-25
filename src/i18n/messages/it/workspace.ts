@@ -618,11 +618,11 @@ export const itWorkspace = {
   "worktreeCollect.progress": "Pulizia dei worktree ({done}/{total})…",
   "worktreeCollect.chipBusy": "Pulizia del worktree",
   "worktreeCollect.collected": "Worktree rimosso",
-  "worktreeCollect.collectedToast": "Worktree rimosso e pulito.",
-  "worktreeCollect.collectedToastNamed": "Worktree {name} rimosso e pulito.",
   "worktreeCollect.failedNamed": "Il worktree {name} resta sul disco: {reason}",
   "worktreeCollect.failedGeneric": "Impossibile rimuovere il worktree: {reason}",
   "worktreeCollect.timeoutNamed": "Tempo scaduto per la pulizia ({name}). Controlla Impostazioni se è ancora in corso.",
   "worktreeCollect.timeoutGeneric": "Tempo scaduto per la pulizia del worktree. Controlla Impostazioni se è ancora in corso.",
   "worktreeCollect.actionBusy": "Il worktree è in fase di pulizia: attendi un momento.",
+  "worktreeCollect.collectedMany": "{count} worktree rimossi",
+  "worktreeCollect.reasonDirtyOrLocked": "modifiche non committate o bloccato",
 };

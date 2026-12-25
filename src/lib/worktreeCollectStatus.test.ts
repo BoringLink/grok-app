@@ -61,12 +61,13 @@ describe("worktreeCollectStatus pure reducer", () => {
       ).toBe("silent");
       expect(isWorktreeCollectFailure({ ...finished("b", null), removed: false, reason })).toBe(false);
     }
-    // Timeout / interrupted are failures when surfaced.
+    // Timeout is surfaced via the store's `expire` timer channel (localized);
+    // raw machine tokens on host events never become error strings.
     expect(
       isWorktreeCollectFailure(
         finished("b", "/wt/a", { removed: false, reason: "interrupted" }),
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("pairs started with finished per path inside one multi-candidate batch", () => {
@@ -84,7 +85,9 @@ describe("worktreeCollectStatus pure reducer", () => {
       () => seq++,
     );
     expect(Object.keys(res1.state.items)).toHaveLength(1);
-    expect(res1.outcomes.map((o) => o.kind)).toEqual(["removed"]);
+    // Partial batch completion keeps loading without a premature summary.
+    expect(res1.outcomes).toEqual([]);
+    expect(res1.state.outcome).toBeNull();
     expect(res1.state.items[Object.keys(res1.state.items)[0]!]!.path).toBe("/wt/b");
 
     const res2 = createWorktreeCollectTransition(
@@ -93,7 +96,7 @@ describe("worktreeCollectStatus pure reducer", () => {
       () => seq++,
     );
     expect(Object.keys(res2.state.items)).toHaveLength(0);
-    expect(res2.state.lastBatch).toEqual({ removedCount: 1, failedCount: 0 });
+    expect(res2.state.outcome).toMatchObject({ kind: "removed", removedCount: 2, failedCount: 0 });
   });
 
   it("ignores stale finishes from an older batch on the same path", () => {
@@ -154,6 +157,38 @@ describe("worktreeCollectStatus pure reducer", () => {
     );
   });
 
+  it("summarizes mixed batch results honestly: a later success never hides an earlier failure", () => {
+    const store = createWorktreeCollectStore();
+    store.handleEvent(started("b-mix", ["/wt/a", "/wt/b"])[0]!, 1000);
+    store.handleEvent(started("b-mix", ["/wt/a", "/wt/b"])[1]!, 1001);
+
+    // First fails.
+    store.handleEvent(
+      finished("b-mix", "/wt/a", { removed: false, reason: "remove-failed", detail: "dirty" }),
+    );
+    expect(store.getSnapshot().activeCount).toBe(1);
+    expect(store.getSnapshot().outcome).toBeNull(); // still busy -> no premature green pill
+
+    // Second succeeds -> final summary must still be a failure.
+    store.handleEvent(finished("b-mix", "/wt/b"));
+    expect(store.getSnapshot().activeCount).toBe(0);
+    const out = store.getSnapshot().outcome!;
+    expect(out.kind).toBe("failed");
+    expect(out.removedCount).toBe(1);
+    expect(out.failedCount).toBe(1);
+  });
+
+  it("never alerts for cancelled / interrupted pre-teardown exits", () => {
+    const store = createWorktreeCollectStore();
+    store.handleEvent(started("b-cancel", ["/wt/a"])[0]!, 1000);
+    const outcomes = store.handleEvent(
+      finished("b-cancel", "/wt/a", { removed: false, reason: "cancelled" }),
+    );
+    expect(outcomes).toEqual([]);
+    expect(store.getSnapshot().outcome).toBeNull();
+    expect(store.getSnapshot().activeCount).toBe(0);
+  });
+
   it("keeps silent non-collectable reasons quiet even when tracked", () => {
     const store = createWorktreeCollectStore();
     store.handleEvent(started("b1", ["/wt/unmanaged"])[0]!, 1000);
@@ -176,6 +211,38 @@ describe("worktreeCollectStatus pure reducer", () => {
     expect(paths).toContain("/wt/a");
     expect(paths).toContain("/wt/c");
     expect(paths).not.toContain("/wt/b");
+  });
+
+  it("redacts POSIX, spaced, CJK and Windows paths from git detail", () => {
+    // 1. Space-containing macOS path with known worktreePath context
+    expect(
+      sanitizeCollectDetail(
+        "fatal: '/Users/zhangsan/My Projects/secret-wt' contains modified files",
+        "/Users/zhangsan/My Projects/secret-wt",
+      ),
+    ).toBe("fatal: 'secret-wt' contains modified files");
+
+    // 2. CJK username without context
+    const cjk = sanitizeCollectDetail(
+      "fatal: '/Users/张三/private/secret-wt' contains modified files",
+    );
+    expect(cjk).not.toContain("张三");
+    expect(cjk).toContain("secret-wt");
+
+    // 3. Windows backslash path from CLI
+    const win = sanitizeCollectDetail(
+      "kept: C:\\Users\\zhangsan\\secret-wt  (unsaved work: dirty); pass -f",
+    );
+    expect(win).not.toContain("zhangsan");
+    expect(win).not.toContain("C:\\");
+    expect(win).toContain("secret-wt");
+
+    // 4. Windows path in quotes
+    const winQuoted = sanitizeCollectDetail(
+      "error: 'D:\\work\\other-wt' is locked",
+    );
+    expect(winQuoted).not.toContain("work");
+    expect(winQuoted).toContain("other-wt");
   });
 
   it("clears stuck collections on timeout and emits timeout outcomes", () => {

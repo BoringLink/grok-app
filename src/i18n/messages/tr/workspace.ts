@@ -618,11 +618,11 @@ export const trWorkspace = {
   "worktreeCollect.progress": "Worktree'ler temizleniyor ({done}/{total})…",
   "worktreeCollect.chipBusy": "Worktree temizleniyor",
   "worktreeCollect.collected": "Worktree temizlendi",
-  "worktreeCollect.collectedToast": "Worktree kaldırıldı ve temizlendi.",
-  "worktreeCollect.collectedToastNamed": "{name} worktree'si kaldırıldı ve temizlendi.",
   "worktreeCollect.failedNamed": "{name} worktree'si diskte bırakıldı: {reason}",
   "worktreeCollect.failedGeneric": "Worktree temizlenemedi: {reason}",
   "worktreeCollect.timeoutNamed": "Worktree temizleme zaman aşımına uğradı ({name}). Hâlâ sürüyorsa Ayarlar'a bakın.",
   "worktreeCollect.timeoutGeneric": "Worktree temizleme zaman aşımına uğradı. Hâlâ sürüyorsa Ayarlar'a bakın.",
   "worktreeCollect.actionBusy": "Worktree temizleniyor — lütfen bekleyin.",
+  "worktreeCollect.collectedMany": "{count} worktree temizlendi",
+  "worktreeCollect.reasonDirtyOrLocked": "commitlenmemiş değişiklikler veya kilitli",
 };

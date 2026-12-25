@@ -620,11 +620,11 @@ export const zhTWWorkspace = {
   "worktreeCollect.progress": "正在回收 worktree（{done}/{total}）…",
   "worktreeCollect.chipBusy": "正在回收 worktree",
   "worktreeCollect.collected": "worktree 已回收",
-  "worktreeCollect.collectedToast": "worktree 已回收並清理完成。",
-  "worktreeCollect.collectedToastNamed": "worktree {name} 已回收並清理完成。",
   "worktreeCollect.failedNamed": "worktree {name} 已保留在磁碟上：{reason}",
   "worktreeCollect.failedGeneric": "無法回收 worktree：{reason}",
   "worktreeCollect.timeoutNamed": "回收 worktree 逾時（{name}）。若仍在進行，請在設定中查看。",
   "worktreeCollect.timeoutGeneric": "回收 worktree 逾時。若仍在進行，請在設定中查看。",
   "worktreeCollect.actionBusy": "worktree 正在回收中，請稍候。",
+  "worktreeCollect.collectedMany": "已回收 {count} 個 worktree",
+  "worktreeCollect.reasonDirtyOrLocked": "存在未提交變更或已被鎖定",
 };

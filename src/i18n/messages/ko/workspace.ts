@@ -618,11 +618,11 @@ export const koWorkspace = {
   "worktreeCollect.progress": "worktree 정리 중 ({done}/{total})…",
   "worktreeCollect.chipBusy": "worktree 정리 중",
   "worktreeCollect.collected": "worktree 정리됨",
-  "worktreeCollect.collectedToast": "worktree를 정리했습니다.",
-  "worktreeCollect.collectedToastNamed": "worktree {name}을(를) 정리했습니다.",
   "worktreeCollect.failedNamed": "worktree {name}을(를) 디스크에 그대로 두었습니다: {reason}",
   "worktreeCollect.failedGeneric": "worktree를 정리할 수 없습니다: {reason}",
   "worktreeCollect.timeoutNamed": "worktree 정리 시간이 초과되었습니다({name}). 진행 중이면 설정을 확인하세요.",
   "worktreeCollect.timeoutGeneric": "worktree 정리 시간이 초과되었습니다. 진행 중이면 설정을 확인하세요.",
   "worktreeCollect.actionBusy": "worktree를 정리하는 중입니다. 잠시 기다려 주세요.",
+  "worktreeCollect.collectedMany": "worktree {count}개 정리됨",
+  "worktreeCollect.reasonDirtyOrLocked": "커밋되지 않은 변경 사항이 있거나 잠겨 있음",
 };

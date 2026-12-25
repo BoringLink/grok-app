@@ -618,11 +618,11 @@ export const taWorkspace = {
   "worktreeCollect.progress": "worktree-கள் சேகரிக்கப்படுகின்றன ({done}/{total})…",
   "worktreeCollect.chipBusy": "worktree சேகரிப்பு நடைபெறுகிறது",
   "worktreeCollect.collected": "worktree சேகரிக்கப்பட்டது",
-  "worktreeCollect.collectedToast": "worktree சேகரித்து சுத்தம் செய்யப்பட்டது.",
-  "worktreeCollect.collectedToastNamed": "{name} worktree சேகரித்து சுத்தம் செய்யப்பட்டது.",
   "worktreeCollect.failedNamed": "{name} worktree வட்டில் வைக்கப்பட்டுள்ளது: {reason}",
   "worktreeCollect.failedGeneric": "worktree-ஐ சேகரிக்க முடியவில்லை: {reason}",
   "worktreeCollect.timeoutNamed": "worktree சேகரிப்பு நேரம் முடிந்தது ({name}). இன்னும் நடைபெற்றால் அமைப்புகளைப் பார்க்கவும்.",
   "worktreeCollect.timeoutGeneric": "worktree சேகரிப்பு நேரம் முடிந்தது. இன்னும் நடைபெற்றால் அமைப்புகளைப் பார்க்கவும்.",
   "worktreeCollect.actionBusy": "worktree சேகரிக்கப்படுகிறது — காத்திருக்கவும்.",
+  "worktreeCollect.collectedMany": "{count} worktree-கள் சேகரிக்கப்பட்டன",
+  "worktreeCollect.reasonDirtyOrLocked": "commit செய்யப்படாத மாற்றங்கள் அல்லது பூட்டப்பட்டுள்ளது",
 };

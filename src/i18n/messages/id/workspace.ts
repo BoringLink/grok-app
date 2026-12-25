@@ -618,11 +618,11 @@ export const idWorkspace = {
   "worktreeCollect.progress": "Membersihkan worktree ({done}/{total})…",
   "worktreeCollect.chipBusy": "Membersihkan worktree",
   "worktreeCollect.collected": "Worktree dibersihkan",
-  "worktreeCollect.collectedToast": "Worktree telah dihapus dan dibersihkan.",
-  "worktreeCollect.collectedToastNamed": "Worktree {name} telah dihapus dan dibersihkan.",
   "worktreeCollect.failedNamed": "Worktree {name} tetap disimpan di disk: {reason}",
   "worktreeCollect.failedGeneric": "Tidak dapat membersihkan worktree: {reason}",
   "worktreeCollect.timeoutNamed": "Waktu pembersihan habis ({name}). Periksa Pengaturan jika masih berjalan.",
   "worktreeCollect.timeoutGeneric": "Waktu pembersihan worktree habis. Periksa Pengaturan jika masih berjalan.",
   "worktreeCollect.actionBusy": "Worktree sedang dibersihkan — mohon tunggu.",
+  "worktreeCollect.collectedMany": "{count} worktree dibersihkan",
+  "worktreeCollect.reasonDirtyOrLocked": "ada perubahan yang belum di-commit atau terkunci",
 };

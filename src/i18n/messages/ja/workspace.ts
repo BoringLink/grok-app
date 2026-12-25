@@ -618,11 +618,11 @@ export const jaWorkspace = {
   "worktreeCollect.progress": "worktree を回収しています（{done}/{total}）…",
   "worktreeCollect.chipBusy": "worktree を回収中",
   "worktreeCollect.collected": "worktree を回収しました",
-  "worktreeCollect.collectedToast": "worktree を回収してクリーンアップしました。",
-  "worktreeCollect.collectedToastNamed": "worktree {name} を回収してクリーンアップしました。",
   "worktreeCollect.failedNamed": "worktree {name} はディスクに残されています：{reason}",
   "worktreeCollect.failedGeneric": "worktree を回収できませんでした：{reason}",
   "worktreeCollect.timeoutNamed": "worktree の回収がタイムアウトしました（{name}）。続行中の場合は設定を確認してください。",
   "worktreeCollect.timeoutGeneric": "worktree の回収がタイムアウトしました。続行中の場合は設定を確認してください。",
   "worktreeCollect.actionBusy": "worktree を回収中です。しばらくお待ちください。",
+  "worktreeCollect.collectedMany": "{count} 件の worktree を回収しました",
+  "worktreeCollect.reasonDirtyOrLocked": "未コミットの変更またはロックされています",
 };

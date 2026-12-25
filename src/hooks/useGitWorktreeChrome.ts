@@ -31,10 +31,7 @@ import {
   type WorktreeCollectEvent,
 } from "@/lib/gitWorktree";
 import {
-  pathBasename,
-  sanitizeCollectDetail,
   worktreeCollectStore,
-  type WorktreeCollectOutcome,
 } from "@/lib/worktreeCollectStatus";
 import {
   PR_HUB_ANCHOR_ID,
@@ -63,52 +60,6 @@ export {
   type GitWorktreeGcOverlay,
   type GitWorktreeShipOverlay,
 } from "./useGitWorktreeChrome.types";
-
-const toastedCollectOutcomeSeqs = new Set<number>();
-
-function rememberCollectToast(seq: number): boolean {
-  if (toastedCollectOutcomeSeqs.has(seq)) return false;
-  toastedCollectOutcomeSeqs.add(seq);
-  if (toastedCollectOutcomeSeqs.size > 256) {
-    const first = toastedCollectOutcomeSeqs.values().next().value;
-    if (first !== undefined) toastedCollectOutcomeSeqs.delete(first);
-  }
-  return true;
-}
-
-function toastForCollectOutcomes(
-  outcomes: WorktreeCollectOutcome[],
-  host: GitWorktreeChromeHost,
-) {
-  outcomes.forEach((outcome) => {
-    if (!rememberCollectToast(outcome.seq)) return;
-    const name = pathBasename(outcome.path);
-    if (outcome.kind === "removed") {
-      host.showToast(
-        name
-          ? host.tr("worktreeCollect.collectedToastNamed", { name })
-          : host.tr("worktreeCollect.collectedToast"),
-        2500,
-      );
-    } else if (outcome.kind === "timeout") {
-      host.showToast(
-        name
-          ? host.tr("worktreeCollect.timeoutNamed", { name })
-          : host.tr("worktreeCollect.timeoutGeneric"),
-        6000,
-      );
-    } else {
-      const detail = sanitizeCollectDetail(outcome.detail);
-      const reason = detail || outcome.reason || "remove-failed";
-      host.showToast(
-        name
-          ? host.tr("worktreeCollect.failedNamed", { name, reason })
-          : host.tr("worktreeCollect.failedGeneric", { reason }),
-        6000,
-      );
-    }
-  });
-}
 
 type GitStatusPatch = {
   available?: boolean | null;
@@ -285,14 +236,13 @@ export function useGitWorktreeChrome(opts: {
 
   // Host collects a bound worktree when its last chat is archived or deleted
   // (`git worktree remove`, never forced). Track `started` immediately for the
-  // loading pill; resync sessions / worktree lists and toast on `finished`.
+  // global status pill; resync sessions / worktree lists on `finished`.
+  // Feedback (success / failure / timeout) lives in the always-mounted
+  // WorktreeCollectIndicator pill so it never duplicates across hooks.
   useEffect(() => {
     if (!api.isTauri()) return;
     let unlisten: (() => void) | null = null;
     let cancelled = false;
-    const offOutcomes = worktreeCollectStore.onOutcomes((outcomes) => {
-      toastForCollectOutcomes(outcomes, hostRef.current);
-    });
     void api
       .listen<WorktreeCollectEvent>(WORKTREE_COLLECT_EVENT, (ev) => {
         const isFinished = ev?.phase !== "started";
@@ -321,7 +271,6 @@ export function useGitWorktreeChrome(opts: {
     return () => {
       cancelled = true;
       unlisten?.();
-      offOutcomes();
     };
   }, [hostRef, refreshGitWorktrees]);
 

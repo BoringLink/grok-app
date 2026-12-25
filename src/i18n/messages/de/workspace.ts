@@ -618,11 +618,11 @@ export const deWorkspace = {
   "worktreeCollect.progress": "Worktrees werden aufgeräumt ({done}/{total})…",
   "worktreeCollect.chipBusy": "Worktree wird aufgeräumt",
   "worktreeCollect.collected": "Worktree aufgeräumt",
-  "worktreeCollect.collectedToast": "Worktree wurde aufgeräumt.",
-  "worktreeCollect.collectedToastNamed": "Worktree {name} wurde aufgeräumt.",
   "worktreeCollect.failedNamed": "Worktree {name} bleibt auf der Festplatte: {reason}",
   "worktreeCollect.failedGeneric": "Worktree konnte nicht aufgeräumt werden: {reason}",
   "worktreeCollect.timeoutNamed": "Zeitüberschreitung beim Aufräumen ({name}). Prüfen Sie die Einstellungen, falls er noch läuft.",
   "worktreeCollect.timeoutGeneric": "Zeitüberschreitung beim Aufräumen des Worktrees. Prüfen Sie die Einstellungen, falls er noch läuft.",
   "worktreeCollect.actionBusy": "Der Worktree wird gerade aufgeräumt – bitte warten.",
+  "worktreeCollect.collectedMany": "{count} Worktrees aufgeräumt",
+  "worktreeCollect.reasonDirtyOrLocked": "nicht übernommene Änderungen oder gesperrt",
 };

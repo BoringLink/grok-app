@@ -49,7 +49,7 @@ pub struct WorktreeCollectEvent {
     /// True when `git worktree remove` succeeded.
     pub removed: bool,
     /// Machine reason when nothing was removed:
-    /// `none` | `shared` | `not-a-worktree` | `main` | `unmanaged` | `remove-failed` | `interrupted`.
+    /// `none` | `shared` | `not-a-worktree` | `main` | `unmanaged` | `remove-failed` | `cancelled`.
     pub reason: Option<String>,
     /// Trimmed git message when `reason == "remove-failed"`.
     pub detail: Option<String>,
@@ -61,6 +61,7 @@ pub struct ActiveWorktreeCollect {
     pub collect_id: String,
     pub path: String,
     pub session_ids: Vec<String>,
+    pub total: Option<usize>,
 }
 
 fn active_worktree_collects() -> &'static std::sync::Mutex<Vec<ActiveWorktreeCollect>> {
@@ -83,6 +84,7 @@ fn apply_active_collect_event(
                     collect_id: collect_id.to_string(),
                     path: path.to_string(),
                     session_ids: event.session_ids.clone(),
+                    total: event.total,
                 };
                 if let Some(existing) = active
                     .iter_mut()
@@ -119,7 +121,7 @@ fn active_collect_events_for(items: &[ActiveWorktreeCollect]) -> Vec<WorktreeCol
         .map(|item| WorktreeCollectEvent {
             phase: WorktreeCollectPhase::Started,
             collect_id: Some(item.collect_id.clone()),
-            total: None,
+            total: item.total,
             session_ids: item.session_ids.clone(),
             path: Some(item.path.clone()),
             removed: false,
@@ -139,11 +141,12 @@ pub async fn worktree_collect_active_list() -> Result<Vec<WorktreeCollectEvent>,
     Ok(active_collect_events_for(&active))
 }
 
-/// Terminal events closing every candidate of a pass (used on worker failure / interruption).
-fn interrupted_collect_events(
+/// Silent terminal events closing every still-pending candidate when archive
+/// / delete itself failed before any collection ran. No loading or error toast
+/// is shown for `cancelled`.
+fn cancelled_collect_events(
     collect_id: &str,
     candidates: &[WorktreeCollectCandidate],
-    detail: Option<String>,
 ) -> Vec<WorktreeCollectEvent> {
     candidates
         .iter()
@@ -154,10 +157,29 @@ fn interrupted_collect_events(
             session_ids: candidate.session_ids.clone(),
             path: Some(candidate.path.clone()),
             removed: false,
-            reason: Some("interrupted".to_string()),
-            detail: detail.clone(),
+            reason: Some("cancelled".to_string()),
+            detail: None,
         })
         .collect()
+}
+
+/// Pure claim re-check right before removal (inside the blocking worker):
+/// a candidate survives pre-planning `started` UX, then is skipped (`shared`)
+/// if a non-archived session outside `gone_ids` now claims its path. Archived
+/// sessions outside `gone_ids` never hold a worktree alive.
+fn is_candidate_still_claimed_live(
+    sessions: &[SessionMeta],
+    projects: &[Project],
+    gone_ids: &[String],
+    path: &str,
+) -> bool {
+    sessions.iter().any(|other| {
+        !other.archived
+            && !gone_ids.iter().any(|id| id == &other.id)
+            && session_worktree_claims(other, projects)
+                .iter()
+                .any(|claim| worktree_paths_equal(claim, path))
+    })
 }
 
 /// One worktree that may be collected, with the sessions that referenced it.
@@ -593,20 +615,45 @@ impl WorktreeCollectBatch {
         event
     }
 
-    fn settle_remaining(&mut self, detail: Option<String>) -> Vec<WorktreeCollectEvent> {
+    /// Mark a candidate skipped because a live session now claims it (silent).
+    pub fn finish_shared(
+        &mut self,
+        candidate: &WorktreeCollectCandidate,
+    ) -> WorktreeCollectEvent {
+        self.pending.retain(|item| item.path != candidate.path);
+        let event = WorktreeCollectEvent {
+            phase: WorktreeCollectPhase::Finished,
+            collect_id: Some(self.collect_id.clone()),
+            total: None,
+            session_ids: candidate.session_ids.clone(),
+            path: Some(candidate.path.clone()),
+            removed: false,
+            reason: Some("shared".to_string()),
+            detail: None,
+        };
+        record_and_emit_collect_event(&self.app, event.clone());
+        event
+    }
+
+    fn settle_cancelled(&mut self) -> Vec<WorktreeCollectEvent> {
         let remaining = std::mem::take(&mut self.pending);
-        let events = interrupted_collect_events(&self.collect_id, &remaining, detail);
+        let events = cancelled_collect_events(&self.collect_id, &remaining);
         events.iter().for_each(|event| {
             record_and_emit_collect_event(&self.app, event.clone());
         });
         events
+    }
+
+    /// Explicitly close a batch that never started removal (silent).
+    pub fn cancel(&mut self) {
+        let _ = self.settle_cancelled();
     }
 }
 
 impl Drop for WorktreeCollectBatch {
     fn drop(&mut self) {
         if !self.pending.is_empty() {
-            let _ = self.settle_remaining(None);
+            let _ = self.settle_cancelled();
         }
     }
 }
@@ -646,7 +693,7 @@ pub async fn collect_session_worktrees_with_batch(
             reason: Some("none".into()),
             detail: None,
         };
-        let _ = app.emit(WORKTREE_COLLECT_EVENT, event.clone());
+        crate::mirror::fanout_event(app, WORKTREE_COLLECT_EVENT, event.clone());
         return vec![event];
     }
 
@@ -663,11 +710,19 @@ pub async fn collect_session_worktrees_with_batch(
     .await;
 
     // Stop agents sequentially before touching the filesystem (`drop_session_agent` is async).
-    let agent_ids: Vec<String> = batch
+    // `session_delete` already dropped its own agent, so only drop distinct ids
+    // that have not been handled yet. Sequential await keeps ordering stable.
+    let mut agent_ids: Vec<String> = Vec::new();
+    batch
         .planned
         .iter()
-        .flat_map(|candidate| candidate.session_ids.iter().cloned())
-        .collect();
+        .flat_map(|candidate| candidate.session_ids.iter())
+        .for_each(|id| {
+            if !agent_ids.contains(id) {
+                agent_ids.push(id.clone());
+            }
+        });
+    let gone_ids: Vec<String> = gone.iter().map(|s| s.id.clone()).collect();
     for id in agent_ids {
         mgr.drop_session_agent(app, &id).await;
     }
@@ -675,15 +730,27 @@ pub async fn collect_session_worktrees_with_batch(
     let projects = store::load_projects();
     let projects_for_worker = projects.clone();
     let worker_planned = batch.planned.clone();
+    let gone_for_worker = gone_ids.clone();
     let results = tauri::async_runtime::spawn_blocking(move || {
+        // Fresh index inside the worker: another session may have bound to a
+        // planned worktree while slow teardown was running.
+        let fresh_sessions = store::load_sessions_index();
         worker_planned
             .into_iter()
             .map(|candidate| {
+                if is_candidate_still_claimed_live(
+                    &fresh_sessions,
+                    &projects_for_worker,
+                    &gone_for_worker,
+                    &candidate.path,
+                ) {
+                    return (candidate, None);
+                }
                 let result = collect_worktree_blocking(&candidate.path);
                 if result == CollectResult::Removed {
                     clear_worktree_meta_for_path(&candidate.path, &projects_for_worker);
                 }
-                (candidate, result)
+                (candidate, Some(result))
             })
             .collect::<Vec<_>>()
     })
@@ -693,19 +760,42 @@ pub async fn collect_session_worktrees_with_batch(
         Ok(results) => results
             .iter()
             .map(|(candidate, result)| {
-                let event = candidate_finished_event(&batch.collect_id, candidate, result.clone());
                 let tracked = batch.pending.iter().any(|item| item.path == candidate.path);
-                if tracked {
-                    batch.finish_one(candidate, result.clone())
-                } else {
-                    let _ = app.emit(WORKTREE_COLLECT_EVENT, event.clone());
-                    event
+                match result {
+                    None if tracked => batch.finish_shared(candidate),
+                    None => {
+                        let event = WorktreeCollectEvent {
+                            phase: WorktreeCollectPhase::Finished,
+                            collect_id: Some(batch.collect_id.clone()),
+                            total: None,
+                            session_ids: candidate.session_ids.clone(),
+                            path: Some(candidate.path.clone()),
+                            removed: false,
+                            reason: Some("shared".to_string()),
+                            detail: None,
+                        };
+                        crate::mirror::fanout_event(
+                            app,
+                            WORKTREE_COLLECT_EVENT,
+                            event.clone(),
+                        );
+                        event
+                    }
+                    Some(result) if tracked => batch.finish_one(candidate, result.clone()),
+                    Some(result) => {
+                        let event =
+                            candidate_finished_event(&batch.collect_id, candidate, result.clone());
+                        crate::mirror::fanout_event(app, WORKTREE_COLLECT_EVENT, event.clone());
+                        event
+                    }
                 }
             })
             .collect(),
         Err(err) => {
+            // Worker panicked (no candidates actually collected): close pending
+            // items silently so UI never sticks on a loading pill.
             tracing::warn!("worktree collect worker failed: {err}");
-            batch.settle_remaining(Some(format!("collection worker failed: {err}")))
+            batch.settle_cancelled()
         }
     }
 }
@@ -825,16 +915,15 @@ mod worktree_collect_tests {
         apply_active_collect_event(&mut active, &other_finish);
         assert_eq!(active.len(), 2);
 
-        let removed_a = interrupted_collect_events(
+        let removed_a = cancelled_collect_events(
             "batch-1",
             &[WorktreeCollectCandidate {
                 path: "/wt/a".to_string(),
                 session_ids: vec!["a".to_string()],
             }],
-            Some("worker failed".to_string()),
         )
         .remove(0);
-        assert_eq!(removed_a.reason.as_deref(), Some("interrupted"));
+        assert_eq!(removed_a.reason.as_deref(), Some("cancelled"));
         apply_active_collect_event(&mut active, &removed_a);
         assert_eq!(active.len(), 1);
         assert_eq!(active[0].path, "/wt/b");
@@ -853,6 +942,74 @@ mod worktree_collect_tests {
         // Late finish without a matching start is ignored.
         apply_active_collect_event(&mut active, &finish_b);
         assert!(active.is_empty());
+    }
+
+    #[test]
+    fn active_snapshot_preserves_batch_total_for_late_windows() {
+        let started_ev = WorktreeCollectEvent {
+            phase: WorktreeCollectPhase::Started,
+            collect_id: Some("batch-t".to_string()),
+            total: Some(3),
+            session_ids: vec!["a".to_string()],
+            path: Some("/wt/a".to_string()),
+            removed: false,
+            reason: None,
+            detail: None,
+        };
+        let mut active = Vec::new();
+        apply_active_collect_event(&mut active, &started_ev);
+        let snap = active_collect_events_for(&active);
+        assert_eq!(snap.len(), 1);
+        assert_eq!(snap[0].total, Some(3));
+        assert_eq!(snap[0].session_ids, vec!["a".to_string()]);
+    }
+
+    #[test]
+    fn worker_recheck_skips_worktree_newly_claimed_by_live_session() {
+        let gone = session("a", Some("p1"), Some("/wt/feat"));
+        // Initially nobody else uses it -> planned.
+        let plan = plan_worktree_collects(
+            std::slice::from_ref(&gone),
+            &[],
+            std::slice::from_ref(&gone),
+        );
+        assert_eq!(plan.len(), 1);
+
+        // During teardown another non-archived session binds to the path.
+        let newcomer = session("new", Some("p1"), Some("/wt/feat"));
+        let live = vec![gone.clone(), newcomer];
+        assert!(is_candidate_still_claimed_live(
+            &live,
+            &[],
+            &["a".to_string()],
+            "/wt/feat",
+        ));
+
+        // An archived other session never blocks collection.
+        let mut archived_other = session("arch", Some("p1"), Some("/wt/feat"));
+        archived_other.archived = true;
+        let only_arch = vec![gone.clone(), archived_other];
+        assert!(!is_candidate_still_claimed_live(
+            &only_arch,
+            &[],
+            &["a".to_string()],
+            "/wt/feat",
+        ));
+    }
+
+    #[test]
+    fn cancelled_events_are_non_error_and_redact_nothing() {
+        let events = cancelled_collect_events(
+            "b",
+            &[WorktreeCollectCandidate {
+                path: "/wt/a".to_string(),
+                session_ids: vec!["s".to_string()],
+            }],
+        );
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].reason.as_deref(), Some("cancelled"));
+        assert!(!events[0].removed);
+        assert_eq!(events[0].detail, None);
     }
 
     #[test]

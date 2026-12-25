@@ -144,8 +144,7 @@ describe("useGitWorktreeChrome", () => {
       ),
     ).toBe(true);
 
-    // Silent reasons never toast on completion.
-    vi.mocked(host.showToast).mockClear();
+    // Silent reasons clear loading without leaving sticky error alerts.
     act(() => {
       emitCollect?.({
         phase: "finished",
@@ -158,10 +157,12 @@ describe("useGitWorktreeChrome", () => {
       });
     });
     expect(worktreeCollectStore.isPathCollecting(wt.path)).toBe(false);
-    expect(host.showToast).not.toHaveBeenCalled();
+    expect(worktreeCollectStore.getSnapshot().outcome).toBeNull();
     expect(refreshSessions).toHaveBeenCalled();
 
-    // A tracked removal failure surfaces a toast with redacted detail.
+    // A tracked removal failure surfaces a failure outcome for the pill
+    // (single notification surface — hook itself does not double-toast).
+    vi.mocked(host.showToast).mockClear();
     act(() => {
       emitCollect?.({
         phase: "started",
@@ -186,10 +187,8 @@ describe("useGitWorktreeChrome", () => {
       });
     });
     expect(worktreeCollectStore.isPathCollecting(wt.path)).toBe(false);
-    expect(host.showToast).toHaveBeenCalledWith(
-      expect.stringContaining("app-fix"),
-      expect.any(Number),
-    );
+    expect(worktreeCollectStore.getSnapshot().outcome?.kind).toBe("failed");
+    expect(host.showToast).not.toHaveBeenCalled();
   });
 
   it("treats legacy worktree://collected payloads (no phase) as finished", async () => {

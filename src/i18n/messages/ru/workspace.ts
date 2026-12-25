@@ -618,11 +618,11 @@ export const ruWorkspace = {
   "worktreeCollect.progress": "Очистка worktree ({done}/{total})…",
   "worktreeCollect.chipBusy": "Очистка worktree",
   "worktreeCollect.collected": "Worktree очищен",
-  "worktreeCollect.collectedToast": "Worktree удалён и очищен.",
-  "worktreeCollect.collectedToastNamed": "Worktree {name} удалён и очищен.",
   "worktreeCollect.failedNamed": "Worktree {name} оставлен на диске: {reason}",
   "worktreeCollect.failedGeneric": "Не удалось очистить worktree: {reason}",
   "worktreeCollect.timeoutNamed": "Время очистки истекло ({name}). Проверьте Настройки, если процесс ещё идёт.",
   "worktreeCollect.timeoutGeneric": "Время очистки worktree истекло. Проверьте Настройки, если процесс ещё идёт.",
   "worktreeCollect.actionBusy": "Worktree сейчас очищается — подождите немного.",
+  "worktreeCollect.collectedMany": "Очищено worktree: {count}",
+  "worktreeCollect.reasonDirtyOrLocked": "есть незакоммиченные изменения или каталог заблокирован",
 };

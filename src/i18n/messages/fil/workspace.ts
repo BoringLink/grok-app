@@ -618,11 +618,11 @@ export const filWorkspace = {
   "worktreeCollect.progress": "Kinokolekta ang mga worktree ({done}/{total})…",
   "worktreeCollect.chipBusy": "Kinokolekta ang worktree",
   "worktreeCollect.collected": "Nakolekta ang worktree",
-  "worktreeCollect.collectedToast": "Nakolekta at nalinis ang worktree.",
-  "worktreeCollect.collectedToastNamed": "Nakolekta at nalinis ang worktree na {name}.",
   "worktreeCollect.failedNamed": "Nanatili sa disk ang worktree na {name}: {reason}",
   "worktreeCollect.failedGeneric": "Hindi nakolekta ang worktree: {reason}",
   "worktreeCollect.timeoutNamed": "Nag-time out ang pagkolekta ({name}). Suriin ang Settings kung tumatakbo pa.",
   "worktreeCollect.timeoutGeneric": "Nag-time out ang pagkolekta ng worktree. Suriin ang Settings kung tumatakbo pa.",
   "worktreeCollect.actionBusy": "Kinokolekta pa ang worktree — mangyaring maghintay.",
+  "worktreeCollect.collectedMany": "{count} worktree ang nakolekta",
+  "worktreeCollect.reasonDirtyOrLocked": "may mga pagbabagong hindi na-commit o naka-lock",
 };

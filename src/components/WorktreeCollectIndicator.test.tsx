@@ -92,7 +92,7 @@ describe("WorktreeCollectIndicator", () => {
     });
     // Both finished -> success pill with Spinner replaced by check icon.
     const done = screen.getByRole("status");
-    expect(done.textContent).toContain("worktree 已回收");
+    expect(done.textContent).toContain("已回收 2 个 worktree");
     expect(done.getAttribute("aria-busy")).toBeNull();
     expect(done.querySelector(".session-activity-spinner")).toBeNull();
 
@@ -135,6 +135,45 @@ describe("WorktreeCollectIndicator", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("alert")).toBeNull();
     expect(document.body.querySelector(".wt-collect-pill")).toBeNull();
+  });
+
+  it("shows aggregate removed count for multi-worktree batches on success", () => {
+    render(<WorktreeCollectIndicator locale="en" variant="pill" />);
+    act(() => {
+      worktreeCollectStore.handleEvent(
+        ev({ phase: "started", collectId: "b-m", total: 2, path: "/repo/a" }),
+      );
+      worktreeCollectStore.handleEvent(
+        ev({ phase: "started", collectId: "b-m", total: 2, path: "/repo/b" }),
+      );
+    });
+    act(() => {
+      worktreeCollectStore.handleEvent(
+        ev({ phase: "finished", collectId: "b-m", path: "/repo/a", removed: true }),
+      );
+      worktreeCollectStore.handleEvent(
+        ev({ phase: "finished", collectId: "b-m", path: "/repo/b", removed: true }),
+      );
+    });
+    expect(screen.getByRole("status").textContent).toContain("2 worktrees collected");
+  });
+
+  it("chip variant does not run pill auto-dismiss timers or dismiss global outcomes", () => {
+    vi.useFakeTimers();
+    act(() => {
+      worktreeCollectStore.handleEvent(
+        ev({ phase: "started", collectId: "other", path: "/repo/other" }),
+      );
+      worktreeCollectStore.handleEvent(
+        ev({ phase: "finished", collectId: "other", path: "/repo/other", removed: true }),
+      );
+    });
+    render(<WorktreeCollectIndicator variant="chip" path="/repo/wt-busy" locale="en" />);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    // Global outcome untouched by chip-only mount.
+    expect(worktreeCollectStore.getSnapshot().outcome?.kind).toBe("removed");
   });
 
   it("renders chip spinner only for the matching busy path", () => {

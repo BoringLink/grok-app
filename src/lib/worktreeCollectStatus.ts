@@ -24,6 +24,10 @@ export type WorktreeCollectOutcome = {
   seq: number;
   kind: WorktreeCollectOutcomeKind;
   path: string | null;
+  /** Number of worktrees removed in this settled pass. */
+  removedCount?: number;
+  /** Number of worktrees that failed or timed out in this settled pass. */
+  failedCount?: number;
   reason: string | null;
   detail: string | null;
 };
@@ -38,13 +42,21 @@ export type InFlightWorktreeCollect = {
   total: number;
 };
 
+type BatchAccumulator = {
+  total: number;
+  settled: number;
+  removed: number;
+  failed: number;
+  lastFailure: WorktreeCollectOutcome | null;
+};
+
 export type WorktreeCollectState = {
   items: Record<string, InFlightWorktreeCollect>;
   revision: number;
   /** Latest settled outcome since the last clear; drives brief feedback. */
   outcome: WorktreeCollectOutcome | null;
-  /** Totals of the batch that just finished (for "Worktree collected" count). */
-  lastBatch: { removedCount: number; failedCount: number } | null;
+  /** In-flight per-batch tallies so mixed results are summarized honestly. */
+  batches: Record<string, BatchAccumulator>;
 };
 
 export type WorktreeCollectStateSnapshot = {
@@ -57,29 +69,38 @@ export type WorktreeCollectStateSnapshot = {
   batchDone: number;
   busyPaths: string[];
   outcome: WorktreeCollectOutcome | null;
-  lastBatch: { removedCount: number; failedCount: number } | null;
 };
 
 export const WORKTREE_COLLECT_INITIAL_STATE: WorktreeCollectState = {
   items: {},
   revision: 0,
   outcome: null,
-  lastBatch: null,
+  batches: {},
 };
 
 export type WorktreeCollectReducerEvent =
   | { type: "host"; event: WorktreeCollectEvent; now: number }
-  | { type: "active-snapshot"; events: WorktreeCollectEvent[]; now: number; requestedAt?: number }
+  | {
+      type: "active-snapshot";
+      events: WorktreeCollectEvent[];
+      now: number;
+      requestedAt?: number;
+    }
   | { type: "expire"; keys: string[] }
   | { type: "dismiss-outcome" };
 
-/** Reasons that mean nothing was collectable — never show a toast for them. */
+/**
+ * Reasons that mean nothing needed collecting or the pass was cancelled before
+ * removal — never show a toast or error alert for them.
+ */
 const SILENT_REASONS = new Set([
   "none",
   "shared",
   "not-a-worktree",
   "main",
   "unmanaged",
+  "cancelled",
+  "interrupted",
 ]);
 
 export function isSilentWorktreeCollectReason(
@@ -105,9 +126,6 @@ export function isWorktreeCollectStartedEvent(
   return event.phase === "started";
 }
 
-/**
- * Pure helper: classify what feedback a finished host event deserves.
- */
 export function classifyWorktreeCollectOutcome(
   event: WorktreeCollectEvent,
 ): WorktreeCollectOutcomeKind | "silent" {
@@ -138,9 +156,19 @@ function makeItem(
   };
 }
 
+function withoutBatch(
+  batches: Record<string, BatchAccumulator>,
+  collectId: string,
+): Record<string, BatchAccumulator> {
+  if (!(collectId in batches)) return batches;
+  const next = { ...batches };
+  delete next[collectId];
+  return next;
+}
+
 export type WorktreeCollectTransition = {
   state: WorktreeCollectState;
-  /** New one-shot outcomes produced by this transition (for toasts). */
+  /** New one-shot outcomes produced by this transition (for notifications). */
   outcomes: WorktreeCollectOutcome[];
   /** Active keys added by this transition (need timeout timers). */
   addedKeys: string[];
@@ -154,11 +182,11 @@ export function createWorktreeCollectTransition(
   nextSeq: () => number,
 ): WorktreeCollectTransition {
   if (event.type === "dismiss-outcome") {
-    if (!state.outcome && !state.lastBatch) {
+    if (!state.outcome) {
       return { state, outcomes: [], addedKeys: [], removedKeys: [] };
     }
     return {
-      state: { ...state, outcome: null, lastBatch: null, revision: state.revision + 1 },
+      state: { ...state, outcome: null, revision: state.revision + 1 },
       outcomes: [],
       addedKeys: [],
       removedKeys: [],
@@ -166,35 +194,73 @@ export function createWorktreeCollectTransition(
   }
 
   if (event.type === "expire") {
-    const expired = event.keys.filter((key) => state.items[key]);
+    const expired = event.keys
+      .map((key) => state.items[key])
+      .filter((item): item is InFlightWorktreeCollect => !!item);
     if (!expired.length) {
       return { state, outcomes: [], addedKeys: [], removedKeys: [] };
     }
     const items = { ...state.items };
+    let batches = { ...state.batches };
     const outcomes: WorktreeCollectOutcome[] = [];
-    expired.forEach((key) => {
-      const item = items[key];
-      if (!item) return;
-      delete items[key];
-      outcomes.push({
+
+    // Group expired keys by batch so each affected batch summarizes once.
+    const byBatch = new Map<string, InFlightWorktreeCollect[]>();
+    expired.forEach((item) => {
+      delete items[item.key];
+      const list = byBatch.get(item.collectId) ?? [];
+      list.push(item);
+      byBatch.set(item.collectId, list);
+    });
+
+    byBatch.forEach((batchItems, collectId) => {
+      const acc = batches[collectId] ?? {
+        total: batchItems.length,
+        settled: 0,
+        removed: 0,
+        failed: 0,
+        lastFailure: null,
+      };
+      const failCount = batchItems.length;
+      const nextSettled = acc.settled + failCount;
+      const nextFailed = acc.failed + failCount;
+      const lastItem = batchItems[batchItems.length - 1]!;
+      const isBatchDone = nextSettled >= acc.total;
+      const failureOutcome: WorktreeCollectOutcome = {
         seq: nextSeq(),
         kind: "timeout",
-        path: item.path,
+        path: lastItem.path,
+        removedCount: acc.removed,
+        failedCount: nextFailed,
         reason: "timeout",
         detail: null,
-      });
+      };
+      outcomes.push(failureOutcome);
+      if (isBatchDone) {
+        batches = withoutBatch(batches, collectId);
+      } else {
+        batches = {
+          ...batches,
+          [collectId]: {
+            ...acc,
+            settled: nextSettled,
+            failed: nextFailed,
+            lastFailure: failureOutcome,
+          },
+        };
+      }
     });
-    const last = outcomes[outcomes.length - 1]!;
+
     return {
       state: {
         items,
+        batches,
         revision: state.revision + 1,
-        outcome: last,
-        lastBatch: null,
+        outcome: outcomes[outcomes.length - 1]!,
       },
       outcomes,
       addedKeys: [],
-      removedKeys: expired,
+      removedKeys: expired.map((item) => item.key),
     };
   }
 
@@ -204,19 +270,19 @@ export function createWorktreeCollectTransition(
     const removedKeys: string[] = [];
     const snapshotKeys = new Set<string>();
 
-    event.events.filter(isWorktreeCollectStartedEvent).forEach((ev) => {
-      const item = makeItem(ev, "snapshot", event.now);
-      if (!item) return;
-      snapshotKeys.add(item.key);
-      if (!items[item.key]) {
-        items[item.key] = item;
-        addedKeys.push(item.key);
-      }
-    });
+    event.events
+      .filter(isWorktreeCollectStartedEvent)
+      .forEach((ev) => {
+        const item = makeItem(ev, "snapshot", event.now);
+        if (!item) return;
+        snapshotKeys.add(item.key);
+        if (!items[item.key]) {
+          items[item.key] = item;
+          addedKeys.push(item.key);
+        }
+      });
     Object.keys(items).forEach((key) => {
-      // Only prune items that already existed when the host snapshot was
-      // requested; newer `started` events that arrived while the query was in
-      // flight are ahead of the snapshot and must not be dropped.
+      // Never drop items started after the snapshot query began (newer events).
       if (
         !snapshotKeys.has(key) &&
         items[key].startedAt <= (event.requestedAt ?? event.now)
@@ -243,14 +309,16 @@ export function createWorktreeCollectTransition(
     if (!item || state.items[item.key]) {
       return { state, outcomes: [], addedKeys: [], removedKeys: [] };
     }
-    // If a legacy/duplicate start arrives for a path already in flight under
-    // the same collectId, don't double count; distinct collectIds track separately.
+    const prevBatch = state.batches[item.collectId];
+    const nextBatch: BatchAccumulator = prevBatch
+      ? { ...prevBatch, total: Math.max(prevBatch.total, item.total) }
+      : { total: item.total, settled: 0, removed: 0, failed: 0, lastFailure: null };
     return {
       state: {
         ...state,
         items: { ...state.items, [item.key]: item },
+        batches: { ...state.batches, [item.collectId]: nextBatch },
         outcome: null,
-        lastBatch: null,
         revision: state.revision + 1,
       },
       outcomes: [],
@@ -273,47 +341,129 @@ export function createWorktreeCollectTransition(
     removedKeys.push(tracked.key);
   }
 
-  const outcomes: WorktreeCollectOutcome[] = [];
   const outcomeKind = classifyWorktreeCollectOutcome(hostEvent);
-  // Only surface outcomes for tracked work (or explicit remove-failed from a
-  // non-loading pass, which still means git refused removal).
+  const isFailure = outcomeKind === "failed";
+  // Untracked silent / cancelled finishes must never produce alerts. Real
+  // `remove-failed` from a non-loading pass still surfaces once.
   const shouldReport =
-    tracked !== null ||
-    (outcomeKind === "failed" && hostEvent.reason === "remove-failed");
-  if (shouldReport && outcomeKind !== "silent") {
-    outcomes.push({
-      seq: nextSeq(),
-      kind: outcomeKind,
-      path: hostEvent.path ?? tracked?.path ?? null,
-      reason: hostEvent.reason,
-      detail: hostEvent.detail,
-    });
+    outcomeKind !== "silent" &&
+    (tracked !== null || (isFailure && hostEvent.reason === "remove-failed"));
+
+  if (!tracked) {
+    if (shouldReport && isFailure) {
+      const failure: WorktreeCollectOutcome = {
+        seq: nextSeq(),
+        kind: "failed",
+        path: hostEvent.path,
+        removedCount: 0,
+        failedCount: 1,
+        reason: hostEvent.reason,
+        detail: hostEvent.detail,
+      };
+      return {
+        state: { ...state, outcome: failure, revision: state.revision + 1 },
+        outcomes: [failure],
+        addedKeys: [],
+        removedKeys,
+      };
+    }
+    return { state, outcomes: [], addedKeys: [], removedKeys };
   }
 
-  const activeCount = Object.keys(items).length;
-  const lastOutcome = outcomes.length ? outcomes[outcomes.length - 1]! : null;
-  const lastBatch =
-    activeCount === 0
-      ? lastOutcome
-        ? {
-            removedCount: lastOutcome.kind === "removed" ? 1 : 0,
-            failedCount: lastOutcome.kind === "removed" ? 0 : 1,
-          }
-        : null
-      : state.lastBatch;
+  // Update this batch's tally.
+  const collectId = tracked.collectId;
+  const acc = state.batches[collectId] ?? {
+    total: tracked.total,
+    settled: 0,
+    removed: 0,
+    failed: 0,
+    lastFailure: null,
+  };
+  const nextRemoved = acc.removed + (outcomeKind === "removed" ? 1 : 0);
+  const nextFailed = acc.failed + (isFailure ? 1 : 0);
+  const nextSettled = acc.settled + 1;
+  const failureItem: WorktreeCollectOutcome | null = isFailure
+    ? {
+        seq: nextSeq(),
+        kind: "failed",
+        path: hostEvent.path ?? tracked.path,
+        removedCount: nextRemoved,
+        failedCount: nextFailed,
+        reason: hostEvent.reason,
+        detail: hostEvent.detail,
+      }
+    : acc.lastFailure;
 
-  if (!removedKeys.length && !outcomes.length) {
-    return { state, outcomes, addedKeys: [], removedKeys };
+  const remainingInBatch = Object.values(items).filter(
+    (item) => item.collectId === collectId,
+  ).length;
+  const batchDone = remainingInBatch === 0 || nextSettled >= acc.total;
+
+  if (batchDone) {
+    const batches = withoutBatch(state.batches, collectId);
+    // Purely silent batch (all unmanaged/shared/cancelled): no new outcome,
+    // and keep any prior pill outcome untouched.
+    if (!failureItem && nextRemoved === 0) {
+      return {
+        state: {
+          items,
+          batches,
+          outcome: state.outcome,
+          revision: state.revision + 1,
+        },
+        outcomes: [],
+        addedKeys: [],
+        removedKeys,
+      };
+    }
+    // Only set a pill outcome once the whole batch settles; prefer failures
+    // over green success when a multi-worktree batch had mixed results.
+    const summary: WorktreeCollectOutcome = failureItem
+      ? {
+          ...failureItem,
+          removedCount: nextRemoved,
+          failedCount: nextFailed,
+          seq: nextSeq(),
+        }
+      : {
+          seq: nextSeq(),
+          kind: "removed",
+          path: hostEvent.path ?? tracked.path,
+          removedCount: nextRemoved,
+          failedCount: 0,
+          reason: null,
+          detail: null,
+        };
+    return {
+      state: {
+        items,
+        batches,
+        outcome: summary,
+        revision: state.revision + 1,
+      },
+      outcomes: [summary],
+      addedKeys: [],
+      removedKeys,
+    };
   }
 
   return {
     state: {
+      ...state,
       items,
+      batches: {
+        ...state.batches,
+        [collectId]: {
+          total: acc.total,
+          settled: nextSettled,
+          removed: nextRemoved,
+          failed: nextFailed,
+          lastFailure: failureItem,
+        },
+      },
       revision: state.revision + 1,
-      outcome: lastOutcome ?? state.outcome,
-      lastBatch: lastOutcome ? lastBatch : state.lastBatch,
     },
-    outcomes,
+    outcomes: [],
     addedKeys: [],
     removedKeys,
   };
@@ -342,30 +492,82 @@ export function buildWorktreeCollectSnapshot(
     batchDone,
     busyPaths,
     outcome: state.outcome,
-    lastBatch: state.lastBatch,
   };
 }
 
 export function pathBasename(path: string | null | undefined): string {
   if (!path) return "";
-  const parts = path.split(/[\\/]/).filter(Boolean);
+  const normalized = path.trim().replace(/[\\/]+$/, "");
+  const parts = normalized.split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] ?? "";
 }
 
-/** Redact absolute internal paths from git detail: replace them with basenames. */
+/**
+ * Redact internal filesystem paths from git / CLI error details:
+ * - Replaces the target worktree path (and its parent directories) with its basename.
+ * - Replaces quoted paths, Windows `C:\...` paths and multi-segment POSIX paths
+ *   (including spaces and non-ASCII usernames) with only their last segment.
+ */
 export function sanitizeCollectDetail(
   detail: string | null | undefined,
+  worktreePath?: string | null,
 ): string | null {
   if (!detail) return null;
-  const line =
+  let text =
     detail
       .split(/\r?\n/)
       .map((s) => s.trim())
       .find(Boolean) ?? "";
-  if (!line) return null;
-  return line
-    .replace(/(?:\/[A-Za-z0-9._-]+){2,}/g, (m) => pathBasename(m) || m)
-    .slice(0, 180);
+  if (!text) return null;
+
+  const target = worktreePath?.trim().replace(/[\\/]+$/, "") ?? "";
+  const targetBase = pathBasename(target);
+  if (target && targetBase) {
+    // Strip the target path's directory prefix so '/Users/x/My Projects/wt'
+    // becomes just 'wt' (keeps no parent folder segments).
+    const parent = target.slice(0, target.length - targetBase.length);
+    const separators = new Set([parent, parent.replace(/\\/g, "/")].filter(Boolean));
+    separators.forEach((prefix) => {
+      const trimmed = prefix.replace(/[\\/]+$/, "");
+      const needles = new Set([
+        prefix,
+        trimmed + "/",
+        trimmed + "\\",
+        parent.replace(/\//g, "\\"),
+      ].filter(Boolean));
+      needles.forEach((n) => {
+        text = text.split(n).join("");
+      });
+    });
+    text = text.split(target).join(targetBase);
+    text = text.split(target.replace(/\\/g, "/")).join(targetBase);
+  }
+
+  // CLI `kept: <path>  (reason)` lines often carry unquoted paths with spaces.
+  text = text.replace(
+    /\b(kept|removed|would keep):\s+(.+?)\s{2,}\(/g,
+    (_m, verb: string, p: string) => `${verb}: ${pathBasename(p) || "[path]"}  (`,
+  );
+  // Quoted absolute paths (spaces, CJK, mixed slashes).
+  text = text.replace(
+    /(['"])((?:[A-Za-z]:[\\/]|\/|\\)[^'"]+)\1/g,
+    (_m, quote: string, p: string) => {
+      const base = pathBasename(p);
+      return `${quote}${base}${quote}`;
+    },
+  );
+  // Windows absolute paths: C:\Users\foo\wt
+  text = text.replace(
+    /[A-Za-z]:\\[^\s:'"`,;()]+/g,
+    (m) => pathBasename(m) || "[path]",
+  );
+  // Remaining unquoted multi-segment POSIX paths.
+  text = text.replace(
+    /(?:\/[^\s/:'"`,;()]+){2,}\/?/g,
+    (m) => pathBasename(m) || m,
+  );
+
+  return text.slice(0, 180);
 }
 
 type Listener = () => void;

@@ -620,11 +620,11 @@ export const enWorkspace = {
   "worktreeCollect.progress": "Collecting worktrees ({done}/{total})…",
   "worktreeCollect.chipBusy": "Collecting worktree",
   "worktreeCollect.collected": "Worktree collected",
-  "worktreeCollect.collectedToast": "Worktree collected and cleaned up.",
-  "worktreeCollect.collectedToastNamed": "Worktree {name} collected and cleaned up.",
   "worktreeCollect.failedNamed": "Worktree {name} kept on disk: {reason}",
   "worktreeCollect.failedGeneric": "Could not collect worktree: {reason}",
   "worktreeCollect.timeoutNamed": "Worktree collection timed out ({name}). Check Settings if it is still running.",
   "worktreeCollect.timeoutGeneric": "Worktree collection timed out. Check Settings if it is still running.",
   "worktreeCollect.actionBusy": "Worktree is being collected — please wait.",
+  "worktreeCollect.collectedMany": "{count} worktrees collected",
+  "worktreeCollect.reasonDirtyOrLocked": "uncommitted changes or locked",
 } as const;
