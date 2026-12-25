@@ -431,6 +431,12 @@ html[data-sidebar-density="compact"] .session-row__meta {
   background: var(--bg-hover);
 }
 
+/* 全局 focus-visible 去掉 outline 后，账号菜单行键盘聚焦时沿用 hover 底色。 */
+.user-menu__item:focus-visible {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
 .user-menu__item-label {
   flex: 1;
   min-width: 0;
@@ -468,6 +474,20 @@ html[data-sidebar-density="compact"] .session-row__meta {
   opacity: 1;
   transform: translateZ(0);
   pointer-events: auto;
+}
+
+/* 向左展开的主题浮层从右侧淡入，并与父行子箭头方向保持一致。 */
+.user-menu__flyout[data-side="left"] {
+  transform-origin: center right;
+  transform: translateX(6px) scale(0.97) translateZ(0);
+}
+
+.user-menu__flyout[data-side="left"].is-open {
+  transform: translateZ(0);
+}
+
+.user-menu__item--submenu[data-side="left"] .user-menu__sub-chev {
+  transform: rotate(180deg);
 }
 
 .user-menu__check {

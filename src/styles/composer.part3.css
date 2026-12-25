@@ -1,5 +1,11 @@
 /* domain CSS chunk (move-only split; selectors unchanged) */
 
+/* 全局 focus-visible 去掉 outline 后，模型菜单「模型」行键盘聚焦时沿用 is-fly 高亮。 */
+.cmm__pop--model .cmm__row:focus-visible {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
 @media (max-width: 860px) {
   .prov-split,
   .settings-page__main--pane-fill .prov-split {
