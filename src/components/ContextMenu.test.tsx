@@ -369,6 +369,79 @@ describe("ContextMenu — Menu Aim & cascading flyouts", () => {
     expect(document.activeElement).toBe(input);
   });
 
+  it("keeps open submenus when x/y changes while already open", () => {
+    const view = render(<Harness items={baseItems()} x={20} y={100} />);
+    const share = screen.getByRole("menuitem", { name: "Share" });
+    hoverAt(share, 80, 148);
+    expect(document.querySelector(".context-menu--flyout")).not.toBeNull();
+
+    view.rerender(<Harness items={baseItems()} x={60} y={140} />);
+    const root = document.querySelector<HTMLElement>('.context-menu[data-menu-level="0"]')!;
+    expect(Number.parseFloat(root.style.left)).toBeGreaterThanOrEqual(20);
+    expect(document.querySelector(".context-menu--flyout")).not.toBeNull();
+    expect(share.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("closes an older menu when clicking inside a second ContextMenu, and Escape only affects the top menu", () => {
+    const onCloseA = vi.fn();
+    const onCloseB = vi.fn();
+    render(
+      <>
+        <ContextMenu open x={20} y={80} items={baseItems()} onClose={onCloseA} />
+        <ContextMenu
+          open
+          x={400}
+          y={200}
+          items={[{ id: "b1", label: "Second item", onClick: vi.fn() }]}
+          onClose={onCloseB}
+        />
+      </>,
+    );
+    // 两个 effect 都已挂载，推进初始 outside-mousedown 延迟挂载定时器
+    act(() => {
+      vi.advanceTimersByTime(20);
+    });
+    const menus = document.querySelectorAll<HTMLElement>('.context-menu[data-menu-level="0"]');
+    expect(menus.length).toBe(2);
+    const secondRow = screen.getByRole("menuitem", { name: "Second item" });
+
+    // 点击菜单 B 内部：菜单 A 收到外部 mousedown 关闭，菜单 B 保持打开
+    fireEvent.mouseDown(secondRow);
+    expect(onCloseA).toHaveBeenCalledTimes(1);
+    expect(onCloseB).not.toHaveBeenCalled();
+
+    // 模拟父组件响应关闭后卸载 A：只剩 B 时 Escape 只关闭 B
+    cleanup();
+    const onCloseC = vi.fn();
+    render(
+      <ContextMenu
+        open
+        x={400}
+        y={200}
+        items={[{ id: "b1", label: "Second item", onClick: vi.fn() }]}
+        onClose={onCloseC}
+      />,
+    );
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onCloseC).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not steal arrow keys from page inputs outside the menu", () => {
+    render(
+      <>
+        <input aria-label="Page search" type="text" />
+        <ContextMenu open x={20} y={100} items={baseItems()} onClose={vi.fn()} />
+      </>,
+    );
+    act(() => {
+      vi.advanceTimersByTime(10);
+    });
+    const input = screen.getByLabelText("Page search");
+    input.focus();
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(input);
+  });
+
   it("cleans up timers and listeners when closed or unmounted", () => {
     const onClose = vi.fn();
     const onPdf = vi.fn();

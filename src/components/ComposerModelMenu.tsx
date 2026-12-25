@@ -652,6 +652,7 @@ export function ComposerModelMenu({
     if (!modelMenu.open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (e.isComposing || e.keyCode === 229) return;
         // 在 window 捕获阶段关闭菜单/子菜单，避免 AppWorkbench 的 Esc-stop 中断正在生成的回合。
         e.preventDefault();
         e.stopPropagation();

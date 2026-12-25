@@ -229,7 +229,7 @@ export function UserMenu({
   useEffect(() => {
     if (!open || !themeSubOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.isComposing) return;
+      if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();

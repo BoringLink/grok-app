@@ -88,6 +88,19 @@ const FLYOUT_EST_W = 160;
 const FLYOUT_EST_H = 200;
 const ROOT_Z_INDEX = 13000;
 
+/** Stack of currently open ContextMenu instance tokens (top = last). */
+const openContextMenuStack: symbol[] = [];
+
+function pushOpenMenuToken(token: symbol): void {
+  removeOpenMenuToken(token);
+  openContextMenuStack.push(token);
+}
+
+function removeOpenMenuToken(token: symbol): void {
+  const idx = openContextMenuStack.lastIndexOf(token);
+  if (idx >= 0) openContextMenuStack.splice(idx, 1);
+}
+
 /**
  * 计算 flyout 位置并返回实际展开方向（右侧优先，放不下向左翻，再钳制进视口）。
  * 导出供测试直接验证边缘翻转与钳制行为。
@@ -251,6 +264,7 @@ function ContextMenuFlyout({
       className="menu-panel context-menu context-menu--flyout att-menu"
       style={placement.style}
       role="menu"
+      tabIndex={-1}
       data-menu-level={level}
       data-side={placement.side}
       onMouseDown={(e) => e.stopPropagation()}
@@ -279,6 +293,8 @@ export function ContextMenu({
   estimatedHeight = 240,
 }: ContextMenuProps) {
   const menuId = useId();
+  const menuTokenRef = useRef<symbol>(Symbol("context-menu"));
+  const prevOpenRef = useRef(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState(() =>
     clampContextMenuPos(x, y, estimatedWidth, estimatedHeight),
@@ -329,18 +345,25 @@ export function ContextMenu({
       clearFocusTimer();
       const safeLevel = Math.max(1, level);
       disposeAimFromFlyoutLevel(safeLevel);
+      const parentLevel = safeLevel - 1;
       const anchorToFocus =
         opts?.restoreFocus === false
           ? null
-          : subStackRef.current[safeLevel - 1]?.anchorEl ?? null;
-      setSubStack((prev) => prev.slice(0, safeLevel - 1));
+          : subStackRef.current[parentLevel]?.anchorEl ?? null;
+      setSubStack((prev) => prev.slice(0, parentLevel));
       if (anchorToFocus) {
-        // 立即尝试聚焦（父行仍在 DOM 中）；若尚未挂载则延后一帧。
         if (anchorToFocus.isConnected) {
           anchorToFocus.focus();
         } else {
-          window.setTimeout(() => {
-            if (anchorToFocus.isConnected) anchorToFocus.focus();
+          // 父行暂时断开（重渲染替换中）时延后一帧重试；仍失败则兜底聚焦父级面板，避免焦点掉到 body。
+          focusTimerRef.current = window.setTimeout(() => {
+            focusTimerRef.current = null;
+            if (anchorToFocus.isConnected) {
+              anchorToFocus.focus();
+            } else {
+              const panel = panelsRef.current.get(parentLevel);
+              if (!focusEdgeButton(panel ?? null, "first")) panel?.focus();
+            }
           }, 0);
         }
       }
@@ -540,7 +563,11 @@ export function ContextMenu({
    */
   const handleMenuKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey) return;
+      // 多实例共存时只由栈顶菜单响应键盘，避免后台菜单抢走 Escape / 方向键。
+      const token = menuTokenRef.current;
+      const topToken = openContextMenuStack[openContextMenuStack.length - 1];
+      if (topToken !== token) return;
       const stack = subStackRef.current;
 
       if (e.key === "Escape") {
@@ -558,8 +585,17 @@ export function ContextMenu({
       const navKeys = new Set(["ArrowDown", "ArrowUp", "Home", "End", "ArrowLeft", "ArrowRight"]);
       if (!navKeys.has(e.key)) return;
 
-      // 不抢占输入框/可编辑元素（包括 extra 插槽内的 input）或其他弹层控件的方向键。
+      // 方向键仅在本菜单面板内（或菜单刚打开焦点落在 body 上）时接管；不抢占任何输入框/外部控件。
       const active = document.activeElement as HTMLElement | null;
+      const ownPanel = active?.closest<HTMLElement>("[data-menu-level]");
+      const inOwnMenu =
+        Boolean(ownPanel && panelsRef.current.get(Number(ownPanel.dataset.menuLevel)) === ownPanel) ||
+        Boolean(active && Array.from(panelsRef.current.values()).some((p) => p.contains(active)));
+      if (!inOwnMenu) {
+        const onBlankBody =
+          active === document.body || active === document.documentElement || active === null;
+        if (!onBlankBody) return;
+      }
       if (active) {
         const tag = active.tagName;
         if (
@@ -570,18 +606,6 @@ export function ContextMenu({
           active.getAttribute("role") === "slider" ||
           active.getAttribute("role") === "listbox"
         ) {
-          return;
-        }
-      }
-      const inOurPanel = Boolean(active?.closest?.("[data-menu-level]"));
-      if (
-        !inOurPanel &&
-        active &&
-        active !== document.body &&
-        active !== document.documentElement &&
-        !active.closest(".context-menu")
-      ) {
-        if (active.closest('[role="dialog"], [role="listbox"], .modal, .overlay')) {
           return;
         }
       }
@@ -673,12 +697,15 @@ export function ContextMenu({
   );
 
   useLayoutEffect(() => {
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = open;
     if (!open) return;
     setPos(clampContextMenuPos(x, y, estimatedWidth, estimatedHeight));
+    // 仅当菜单从关闭变为打开时重置子菜单栈和焦点；已打开时父组件改 x/y 只平移位置，不中断 hover / Menu Aim。
+    if (wasOpen) return;
     setSubStack([]);
     disposeAimFromFlyoutLevel(1);
     clearFocusTimer();
-    // 菜单打开后将键盘焦点放到首个可用项，使 ArrowUp/Down/Right/Escape 立即可用。
     focusTimerRef.current = window.setTimeout(() => {
       focusTimerRef.current = null;
       const root = rootRef.current;
@@ -711,22 +738,35 @@ export function ContextMenu({
       disposeAimFromFlyoutLevel(1);
       return;
     }
+    const token = menuTokenRef.current;
+    pushOpenMenuToken(token);
+
+    const isInsideOwnPanels = (node: Node | null): boolean => {
+      if (!node) return false;
+      for (const panel of panelsRef.current.values()) {
+        if (panel === node || panel.contains(node)) return true;
+      }
+      return Boolean(extra && rootRef.current && rootRef.current.contains(node));
+    };
+
     const onDoc = (e: MouseEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t?.closest?.(".context-menu")) return;
+      const t = e.target as Node | null;
+      // 只保留点击在自己面板（含全部 flyout）内不关闭；点击另一个 ContextMenu 会关闭本菜单。
+      if (isInsideOwnPanels(t)) return;
       onClose();
     };
-    // 在 window 捕获阶段接管键盘：先于 AppWorkbench 的 document 捕获 Esc-stop。
+    // Defer so the opening contextmenu / click does not immediately dismiss.
     const timer = window.setTimeout(() => {
       document.addEventListener("mousedown", onDoc, true);
     }, 0);
     window.addEventListener("keydown", handleMenuKeyDown, true);
     return () => {
+      removeOpenMenuToken(token);
       window.clearTimeout(timer);
       document.removeEventListener("mousedown", onDoc, true);
       window.removeEventListener("keydown", handleMenuKeyDown, true);
     };
-  }, [open, onClose, handleMenuKeyDown, disposeAimFromFlyoutLevel]);
+  }, [open, onClose, handleMenuKeyDown, disposeAimFromFlyoutLevel, extra]);
 
   const renderPanelItems = useCallback(
     (panelItems: ContextMenuItem[], level: number) => {
@@ -805,7 +845,10 @@ export function ContextMenu({
               activateRow(item, level, id, e.currentTarget);
             }}
             onMouseEnter={(e) => {
-              handleRowMouseEnter(item, level, id, e.currentTarget);
+              handleRowMouseEnter(item, level, id, e.currentTarget, {
+                x: e.clientX,
+                y: e.clientY,
+              });
             }}
           >
             {item.icon != null ? (

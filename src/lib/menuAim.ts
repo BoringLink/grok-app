@@ -67,6 +67,8 @@ export function pointInTriangle(
   const d1 = cross(a, b, p);
   const d2 = cross(b, c, p);
   const d3 = cross(c, a, p);
+  // 0.01 因子把跨度（px）折算成约百分之几跨度的垂直容差（400px 走廊约 ±4px 边界容差），
+  // 避免斜向轨迹因 1~2px 像素取整抖动在斜边附近反复进出安全区。
   const eps = epsilon * span * 0.01;
   const hasNeg = d1 < -eps || d2 < -eps || d3 < -eps;
   const hasPos = d1 > eps || d2 > eps || d3 > eps;
@@ -270,8 +272,8 @@ export class MenuAimGuard {
       }
       return;
     }
-    // 同 token 同步：仅当没有进行中的意图定时器时按当前位置重评一次。
-    if (this.intentTimer === null) {
+    // 同 token 同步：仅更新闭包/引用，若 flyout 刚开始没有矩形而现在已挂载则补评估一次。
+    if (this.intentTimer === null && this.graceTimer === null) {
       this.evaluate();
     }
   }
@@ -628,6 +630,7 @@ export function useMenuAim(args: UseMenuAimArgs): UseMenuAimApi {
     [graceMs, intentDelayMs],
   );
 
+  // 仅在开关、标识、方向或 DOM ref 变化时重设保护目标；回调经 cbRef 读取最新闭包，DOM rect 经 getter 惰性读取。
   useEffect(() => {
     if (!open) {
       guard.reset();
@@ -641,11 +644,10 @@ export function useMenuAim(args: UseMenuAimArgs): UseMenuAimApi {
       onKeep: () => cbRef.current.onKeep?.(),
       onLeaveSafeZone: () => cbRef.current.onClose(),
     });
-  });
+    return () => guard.reset();
+  }, [open, token, side, anchorRef, flyoutRef, guard]);
 
-  useEffect(() => () => guard.dispose(), [guard]);
-
-  // 卸载时彻底 dispose。
+  // 卸载时彻底 dispose（含 document mousemove 监听）。
   useEffect(() => () => guard.dispose(), [guard]);
 
   return useMemo(
