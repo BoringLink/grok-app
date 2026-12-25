@@ -81,6 +81,9 @@ export function SessionMruSwitcher({ locale }: { locale: Locale }) {
                     modifier={null}
                     locale={locale}
                     className="session-mru-panel__num"
+                    labelOverride={tr("shortcuts.mruIndexBadge", {
+                      n: String(index + 1),
+                    })}
                   />
                 ) : null}
                 <span className="search-panel__body">

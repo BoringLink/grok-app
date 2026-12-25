@@ -120,6 +120,7 @@ export const enCore = {
   "shortcuts.recentSessionMruPanelHint": "Release Ctrl to open",
   "shortcuts.sessionNumberSelect": "Select session 1–9",
   "shortcuts.sessionNumberBadge": "Switch to session {n}",
+  "shortcuts.mruIndexBadge": "Slot {n} (Ctrl+{n} to switch)",
   "shortcuts.doctor": "Doctor",
   "shortcuts.liveVoice": "Start Live Voice",
   "shortcuts.off": "Off",

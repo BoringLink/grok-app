@@ -119,6 +119,7 @@ export const jaCore = {
   "shortcuts.recentSessionMruPanelHint": "Ctrl を離すと開きます",
   "shortcuts.sessionNumberSelect": "セッション 1–9 を選択",
   "shortcuts.sessionNumberBadge": "セッション {n} に切り替え",
+  "shortcuts.mruIndexBadge": "スロット {n}（Ctrl+{n} で切り替え）",
   "shortcuts.doctor": "ドクター",
   "shortcuts.liveVoice": "Live Voice を開始",
   "shortcuts.off": "オフ",

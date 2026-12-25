@@ -119,6 +119,7 @@ export const ptBRCore = {
   "shortcuts.recentSessionMruPanelHint": "Solte Ctrl para abrir",
   "shortcuts.sessionNumberSelect": "Selecionar sessão 1–9",
   "shortcuts.sessionNumberBadge": "Ir para a sessão {n}",
+  "shortcuts.mruIndexBadge": "Posição {n} (Ctrl+{n} para ir)",
   "shortcuts.doctor": "Doctor",
   "shortcuts.liveVoice": "Iniciar Live Voice",
   "shortcuts.off": "Desligado",

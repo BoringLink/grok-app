@@ -17,29 +17,30 @@ export const SessionOrderBadge = memo(function SessionOrderBadge({
   modifier,
   locale,
   className = "tree-l3__num-badge",
+  labelOverride,
 }: {
   slot: number;
   modifier: "meta" | "ctrl" | null;
   locale: Locale;
   className?: string;
+  /** Overrides tooltip (for MRU panel where click highlights, not commits). */
+  labelOverride?: string;
 }) {
   const tr = createT(locale);
-  const label = tr("shortcuts.sessionNumberBadge", { n: String(slot) });
+  const label = labelOverride ?? tr("shortcuts.sessionNumberBadge", { n: String(slot) });
   const prefix = modifier === "meta" ? "⌘" : modifier === "ctrl" ? "⌃" : "";
   return (
     <span
       className={className}
       title={label}
-      aria-label={label}
+      aria-hidden="true"
       data-testid="session-order-badge"
       data-slot={slot}
     >
       {prefix ? (
-        <span className="tree-l3__num-badge-mod" aria-hidden="true">
-          {prefix}
-        </span>
+        <span className="tree-l3__num-badge-mod">{prefix}</span>
       ) : null}
-      <span aria-hidden="true">{slot}</span>
+      <span>{slot}</span>
     </span>
   );
 });

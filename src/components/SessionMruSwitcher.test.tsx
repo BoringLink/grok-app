@@ -55,7 +55,7 @@ describe("SessionMruSwitcher", () => {
     expect(badges.map((b) => b.textContent)).toEqual(["1", "2"]);
     expect(badges[0]).toHaveAttribute("data-slot", "1");
     expect(badges[1]).toHaveAttribute("data-slot", "2");
-    expect(screen.getByLabelText("Switch to session 1")).toBeInTheDocument();
+    expect(screen.getByTitle("Slot 1 (Ctrl+1 to switch)")).toBeInTheDocument();
   });
 
   it("shows the sidebar working spinner for a busy chat", () => {

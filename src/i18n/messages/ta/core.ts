@@ -119,6 +119,7 @@ export const taCore = {
   "shortcuts.recentSessionMruPanelHint": "திறக்க Ctrl-ஐ விடுங்கள்",
   "shortcuts.sessionNumberSelect": "அமர்வு 1–9 ஐத் தேர்ந்தெடு",
   "shortcuts.sessionNumberBadge": "அமர்வு {n}-க்கு மாறு",
+  "shortcuts.mruIndexBadge": "இடம் {n} (செல்ல Ctrl+{n})",
   "shortcuts.doctor": "Doctor",
   "shortcuts.liveVoice": "நேரடிக் குரலைத் தொடங்கவும்",
   "shortcuts.off": "அணைப்பு",

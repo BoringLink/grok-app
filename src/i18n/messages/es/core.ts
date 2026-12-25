@@ -119,6 +119,7 @@ export const esCore = {
   "shortcuts.recentSessionMruPanelHint": "Suelta Ctrl para abrir",
   "shortcuts.sessionNumberSelect": "Seleccionar sesión 1–9",
   "shortcuts.sessionNumberBadge": "Ir a la sesión {n}",
+  "shortcuts.mruIndexBadge": "Posición {n} (Ctrl+{n} para ir)",
   "shortcuts.doctor": "Doctor",
   "shortcuts.liveVoice": "Iniciar Live Voice",
   "shortcuts.off": "Desactivado",

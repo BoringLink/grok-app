@@ -119,6 +119,7 @@ export const zhTWCore = {
   "shortcuts.recentSessionMruPanelHint": "放開 Ctrl 開啟",
   "shortcuts.sessionNumberSelect": "選擇工作階段 1–9",
   "shortcuts.sessionNumberBadge": "切換到工作階段 {n}",
+  "shortcuts.mruIndexBadge": "位置 {n}（Ctrl+{n} 直接切換）",
   "shortcuts.doctor": "體檢",
   "shortcuts.liveVoice": "開始即時語音",
   "shortcuts.off": "關閉",

@@ -119,6 +119,7 @@ export const koCore = {
   "shortcuts.recentSessionMruPanelHint": "Ctrl을 놓으면 열립니다",
   "shortcuts.sessionNumberSelect": "세션 1–9 선택",
   "shortcuts.sessionNumberBadge": "세션 {n}(으)로 전환",
+  "shortcuts.mruIndexBadge": "슬롯 {n} (Ctrl+{n}로 이동)",
   "shortcuts.doctor": "닥터",
   "shortcuts.liveVoice": "라이브 음성 시작",
   "shortcuts.off": "끄기",

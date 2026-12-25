@@ -119,6 +119,7 @@ export const ukCore = {
   "shortcuts.recentSessionMruPanelHint": "Відпустіть Ctrl, щоб відкрити",
   "shortcuts.sessionNumberSelect": "Вибрати сесію 1–9",
   "shortcuts.sessionNumberBadge": "Перейти до сесії {n}",
+  "shortcuts.mruIndexBadge": "Позиція {n} (Ctrl+{n} для переходу)",
   "shortcuts.doctor": "Діагностика",
   "shortcuts.liveVoice": "Запустити Live Voice",
   "shortcuts.off": "Вимкнено",

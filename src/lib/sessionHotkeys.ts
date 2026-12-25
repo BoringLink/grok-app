@@ -3,22 +3,22 @@
  * and the order badges shown while that modifier is held.
  *
  * Cmd/Ctrl+0 is deliberately excluded so zoom reset (`installZoomHotkeys`) keeps
- * working untouched.
+ * working untouched. Shift+digit (and Shift+numpad) is never claimed so screenshot,
+ * IME, and custom remapped Shift chords keep working.
  */
 
 import { filterSessionMru, normalizeSessionMru } from "@/lib/sessionMru";
-import { isRemappableShortcutId } from "@/lib/shortcutRemap";
 import {
-  loadShortcutRemaps,
-  matchGlobalShortcut,
-  type ShortcutRemapMap,
-} from "@/lib/shortcuts";
+  chordFromKeyboardEvent,
+  isRemappableShortcutId,
+  normalizeChordString,
+} from "@/lib/shortcutRemap";
+import { loadShortcutRemaps, type ShortcutRemapMap } from "@/lib/shortcuts";
 
 export const SESSION_NUMBER_SLOT_COUNT = 9;
 export const OPEN_SESSION_BY_ID_WINDOW_EVENT = "grok:open-session-by-id";
-export const OPEN_SESSION_TAURI_EVENT = "tray://open-session";
 
-/** Digits 1–9 mapped to zero-based slot indices (1..9 in 1-based labels). */
+/** Digits 1–9 mapped to 1-based slot numbers. */
 export const SESSION_NUMBER_DIGITS = "123456789";
 
 export type SessionHotkeyEvent = {
@@ -35,8 +35,8 @@ export type SessionHotkeyEvent = {
 /**
  * 1-based slot index (1..9) for a number key event, or null.
  * Accepts top-row `Digit1`–`Digit9` / key `"1"`–`"9"` and `Numpad1`–`Numpad9`.
- * Numpad keys ignore Shift (macOS keypad Shift is never a number modifier);
- * top-row digits require Shift to be false so Cmd+Shift+3 (screenshot) etc. pass through.
+ * Rejects Shift uniformly (top-row Shift+digit produces `!`/`@`/screenshots on macOS,
+ * and Ctrl+Shift+Numpad chords belong to terminals / IMEs).
  */
 export function matchSessionNumberSlot(
   e: Pick<SessionHotkeyEvent, "key" | "code" | "shiftKey"> & {
@@ -45,12 +45,11 @@ export function matchSessionNumberSlot(
     repeat?: boolean;
   },
 ): number | null {
-  if (e.isComposing || e.repeat || e.altKey) return null;
+  if (e.isComposing || e.repeat || e.altKey || e.shiftKey) return null;
   const code = e.code ?? "";
   if (/^Numpad[1-9]$/.test(code)) {
     return Number(code.slice("Numpad".length));
   }
-  if (e.shiftKey) return null;
   if (/^Digit[1-9]$/.test(code)) {
     return Number(code.slice("Digit".length));
   }
@@ -60,18 +59,18 @@ export function matchSessionNumberSlot(
   return null;
 }
 
-/** True when the chord is Cmd (metaKey) or Ctrl (ctrlKey) + 1..9 without Alt. */
+/** True when the chord is Cmd (metaKey) or Ctrl (ctrlKey) + 1..9 without Shift or Alt. */
 export function isSessionNumberChord(e: SessionHotkeyEvent): boolean {
   if (!(e.metaKey || e.ctrlKey)) return false;
-  if (e.altKey || e.isComposing || e.repeat) return false;
+  if (e.altKey || e.shiftKey || e.isComposing || e.repeat) return false;
   return matchSessionNumberSlot(e) !== null;
 }
 
 /**
  * Ordered target list for Cmd/Ctrl+1…9:
  * 1. current session (when live), then MRU entries that are still live,
- * 2. visible sidebar ids (visual order) for live sessions not already listed,
- * 3. remaining live catalog ids (covers collapsed / space-hidden chats),
+ * 2. mounted sidebar ids in DOM visual order (caller skips collapsed/hidden subtrees),
+ * 3. remaining live catalog ids (covers collapsed folders / virtualized rows),
  * deduplicated, capped at 9.
  *
  * Both the badges and the key handler MUST use this one function so the badge
@@ -142,24 +141,76 @@ export type SessionHotkeyKeyupInput = {
 };
 
 /**
- * Modifier release clears badge visibility:
- * - releasing Meta clears `metaHeld`;
- * - releasing Control clears `ctrlHeld`;
- * - any keyup whose snapshot already has `!metaKey && !ctrlKey` (macOS swallowed
- *   the Meta keyup during Cmd+Tab) clears both.
+ * Physical modifier key tracking for badge visibility.
+ * Only real Meta/Control keydown events add to the set — a non-modifier keydown
+ * carrying `metaKey: true` never creates a badge state on its own, and keyup of
+ * either side (or any keyup with `metaKey === false` after a swallowed Cmd+Tab)
+ * removes it.
  */
-export function nextModifierHeldAfterKeyup(
-  prev: { metaHeld: boolean; ctrlHeld: boolean },
-  e: SessionHotkeyKeyupInput,
-): { metaHeld: boolean; ctrlHeld: boolean } {
-  const isMetaRelease = e.key === "Meta" || e.code === "MetaLeft" || e.code === "MetaRight";
-  const isCtrlRelease =
-    e.key === "Control" || e.code === "ControlLeft" || e.code === "ControlRight";
-  if (!e.metaKey && !e.ctrlKey) return { metaHeld: false, ctrlHeld: false };
-  return {
-    metaHeld: isMetaRelease || !e.metaKey ? false : prev.metaHeld,
-    ctrlHeld: isCtrlRelease || !e.ctrlKey ? false : prev.ctrlHeld,
-  };
+export function updateHeldModifierCodes(
+  prev: ReadonlySet<string>,
+  e: SessionHotkeyKeyupInput & { type: "keydown" | "keyup" },
+): Set<string> {
+  const next = new Set(prev);
+  const isMeta =
+    e.key === "Meta" || e.code === "MetaLeft" || e.code === "MetaRight";
+  const isCtrl =
+    e.key === "Control" ||
+    e.code === "ControlLeft" ||
+    e.code === "ControlRight";
+
+  if (e.type === "keydown") {
+    if (isMeta) {
+      next.add(e.code === "MetaRight" ? "MetaRight" : "MetaLeft");
+    } else if (!e.metaKey) {
+      next.delete("MetaLeft");
+      next.delete("MetaRight");
+    }
+
+    if (isCtrl) {
+      next.add(e.code === "ControlRight" ? "ControlRight" : "ControlLeft");
+    } else if (!e.ctrlKey) {
+      next.delete("ControlLeft");
+      next.delete("ControlRight");
+    }
+    return next;
+  }
+
+  // keyup: remove the specific physical key if identified, and mirror released flags.
+  if (isMeta) {
+    if (e.code === "MetaRight") next.delete("MetaRight");
+    else if (e.code === "MetaLeft") next.delete("MetaLeft");
+    else {
+      next.delete("MetaLeft");
+      next.delete("MetaRight");
+    }
+  }
+  if (!e.metaKey) {
+    next.delete("MetaLeft");
+    next.delete("MetaRight");
+  }
+
+  if (isCtrl) {
+    if (e.code === "ControlRight") next.delete("ControlRight");
+    else if (e.code === "ControlLeft") next.delete("ControlLeft");
+    else {
+      next.delete("ControlLeft");
+      next.delete("ControlRight");
+    }
+  }
+  if (!e.ctrlKey) {
+    next.delete("ControlLeft");
+    next.delete("ControlRight");
+  }
+  return next;
+}
+
+export function metaHeldFromCodes(codes: ReadonlySet<string>): boolean {
+  return codes.has("MetaLeft") || codes.has("MetaRight");
+}
+
+export function ctrlHeldFromCodes(codes: ReadonlySet<string>): boolean {
+  return codes.has("ControlLeft") || codes.has("ControlRight");
 }
 
 export type CustomRemapConflict = {
@@ -168,38 +219,37 @@ export type CustomRemapConflict = {
 };
 
 /**
- * A user's custom remap of a *remappable* shortcut onto Cmd/Ctrl+1..9 takes
- * precedence over session-number selection for that exact chord (checked with
- * `matchGlobalShortcut` so modifier semantics match App's handler).
- * `Cmd+0` is excluded from session slots anyway.
+ * A user's custom remap of a *remappable* shortcut onto a Cmd/Ctrl number chord
+ * takes precedence over session-number selection for that exact chord.
+ * Uses `chordFromKeyboardEvent` + `normalizeChordString` — the exact conversion
+ * Settings uses when recording a remap — so Shift flags and `ctrl` vs `mod`
+ * tokens never disagree.
  */
 export function customRemapClaimingNumberChord(
   e: SessionHotkeyEvent,
   remaps: ShortcutRemapMap = loadShortcutRemaps(),
 ): CustomRemapConflict | null {
-  const slot = matchSessionNumberSlot(e);
-  if (!slot || !(e.metaKey || e.ctrlKey) || e.altKey) return null;
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.isComposing || e.repeat) {
+    return null;
+  }
+  const code = e.code ?? "";
+  const isNumberKey =
+    matchSessionNumberSlot(e) !== null ||
+    /^Digit[1-9]$/.test(code) ||
+    /^Numpad[1-9]$/.test(code);
+  if (!isNumberKey) return null;
+
   const customEntries = Object.entries(remaps).filter(
     ([id, chord]) => Boolean(chord) && isRemappableShortcutId(id),
   ) as Array<[string, string]>;
   if (customEntries.length === 0) return null;
-  const keyLower = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  const isNumpad = /^Numpad[1-9]$/.test(e.code ?? "");
-  // For Numpad digits with Shift, matchGlobalShortcut uses e.key anyway; pass real flags.
-  const matched = matchGlobalShortcut(
-    {
-      key: isNumpad ? String(slot) : keyLower,
-      mod: true,
-      shift: e.shiftKey,
-      alt: e.altKey,
-      typing: false,
-    },
-    remaps,
-  );
-  if (!matched) return null;
-  // Only yield when the matched action's effective chord actually uses the
-  // number key and comes from a custom remap.
-  const owner = customEntries.find(([id]) => id === matched);
-  if (!owner) return null;
-  return { actionId: owner[0], chord: owner[1] };
+
+  const fromEvent = chordFromKeyboardEvent(e);
+  if (!fromEvent) return null;
+  for (const [id, chord] of customEntries) {
+    if (normalizeChordString(chord) === fromEvent) {
+      return { actionId: id, chord };
+    }
+  }
+  return null;
 }

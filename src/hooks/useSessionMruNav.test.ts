@@ -242,4 +242,36 @@ describe("useSessionMruNav", () => {
     expect(getSessionMruPanelState()).not.toBeNull();
     expect(openById).not.toHaveBeenCalled();
   });
+
+  it("Ctrl+digit out of range while MRU panel is open is still consumed and does not reach document handlers", () => {
+    localStorage.setItem(SESSION_MRU_STORAGE_KEY, JSON.stringify(["b", "a"]));
+    const openById = vi.fn();
+    renderHook(() =>
+      useSessionMruNav({
+        getCurrentId: () => "a",
+        getLiveIds: () => ["a", "b"],
+        getRow,
+        openById,
+      }),
+    );
+    window.dispatchEvent(tab());
+    let docReached = 0;
+    const listener = () => { docReached += 1; };
+    document.addEventListener("keydown", listener, true);
+    try {
+      const e = new KeyboardEvent("keydown", {
+        key: "9",
+        code: "Digit9",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      window.dispatchEvent(e);
+      expect(e.defaultPrevented).toBe(true);
+      expect(docReached).toBe(0);
+      expect(openById).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("keydown", listener, true);
+    }
+  });
 });

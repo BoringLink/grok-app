@@ -4,7 +4,9 @@ import {
   isSessionHotkeySuppressed,
   isSessionNumberChord,
   matchSessionNumberSlot,
-  nextModifierHeldAfterKeyup,
+  updateHeldModifierCodes,
+  metaHeldFromCodes,
+  ctrlHeldFromCodes,
   sessionNumberBadgeMap,
   sessionNumberSlots,
 } from "./sessionHotkeys";
@@ -33,17 +35,16 @@ describe("matchSessionNumberSlot", () => {
     }
   });
 
-  it("maps numpad 1..9 including Shift held", () => {
-    for (let n = 1; n <= 9; n++) {
-      expect(
-        matchSessionNumberSlot(ev({ key: String(n), code: `Numpad${n}` })),
-      ).toBe(n);
-      expect(
-        matchSessionNumberSlot(
-          ev({ key: String(n), code: `Numpad${n}`, shiftKey: true }),
-        ),
-      ).toBe(n);
-    }
+  it("rejects Shift on top-row AND numpad digits so OS/IME chords are never hijacked", () => {
+    expect(
+      matchSessionNumberSlot(ev({ key: String(2), code: "Numpad2", shiftKey: true })),
+    ).toBeNull();
+    expect(
+      matchSessionNumberSlot(ev({ key: "@", code: "Digit2", shiftKey: true })),
+    ).toBeNull();
+    expect(
+      matchSessionNumberSlot(ev({ key: "End", code: "Numpad1", shiftKey: true })),
+    ).toBeNull();
   });
 
   it("never matches 0 (reserved for zoom reset), shift+digit, alt, repeat, composing, or non-digits", () => {
@@ -163,65 +164,80 @@ describe("isSessionHotkeySuppressed", () => {
   });
 });
 
-describe("nextModifierHeldAfterKeyup", () => {
-  const down = { metaHeld: true, ctrlHeld: false };
+describe("updateHeldModifierCodes", () => {
+  it("only tracks physical Meta/Control keydowns (never non-modifier keys carrying metaKey)", () => {
+    let codes = new Set<string>();
+    codes = updateHeldModifierCodes(codes, {
+      type: "keydown",
+      key: "b",
+      code: "KeyB",
+      metaKey: true,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+    });
+    expect(metaHeldFromCodes(codes)).toBe(false);
+    expect(ctrlHeldFromCodes(codes)).toBe(false);
 
-  it("clears metaHeld on Meta keyup", () => {
-    expect(
-      nextModifierHeldAfterKeyup(down, {
-        key: "Meta",
-        code: "MetaLeft",
-        metaKey: false,
-        ctrlKey: false,
-        altKey: false,
-        shiftKey: false,
-      }),
-    ).toEqual({ metaHeld: false, ctrlHeld: false });
+    codes = updateHeldModifierCodes(codes, {
+      type: "keydown",
+      key: "Meta",
+      code: "MetaLeft",
+      metaKey: true,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+    });
+    expect(metaHeldFromCodes(codes)).toBe(true);
   });
 
-  it("clears metaHeld when a keyup arrives with metaKey=false after swallowed Cmd+Tab keyup", () => {
-    expect(
-      nextModifierHeldAfterKeyup(
-        { metaHeld: true, ctrlHeld: true },
-        {
-          key: "a",
-          code: "KeyA",
-          metaKey: false,
-          ctrlKey: true,
-          altKey: false,
-          shiftKey: false,
-        },
-      ),
-    ).toEqual({ metaHeld: false, ctrlHeld: true });
+  it("supports right-side Meta and Control keys independently", () => {
+    let codes = updateHeldModifierCodes(new Set(), {
+      type: "keydown",
+      key: "Meta",
+      code: "MetaRight",
+      metaKey: true,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+    });
+    expect(metaHeldFromCodes(codes)).toBe(true);
+
+    // Releasing MetaLeft while MetaRight is still down keeps meta held.
+    codes = updateHeldModifierCodes(codes, {
+      type: "keyup",
+      key: "Meta",
+      code: "MetaLeft",
+      metaKey: true,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+    });
+    // e.metaKey is false on keyup once all metas released, or true while one held:
+    // with code MetaLeft + metaKey true, only MetaLeft was removed; MetaRight stays.
+    expect(metaHeldFromCodes(codes)).toBe(true);
   });
 
-  it("clears both when any keyup reports both modifier flags false", () => {
-    expect(
-      nextModifierHeldAfterKeyup(
-        { metaHeld: true, ctrlHeld: true },
-        {
-          key: "Tab",
-          code: "Tab",
-          metaKey: false,
-          ctrlKey: false,
-          altKey: false,
-          shiftKey: false,
-        },
-      ),
-    ).toEqual({ metaHeld: false, ctrlHeld: false });
-  });
-
-  it("keeps held state while the same modifier flag stays true", () => {
-    expect(
-      nextModifierHeldAfterKeyup(down, {
-        key: "b",
-        code: "KeyB",
-        metaKey: true,
-        ctrlKey: false,
-        altKey: false,
-        shiftKey: false,
-      }),
-    ).toEqual({ metaHeld: true, ctrlHeld: false });
+  it("clears meta on swallowed-keyup keyup with metaKey=false", () => {
+    let codes = updateHeldModifierCodes(new Set(["MetaLeft"]), {
+      type: "keydown",
+      key: "Meta",
+      code: "MetaLeft",
+      metaKey: true,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+    });
+    codes = updateHeldModifierCodes(codes, {
+      type: "keyup",
+      key: "Tab",
+      code: "Tab",
+      metaKey: false,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+    });
+    expect(metaHeldFromCodes(codes)).toBe(false);
   });
 });
 
@@ -254,6 +270,35 @@ describe("customRemapClaimingNumberChord", () => {
     expect(customRemapClaimingNumberChord(chordEvent, { quit: "mod+2" })).toBeNull();
     expect(
       customRemapClaimingNumberChord({ ...chordEvent, altKey: true }, { search: "mod+2" }),
+    ).toBeNull();
+  });
+
+  it("detects Shift-modified custom remaps recorded via chordFromKeyboardEvent", () => {
+    // Settings records Cmd+Shift+2 (key="@", shift=true) via chordFromKeyboardEvent as "mod+shift+@".
+    expect(
+      customRemapClaimingNumberChord(
+        { ...chordEvent, key: "@", shiftKey: true },
+        { search: "mod+shift+@" },
+      ),
+    ).toEqual({ actionId: "search", chord: "mod+shift+@" });
+    expect(
+      customRemapClaimingNumberChord(
+        { ...chordEvent, shiftKey: true },
+        { search: "mod+shift+2" },
+      ),
+    ).toEqual({ actionId: "search", chord: "mod+shift+2" });
+  });
+
+  it("respects ctrl-only custom remaps vs meta-only events (chordFromKeyboardEvent encodes mod for ctrl+digit)", () => {
+    // chordFromKeyboardEvent stores mod+2 for Ctrl+digit (non-ctrl+tab/space),
+    // matching Settings' recording format; it must not yield on Meta+digit if
+    // the chord is ctrl-only — use chordFromKeyboardEvent's exact encoding.
+    expect(customRemapClaimingNumberChord(chordEvent, { search: "ctrl+2" })).toBeNull();
+  });
+
+  it("does not yield a number slot to custom remaps using Alt (handled before alt check)", () => {
+    expect(
+      customRemapClaimingNumberChord({ ...chordEvent, altKey: true }, { search: "mod+alt+2" }),
     ).toBeNull();
   });
 });

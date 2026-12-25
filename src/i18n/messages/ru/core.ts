@@ -119,6 +119,7 @@ export const ruCore = {
   "shortcuts.recentSessionMruPanelHint": "Отпустите Ctrl, чтобы открыть",
   "shortcuts.sessionNumberSelect": "Выбрать сессию 1–9",
   "shortcuts.sessionNumberBadge": "Перейти к сессии {n}",
+  "shortcuts.mruIndexBadge": "Позиция {n} (Ctrl+{n} для перехода)",
   "shortcuts.doctor": "Диагностика",
   "shortcuts.liveVoice": "Начать Live Voice",
   "shortcuts.off": "Выкл.",

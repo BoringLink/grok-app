@@ -149,24 +149,29 @@ export function useSessionMruNav(opts: {
       }
       // Ctrl+1..9 while the MRU panel is open commits that row immediately.
       // Cmd+digit is left for session-number hotkeys (Cmd+Tab stays OS-owned).
-      if (
-        cycleRef.current &&
-        e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey &&
-        !isShortcutRecordingActive()
-      ) {
+      if (cycleRef.current && e.ctrlKey && !e.metaKey && !e.altKey) {
         const slot = matchSessionNumberSlot(e);
-        const o = optsRef.current;
-        if (slot !== null && !(o.isEnabled && !o.isEnabled())) {
-          const cycle = cycleRef.current;
-          const targetIndex = slot - 1;
-          if (targetIndex < cycle.snapshot.length) {
-            e.preventDefault();
-            e.stopPropagation();
-            commitCycle(targetIndex);
-            return;
+        if (slot !== null) {
+          const o = optsRef.current;
+          const blocked =
+            isShortcutRecordingActive() ||
+            (typeof document !== "undefined" &&
+              document.querySelector(
+                ".overlay:not(.session-mru-overlay), .context-menu, .settings-page",
+              ) !== null);
+          if (blocked) return;
+          // Consume Ctrl+digit unconditionally while the panel owns it so an
+          // out-of-range index never leaks to App's capture handler or composer.
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (!(o.isEnabled && !o.isEnabled())) {
+            const cycle = cycleRef.current;
+            const targetIndex = slot - 1;
+            if (targetIndex < cycle.snapshot.length) {
+              commitCycle(targetIndex);
+            }
           }
+          return;
         }
       }
       const dir = matchSessionMruChord({

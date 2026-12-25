@@ -119,6 +119,7 @@ export const trCore = {
   "shortcuts.recentSessionMruPanelHint": "Açmak için Ctrl'yi bırakın",
   "shortcuts.sessionNumberSelect": "1–9 oturumunu seç",
   "shortcuts.sessionNumberBadge": "{n} numaralı oturuma geç",
+  "shortcuts.mruIndexBadge": "Konum {n} (geçmek için Ctrl+{n})",
   "shortcuts.doctor": "Tanılama",
   "shortcuts.liveVoice": "Canlı Sesi başlat",
   "shortcuts.off": "Kapalı",
