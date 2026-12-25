@@ -68,10 +68,12 @@ export function isSessionNumberChord(e: SessionHotkeyEvent): boolean {
 
 /**
  * Ordered target list for Cmd/Ctrl+1…9:
- * 1. current session (when live), then MRU entries that are still live,
- * 2. mounted sidebar ids in DOM visual order (caller skips collapsed/hidden subtrees),
- * 3. remaining live catalog ids (covers collapsed folders / virtualized rows),
- * deduplicated, capped at 9.
+ * 1. live visible sidebar ids in DOM visual order (1,2,3… down the sidebar),
+ * 2. only when no visible sidebar row is eligible (e.g. sidebar hidden):
+ *    current session, then MRU entries that are still live, then remaining
+ *    live catalog ids (covers collapsed folders / virtualized rows).
+ * Deduplicated, capped at 9. Sidebar badges are assigned from the leading
+ * slots, so badges on visible rows read 1,2,3… consecutively.
  *
  * Both the badges and the key handler MUST use this one function so the badge
  * number on a row and the Cmd+number target are always identical.
@@ -84,17 +86,18 @@ export function sessionNumberSlots(
   max = SESSION_NUMBER_SLOT_COUNT,
 ): string[] {
   const live = normalizeSessionMru(liveIds, Number.MAX_SAFE_INTEGER);
-  if (max <= 0 || live.length === 0) return [];
+  const limit = Math.min(max, SESSION_NUMBER_SLOT_COUNT);
+  if (limit <= 0 || live.length === 0) return [];
   const liveSet = new Set(live);
+  const visibleLive = normalizeSessionMru(visibleSidebarIds, Number.MAX_SAFE_INTEGER)
+    .filter((id) => liveSet.has(id))
+    .slice(0, limit);
+  if (visibleLive.length > 0) return visibleLive;
+
   const mruLive = filterSessionMru(normalizeSessionMru(mruIds), live);
   return normalizeSessionMru(
-    [
-      (currentId ?? "").trim(),
-      ...mruLive,
-      ...normalizeSessionMru(visibleSidebarIds, Number.MAX_SAFE_INTEGER),
-      ...live,
-    ].filter((id) => liveSet.has(id)),
-    Math.min(max, SESSION_NUMBER_SLOT_COUNT),
+    [(currentId ?? "").trim(), ...mruLive, ...live].filter((id) => liveSet.has(id)),
+    limit,
   );
 }
 
