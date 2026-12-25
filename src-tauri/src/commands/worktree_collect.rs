@@ -582,7 +582,7 @@ impl WorktreeCollectBatch {
         let total = started.len();
         started.iter().for_each(|candidate| {
             record_and_emit_collect_event(
-                &app,
+                app,
                 WorktreeCollectEvent {
                     phase: WorktreeCollectPhase::Started,
                     collect_id: Some(collect_id.clone()),
