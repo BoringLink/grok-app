@@ -3,6 +3,7 @@ import {
   buildContinueAfterErrorPrompt,
   buildContinueAfterStopPrompt,
   buildContinueAgentPrompt,
+  buildRetryAfterErrorPrompt,
   isContinuableEndReason,
   latestContinuableEndMessageId,
 } from "./continueInterruptedTurn";
@@ -27,14 +28,31 @@ describe("continueInterruptedTurn", () => {
     expect(text).not.toContain("```");
   });
 
-  it("marks host_exit and agent_exit as continuable", () => {
-    expect(isContinuableEndReason("host_exit")).toBe(true);
-    expect(isContinuableEndReason("agent_exit")).toBe(true);
+  it("keeps only user_stop on the Continue chip", () => {
     expect(isContinuableEndReason("user_stop")).toBe(true);
-    expect(isContinuableEndReason("process_exit")).toBe(true);
-    expect(isContinuableEndReason("host")).toBe(true);
+    expect(isContinuableEndReason("host_exit")).toBe(false);
+    expect(isContinuableEndReason("agent_exit")).toBe(false);
+    expect(isContinuableEndReason("process_exit")).toBe(false);
+    expect(isContinuableEndReason("host")).toBe(false);
     expect(isContinuableEndReason("stall")).toBe(false);
     expect(isContinuableEndReason("cancelled")).toBe(false);
+  });
+
+  it("builds the error-row Retry prompt from the interrupt context on restart", () => {
+    const restart = buildRetryAfterErrorPrompt({
+      reason: "host_exit",
+      interruptContext: {
+        command: "pnpm test",
+        title: "tests",
+        toolName: "shell",
+      },
+    });
+    expect(restart).toMatch(/host process restarted/i);
+    expect(restart).toContain("pnpm test");
+
+    const error = buildRetryAfterErrorPrompt({ reason: "error" });
+    expect(error).toMatch(/stopped with an error/i);
+    expect(error).not.toMatch(/host process restarted/i);
   });
 
   it("does not tell the agent the host restarted after a user stop", () => {
@@ -54,21 +72,32 @@ describe("continueInterruptedTurn", () => {
 });
 
 describe("latestContinuableEndMessageId", () => {
-  it("returns only the last host_exit after the last user", () => {
-    const id = latestContinuableEndMessageId([
-      { id: "u1", role: "user" },
-      { id: "old", role: "tool", marker: "turn_cancelled", content: "turn_cancelled|host_exit", toolStatus: "host_exit" },
-      { id: "u2", role: "user" },
-      { id: "a2", role: "assistant" },
-      { id: "new", role: "tool", marker: "turn_cancelled", content: "turn_cancelled|host_exit", toolStatus: "host_exit" },
-    ]);
-    expect(id).toBe("new");
+  it("does not mark host_exit or agent_exit chips as continuable", () => {
+    expect(
+      latestContinuableEndMessageId([
+        { id: "u1", role: "user" },
+        {
+          id: "host",
+          role: "tool",
+          marker: "turn_cancelled",
+          content: "turn_cancelled|host_exit",
+          toolStatus: "host_exit",
+        },
+        {
+          id: "agent",
+          role: "tool",
+          marker: "turn_cancelled",
+          content: "turn_cancelled|agent_exit",
+          toolStatus: "agent_exit",
+        },
+      ]),
+    ).toBeNull();
   });
 
   it("ignores older chips once a later user turn exists", () => {
     const id = latestContinuableEndMessageId([
       { id: "u1", role: "user" },
-      { id: "old", role: "tool", marker: "turn_cancelled", content: "turn_cancelled|agent_exit", toolStatus: "agent_exit" },
+      { id: "old", role: "tool", marker: "turn_cancelled", content: "turn_end|user_stop", toolStatus: "user_stop" },
       { id: "u2", role: "user" },
       { id: "a2", role: "assistant" },
     ]);
@@ -103,7 +132,7 @@ describe("latestContinuableEndMessageId", () => {
     expect(id).toBe("stop");
   });
 
-  it("treats a process_exit status as an agent exit", () => {
+  it("does not mark a process_exit chip as continuable", () => {
     const id = latestContinuableEndMessageId([
       { id: "u1", role: "user" },
       {
@@ -113,7 +142,7 @@ describe("latestContinuableEndMessageId", () => {
         toolStatus: "process_exit",
       },
     ]);
-    expect(id).toBe("exit");
+    expect(id).toBeNull();
   });
 
   it("does not continue a stall chip", () => {

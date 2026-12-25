@@ -17,7 +17,8 @@
 //! already stuck in `write_all`, new writes fail fast with a recoverable error
 //! instead of queueing forever. The map lock is never held during pipe I/O.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::mpsc;
@@ -25,7 +26,9 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
+#[cfg(not(target_os = "macos"))]
+use portable_pty::CommandBuilder;
+use portable_pty::{native_pty_system, Child, ChildKiller, MasterPty, PtySize};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use uuid::Uuid;
@@ -202,8 +205,113 @@ fn resolve_cwd(project_path: Option<&str>) -> String {
         .unwrap_or_else(|_| ".".into())
 }
 
+fn env_map_key(key: OsString) -> OsString {
+    #[cfg(windows)]
+    {
+        key.to_str()
+            .map(str::to_lowercase)
+            .map(OsString::from)
+            .unwrap_or(key)
+    }
+    #[cfg(not(windows))]
+    {
+        key
+    }
+}
+
+#[derive(Debug, Clone)]
+struct PtyCommandSpec {
+    program: OsString,
+    args: Vec<OsString>,
+    cwd: Option<OsString>,
+    env: BTreeMap<OsString, (OsString, OsString)>,
+    env_remove: BTreeMap<OsString, OsString>,
+}
+
+impl PtyCommandSpec {
+    fn new(program: impl AsRef<OsStr>) -> Self {
+        Self {
+            program: program.as_ref().to_owned(),
+            args: Vec::new(),
+            cwd: None,
+            env: BTreeMap::new(),
+            env_remove: BTreeMap::new(),
+        }
+    }
+
+    fn arg(&mut self, arg: impl AsRef<OsStr>) {
+        self.args.push(arg.as_ref().to_owned());
+    }
+
+    fn args<I, S>(&mut self, args: I)
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        args.into_iter().for_each(|arg| self.arg(arg));
+    }
+
+    fn cwd(&mut self, cwd: impl AsRef<OsStr>) {
+        self.cwd = Some(cwd.as_ref().to_owned());
+    }
+
+    fn env(&mut self, key: impl AsRef<OsStr>, value: impl AsRef<OsStr>) {
+        let preferred_key = key.as_ref().to_owned();
+        let key = env_map_key(preferred_key.clone());
+        self.env_remove.remove(&key);
+        self.env
+            .insert(key, (preferred_key, value.as_ref().to_owned()));
+    }
+
+    fn env_remove(&mut self, key: impl AsRef<OsStr>) {
+        let preferred_key = key.as_ref().to_owned();
+        let key = env_map_key(preferred_key.clone());
+        self.env.remove(&key);
+        self.env_remove.insert(key, preferred_key);
+    }
+
+    #[cfg(test)]
+    fn get_env(&self, key: &OsStr) -> Option<OsString> {
+        let preferred_key = key.to_owned();
+        let key = env_map_key(preferred_key.clone());
+        if self.env_remove.contains_key(&key) {
+            return None;
+        }
+        self.env
+            .get(&key)
+            .map(|(_, value)| value.clone())
+            .or_else(|| std::env::var_os(preferred_key))
+    }
+
+    #[cfg(target_os = "macos")]
+    fn process_environment(&self) -> BTreeMap<OsString, OsString> {
+        let mut env: BTreeMap<OsString, OsString> = std::env::vars_os().collect();
+        self.env_remove.values().for_each(|key| {
+            env.remove(key);
+        });
+        self.env.iter().for_each(|(_, (key, value))| {
+            env.insert(key.clone(), value.clone());
+        });
+        env
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn into_portable_builder(&self) -> CommandBuilder {
+        let mut cmd = CommandBuilder::new(&self.program);
+        cmd.args(&self.args);
+        if let Some(cwd) = &self.cwd {
+            cmd.cwd(cwd);
+        }
+        self.env_remove.values().for_each(|key| cmd.env_remove(key));
+        self.env
+            .values()
+            .for_each(|(key, value)| cmd.env(key, value));
+        cmd
+    }
+}
+
 /// TERM / truecolor so Starship powerline + 24-bit palettes emit SGR.
-fn apply_interactive_term_env(cmd: &mut CommandBuilder) {
+fn apply_interactive_term_env(cmd: &mut PtyCommandSpec) {
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env("TERM_PROGRAM", "grok-app");
@@ -211,7 +319,7 @@ fn apply_interactive_term_env(cmd: &mut CommandBuilder) {
 }
 
 /// Force CLI color. Empty `NO_COLOR` still disables themes — must remove it.
-fn apply_cli_color_env(cmd: &mut CommandBuilder) {
+fn apply_cli_color_env(cmd: &mut PtyCommandSpec) {
     cmd.env_remove("NO_COLOR");
     cmd.env("CLICOLOR", "1");
     cmd.env("CLICOLOR_FORCE", "1");
@@ -220,9 +328,377 @@ fn apply_cli_color_env(cmd: &mut CommandBuilder) {
 
 /// Apply the owning chat's in-memory env vars to a local shell spawn.
 /// Values may be secrets — never log keys or values.
-fn apply_session_env(cmd: &mut CommandBuilder, owner_key: Option<&str>) {
+fn apply_session_env(cmd: &mut PtyCommandSpec, owner_key: Option<&str>) {
     for (key, value) in crate::session_env::pairs_for_owner_key(owner_key) {
         cmd.env(key, value);
+    }
+}
+
+/// macOS PTY launch via `posix_spawn`.
+///
+/// `portable-pty` sets `pre_exec`, which forces Rust std onto `fork()+exec`.
+/// Grok App loads CEF/ObjC/XPC; forking it from a worker thread can crash in
+/// the child's atfork handlers before exec. `posix_spawn` avoids those handlers
+/// and still gives the shell a session, controlling tty and process group.
+#[cfg(target_os = "macos")]
+mod macos_spawn {
+    use super::PtyCommandSpec;
+    use portable_pty::{Child, ChildKiller, ExitStatus};
+    use std::collections::BTreeMap;
+    use std::ffi::{CString, OsStr, OsString};
+    use std::io;
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::{Path, PathBuf};
+    use std::ptr;
+
+    /// Darwin's `POSIX_SPAWN_SETSID` is not exposed by the libc crate.
+    const POSIX_SPAWN_SETSID: libc::c_short = 0x0400;
+
+    extern "C" {
+        fn posix_spawn_file_actions_addchdir_np(
+            actions: *mut libc::posix_spawn_file_actions_t,
+            path: *const libc::c_char,
+        ) -> libc::c_int;
+    }
+
+    struct SpawnFileActions(libc::posix_spawn_file_actions_t);
+
+    impl SpawnFileActions {
+        fn new() -> io::Result<Self> {
+            let mut actions = ptr::null_mut();
+            let result = unsafe { libc::posix_spawn_file_actions_init(&mut actions) };
+            if result != 0 {
+                return Err(io::Error::from_raw_os_error(result));
+            }
+            Ok(Self(actions))
+        }
+
+        fn add_chdir(&mut self, path: &CString) -> io::Result<()> {
+            let result =
+                unsafe { posix_spawn_file_actions_addchdir_np(&mut self.0, path.as_ptr()) };
+            check_spawn_result(result)
+        }
+
+        fn add_tty(&mut self, path: &CString) -> io::Result<()> {
+            [libc::STDIN_FILENO, libc::STDOUT_FILENO, libc::STDERR_FILENO]
+                .into_iter()
+                .try_for_each(|fd| {
+                    let result = unsafe {
+                        libc::posix_spawn_file_actions_addopen(
+                            &mut self.0,
+                            fd,
+                            path.as_ptr(),
+                            libc::O_RDWR,
+                            0,
+                        )
+                    };
+                    check_spawn_result(result)
+                })
+        }
+    }
+
+    impl Drop for SpawnFileActions {
+        fn drop(&mut self) {
+            unsafe {
+                libc::posix_spawn_file_actions_destroy(&mut self.0);
+            }
+        }
+    }
+
+    struct SpawnAttributes(libc::posix_spawnattr_t);
+
+    impl SpawnAttributes {
+        fn new() -> io::Result<Self> {
+            let mut attributes = ptr::null_mut();
+            let result = unsafe { libc::posix_spawnattr_init(&mut attributes) };
+            if result != 0 {
+                return Err(io::Error::from_raw_os_error(result));
+            }
+            Ok(Self(attributes))
+        }
+
+        fn configure_terminal_signals(&mut self) -> io::Result<()> {
+            let mut defaults: libc::sigset_t = unsafe { std::mem::zeroed() };
+            let mut mask: libc::sigset_t = unsafe { std::mem::zeroed() };
+            if unsafe { libc::sigemptyset(&mut defaults) } == -1
+                || unsafe { libc::sigemptyset(&mut mask) } == -1
+            {
+                return Err(io::Error::last_os_error());
+            }
+            [
+                libc::SIGCHLD,
+                libc::SIGHUP,
+                libc::SIGINT,
+                libc::SIGQUIT,
+                libc::SIGTERM,
+                libc::SIGALRM,
+                // GUI apps may ignore SIGPIPE; a shell must inherit the default.
+                libc::SIGPIPE,
+            ]
+            .into_iter()
+            .try_for_each(|signal| {
+                if unsafe { libc::sigaddset(&mut defaults, signal) } == -1 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            })?;
+
+            let result = unsafe { libc::posix_spawnattr_setsigdefault(&mut self.0, &defaults) };
+            if result != 0 {
+                return Err(io::Error::from_raw_os_error(result));
+            }
+            let result = unsafe { libc::posix_spawnattr_setsigmask(&mut self.0, &mask) };
+            if result != 0 {
+                return Err(io::Error::from_raw_os_error(result));
+            }
+            let flags = (libc::POSIX_SPAWN_SETSIGDEF
+                | libc::POSIX_SPAWN_SETSIGMASK
+                | libc::POSIX_SPAWN_CLOEXEC_DEFAULT) as libc::c_short
+                | POSIX_SPAWN_SETSID;
+            let result = unsafe { libc::posix_spawnattr_setflags(&mut self.0, flags) };
+            check_spawn_result(result)
+        }
+    }
+
+    impl Drop for SpawnAttributes {
+        fn drop(&mut self) {
+            unsafe {
+                libc::posix_spawnattr_destroy(&mut self.0);
+            }
+        }
+    }
+
+    #[derive(Debug)]
+    struct MacChild {
+        pid: libc::pid_t,
+        status: Option<ExitStatus>,
+    }
+
+    impl MacChild {
+        fn reap(&mut self, options: libc::c_int) -> io::Result<Option<ExitStatus>> {
+            if let Some(status) = &self.status {
+                return Ok(Some(status.clone()));
+            }
+            loop {
+                let mut raw_status = 0;
+                let result = unsafe { libc::waitpid(self.pid, &mut raw_status, options) };
+                if result == self.pid {
+                    let status = exit_status(raw_status);
+                    self.status = Some(status.clone());
+                    return Ok(Some(status));
+                }
+                if result == 0 {
+                    return Ok(None);
+                }
+                let error = io::Error::last_os_error();
+                if error.kind() != io::ErrorKind::Interrupted {
+                    return Err(error);
+                }
+            }
+        }
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    struct MacChildKiller {
+        pid: libc::pid_t,
+    }
+
+    impl ChildKiller for MacChildKiller {
+        fn kill(&mut self) -> io::Result<()> {
+            signal_child(self.pid)
+        }
+
+        fn clone_killer(&self) -> Box<dyn ChildKiller + Send + Sync> {
+            Box::new(*self)
+        }
+    }
+
+    impl ChildKiller for MacChild {
+        fn kill(&mut self) -> io::Result<()> {
+            if self.status.is_some() {
+                return Ok(());
+            }
+            signal_child(self.pid)
+        }
+
+        fn clone_killer(&self) -> Box<dyn ChildKiller + Send + Sync> {
+            Box::new(MacChildKiller { pid: self.pid })
+        }
+    }
+
+    impl Child for MacChild {
+        fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+            self.reap(libc::WNOHANG)
+        }
+
+        fn wait(&mut self) -> io::Result<ExitStatus> {
+            loop {
+                if let Some(status) = self.reap(0)? {
+                    return Ok(status);
+                }
+            }
+        }
+
+        fn process_id(&self) -> Option<u32> {
+            Some(self.pid as u32)
+        }
+    }
+
+    fn signal_child(pid: libc::pid_t) -> io::Result<()> {
+        if unsafe { libc::kill(pid, libc::SIGHUP) } == -1 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn exit_status(status: libc::c_int) -> ExitStatus {
+        if libc::WIFEXITED(status) {
+            return ExitStatus::with_exit_code(libc::WEXITSTATUS(status) as u32);
+        }
+        if libc::WIFSIGNALED(status) {
+            return ExitStatus::with_signal(&format!("signal {}", libc::WTERMSIG(status)));
+        }
+        ExitStatus::with_exit_code(1)
+    }
+
+    fn check_spawn_result(result: libc::c_int) -> io::Result<()> {
+        if result == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::from_raw_os_error(result))
+        }
+    }
+
+    fn invalid_cstring_error() -> io::Error {
+        io::Error::new(io::ErrorKind::InvalidInput, "spawn argument contains NUL")
+    }
+
+    fn resolve_program(program: &OsStr, path: Option<&OsStr>, cwd: &Path) -> io::Result<PathBuf> {
+        let requested = Path::new(program);
+        if requested.is_absolute() {
+            return Ok(requested.to_path_buf());
+        }
+        if program.as_bytes().contains(&b'/') {
+            return Ok(cwd.join(requested));
+        }
+
+        let path = path.unwrap_or_else(|| OsStr::new("/usr/bin:/bin"));
+        let mut permission_denied = false;
+        for directory in std::env::split_paths(path) {
+            let candidate = if directory.is_absolute() {
+                directory.join(program)
+            } else {
+                cwd.join(directory).join(program)
+            };
+            if candidate.is_dir() {
+                permission_denied = true;
+                continue;
+            }
+            let c_candidate = CString::new(candidate.as_os_str().as_bytes())
+                .map_err(|_| invalid_cstring_error())?;
+            if unsafe { libc::access(c_candidate.as_ptr(), libc::X_OK) } == 0 {
+                return Ok(candidate);
+            }
+            permission_denied |=
+                io::Error::last_os_error().kind() == io::ErrorKind::PermissionDenied;
+        }
+
+        let (kind, message) = if permission_denied {
+            (io::ErrorKind::PermissionDenied, "program is not executable")
+        } else {
+            (io::ErrorKind::NotFound, "program not found in child PATH")
+        };
+        Err(io::Error::new(kind, message))
+    }
+
+    fn spawn_cstring(value: &OsStr) -> io::Result<CString> {
+        CString::new(value.as_bytes()).map_err(|_| invalid_cstring_error())
+    }
+
+    fn environment_entry(key: &OsStr, value: &OsStr) -> io::Result<CString> {
+        if key.is_empty() || key.as_bytes().contains(&b'=') {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid environment variable name",
+            ));
+        }
+        let mut entry = Vec::with_capacity(key.as_bytes().len() + value.as_bytes().len() + 1);
+        entry.extend_from_slice(key.as_bytes());
+        entry.push(b'=');
+        entry.extend_from_slice(value.as_bytes());
+        CString::new(entry).map_err(|_| invalid_cstring_error())
+    }
+
+    fn spawn_working_directory(
+        spec: &PtyCommandSpec,
+        environment: &BTreeMap<OsString, OsString>,
+    ) -> PathBuf {
+        spec.cwd
+            .as_deref()
+            .map(PathBuf::from)
+            .filter(|cwd| cwd.is_dir())
+            .or_else(|| {
+                environment
+                    .get(OsStr::new("HOME"))
+                    .or_else(|| environment.get(OsStr::new("USERPROFILE")))
+                    .map(|value| PathBuf::from(value.as_os_str()))
+            })
+            .unwrap_or_else(crate::process_util::user_home)
+    }
+
+    pub(super) fn spawn_pty_command(
+        spec: &PtyCommandSpec,
+        tty_path: &Path,
+    ) -> io::Result<Box<dyn Child + Send + Sync>> {
+        let environment = spec.process_environment();
+        let cwd = spawn_working_directory(spec, &environment);
+        let path = environment.get(OsStr::new("PATH")).map(OsString::as_os_str);
+        let executable = resolve_program(&spec.program, path, &cwd)?;
+        let executable_c = spawn_cstring(executable.as_os_str())?;
+        let cwd_c = spawn_cstring(cwd.as_os_str())?;
+        let tty_c = spawn_cstring(tty_path.as_os_str())?;
+
+        let argv_strings = std::iter::once(spec.program.as_os_str())
+            .chain(spec.args.iter().map(OsString::as_os_str))
+            .map(spawn_cstring)
+            .collect::<io::Result<Vec<_>>>()?;
+        let mut argv = argv_strings
+            .iter()
+            .map(|value| value.as_ptr() as *mut libc::c_char)
+            .collect::<Vec<_>>();
+        argv.push(ptr::null_mut());
+
+        let env_strings = environment
+            .iter()
+            .map(|(key, value)| environment_entry(key, value))
+            .collect::<io::Result<Vec<_>>>()?;
+        let mut envp = env_strings
+            .iter()
+            .map(|value| value.as_ptr() as *mut libc::c_char)
+            .collect::<Vec<_>>();
+        envp.push(ptr::null_mut());
+
+        let mut actions = SpawnFileActions::new()?;
+        actions.add_chdir(&cwd_c)?;
+        actions.add_tty(&tty_c)?;
+
+        let mut attributes = SpawnAttributes::new()?;
+        attributes.configure_terminal_signals()?;
+
+        let mut pid = 0;
+        let result = unsafe {
+            libc::posix_spawn(
+                &mut pid,
+                executable_c.as_ptr(),
+                &actions.0,
+                &attributes.0,
+                argv.as_ptr(),
+                envp.as_ptr(),
+            )
+        };
+        check_spawn_result(result)?;
+
+        Ok(Box::new(MacChild { pid, status: None }))
     }
 }
 
@@ -270,10 +746,8 @@ pub fn spawn(
             .map(str::trim)
             .filter(|s| !s.is_empty());
         let argv = crate::ssh_remote::ssh_pty_argv(alias, remote_cwd)?;
-        let mut cmd = CommandBuilder::new(&argv[0]);
-        for a in argv.iter().skip(1) {
-            cmd.arg(a);
-        }
+        let mut cmd = PtyCommandSpec::new(&argv[0]);
+        cmd.args(argv.iter().skip(1));
         // GUI Windows processes often have USERPROFILE but no HOME. Git's
         // OpenSSH reads ~/.ssh/config from HOME.
         let home = crate::process_util::user_home();
@@ -288,7 +762,7 @@ pub fn spawn(
     } else {
         let shell = resolve_shell();
         let cwd = resolve_cwd(project_path.as_deref());
-        let mut cmd = CommandBuilder::new(&shell);
+        let mut cmd = PtyCommandSpec::new(&shell);
         let lower = shell.to_lowercase();
         if !lower.contains("powershell") && !lower.ends_with("cmd.exe") {
             // Login + interactive so user rc / oh-my-zsh load (PLAN).
@@ -327,10 +801,23 @@ pub fn spawn(
         apply_session_env(&mut cmd, owner_key.as_deref());
     }
 
-    let mut child = pair
-        .slave
-        .spawn_command(cmd)
-        .map_err(|e| format!("spawn shell: {e}"))?;
+    let mut child: Box<dyn Child + Send + Sync> = {
+        #[cfg(target_os = "macos")]
+        {
+            let tty_path = pair
+                .master
+                .tty_name()
+                .ok_or_else(|| "spawn shell: PTY slave path unavailable".to_string())?;
+            macos_spawn::spawn_pty_command(&cmd, &tty_path)
+                .map_err(|e| format!("spawn shell: {e}"))?
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            pair.slave
+                .spawn_command(cmd.into_portable_builder())
+                .map_err(|e| format!("spawn shell: {e}"))?
+        }
+    };
 
     // Drop slave after spawn so the child is the only holder of the slave fd
     // (portable-pty / Unix convention).
@@ -651,8 +1138,9 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Instant;
 
-    fn env_str(cmd: &CommandBuilder, key: &str) -> Option<String> {
-        cmd.get_env(key).map(|v| v.to_string_lossy().into_owned())
+    fn env_str(cmd: &PtyCommandSpec, key: &str) -> Option<String> {
+        cmd.get_env(OsStr::new(key))
+            .map(|value| value.to_string_lossy().into_owned())
     }
 
     #[derive(Debug)]
@@ -731,7 +1219,7 @@ mod tests {
 
     #[test]
     fn interactive_term_env_advertises_truecolor() {
-        let mut cmd = CommandBuilder::new("zsh");
+        let mut cmd = PtyCommandSpec::new("zsh");
         apply_interactive_term_env(&mut cmd);
         assert_eq!(env_str(&cmd, "TERM").as_deref(), Some("xterm-256color"));
         assert_eq!(env_str(&cmd, "COLORTERM").as_deref(), Some("truecolor"));
@@ -805,7 +1293,7 @@ mod tests {
 
     #[test]
     fn cli_color_env_removes_no_color() {
-        let mut cmd = CommandBuilder::new("zsh");
+        let mut cmd = PtyCommandSpec::new("zsh");
         cmd.env("NO_COLOR", "1");
         apply_cli_color_env(&mut cmd);
         assert_eq!(env_str(&cmd, "NO_COLOR"), None);
@@ -835,7 +1323,7 @@ mod tests {
             ],
         )
         .expect("set session env");
-        let mut cmd = CommandBuilder::new("zsh");
+        let mut cmd = PtyCommandSpec::new("zsh");
         apply_interactive_term_env(&mut cmd);
         apply_cli_color_env(&mut cmd);
         apply_session_env(&mut cmd, Some(&format!("session:{id}")));
@@ -947,5 +1435,116 @@ mod tests {
         assert_eq!(writes.load(Ordering::SeqCst), 2);
         remove_test_session(a);
         remove_test_session(b);
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod macos_spawn_tests {
+    use super::*;
+    use std::io;
+
+    fn open_test_pty() -> portable_pty::PtyPair {
+        native_pty_system()
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .expect("open PTY for posix_spawn test")
+    }
+
+    #[test]
+    fn posix_spawn_connects_pty_and_preserves_cwd_env_and_process_group() {
+        let cwd = std::env::temp_dir().join(format!("grok-pty-spawn-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&cwd).expect("create PTY spawn cwd");
+        let pair = open_test_pty();
+        let tty_path = pair.master.tty_name().expect("PTY slave path");
+        let mut reader = pair.master.try_clone_reader().expect("PTY reader");
+        let mut spec = PtyCommandSpec::new("sh");
+        spec.args([
+            "-c",
+            "printf 'env=%s\\n' \"$PTY_SPAWN_TEST\"; /bin/pwd; printf 'tpgid='; /bin/ps -o tpgid= -p $$; sleep 0.1; exit 7",
+        ]);
+        spec.cwd(&cwd);
+        spec.env("PATH", "/bin");
+        spec.env("PTY_SPAWN_TEST", "pty-test-value");
+
+        let mut child = macos_spawn::spawn_pty_command(&spec, &tty_path).expect("posix_spawn PTY");
+        drop(pair.slave);
+        let output_reader = thread::spawn(move || {
+            let mut output = String::new();
+            reader.read_to_string(&mut output).expect("read PTY output");
+            output
+        });
+
+        let pid = child.process_id().expect("spawned process") as libc::pid_t;
+        assert_eq!(unsafe { libc::getpgid(pid) }, pid);
+        assert_eq!(unsafe { libc::getsid(pid) }, pid);
+
+        let status = child.wait().expect("wait for PTY child");
+        let output = output_reader.join().expect("PTY reader thread");
+        let foreground_group = output
+            .lines()
+            .find_map(|line| line.strip_prefix("tpgid="))
+            .map(str::trim);
+        assert_eq!(
+            foreground_group,
+            Some(pid.to_string().as_str()),
+            "{output:?}"
+        );
+        assert_eq!(status.exit_code(), 7);
+        assert!(output.contains("env=pty-test-value"), "{output:?}");
+        assert!(
+            output.contains(cwd.to_string_lossy().as_ref()),
+            "{output:?}"
+        );
+
+        std::fs::remove_dir_all(cwd).expect("remove PTY spawn cwd");
+    }
+
+    #[test]
+    fn try_wait_reaps_exited_process() {
+        let pair = open_test_pty();
+        let tty_path = pair.master.tty_name().expect("PTY slave path");
+        let mut spec = PtyCommandSpec::new("/bin/sh");
+        spec.args(["-c", "/bin/sleep 0.05; exit 9"]);
+        let mut child = macos_spawn::spawn_pty_command(&spec, &tty_path).expect("posix_spawn PTY");
+        drop(pair.slave);
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            if let Some(status) = child.try_wait().expect("poll PTY child") {
+                assert_eq!(status.exit_code(), 9);
+                break;
+            }
+            assert!(Instant::now() < deadline, "PTY child did not exit");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn posix_spawn_reports_missing_program_without_leaking_child() {
+        let pair = open_test_pty();
+        let tty_path = pair.master.tty_name().expect("PTY slave path");
+        let spec = PtyCommandSpec::new("/definitely/not/a/pty-program");
+
+        let error = macos_spawn::spawn_pty_command(&spec, &tty_path)
+            .expect_err("missing executable must fail");
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn cloned_killer_sends_sighup_and_child_can_be_reaped() {
+        let pair = open_test_pty();
+        let tty_path = pair.master.tty_name().expect("PTY slave path");
+        let mut spec = PtyCommandSpec::new("/bin/sleep");
+        spec.arg("30");
+        let mut child = macos_spawn::spawn_pty_command(&spec, &tty_path).expect("posix_spawn PTY");
+        drop(pair.slave);
+
+        child.clone_killer().kill().expect("send SIGHUP to child");
+        let status = child.wait().expect("reap signaled child");
+        assert!(!status.success());
     }
 }

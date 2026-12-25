@@ -1,8 +1,4 @@
-import {
-  buildContinueAfterStopPrompt,
-  buildContinueAgentPrompt,
-  type ContinueInterruptContext,
-} from "./continueInterruptedTurn";
+import { buildContinueAfterStopPrompt } from "./continueInterruptedTurn";
 
 export const END_AND_CONTINUE_READY_MS = 4000;
 export const END_AND_CONTINUE_POLL_MS = 50;
@@ -16,8 +12,7 @@ export type EndAndContinueDecision =
 export type ChipContinueDecision =
   | "ignore"
   | "not_ready"
-  | "send_after_stop"
-  | "send_after_restart";
+  | "send_after_stop";
 
 const READY_STATES = new Set(["ready", "idle"]);
 
@@ -43,11 +38,9 @@ export function decideEndAndContinue(input: {
 
 export function continuePromptKind(
   reason: string | null | undefined,
-): "after_stop" | "after_restart" | null {
+): "after_stop" | null {
   const r = (reason || "").toLowerCase();
-  if (r === "user_stop") return "after_stop";
-  if (r === "host_exit" || r === "agent_exit") return "after_restart";
-  return null;
+  return r === "user_stop" ? "after_stop" : null;
 }
 
 export function decideChipContinue(input: {
@@ -56,20 +49,8 @@ export function decideChipContinue(input: {
   hostState: string | null | undefined;
 }): ChipContinueDecision {
   if (input.alreadyBusy) return "ignore";
-  const kind = continuePromptKind(input.reason);
-  if (!kind) return "ignore";
-  if (kind === "after_stop") {
-    return hostStateIsReady(input.hostState) ? "send_after_stop" : "not_ready";
-  }
-  const st = (input.hostState || "").toLowerCase();
-  if (
-    st === "streaming" ||
-    st === "awaiting_permission" ||
-    st === "connecting"
-  ) {
-    return "ignore";
-  }
-  return "send_after_restart";
+  if (!continuePromptKind(input.reason)) return "ignore";
+  return hostStateIsReady(input.hostState) ? "send_after_stop" : "not_ready";
 }
 
 export type ContinueSendArgs = {
@@ -134,7 +115,6 @@ export async function runChipContinue(input: {
   sessionId: string;
   reason: string;
   hostState: string | null | undefined;
-  loadInterruptContext: () => Promise<ContinueInterruptContext | null>;
   send: (args: ContinueSendArgs) => Promise<unknown>;
   storedDisplay: string;
   notifyNotReady: () => void;
@@ -149,16 +129,12 @@ export async function runChipContinue(input: {
     input.notifyNotReady();
     return decision;
   }
-  const agentTextOverride =
-    decision === "send_after_stop"
-      ? buildContinueAfterStopPrompt()
-      : buildContinueAgentPrompt(await input.loadInterruptContext());
   await input.send({
     storedDisplay: input.storedDisplay,
     att: [],
     goalMode: false,
     targetSessionId: input.sessionId,
-    agentTextOverride,
+    agentTextOverride: buildContinueAfterStopPrompt(),
   });
   return decision;
 }

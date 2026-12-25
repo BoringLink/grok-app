@@ -171,9 +171,6 @@ describe("runChipContinue", () => {
       sessionId: "sid-a",
       reason: "user_stop",
       hostState: "ready",
-      loadInterruptContext: async () => {
-        throw new Error("interrupt context is not for user_stop");
-      },
       send,
       storedDisplay: display,
       notifyNotReady: () => {},
@@ -191,7 +188,6 @@ describe("runChipContinue", () => {
       sessionId: "sid-a",
       reason: "user_stop",
       hostState: "streaming",
-      loadInterruptContext: async () => null,
       send,
       storedDisplay: display,
       notifyNotReady: notify,
@@ -201,31 +197,37 @@ describe("runChipContinue", () => {
     expect(notify).toHaveBeenCalledOnce();
   });
 
-  it("keeps the restart prompt for host_exit and skips a live stream", async () => {
-    expect(
-      decideChipContinue({
+  it("ignores host_exit and agent_exit on the hint chip", async () => {
+    for (const reason of ["host_exit", "agent_exit"]) {
+      expect(
+        decideChipContinue({
+          alreadyBusy: false,
+          reason,
+          hostState: "streaming",
+        }),
+      ).toBe("ignore");
+      expect(
+        decideChipContinue({
+          alreadyBusy: false,
+          reason,
+          hostState: "ready",
+        }),
+      ).toBe("ignore");
+      const { sent, send } = sendRecorder();
+      const notifyNotReady = vi.fn();
+      const decision = await runChipContinue({
         alreadyBusy: false,
-        reason: "host_exit",
-        hostState: "streaming",
-      }),
-    ).toBe("ignore");
-    const { sent, send } = sendRecorder();
-    const decision = await runChipContinue({
-      alreadyBusy: false,
-      sessionId: "sid-a",
-      reason: "host_exit",
-      hostState: "ready",
-      loadInterruptContext: async () => ({
-        command: "npm test",
-        title: "tests",
-        toolName: "shell",
-      }),
-      send,
-      storedDisplay: display,
-      notifyNotReady: () => {},
-    });
-    expect(decision).toBe("send_after_restart");
-    expect(sent[0]?.agentTextOverride).toMatch(/host process restarted/i);
+        sessionId: "sid-a",
+        reason,
+        hostState: "ready",
+        send,
+        storedDisplay: display,
+        notifyNotReady,
+      });
+      expect(decision).toBe("ignore");
+      expect(sent).toHaveLength(0);
+      expect(notifyNotReady).not.toHaveBeenCalled();
+    }
   });
 });
 

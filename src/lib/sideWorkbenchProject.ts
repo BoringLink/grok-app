@@ -13,6 +13,7 @@ import {
   emptySideWorkbenchState,
   isSideWorkbenchGlobalTab,
   isSideTabVisibleInScope,
+  resolveSideSplitTab,
   type SideWorkbenchState,
 } from "@/lib/sideWorkbench";
 
@@ -22,6 +23,7 @@ export type SideWorkbenchProjectSlice = {
   tabs: SideWorkbenchState["tabs"];
   activeId: SideWorkbenchState["activeId"];
   treeVisible: SideWorkbenchState["treeVisible"];
+  splitId: string | null;
 };
 
 export function sideWorkbenchProjectKey(
@@ -37,6 +39,7 @@ export function emptySideWorkbenchProjectSlice(): SideWorkbenchProjectSlice {
     tabs: empty.tabs,
     activeId: empty.activeId,
     treeVisible: empty.treeVisible,
+    splitId: empty.splitId ?? null,
   };
 }
 
@@ -47,10 +50,15 @@ export function takeSideWorkbenchProjectSlice(
   const activeId = tabs.some((t) => t.id === state.activeId)
     ? state.activeId
     : null;
+  const splitId =
+    state.splitId && tabs.some((t) => t.id === state.splitId)
+      ? state.splitId
+      : null;
   return {
     tabs,
     activeId,
     treeVisible: state.treeVisible,
+    splitId,
   };
 }
 
@@ -89,11 +97,16 @@ export function applySideWorkbenchProjectSlice(
       : (scopeTerminal?.id ??
         tabs.find((t) => isSideTabVisibleInScope(t, scope))?.id ??
         null);
-  return {
+  const candidate: SideWorkbenchState = {
     ...state,
     tabs,
     activeId,
     treeVisible: next.treeVisible,
+    splitId: next.splitId ?? null,
+  };
+  return {
+    ...candidate,
+    splitId: resolveSideSplitTab(candidate, scope) ? candidate.splitId : null,
   };
 }
 

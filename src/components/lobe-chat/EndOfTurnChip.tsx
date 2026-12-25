@@ -1,5 +1,6 @@
 /**
- * Unified end-of-turn marker (stop / stall / error / permission).
+ * End-of-turn hint chip (stop / stall / recycle reasons). Error and breakdown
+ * reasons render as the inline error row instead (see TurnErrorNotice).
  */
 
 import { memo, useMemo, type ReactNode } from "react";

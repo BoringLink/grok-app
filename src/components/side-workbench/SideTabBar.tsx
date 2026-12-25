@@ -28,6 +28,7 @@ import {
   IconRobot,
   IconSideExpand,
   IconSkills,
+  IconSplit,
   IconTerminal,
   IconWorld,
 } from "@/components/icons";
@@ -72,6 +73,14 @@ export type SideTabBarProps = {
   onPickNew: (kind: SidePickerKind) => void;
   onToggleExpand: () => void;
   onToggleDockComposer?: () => void;
+  /** Bottom-docked terminal beneath the side content. */
+  terminalDockOpen?: boolean;
+  onToggleTerminalDock?: () => void;
+  /** Dynamic split layout: secondary tab shown beside the active one. */
+  splitId?: string | null;
+  splitCandidates?: readonly SideTab[];
+  onSplitTab?: (tabId: string) => void;
+  onCloseSplit?: () => void;
   onToggleSide: () => void;
   closeToggleInBar?: boolean;
 };
@@ -134,6 +143,12 @@ export function SideTabBar({
   onPickNew,
   onToggleExpand,
   onToggleDockComposer,
+  terminalDockOpen = false,
+  onToggleTerminalDock,
+  splitId = null,
+  splitCandidates = [],
+  onSplitTab,
+  onCloseSplit,
   onToggleSide,
   closeToggleInBar = false,
 }: SideTabBarProps) {
@@ -141,8 +156,11 @@ export function SideTabBar({
   const titlebarMax = titlebarMaximizeHandlers();
   const dragRegion = tauriDragRegion(detectAppPlatform());
   const [plusOpen, setPlusOpen] = useState(false);
+  const [splitOpen, setSplitOpen] = useState(false);
   const plusRef = useRef<HTMLButtonElement>(null);
+  const splitRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const splitMenuRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [fadeL, setFadeL] = useState(false);
   const [fadeR, setFadeR] = useState(false);
@@ -174,6 +192,26 @@ export function SideTabBar({
     estHeight: 220,
     gap: 6,
   });
+
+  const {
+    pos: splitPos,
+    style: splitStyle,
+  } = useFloatingMenu({
+    open: splitOpen,
+    triggerRef: splitRef,
+    panelRef: splitMenuRef,
+    onClose: () => setSplitOpen(false),
+    placement: "down",
+    align: "end",
+    fitContent: true,
+    estHeight: Math.min(320, 44 + Math.max(splitCandidates.length, 1) * 36),
+    gap: 6,
+  });
+
+  useEffect(() => {
+    if (!splitOpen) return;
+    if (!splitId && splitCandidates.length === 0) setSplitOpen(false);
+  }, [splitCandidates.length, splitId, splitOpen]);
 
   const updateFades = useCallback(() => {
     const el = scrollRef.current;
@@ -331,6 +369,7 @@ export function SideTabBar({
           ) : (
             tabs.map((tab) => {
               const active = tab.id === activeId;
+              const isSplit = !!splitId && tab.id === splitId;
               const kindLabel = resolveSideTabLabel(tab, (k) =>
                 tr(k as never),
               );
@@ -342,7 +381,7 @@ export function SideTabBar({
                 tab.kind === "file" && tab.path
                   ? tab.path.replace(/\\/g, "/")
                   : kindLabel;
-              const showName = tab.kind === "file" || active;
+              const showName = tab.kind === "file" || active || isSplit;
               const dirty =
                 tab.kind === "file" &&
                 pathLooksDirty(tab.path, dirtyFilePaths);
@@ -361,10 +400,12 @@ export function SideTabBar({
                     "rp-tab" +
                     (active ? " is-active" : " is-inactive") +
                     (tab.kind === "file" ? " rp-tab--named" : "") +
+                    (isSplit ? " is-split" : "") +
                     (dirty ? " is-dirty" : "")
                   }
                   data-testid={`side-tab-${tab.kind}`}
                   data-dirty={dirty ? "true" : undefined}
+                  data-split={isSplit ? "true" : undefined}
                   onClick={() => onActivate(tab.id)}
                   onAuxClick={(e) => {
                     // Browser-style middle-click closes the *clicked* tab
@@ -383,6 +424,15 @@ export function SideTabBar({
                   {tabIcon(tab)}
                   {showName ? (
                     <span className="rp-tab__name">{label}</span>
+                  ) : null}
+                  {isSplit ? (
+                    <span
+                      className="rp-tab__split"
+                      title={tr("side.split.shownBeside")}
+                      aria-hidden
+                    >
+                      <IconSplit size={12} />
+                    </span>
                   ) : null}
                   {dirty ? (
                     <span className="rp-tab__dirty" aria-hidden>
@@ -434,7 +484,10 @@ export function SideTabBar({
             aria-label={tr("side.plus")}
             aria-expanded={plusOpen}
             data-testid="side-plus"
-            onClick={() => setPlusOpen((v) => !v)}
+            onClick={() => {
+              setSplitOpen(false);
+              setPlusOpen((v) => !v);
+            }}
           >
             <IconPlus size={16} />
           </button>
@@ -450,6 +503,45 @@ export function SideTabBar({
       />
 
       <div className="rp-chrome__actions">
+        {onSplitTab && (splitId || splitCandidates.length > 0) ? (
+          <Tip label={tr("side.split.button")}>
+            <button
+              ref={splitRef}
+              type="button"
+              className={
+                "chrome-btn main__pane-toggle" + (splitId ? " is-on" : "")
+              }
+              aria-label={tr("side.split.button")}
+              aria-haspopup="menu"
+              aria-expanded={splitOpen}
+              aria-pressed={!!splitId}
+              data-testid="side-split-button"
+              onClick={() => {
+                setPlusOpen(false);
+                setSplitOpen((v) => !v);
+              }}
+            >
+              <IconSplit size={16} />
+            </button>
+          </Tip>
+        ) : null}
+        {onToggleTerminalDock ? (
+          <Tip label={tr("side.terminalDock.toggle")}>
+            <button
+              type="button"
+              className={
+                "chrome-btn main__pane-toggle" +
+                (terminalDockOpen ? " is-on" : "")
+              }
+              aria-label={tr("side.terminalDock.toggle")}
+              aria-pressed={terminalDockOpen}
+              data-testid="side-terminal-dock-toggle"
+              onClick={() => onToggleTerminalDock()}
+            >
+              <IconTerminal size={16} />
+            </button>
+          </Tip>
+        ) : null}
         {/* Dock input: only when side is expanded (icon toggle, default off). */}
         {expanded ? (
           <Tip
@@ -526,6 +618,75 @@ export function SideTabBar({
                   onPickNew(kind);
                 }}
               />
+            </div>,
+            document.body,
+          )
+        : null}
+
+      {splitOpen && splitPos
+        ? createPortal(
+            <div
+              ref={splitMenuRef}
+              className="menu-panel sw-plus-menu sw-split-menu"
+              role="menu"
+              style={splitStyle}
+              data-testid="side-split-menu"
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              <div className="sw-split-menu__title">
+                {tr("side.split.menuTitle")}
+              </div>
+              {splitCandidates.map((tab) => {
+                const rawLabel = resolveSideTabLabel(tab, (k) =>
+                  tr(k as never),
+                );
+                const label =
+                  tab.kind === "file"
+                    ? (fileLabelById.get(tab.id) ?? rawLabel)
+                    : rawLabel;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="menuitem"
+                    className="sw-picker__item sw-split-menu__item"
+                    data-testid={`side-split-pick-${tab.kind}`}
+                    onClick={() => {
+                      setSplitOpen(false);
+                      onSplitTab?.(tab.id);
+                    }}
+                  >
+                    <span className="sw-picker__ico" aria-hidden>
+                      {tabIcon(tab)}
+                    </span>
+                    <span className="sw-split-menu__label">{label}</span>
+                  </button>
+                );
+              })}
+              {splitId && onCloseSplit ? (
+                <>
+                  {splitCandidates.length > 0 ? (
+                    <div className="sw-split-menu__sep" aria-hidden />
+                  ) : null}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="sw-picker__item sw-split-menu__item sw-split-menu__item--close"
+                    data-testid="side-split-close"
+                    onClick={() => {
+                      setSplitOpen(false);
+                      onCloseSplit();
+                    }}
+                  >
+                    <span className="sw-picker__ico" aria-hidden>
+                      <IconClose size={14} />
+                    </span>
+                    <span className="sw-split-menu__label">
+                      {tr("side.split.close")}
+                    </span>
+                  </button>
+                </>
+              ) : null}
             </div>,
             document.body,
           )

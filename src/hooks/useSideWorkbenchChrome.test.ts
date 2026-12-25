@@ -9,6 +9,10 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { createT } from "@/i18n";
 import * as api from "@/lib/api";
 import {
+  getTerminalDockState,
+  resetTerminalDockStoreForTests,
+} from "@/lib/terminalDockStore";
+import {
   createSideWorkbenchChromeHost,
   useSideWorkbenchChrome,
 } from "./useSideWorkbenchChrome";
@@ -59,6 +63,7 @@ describe("useSideWorkbenchChrome", () => {
     vi.mocked(api.isTauri).mockReturnValue(false);
     vi.mocked(api.gitStatus).mockReset();
     vi.mocked(api.gitStatus).mockRejectedValue(new Error("no git"));
+    resetTerminalDockStoreForTests();
   });
 
   it("openSkills creates a skills tab and opens the aside", () => {
@@ -96,16 +101,35 @@ describe("useSideWorkbenchChrome", () => {
     expect(host.openAsidePane).toHaveBeenCalled();
   });
 
-  it("openPicker(terminal) creates a side terminal tab and opens the aside", () => {
+  it("openPicker(terminal) creates a fresh dock tab and opens the aside", () => {
     const { result, host } = setup();
 
     act(() => {
       result.current.openPicker("terminal");
     });
 
-    expect(result.current.sideWorkbench.tabs).toHaveLength(1);
-    expect(result.current.sideWorkbench.tabs[0]?.kind).toBe("terminal");
-    expect(host.openAsidePane).toHaveBeenCalledOnce();
+    const firstState = getTerminalDockState();
+    const firstScope = firstState.scopes["draft:/repo"];
+    expect(firstState.open).toBe(true);
+    expect(firstScope?.tabs).toHaveLength(1);
+    const firstTabId = firstScope?.activeTabId;
+
+    act(() => {
+      result.current.openPicker("terminal");
+    });
+
+    const dockState = getTerminalDockState();
+    expect(result.current.sideWorkbench.tabs).toHaveLength(0);
+    expect(dockState.open).toBe(true);
+    expect(dockState.scopes["draft:/repo"]?.tabs).toHaveLength(2);
+    expect(dockState.scopes["draft:/repo"]?.tabs[0].tabId).toBe(firstTabId);
+    expect(dockState.scopes["draft:/repo"]?.activeTabId).toBe(
+      dockState.scopes["draft:/repo"]?.tabs[1].tabId,
+    );
+    expect(dockState.scopes["draft:/repo"]?.tabs[0].projectPath).toBe(
+      "/repo",
+    );
+    expect(host.openAsidePane).toHaveBeenCalledTimes(2);
   });
 
   it("openPicker(review) is a no-op until git is confirmed", () => {

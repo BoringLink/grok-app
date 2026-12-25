@@ -70,7 +70,7 @@ export function sessionPrewarm(): void {
   });
 }
 
-/** Unfinished command from an interrupted-turn lease (Continue chip). */
+/** Unfinished command from an interrupted-turn lease (error-row Retry). */
 export async function sessionInterruptContext(
   sessionId: string,
 ): Promise<{
