@@ -1,8 +1,8 @@
-# 远程控制 · IM 通信功能设计文档（GUI 配置 · 飞书 / Lark · Grok Build）
+# 远程控制 · IM 通信功能设计文档（GUI 配置 · 飞书 / Lark / QQ Bot / Telegram · Grok Build）
 
 > **文档类型：** 功能设计 / 产品规格（实现前单一事实来源）  
-> **状态：** Rust 进程内 Bridge（飞书 / Lark 长连接）· `/p`/`/r` 控制平面（App sessions_index）· 飞书卡片选项目会话 · **不** spawn Node/agent-connect  
-> **渠道范围：** 仅 `feishu` / `lark`。两者共用一个 connector（`channels::feishu`）、一套字段（`FEISHU_FIELDS`）与一个扫码流程（`feishu_reg`）。其余渠道已移除：加载 `~/.grok-app/remote/channels.json` 时裁剪其他渠道的实例并删除对应密钥；Host 拒绝启动非飞书 / Lark 实例；旧 journal / bindings 里的渠道标签仍按 `remoteImUserContent.ts` 显示。  
+> **状态：** Rust 进程内 Bridge（飞书 / Lark 长连接 · QQ Bot 官方 Gateway WebSocket · Telegram getUpdates 长轮询）· `/p`/`/r` 控制平面（App sessions_index）· 飞书卡片 / Telegram inline keyboard / QQ 内嵌键盘选项目会话 · **不** spawn Node/agent-connect  
+> **渠道范围：** `feishu`、`lark`（共用 connector `channels::feishu`、字段 `FEISHU_FIELDS` 与扫码流程 `feishu_reg`）、`telegram`（`channels::telegram` · `TELEGRAM_FIELDS`，Bot API 长轮询，无扫码）、`qqbot`（`channels::qqbot` · `QQBOT_FIELDS`，QQ 开放平台官方机器人 Gateway，无扫码）。侧栏入口与设置页标题均使用 `settings.nav.remoteIm`（zh「远程控制」）。其余历史渠道仍未启用：加载 `~/.grok-app/remote/channels.json` 时裁剪其他渠道的实例并删除对应密钥；Host 拒绝启动未支持渠道；旧 journal / bindings 里的渠道标签仍按 `remoteImUserContent.ts` 显示。  
 
 > **对齐：** [cc-connect](https://github.com/chenhg5/cc-connect) 已适配 IM 能力与 `config.example.toml` 字段  
 > **产品：** Grok App 设置 → **远程控制** 内可视化配置；本机 Bridge × **仅 Grok Build（ACP）**  
@@ -43,7 +43,7 @@
 | # | 目标 |
 |---|------|
 | G1 | 设置 → **远程控制** → **IM 通信**：侧栏选渠道，右侧可视化绑定/配置（对齐现有 Settings 风格） |
-| G2 | **飞书 / Lark**（见 §6），字段与行为可映射 cc-connect 的 feishu options |
+| G2 | **飞书 / Lark、QQ Bot（官方机器人）、Telegram Bot**（见 §6），字段与行为可映射 cc-connect 对应 options |
 | G3 | 扫码创建 / 粘贴凭证 / 测试连接 / 启停 Bridge **全 GUI** |
 | G4 | 远程消息进入 **Grok Build ACP**；项目仅限 App 已信任项目 |
 | G5 | 交互：`/p` 选项目 → 新会话；`/r` 恢复历史会话（卡片或编号菜单） |
@@ -95,6 +95,8 @@
 │ ● Bridge 总览                 │  ← 选中后右侧内容切换             │
 │   飞书               ●绿      │                                   │
 │   Lark               ○灰      │                                   │
+│   Telegram           ○灰      │                                   │
+│   QQ Bot             ○灰      │                                   │
 └───────────────────────────────┴───────────────────────────────────┘
 ```
 
@@ -232,6 +234,8 @@ Doctor 折叠区可提供「复制调试命令」给高级用户。
 | 渠道 | 扫码创建 | 粘贴凭证 | 说明 |
 |------|:------:|:--------:|------|
 | 飞书 / Lark | ✅ | ✅ | 对齐 `feishu setup` / `bind`；扫码结果按 `platform` 回填域名 |
+| QQ Bot (`qqbot`) | ❌ | ✅ | 粘贴 `app_id` + `app_secret`（凭证存入 `channel-secrets.json` 0600，非密选项存 `channels.json`） |
+| Telegram (`telegram`) | ❌ | ✅ | 粘贴 `token`（BotFather）；可选代理用户名/密码也走密码字段 |
 
 ### 5.3 绑定流程状态机（GUI）
 
@@ -308,6 +312,66 @@ Doctor 折叠区可提供「复制调试命令」给高级用户。
 
 ---
 
+### 6.2 QQ Bot（QQ 官方机器人）`qqbot`
+
+| 属性 | 值 |
+|------|-----|
+| 连接 | QQ 开放平台官方 Gateway WebSocket（`wss://…`）+ v2 REST 发消息；**无需公网 URL** |
+| 扫码 | ❌（仅粘贴凭证） |
+
+#### 绑定与高级字段
+
+| GUI 标签 | 字段 | 控件 | 必填 | 默认 |
+|----------|------|------|:----:|------|
+| App ID | `app_id` | T | ✅ | — |
+| App Secret | `app_secret` | P（secret） | ✅ | — |
+| Intents | `intents` | T（高级） | | 空 = 默认 `1<<25`（`GROUP_AND_C2C_EVENT`）+ `1<<26`（`INTERACTION`）+ `1<<30`（`PUBLIC_GUILD_MESSAGES`）+ `1<<12`（`DIRECT_MESSAGE`） |
+| 沙箱环境 | `sandbox` | Cb（高级） | | false |
+
+#### 连接与运行时行为（`channels/qqbot.rs`）
+
+- 令牌：POST `https://bots.qq.com/app/getAppAccessToken`（`appId` + `clientSecret`），进程内缓存并按 `expires_in` 提前刷新；401 自动强刷重试一次。
+- 网关：GET `https://api.sgroup.qq.com/gateway`（或勾选沙箱时 `sandbox.api.sgroup.qq.com`）取 `wss://` 地址（拒绝非 `wss://`），`op 10` Hello 后 `op 2` Identify（`token: "QQBot {token}"`），按 `heartbeat_interval` 发送带最新 `s` 序号的 `op 1` 心跳，处理 `op 7` 重连与 `op 9` 失效会话，指数退避重连（上限 60s）。
+- 入站事件：
+  - `C2C_MESSAGE_CREATE`：私聊（`p2p`）；`chat_id = user:<user_openid>`，`sender_id = author.user_openid`（回退 `author.id`）。
+  - `GROUP_AT_MESSAGE_CREATE` / `GROUP_MESSAGE_CREATE`：群聊（`group`）；`chat_id = group:<group_openid>`，`sender_id` 优先 `author.member_openid`，回退 `author.user_openid` / `author.id`。
+  - `AT_MESSAGE_CREATE`：频道 @ 消息（路由到 `/channels/{id}/messages`）。
+  - `INTERACTION_CREATE`（`type` 11/12）：内嵌键盘回调按钮，`button_data` 转成 `__card_action__:<data>` 进入卡片动作分支；`PUT /interactions/{id}` 先按 ACL 判定回执（允许 `code:0`，拒绝 `code:4`）。
+- ACL：与所有渠道一致走 `allow_from` 白名单（fail-closed）、`allow_chat`、`group_only`、`require_mention`（群事件 `GROUP_AT_MESSAGE_CREATE` 默认 `mentioned_bot=true`，全量群消息事件 `GROUP_MESSAGE_CREATE` 按群 @ 规则判定）；在连接器层就拦截未过白名单的交互按钮回调，避免引擎卡片分支绕过 ACL。
+- 选择卡片：`/p`、`/r`、`/account` 默认发送文本 + QQ 内嵌键盘（`msg_type: 0` + `keyboard.content.rows`，每行最多 5 按钮、label ≤ 10 字），失败时回退纯文本编号菜单。
+- 出站：`POST /v2/users/{user_openid}/messages` 与 `POST /v2/groups/{group_openid}/messages`，`msg_type: 0` 纯文本，单条按 1800 字切块，`msg_id` + 递增 `msg_seq` 做被动回复去重。媒体上传首版不支持原生 QQ 富媒体，引擎会发送可见的失败说明。
+- 测试连接：校验 `app_id` 形态与必填 `app_secret`，在线 mint `access_token`（`qqbot_access_token_ok`），不宣称 Gateway 已连接。
+- 生命周期与 ACL 保存门控：`remote_im_save_instance` 拒绝保存 `enabled=true` 但 `allowFrom` 为空白的实例；`remote_im_test_connection` 同样拒绝空白 `allowFrom`（返回 `allow_from_required`）。
+
+### 6.3 Telegram Bot `telegram`
+
+| 属性 | 值 |
+|------|-----|
+| 连接 | Telegram Bot API `getUpdates` 长轮询（`timeout=25`）· **无需公网 / Webhook** |
+| 扫码 | ❌（粘贴 @BotFather token） |
+
+#### 绑定与高级字段
+
+| GUI 标签 | 字段 | 控件 | 必填 | 默认 |
+|----------|------|------|:----:|------|
+| Bot token | `token` | P（secret） | ✅ | — |
+| HTTP/SOCKS 代理 | `proxy` | T（高级） | | 空（走 App 代理） |
+| 代理用户名 | `proxy_username` | T（高级） | | — |
+| 代理密码 | `proxy_password` | P（secret，高级） | | — |
+| 话题隔离会话 | `thread_isolation` | Cb | | false |
+
+#### 连接与运行时行为（`channels/telegram.rs`）
+
+- 启动时调用 `deleteWebhook`（`drop_pending_updates=false`），并用 `getMe` 获取 bot username 用于群 @ 判定；注册 `setMyCommands`（默认英文 + `zh` 中文菜单，含 `/start` `/help` `/p` `/r` `/new` `/status` `/context` `/compact` `/whoami` `/stop` `/account` `/switch` `/quota`）。
+- 轮询 `getUpdates`：入站 `message` / `edited_message` 提取文本与 caption，`message_thread_id` 写入 `IncomingMessage.thread_id`；`normalize_bot_command_text` 把 `/cmd@BotName` 规范化为 `/cmd`。
+- 代理：实例 `options.proxy`（`http`/`https`/`socks5`/`socks5h`）覆盖 App 代理，并附加 `proxy_username`/`proxy_password`；所有 reqwest 错误一律 `without_url()`，出站日志/测试连接不回传含 token 的 URL，`channelHealth.sanitizeChannelError` 也会脱敏裸 token。
+- ACL / 群 @：私聊恒视为 @ 机器人；群聊仅在消息包含**本机器人**的 `@bot_username` 或指向本机器人（或未指定 bot 后缀）的 `bot_command` 时 `mentioned_bot=true`（`bot_username` 尚未拿到时，带 `@其他Bot` 的命令仍会被严格判定，不会误放行）。`allow_from`、callback_query 按钮点击同样在连接器与引擎双重校验。
+- 原生交互：`callback_query` 先 `answerCallbackQuery` 消除转圈（未授权用户弹 `Not allowed.` 提示且不触发引擎），非分页动作后清理键盘防重复点击；`/p`、`/r`、`/account` 发送 inline keyboard（分页 20 项，`callback_data` ≤64 字节），翻页使用 `editMessageText` 原地刷新（失败回退新消息）。
+- 线程隔离：`thread_isolation=true` 时 `SessionStore::scope_key_for` 以 `<chat_id>#t<thread_id>` 作为会话键，同一群不同话题上下文互不污染；出站 `sendMessage` / `editMessageText` 均带 `message_thread_id`。
+- 测试连接：校验 token 形态（`数字:密钥`）与代理 URL，在线 `getMe` 并注册原生命令菜单（提示 `getUpdates_needs_bridge`，不冒充长轮询已在线）。
+
+---
+
 ## 7. Grok Build 对接
 
 | 项 | 规格 |
@@ -319,7 +383,7 @@ Doctor 折叠区可提供「复制调试命令」给高级用户。
 | 恢复 | `/r` 读 `sessions_index`；`--resume` 用 `agentSessionId` |
 | 侧栏同步 | 写盘后 emit `session://index_changed`，App 刷新会话列表 |
 | 权限 | 受「允许远程 YOLO」总闸 |
-| 飞书渲染 | 含 Markdown 时用 interactive 卡片 `schema 2.0` markdown 元素（非 plain text） |
+| 渠道渲染 | 飞书 / Lark：含 Markdown 时用 interactive 卡片 `schema 2.0` markdown 元素；Telegram：`sendMessage`（Markdown 解析失败自动回退纯文本）；QQ Bot：`msg_type: 0` 纯文本 + 内嵌键盘 |
 | 媒体 | 入站附件进入 AttachmentStore（`~/.grok-app/attachments/store`）：blob 按 sha256 去重，每次上传一个 UUIDv7 引用；journal 只存 `{id,name,kind,size}`，`@/绝对路径` 仅在发送时物化。预览走 `/v1/attachment/<id>` |
 | 媒体额度 | 单文件 100 MB；单会话唯一 blob 总量 512 MB；每聊天每 60 秒最多下载 200 MB |
 | 出站附件 | agent 回复中以独立行给出的本地绝对路径被提取、入库，再由渠道上传为原生图片/文件；成功后才写入 assistant 行引用 |
@@ -418,7 +482,7 @@ IPC（localhost + token）：status / start / stop / reload channel / test conne
 | Detached 默认 | GUI 可选；默认 Attached | 是否默认后台常驻 |
 | 速率限制 / 崩溃恢复 | **RIM-RESILIENCE**：看门狗指数退避重连（上限 60s）；入站回合软限速（每会话 8 / 全局 40 / 60s）诚实回复；总览 recovery 卡 + status 字段 | 可调默认值 / 出站 API 429 细粒度 |
 | agent-connect 配置迁移 | CLI：`grok-remote-bridge migrate from-agent-connect` | GUI 一键导入可选 |
-| 真机 Bridge | **Rust in-process**（`remote_im/channels/feishu.rs`，仅飞书 / Lark） | `remote-bridge/` Node 仅作历史参考 |
+| 真机 Bridge | **Rust in-process**（`channels/feishu.rs` 飞书/Lark、`channels/qqbot.rs` QQ Bot、`channels/telegram.rs` Telegram） | `remote-bridge/` Node 仅作历史参考 |
 
 ---
 
@@ -432,6 +496,7 @@ IPC（localhost + token）：status / start / stop / reload channel / test conne
 | 2026-07-25 | **全渠道 Rust 重写**：Host 进程内 Tokio 运行时；飞书长连接 / Telegram 长轮询 / Discord Gateway / Slack Socket Mode；无 Node 子进程 |
 | 2026-07-31 | **RIM-RESILIENCE**：Bridge 崩溃恢复退避、入站软限速诚实文案、总览 recovery 状态（`resilience.ts` + Host `resilience.rs`） |
 | 2026-12-18 | **收敛为飞书 / Lark**：移除其余渠道（connector、表单、扫码、卡片分支、i18n）；侧栏平铺；加载时裁剪旧渠道实例及其密钥，Host 拒绝启动；旧 journal 渠道标签保留可读 |
+| 2026-12-26 | **新增 QQ Bot 官方机器人与 Telegram Bot**（§6.2 / §6.3）：Rust 连接器、内嵌键盘/inline keyboard 交互卡片、代理与话题隔离、白名单 ACL、测试连接与 16 语言 i18n；左侧主导航入口改为 `settings.nav.remoteIm`（zh「远程控制」） |
 
 ---
 

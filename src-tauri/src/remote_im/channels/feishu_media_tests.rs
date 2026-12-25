@@ -376,6 +376,7 @@ fn incoming(sender: &str, chat_type: &str, mentioned: bool) -> IncomingMessage {
         sender_id: sender.into(),
         content: "图片".into(),
         mentioned_bot: mentioned,
+        thread_id: None,
     }
 }
 

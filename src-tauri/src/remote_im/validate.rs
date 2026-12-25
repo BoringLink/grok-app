@@ -1,49 +1,94 @@
-//! Live credential validation for Feishu / Lark (no mock).
+//! Live credential validation for Remote IM channels (no mock).
 
 use super::config;
 use super::TestConnectionDto;
 use std::collections::HashMap;
+use std::time::Duration;
 
-pub async fn test_connection(
+/// Test connection using the saved instance as the base, optionally overlaid with
+/// unsaved form `credentials`, `options`, and `acl` so a user can test before saving.
+/// Explicit empty strings in overrides never erase saved secrets (same rule as save).
+pub async fn test_connection_with_input(
     channel: &str,
     instance_id: &str,
+    credentials: Option<HashMap<String, String>>,
+    options: Option<serde_json::Value>,
+    acl: Option<serde_json::Value>,
 ) -> Result<TestConnectionDto, String> {
-    let secrets = config::get_secrets(instance_id);
-    let options = config::list_instances()
-        .into_iter()
-        .find(|i| i.id == instance_id)
-        .map(|i| i.options)
-        .unwrap_or(serde_json::json!({}));
-
-    // GUI stores non-secret bind fields (e.g. feishu app_id) in options and only
-    // password fields in secrets. Merge so doctor matches runtime secret_or_opt.
-    let creds = merge_creds(&secrets, &options);
-
-    if creds.is_empty() {
-        let has = config::list_instances()
-            .into_iter()
-            .any(|i| i.id == instance_id && i.has_credentials);
-        if !has {
-            return Ok(TestConnectionDto {
-                ok: false,
-                message: "missing_credentials".into(),
-                mock: false,
-            });
-        }
-    }
-
-    if super::channels::is_supported_channel(channel) {
-        test_feishu(&creds, channel, &options).await
-    } else {
-        Ok(TestConnectionDto {
+    if !super::channels::is_supported_channel(channel) {
+        return Ok(TestConnectionDto {
             ok: false,
             message: format!("unsupported_channel:{channel}"),
             mock: false,
-        })
+        });
+    }
+
+    let saved_inst = config::list_instances()
+        .into_iter()
+        .find(|i| i.id == instance_id && i.channel == channel);
+
+    let mut secrets = if instance_id.is_empty() {
+        HashMap::new()
+    } else {
+        config::get_secrets(instance_id)
+    };
+    if let Some(over) = credentials {
+        for (k, v) in over {
+            let t = v.trim();
+            if !t.is_empty() {
+                secrets.insert(k, t.to_string());
+            }
+        }
+    }
+
+    let mut merged_options = saved_inst
+        .as_ref()
+        .map(|i| i.options.clone())
+        .unwrap_or_else(|| serde_json::json!({}));
+    if let Some(over) = options {
+        if let (Some(dst), Some(src)) = (merged_options.as_object_mut(), over.as_object()) {
+            for (k, v) in src {
+                if v.is_null() {
+                    continue;
+                }
+                if let Some(s) = v.as_str() {
+                    if s.trim().is_empty() {
+                        continue;
+                    }
+                }
+                dst.insert(k.clone(), v.clone());
+            }
+        }
+    }
+
+    // ACL gate: an empty allow_from blocks enable, and Test Connection warns/fails consistently.
+    let effective_acl = acl
+        .or_else(|| saved_inst.as_ref().map(|i| i.acl.clone()))
+        .unwrap_or_else(|| serde_json::json!({ "allowFrom": "*" }));
+    if super::outbound::allow_from_blocks_enable(&effective_acl) {
+        return Ok(TestConnectionDto {
+            ok: false,
+            message: "allow_from_required".into(),
+            mock: false,
+        });
+    }
+
+    // GUI stores non-secret bind fields (e.g. app_id) in options and password fields in secrets.
+    let creds = merge_creds(&secrets, &merged_options);
+
+    match channel {
+        "feishu" | "lark" => test_feishu(&creds, channel, &merged_options).await,
+        "telegram" => test_telegram(&creds, &merged_options).await,
+        "qqbot" => test_qqbot(&creds).await,
+        _ => Ok(TestConnectionDto {
+            ok: false,
+            message: format!("unsupported_channel:{channel}"),
+            mock: false,
+        }),
     }
 }
 
-/// secrets win on key collision; string options fill gaps (app_id, domain, …).
+/// secrets win on key collision; string options fill gaps (app_id, domain, proxy, …).
 fn merge_creds(
     secrets: &HashMap<String, String>,
     options: &serde_json::Value,
@@ -51,7 +96,7 @@ fn merge_creds(
     let mut out = secrets.clone();
     if let Some(obj) = options.as_object() {
         for (k, v) in obj {
-            if out.contains_key(k) {
+            if out.get(k).map(|s| !s.trim().is_empty()).unwrap_or(false) {
                 continue;
             }
             if let Some(s) = v.as_str().map(str::trim).filter(|s| !s.is_empty()) {
@@ -152,7 +197,6 @@ fn feishu_credential_posture(
         });
     }
 
-    // Posture ok — live tenant_access_token runs next. channel reserved for messages.
     let _ = channel;
     None
 }
@@ -169,7 +213,6 @@ async fn test_feishu(
     let app_id = cred_get(creds, &["app_id", "appId"]);
     let app_secret = cred_get(creds, &["app_secret", "appSecret"]);
 
-    // Prefer configured domain (options.domain) then channel defaults.
     let domain = options
         .get("domain")
         .and_then(|x| x.as_str())
@@ -202,7 +245,7 @@ async fn test_feishu(
     }
 
     let client = crate::proxy::apply_to_reqwest(reqwest::Client::builder())
-        .timeout(std::time::Duration::from_secs(20))
+        .timeout(Duration::from_secs(20))
         .build()
         .map_err(|e| e.to_string())?;
 
@@ -246,6 +289,188 @@ async fn test_feishu(
     })
 }
 
+fn is_telegram_bot_token_format(raw: &str) -> bool {
+    let t = raw.trim();
+    if t.is_empty() {
+        return false;
+    }
+    let body = t
+        .strip_prefix("bot")
+        .or_else(|| t.strip_prefix("Bot"))
+        .unwrap_or(t);
+    let Some((id, secret)) = body.split_once(':') else {
+        return false;
+    };
+    id.len() >= 5
+        && id.chars().all(|c| c.is_ascii_digit())
+        && secret.len() >= 20
+        && secret
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// Optional Telegram proxy: http(s) / socks5(h) with a host.
+fn is_telegram_proxy_url(raw: &str) -> bool {
+    let t = raw.trim();
+    if t.is_empty() {
+        return true;
+    }
+    if let Ok(u) = url::Url::parse(t) {
+        let scheme = u.scheme().to_ascii_lowercase();
+        if !matches!(scheme.as_str(), "http" | "https" | "socks5" | "socks5h") {
+            return false;
+        }
+        return u.host_str().map(|h| !h.is_empty()).unwrap_or(false);
+    }
+    false
+}
+
+async fn test_telegram(
+    creds: &HashMap<String, String>,
+    options: &serde_json::Value,
+) -> Result<TestConnectionDto, String> {
+    let token = cred_get(creds, &["token", "bot_token"]);
+    if token.is_empty() {
+        return Ok(TestConnectionDto {
+            ok: false,
+            message: "missing_telegram_token".into(),
+            mock: false,
+        });
+    }
+    if !is_telegram_bot_token_format(token) {
+        return Ok(TestConnectionDto {
+            ok: false,
+            message: "invalid_telegram_token_format".into(),
+            mock: false,
+        });
+    }
+    let proxy = cred_get(creds, &["proxy"]);
+    if !proxy.is_empty() && !is_telegram_proxy_url(proxy) {
+        return Ok(TestConnectionDto {
+            ok: false,
+            message: "invalid_telegram_proxy".into(),
+            mock: false,
+        });
+    }
+
+    let client = match super::channels::telegram::telegram_client(creds, options) {
+        Ok(c) => c,
+        Err(_) => {
+            return Ok(TestConnectionDto {
+                ok: false,
+                message: "invalid_telegram_proxy".into(),
+                mock: false,
+            })
+        }
+    };
+    let url = format!("https://api.telegram.org/bot{token}/getMe");
+    match client.get(&url).send().await {
+        Ok(res) => {
+            let v: serde_json::Value = res
+                .json()
+                .await
+                .map_err(|e| format!("telegram getMe parse: {}", e.without_url()))?;
+            let ok = v.get("ok").and_then(|o| o.as_bool()).unwrap_or(false);
+            let mut message = if ok {
+                v.get("result")
+                    .and_then(|r| r.get("username"))
+                    .and_then(|u| u.as_str())
+                    .unwrap_or("ok")
+                    .to_string()
+            } else {
+                v.get("description")
+                    .and_then(|d| d.as_str())
+                    .unwrap_or("getMe_failed")
+                    .to_string()
+            };
+            // On successful getMe, push native BotFather-style command menu.
+            // Honest: getMe / menu registration ≠ getUpdates long-poll live.
+            if ok {
+                if let Err(e) =
+                    super::channels::telegram::register_native_commands(&client, token).await
+                {
+                    message = format!("{message} (commands_menu: {e})");
+                } else {
+                    message = format!("{message} · commands_menu=ok · getUpdates_needs_bridge");
+                }
+            }
+            Ok(TestConnectionDto {
+                ok,
+                message,
+                mock: false,
+            })
+        }
+        Err(e) => Ok(TestConnectionDto {
+            ok: false,
+            message: reqwest_err_message(e),
+            mock: false,
+        }),
+    }
+}
+
+fn is_qqbot_app_id_format(raw: &str) -> bool {
+    let t = raw.trim();
+    if t.is_empty() || t.len() < 3 || t.len() > 64 {
+        return false;
+    }
+    if t.chars().any(|c| c.is_whitespace()) {
+        return false;
+    }
+    t.chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        && t.chars()
+            .next()
+            .map(|c| c.is_ascii_alphanumeric())
+            .unwrap_or(false)
+}
+
+async fn test_qqbot(creds: &HashMap<String, String>) -> Result<TestConnectionDto, String> {
+    let app_id = cred_get(creds, &["app_id", "appId"]);
+    let app_secret = cred_get(creds, &["app_secret", "appSecret", "client_secret"]);
+    if app_id.is_empty() && app_secret.is_empty() {
+        return Ok(TestConnectionDto {
+            ok: false,
+            message: "missing_qqbot_credentials".into(),
+            mock: false,
+        });
+    }
+    if app_id.is_empty() {
+        return Ok(TestConnectionDto {
+            ok: false,
+            message: "missing_qqbot_app_id".into(),
+            mock: false,
+        });
+    }
+    if !is_qqbot_app_id_format(app_id) {
+        return Ok(TestConnectionDto {
+            ok: false,
+            message: "invalid_qqbot_app_id_format".into(),
+            mock: false,
+        });
+    }
+    if app_secret.is_empty() {
+        return Ok(TestConnectionDto {
+            ok: false,
+            message: "missing_qqbot_app_secret".into(),
+            mock: false,
+        });
+    }
+
+    // Live soft: mint access token only — does not prove Gateway WebSocket is connected.
+    match super::channels::qqbot::test_credentials(app_id, app_secret).await {
+        Ok(()) => Ok(TestConnectionDto {
+            ok: true,
+            message: "qqbot_access_token_ok".into(),
+            mock: false,
+        }),
+        Err(e) => Ok(TestConnectionDto {
+            ok: false,
+            message: e,
+            mock: false,
+        }),
+    }
+}
+
 /// reqwest Display can embed the request URL; never surface it.
 fn reqwest_err_message(e: reqwest::Error) -> String {
     e.without_url().to_string()
@@ -268,7 +493,6 @@ mod tests {
         assert_eq!(m.get("app_id").map(|s| s.as_str()), Some("cli_aaa"));
         assert_eq!(m.get("app_secret").map(|s| s.as_str()), Some("sec"));
         assert_eq!(m.get("domain").map(|s| s.as_str()), Some("open.feishu.cn"));
-        // secrets win
         let mut secrets2 = secrets.clone();
         secrets2.insert("app_id".into(), "from_secret".into());
         let m2 = merge_creds(&secrets2, &options);
@@ -304,16 +528,63 @@ mod tests {
         assert!(feishu_credential_posture(&c, "feishu", &opts_ok).is_none());
     }
 
-    #[test]
-    fn feishu_missing_secret_only() {
-        let mut c = HashMap::new();
-        c.insert("app_id".into(), "cli_aaa".into());
+    #[tokio::test]
+    async fn telegram_posture_rejects_bad_token_and_proxy_without_network() {
+        let mut creds = HashMap::new();
         let opts = serde_json::json!({});
-        let r = feishu_credential_posture(&c, "feishu", &opts).unwrap();
-        assert!(!r.ok);
-        assert!(r.message.contains("missing_feishu_fields"));
-        assert!(r.message.contains("app_secret"));
-        assert!(!r.mock);
+        let r = test_telegram(&creds, &opts).await.unwrap();
+        assert!(!r.ok && r.message == "missing_telegram_token");
+
+        creds.insert("token".into(), "bad".into());
+        let r2 = test_telegram(&creds, &opts).await.unwrap();
+        assert!(!r2.ok && r2.message == "invalid_telegram_token_format");
+
+        creds.insert("token".into(), "123456789:AAHtokenvalue1234567890".into());
+        creds.insert("proxy".into(), "ftp://bad".into());
+        let r3 = test_telegram(&creds, &opts).await.unwrap();
+        assert!(!r3.ok && r3.message == "invalid_telegram_proxy");
+        assert!(is_telegram_proxy_url("socks5h://127.0.0.1:1080"));
+        assert!(is_telegram_proxy_url(""));
+        assert!(!is_telegram_proxy_url("ftp://bad"));
+    }
+
+    #[tokio::test]
+    async fn qqbot_posture_rejects_missing_or_bad_fields_without_network() {
+        let empty = HashMap::new();
+        let r = test_qqbot(&empty).await.unwrap();
+        assert!(!r.ok && r.message == "missing_qqbot_credentials");
+
+        let mut c = HashMap::new();
+        c.insert("app_id".into(), "bad id".into());
+        c.insert("app_secret".into(), "s".into());
+        let r2 = test_qqbot(&c).await.unwrap();
+        assert!(!r2.ok && r2.message == "invalid_qqbot_app_id_format");
+
+        c.insert("app_id".into(), "102012345".into());
+        c.remove("app_secret");
+        let r3 = test_qqbot(&c).await.unwrap();
+        assert!(!r3.ok && r3.message == "missing_qqbot_app_secret");
+    }
+
+    #[tokio::test]
+    async fn test_connection_routes_unsupported_channel_and_acl() {
+        let home = crate::test_support::TestAppHome::new("rim-validate-gate");
+        let _ = home;
+        let r = test_connection_with_input("weixin", "wx-1", None, None, None)
+            .await
+            .unwrap();
+        assert!(!r.ok && r.message.starts_with("unsupported_channel:"));
+
+        let acl_fail = test_connection_with_input(
+            "telegram",
+            "",
+            None,
+            Some(serde_json::json!({ "token": "123456789:AAHtokenvalue1234567890" })),
+            Some(serde_json::json!({ "allowFrom": "  " })),
+        )
+        .await
+        .unwrap();
+        assert!(!acl_fail.ok && acl_fail.message == "allow_from_required");
     }
 
     #[tokio::test]

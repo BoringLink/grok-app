@@ -134,6 +134,9 @@ pub fn save_instance(
     inst: &ChannelInstanceDto,
     secrets: &HashMap<String, String>,
 ) -> Result<ChannelInstanceDto, String> {
+    if !super::channels::is_supported_channel(&inst.channel) {
+        return Err(format!("unsupported_channel:{}", inst.channel));
+    }
     let mut list = list_instances();
     let mut saved = inst.clone();
 
@@ -329,7 +332,7 @@ mod tests {
         let dir = seed_legacy_remote_dir(home.path());
 
         let ids: Vec<String> = list_instances().into_iter().map(|i| i.id).collect();
-        assert_eq!(ids, vec!["fs-1".to_string()]);
+        assert_eq!(ids, vec!["fs-1".to_string(), "tg-1".to_string()]);
 
         let persisted: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(dir.join("channels.json")).unwrap()).unwrap();
@@ -339,15 +342,17 @@ mod tests {
             .iter()
             .map(|i| i["channel"].as_str().unwrap())
             .collect();
-        assert_eq!(channels, vec!["feishu"]);
+        assert_eq!(channels, vec!["feishu", "telegram"]);
 
         let secrets: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(dir.join("channel-secrets.json")).unwrap())
                 .unwrap();
-        let secret_ids: Vec<&String> = secrets.as_object().unwrap().keys().collect();
-        assert_eq!(secret_ids, vec!["fs-1"]);
+        let mut secret_ids: Vec<&String> = secrets.as_object().unwrap().keys().collect();
+        secret_ids.sort();
+        assert_eq!(secret_ids, vec!["fs-1", "tg-1"]);
         assert_eq!(get_secrets("fs-1").get("app_secret").unwrap(), "fs-secret");
-        assert!(get_secrets("tg-1").is_empty());
+        assert_eq!(get_secrets("tg-1").get("token").unwrap(), "tg-token");
+        assert!(get_secrets("wx-1").is_empty());
     }
 
     #[test]
@@ -393,11 +398,45 @@ mod tests {
         let dir = home.path().join("remote");
         fs::create_dir_all(&dir).unwrap();
         let channels = json!({
-            "instances": [instance_json("tg-1", "telegram"), instance_json("dt-1", "dingtalk")]
+            "instances": [instance_json("wx-1", "weixin"), instance_json("dt-1", "dingtalk")]
         });
         fs::write(dir.join("channels.json"), channels.to_string()).unwrap();
 
         assert!(!has_ready_instances());
         assert!(!load_bridge_config().enabled);
+    }
+
+    #[test]
+    fn save_instance_keeps_telegram_and_qqbot_secrets_and_acl() {
+        let home = crate::test_support::TestAppHome::new("rim-save-tg-qq");
+        let _ = home;
+        for (id, ch, skey, sval) in [
+            (
+                "tg-save",
+                "telegram",
+                "token",
+                "123456789:AAHtokenvalue1234567890",
+            ),
+            ("qq-save", "qqbot", "app_secret", "qq-secret-value"),
+        ] {
+            let mut v = instance_json(id, ch);
+            v["options"] = json!({ "app_id": "102012345" });
+            v["acl"] = json!({ "allowFrom": "u1,u2", "requireMention": true });
+            let inst: ChannelInstanceDto = serde_json::from_value(v).unwrap();
+            let mut secrets = HashMap::new();
+            secrets.insert(skey.to_string(), sval.to_string());
+            let saved = save_instance(&inst, &secrets).expect("save supported channel");
+            assert_eq!(saved.channel, ch);
+            assert!(saved.has_credentials);
+            assert_eq!(get_secrets(id).get(skey).map(String::as_str), Some(sval));
+            // Secret never lands in channels.json.
+            let raw = fs::read_to_string(channels_path()).unwrap();
+            assert!(!raw.contains(sval));
+        }
+
+        let mut bad = instance_json("wx-save", "weixin");
+        bad["channel"] = json!("weixin");
+        let inst: ChannelInstanceDto = serde_json::from_value(bad).unwrap();
+        assert!(save_instance(&inst, &HashMap::new()).is_err());
     }
 }

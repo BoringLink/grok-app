@@ -66,6 +66,11 @@ export interface RemoteImChannelPanelProps {
     channel: RemoteChannelId,
     instanceId: string,
     hasCredentials: boolean,
+    draft?: {
+      credentials?: Record<string, string>;
+      options?: Record<string, unknown>;
+      acl?: Record<string, unknown>;
+    },
   ) => Promise<TestConnectionResult>;
   onRequestDelete: (instanceId: string) => void;
   onSelectInstance: (instanceId: string) => void;
@@ -380,6 +385,7 @@ export function RemoteImChannelPanel({
       bridgeLinked,
       secretKeysFilled: filled,
       draftOptions: values,
+      draftSecrets: secrets,
     });
   }, [instance, bridgeRunning, bridgeLinked, secrets, values, channelId]);
 
@@ -415,10 +421,17 @@ export function RemoteImChannelPanel({
 
   const handleTest = async () => {
     setTestResult(null);
+    const draftSecrets: Record<string, string> = {};
+    for (const [k, v] of Object.entries(secrets)) {
+      if (v && v.trim()) draftSecrets[k] = v.trim();
+    }
     const has =
-      instance.hasCredentials ||
-      Object.values(secrets).some((s) => s.trim().length > 0);
-    const r = await onTest(channelId, instance.id, has);
+      instance.hasCredentials || Object.keys(draftSecrets).length > 0;
+    const r = await onTest(channelId, instance.id, has, {
+      credentials: draftSecrets,
+      options: values,
+      acl: acl as unknown as Record<string, unknown>,
+    });
     setTestResult(r);
   };
 
@@ -743,20 +756,34 @@ export function RemoteImChannelPanel({
 
       {/* Bind */}
       <h3 className="settings-page__h2">{t("settings.remoteIm.bind")}</h3>
-      <div className="rim-callout" data-feishu-guide="1" data-validate="validateFeishuConfig">
-        <div className="rim-callout__title">
-          {t("settings.remoteIm.feishu.guide.title")}
+      {schema.guideKeyPrefix ? (
+        <div
+          className="rim-callout"
+          data-channel-guide={channelId}
+          data-feishu-guide={schema.guideFeishu ? "1" : undefined}
+          data-validate={schema.guideValidateName}
+        >
+          <div className="rim-callout__title">
+            {t(`${schema.guideKeyPrefix}.guide.title`)}
+          </div>
+          <ol className="rim-guide-steps">
+            {Array.from({ length: schema.guideStepCount ?? 4 }, (_, i) => (
+              <li key={i}>{t(`${schema.guideKeyPrefix}.guide.step${i + 1}`)}</li>
+            ))}
+          </ol>
+          <p className="settings-row__hint">
+            {t(`${schema.guideKeyPrefix}.guide.softFail`)}
+          </p>
         </div>
-        <ol className="rim-guide-steps">
-          <li>{t("settings.remoteIm.feishu.guide.step1")}</li>
-          <li>{t("settings.remoteIm.feishu.guide.step2")}</li>
-          <li>{t("settings.remoteIm.feishu.guide.step3")}</li>
-          <li>{t("settings.remoteIm.feishu.guide.step4")}</li>
-        </ol>
-        <p className="settings-row__hint">
-          {t("settings.remoteIm.feishu.guide.softFail")}
-        </p>
-      </div>
+      ) : null}
+      {schema.showIntentsNote ? (
+        <div className="rim-callout" data-qqbot-intents="1">
+          <div className="rim-callout__title">
+            {t("settings.remoteIm.qqbot.intentsTitle")}
+          </div>
+          <p>{t("settings.remoteIm.qqbot.intentsHint")}</p>
+        </div>
+      ) : null}
       <div className="settings-card">
         {schema.scanSupport ? (
           <div className="settings-row settings-row--stack">
@@ -844,6 +871,7 @@ export function RemoteImChannelPanel({
           </div>
         ) : (
           <>
+            {schema.pairPaste === true ? (
             <div className="settings-row settings-row--stack">
               <div className="settings-row__text">
                 <div className="settings-row__label">
@@ -875,6 +903,7 @@ export function RemoteImChannelPanel({
                 </button>
               </div>
             </div>
+            ) : null}
             {bindFields.map(renderField)}
           </>
         )}
@@ -889,12 +918,13 @@ export function RemoteImChannelPanel({
               {t("settings.remoteIm.field.allowFrom")}
             </div>
             <div className="settings-row__desc">
-              {t("settings.remoteIm.field.allowFromHelp")}
+              {t(schema.allowFromHelpKey ?? "settings.remoteIm.field.allowFromHelp")}
             </div>
           </div>
           <input
             className="settings-input"
             value={acl.allowFrom}
+            placeholder={schema.allowFromPlaceholder ?? undefined}
             onChange={(e) => setAcl({ ...acl, allowFrom: e.target.value })}
           />
         </div>

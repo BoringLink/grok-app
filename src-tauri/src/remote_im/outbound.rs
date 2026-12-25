@@ -1,4 +1,4 @@
-//! Unified outbound reply router (Feishu / Lark HTTP clients).
+//! Unified outbound reply router (in-process channel HTTP clients).
 
 use parking_lot::RwLock;
 use std::collections::HashMap;
@@ -52,7 +52,7 @@ impl OutboundRouter {
         self.creds.write().clear();
     }
 
-    fn feishu_creds(&self, instance_id: &str) -> Result<InstanceCreds, String> {
+    fn instance_creds(&self, instance_id: &str) -> Result<InstanceCreds, String> {
         let cred = self
             .creds
             .read()
@@ -71,20 +71,48 @@ impl OutboundRouter {
         chat_id: &str,
         reply_to: Option<&str>,
         text: &str,
+        thread_id: Option<&str>,
     ) -> Result<(), String> {
-        let cred = self.feishu_creds(instance_id)?;
-        super::channels::feishu::send_text(
-            &cred.channel,
-            &cred.secrets,
-            &cred.options,
-            chat_id,
-            reply_to,
-            text,
-        )
-        .await
+        let cred = self.instance_creds(instance_id)?;
+        match cred.channel.as_str() {
+            "feishu" | "lark" => {
+                super::channels::feishu::send_text(
+                    &cred.channel,
+                    &cred.secrets,
+                    &cred.options,
+                    chat_id,
+                    reply_to,
+                    text,
+                )
+                .await
+            }
+            "telegram" => {
+                super::channels::telegram::send_text(
+                    &cred.secrets,
+                    &cred.options,
+                    chat_id,
+                    text,
+                    thread_id,
+                )
+                .await
+            }
+            "qqbot" => {
+                super::channels::qqbot::send_text(
+                    &cred.secrets,
+                    &cred.options,
+                    chat_id,
+                    reply_to,
+                    text,
+                )
+                .await
+            }
+            other => Err(format!("channel {other} does not support text reply")),
+        }
     }
 
     /// Send one local file as a native channel attachment.
+    /// Feishu supports native upload; other channels report unsupported so the
+    /// caller sends a visible note (and text still carries the reply).
     pub async fn send_media(
         &self,
         instance_id: &str,
@@ -94,47 +122,123 @@ impl OutboundRouter {
         kind: AttachmentKind,
         name: &str,
     ) -> Result<(), String> {
-        let cred = self.feishu_creds(instance_id)?;
-        super::channels::feishu::send_media(
-            &cred.channel,
-            &cred.secrets,
-            &cred.options,
-            chat_id,
-            reply_to,
-            path,
-            kind,
-            name,
-        )
-        .await
+        let cred = self.instance_creds(instance_id)?;
+        match cred.channel.as_str() {
+            "feishu" | "lark" => {
+                super::channels::feishu::send_media(
+                    &cred.channel,
+                    &cred.secrets,
+                    &cred.options,
+                    chat_id,
+                    reply_to,
+                    path,
+                    kind,
+                    name,
+                )
+                .await
+            }
+            other => Err(format!("channel {other} does not support media")),
+        }
     }
 
-    /// Interactive Feishu / Lark card.
+    /// Interactive card (Feishu / Lark card, or Telegram inline keyboard).
     pub async fn reply_card(
         &self,
         instance_id: &str,
         chat_id: &str,
         reply_to: Option<&str>,
         card: &serde_json::Value,
+        thread_id: Option<&str>,
     ) -> Result<(), String> {
-        let cred = self.feishu_creds(instance_id)?;
-        super::channels::feishu::send_card(
-            &cred.channel,
-            &cred.secrets,
-            &cred.options,
-            chat_id,
-            reply_to,
-            card,
-        )
-        .await
+        let cred = self.instance_creds(instance_id)?;
+        match cred.channel.as_str() {
+            "feishu" | "lark" => {
+                super::channels::feishu::send_card(
+                    &cred.channel,
+                    &cred.secrets,
+                    &cred.options,
+                    chat_id,
+                    reply_to,
+                    card,
+                )
+                .await
+            }
+            "telegram" => {
+                super::channels::telegram::send_card(
+                    &cred.secrets,
+                    &cred.options,
+                    chat_id,
+                    card,
+                    thread_id,
+                )
+                .await
+            }
+            "qqbot" => {
+                super::channels::qqbot::send_card(
+                    &cred.secrets,
+                    &cred.options,
+                    chat_id,
+                    reply_to,
+                    card,
+                )
+                .await
+            }
+            _ => Err(format!("channel {} does not support cards", cred.channel)),
+        }
+    }
+
+    /// Replace an existing interactive result in-place (Telegram editMessageText).
+    pub async fn edit_card(
+        &self,
+        instance_id: &str,
+        chat_id: &str,
+        message_id: &str,
+        card: &serde_json::Value,
+        thread_id: Option<&str>,
+    ) -> Result<(), String> {
+        let cred = self.instance_creds(instance_id)?;
+        match cred.channel.as_str() {
+            "telegram" => {
+                super::channels::telegram::edit_card(
+                    &cred.secrets,
+                    &cred.options,
+                    chat_id,
+                    message_id,
+                    card,
+                    thread_id,
+                )
+                .await
+            }
+            _ => {
+                self.reply_card(instance_id, chat_id, None, card, thread_id)
+                    .await
+            }
+        }
     }
 }
 
 pub fn http_client() -> Result<reqwest::Client, String> {
-    crate::proxy::apply_to_reqwest(reqwest::Client::builder())
-        .timeout(std::time::Duration::from_secs(30))
-        .user_agent("GrokApp-RemoteIM/1.0")
+    http_client_for(None, std::time::Duration::from_secs(30))
+}
+
+/// Reqwest client honoring the app proxy (and an optional explicit channel proxy URL).
+pub fn http_client_for(
+    explicit_proxy: Option<&str>,
+    timeout: std::time::Duration,
+) -> Result<reqwest::Client, String> {
+    let mut builder = reqwest::Client::builder()
+        .timeout(timeout)
+        .user_agent("GrokApp-RemoteIM/1.0");
+    if let Some(p) = explicit_proxy.map(str::trim).filter(|s| !s.is_empty()) {
+        let proxy =
+            reqwest::Proxy::all(p).map_err(|e| format!("invalid proxy: {}", e.without_url()))?;
+        builder = builder.proxy(proxy);
+    } else {
+        builder = crate::proxy::apply_to_reqwest(builder);
+    }
+    builder
         .build()
-        .map_err(|e| e.to_string())
+        .map_err(|e| format!("http client: {}", e.without_url()))
 }
 
 pub fn opt_str(v: &serde_json::Value, key: &str) -> Option<String> {
@@ -218,6 +322,29 @@ pub fn require_mention(options: &serde_json::Value, acl: &serde_json::Value) -> 
     true
 }
 
+/// ACL group/chat gate shared by connectors / engine:
+/// `groupOnly` drops private chats; `allowChat` (when non-empty and not `*`) restricts group/chat ids.
+pub fn chat_allowed(acl: &serde_json::Value, chat_id: &str, chat_type: &str) -> bool {
+    if acl.get("groupOnly").and_then(|x| x.as_bool()) == Some(true) && chat_type != "group" {
+        return false;
+    }
+    if let Some(raw) = acl
+        .get("allowChat")
+        .or_else(|| acl.get("allow_chat"))
+        .and_then(|x| x.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "*")
+    {
+        let ids: Vec<&str> = raw
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        return ids.contains(&chat_id);
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,5 +398,23 @@ mod tests {
         assert!(allow_from_blocks_enable(&json!({ "allowFrom": "" })));
         assert!(!allow_from_blocks_enable(&json!({ "allowFrom": "*" })));
         assert!(!allow_from_blocks_enable(&json!({ "allowFrom": "alice" })));
+    }
+
+    #[test]
+    fn chat_allowed_enforces_group_only_and_allow_chat() {
+        assert!(!chat_allowed(&json!({ "groupOnly": true }), "c1", "p2p"));
+        assert!(chat_allowed(&json!({ "groupOnly": true }), "g1", "group"));
+        assert!(!chat_allowed(
+            &json!({ "allowChat": "g1,g2" }),
+            "g3",
+            "group"
+        ));
+        assert!(chat_allowed(
+            &json!({ "allowChat": "g1, g2" }),
+            "g2",
+            "group"
+        ));
+        assert!(chat_allowed(&json!({ "allowChat": "*" }), "any", "group"));
+        assert!(chat_allowed(&json!({}), "any", "p2p"));
     }
 }

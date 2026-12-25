@@ -9,3 +9,5 @@ export * from "./eventTimeline";
 export * from "./channelHealth";
 export * from "./resilience";
 export * from "./feishuConfig";
+export * from "./telegramConfig";
+export * from "./qqbotConfig";

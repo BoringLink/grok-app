@@ -257,8 +257,22 @@ impl Engine {
         agent_error_user_message(&self.lang(), classify_rim_error(error), error)
     }
 
+    fn thread_isolation_for(&self, instance_id: &str) -> bool {
+        self.instances
+            .lock()
+            .get(instance_id)
+            .map(|i| {
+                i.options
+                    .get("thread_isolation")
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(false)
+                    || i.options.get("thread_isolation").and_then(|x| x.as_str()) == Some("true")
+            })
+            .unwrap_or(false)
+    }
+
     fn scope_for(&self, msg: &IncomingMessage) -> String {
-        SessionStore::scope_key(&msg.channel, &msg.instance_id, &msg.chat_id, &msg.sender_id)
+        SessionStore::scope_key_for(msg, self.thread_isolation_for(&msg.instance_id))
     }
 
     fn channel_prefers_cards(&self, msg: &IncomingMessage) -> bool {
@@ -347,6 +361,10 @@ impl Engine {
 
         let content = msg.content.trim().to_string();
         if content.is_empty() && staged_guard.is_empty() {
+            return;
+        }
+
+        if !outbound::chat_allowed(&inst.acl, &msg.chat_id, &msg.chat_type) {
             return;
         }
 
@@ -477,6 +495,9 @@ impl Engine {
             &msg.sender_id,
             &msg.sender_id,
         );
+        if !outbound::chat_allowed(&inst.acl, &msg.chat_id, &msg.chat_type) {
+            return;
+        }
         let default_wd = projects::default_work_dir(&inst.project_scope).unwrap_or_default();
         // Prefer existing binding from either scope key
         let binding = self
@@ -484,8 +505,11 @@ impl Engine {
             .get(&scope)
             .or_else(|| self.store.get(&alt_scope))
             .unwrap_or_else(|| self.store.get_or_create(&scope, &default_wd));
-        self.pending.lock().remove(&scope);
-        self.pending.lock().remove(&alt_scope);
+        let keep_pending = matches!(&action, CardAction::Page { .. });
+        if !keep_pending {
+            self.pending.lock().remove(&scope);
+            self.pending.lock().remove(&alt_scope);
+        }
 
         match action {
             CardAction::Cancel => {
@@ -554,6 +578,129 @@ impl Engine {
                     }
                 }
             }
+            CardAction::Account { id } => {
+                // Callback data is user-controlled. Resolve only ids present in the
+                // persisted account index before any auth snapshot path is touched.
+                let listed = account_profiles::list_accounts();
+                if listed.profiles.iter().any(|account| account.id == id) {
+                    self.do_switch_account(&id, msg).await;
+                } else {
+                    let t = if self.lang() == "en" {
+                        "Account not found. Send /account again."
+                    } else {
+                        "未找到账号。请重新发送 /account。"
+                    };
+                    let _ = self.reply_msg(msg, t).await;
+                }
+            }
+            CardAction::Page { menu, page } => {
+                self.handle_telegram_page(&menu, page, &binding, &scope, msg)
+                    .await;
+            }
+        }
+    }
+
+    async fn handle_telegram_page(
+        &self,
+        menu: &str,
+        page: usize,
+        binding: &ScopeBinding,
+        scope: &str,
+        msg: &IncomingMessage,
+    ) {
+        if !matches!(msg.channel.as_str(), "telegram" | "qqbot") {
+            return;
+        }
+        let card = match menu {
+            "project" => {
+                let projects = self.scoped_projects_for(&msg.instance_id);
+                if projects.is_empty() {
+                    let _ = self
+                        .reply_msg(msg, &format_project_menu(&projects, &self.lang()))
+                        .await;
+                    return;
+                }
+                self.insert_pending(
+                    scope,
+                    msg,
+                    PendingPick {
+                        kind: PickKind::Project,
+                        sessions: vec![],
+                        accounts: vec![],
+                    },
+                );
+                control_plane::build_telegram_project_card(&projects, &self.lang(), page)
+            }
+            "session" => {
+                let sessions = app_sessions::sessions_for_project(binding.project_id.as_deref());
+                if sessions.is_empty() {
+                    let _ = self
+                        .reply_msg(msg, &format_session_menu(&sessions, &self.lang()))
+                        .await;
+                    return;
+                }
+                self.insert_pending(
+                    scope,
+                    msg,
+                    PendingPick {
+                        kind: PickKind::Session,
+                        sessions: sessions.clone(),
+                        accounts: vec![],
+                    },
+                );
+                control_plane::build_telegram_session_card(&sessions, &self.lang(), page)
+            }
+            "account" => {
+                let listed = account_profiles::list_accounts();
+                let active_id = listed.active_id;
+                let profiles = listed.profiles;
+                if profiles.is_empty() {
+                    let t = if self.lang() == "en" {
+                        "No saved accounts yet. Add accounts in Grok App first."
+                    } else {
+                        "尚无已保存账号。请先在 Grok App 中添加账号。"
+                    };
+                    let _ = self.reply_msg(msg, t).await;
+                    return;
+                }
+                let lines = self
+                    .load_account_quota_lines(&profiles, active_id.as_deref())
+                    .await;
+                let text = format_account_menu(&lines, &self.lang());
+                let choices: Vec<(String, String)> = profiles
+                    .iter()
+                    .map(|account| (account.id.clone(), account.label.clone()))
+                    .collect();
+                self.insert_pending(
+                    scope,
+                    msg,
+                    PendingPick {
+                        kind: PickKind::Account,
+                        sessions: vec![],
+                        accounts: profiles,
+                    },
+                );
+                control_plane::build_telegram_account_card(&text, &choices, &self.lang(), page)
+            }
+            _ => return,
+        };
+
+        if self
+            .outbound
+            .edit_card(
+                &msg.instance_id,
+                &msg.chat_id,
+                &msg.message_id,
+                &card,
+                msg.thread_id(),
+            )
+            .await
+            .is_err()
+        {
+            let _ = self
+                .outbound
+                .reply_card(&msg.instance_id, &msg.chat_id, None, &card, msg.thread_id())
+                .await;
         }
     }
 
@@ -738,7 +885,25 @@ impl Engine {
                 },
             );
         }
-        let _ = self.reply_msg(msg, &text).await;
+        if matches!(msg.channel.as_str(), "telegram" | "qqbot") && !profiles.is_empty() {
+            let choices: Vec<(String, String)> = profiles
+                .iter()
+                .map(|account| (account.id.clone(), account.label.clone()))
+                .collect();
+            let card = control_plane::build_telegram_account_card(&text, &choices, &self.lang(), 0);
+            let _ = self
+                .outbound
+                .reply_card(
+                    &msg.instance_id,
+                    &msg.chat_id,
+                    Some(&msg.message_id),
+                    &card,
+                    msg.thread_id(),
+                )
+                .await;
+        } else {
+            let _ = self.reply_msg(msg, &text).await;
+        }
     }
 
     async fn load_account_quota_lines(
@@ -1174,11 +1339,26 @@ impl Engine {
 
         // Menu: native cards/buttons where supported, text otherwise.
         if self.channel_prefers_cards(msg) {
-            let card = control_plane::build_feishu_project_card(&projects, &self.lang());
-            let _ = self
+            let card = match msg.channel.as_str() {
+                "telegram" | "qqbot" => {
+                    control_plane::build_telegram_project_card(&projects, &self.lang(), 0)
+                }
+                _ => control_plane::build_feishu_project_card(&projects, &self.lang()),
+            };
+            let sent = self
                 .outbound
-                .reply_card(&msg.instance_id, &msg.chat_id, Some(&msg.message_id), &card)
+                .reply_card(
+                    &msg.instance_id,
+                    &msg.chat_id,
+                    Some(&msg.message_id),
+                    &card,
+                    msg.thread_id(),
+                )
                 .await;
+            if sent.is_err() {
+                let text = format_project_menu(&projects, &self.lang());
+                let _ = self.reply_msg(msg, &text).await;
+            }
             // Still allow text pick as fallback (number / name). Mirror under sender scope
             // so card callbacks with different chat_id still clear the same pending.
             let pick = PendingPick {
@@ -1283,11 +1463,26 @@ impl Engine {
         }
 
         if self.channel_prefers_cards(msg) {
-            let card = control_plane::build_feishu_session_card(&sessions, &self.lang());
-            let _ = self
+            let card = match msg.channel.as_str() {
+                "telegram" | "qqbot" => {
+                    control_plane::build_telegram_session_card(&sessions, &self.lang(), 0)
+                }
+                _ => control_plane::build_feishu_session_card(&sessions, &self.lang()),
+            };
+            let sent = self
                 .outbound
-                .reply_card(&msg.instance_id, &msg.chat_id, Some(&msg.message_id), &card)
+                .reply_card(
+                    &msg.instance_id,
+                    &msg.chat_id,
+                    Some(&msg.message_id),
+                    &card,
+                    msg.thread_id(),
+                )
                 .await;
+            if sent.is_err() {
+                let text = format_session_menu(&sessions, &self.lang());
+                let _ = self.reply_msg(msg, &text).await;
+            }
             self.insert_pending(
                 scope,
                 msg,
@@ -1463,8 +1658,12 @@ impl Engine {
                     continue;
                 }
             };
-            // Images over 10 MB fall back to a Feishu file message (30 MB).
-            let max = 30 * 1024 * 1024;
+            let max = if matches!(msg.channel.as_str(), "feishu" | "lark") {
+                // Images over 10 MB fall back to a Feishu file message (30 MB).
+                30 * 1024 * 1024
+            } else {
+                100 * 1024 * 1024
+            };
             if meta.len() > max {
                 errors.push(format!(
                     "{}: exceeds the channel upload limit",
@@ -1800,7 +1999,13 @@ impl Engine {
         );
         match self
             .outbound
-            .reply(&msg.instance_id, &msg.chat_id, Some(&msg.message_id), text)
+            .reply(
+                &msg.instance_id,
+                &msg.chat_id,
+                Some(&msg.message_id),
+                text,
+                msg.thread_id(),
+            )
             .await
         {
             Ok(()) => {
@@ -1817,7 +2022,7 @@ impl Engine {
                 if !msg.sender_id.is_empty() && msg.sender_id != msg.chat_id {
                     match self
                         .outbound
-                        .reply(&msg.instance_id, &msg.sender_id, None, text)
+                        .reply(&msg.instance_id, &msg.sender_id, None, text, None)
                         .await
                     {
                         Ok(()) => {
@@ -2276,6 +2481,7 @@ mod tests {
             sender_id: "sender".into(),
             content: "/stop".into(),
             mentioned_bot: true,
+            thread_id: None,
         };
         engine
             .handle_slash(BuiltinCommand::Stop, &stop_message, "scope-a", "", None)
@@ -2463,6 +2669,7 @@ mod tests {
             sender_id: "ou_peer".into(),
             content: "/p".into(),
             mentioned_bot: true,
+            thread_id: None,
         };
         // Pre-fix: nested pending.lock() in or_else deadlocked forever here.
         tokio::time::timeout(Duration::from_secs(3), engine.handle(msg))

@@ -1,14 +1,27 @@
-import { REMOTE_CHANNEL_IDS, type ChannelInstance, type ChannelStatusTone, type RemoteChannelId } from "./types";
+import {
+  REMOTE_CHANNEL_IDS,
+  type ChannelInstance,
+  type ChannelStatusTone,
+  type RemoteChannelId,
+} from "./types";
 import {
   feishuHealthHintKeys,
   validateFeishuConfig,
 } from "./feishuConfig";
+import {
+  telegramHealthHintKeys,
+  validateTelegramConfig,
+} from "./telegramConfig";
+import {
+  qqbotHealthHintKeys,
+  validateQqbotConfig,
+} from "./qqbotConfig";
 
 /** Health tone for badges / callouts (maps to RimBadge). */
 export type RimChannelHealthTone = "ok" | "warn" | "err" | "neutral";
 
 /** Connection transport family for human-readable health. */
-export type RimChannelTransport = "websocket" | "unknown";
+export type RimChannelTransport = "websocket" | "long_poll" | "unknown";
 
 export type RimChannelHealthDetail = {
   channel: RemoteChannelId;
@@ -53,6 +66,8 @@ export type ClassifyChannelHealthInput = {
    * Used only for incomplete-form hints — never stores values.
    */
   secretKeysFilled?: ReadonlySet<string>;
+  /** Non-secret secret field values currently typed (used for format checks only). */
+  draftSecrets?: Record<string, string>;
   /**
    * Draft options from the open form (domain, app_id…).
    * Merged over instance.options for readiness / transport — never secrets.
@@ -62,8 +77,7 @@ export type ClassifyChannelHealthInput = {
   appIdValue?: string | null;
 };
 
-/** Host ids are strings; anything outside Feishu/Lark degrades to a plain badge. */
-function isFeishuLike(channel: string): boolean {
+function isKnownChannel(channel: string): boolean {
   return (REMOTE_CHANNEL_IDS as readonly string[]).includes(channel);
 }
 
@@ -93,11 +107,13 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-/** Redact secret-looking substrings from error text. */
+/** Redact secret-looking substrings from error text (incl. Telegram bot token URLs). */
 export function sanitizeChannelError(raw: unknown): string | null {
   if (raw == null) return null;
   let s = String(raw).replace(/[\u0000-\u001f]/g, "").trim();
   if (!s) return null;
+  // Telegram bot tokens in URLs or bare (`123456789:AAH...`)
+  s = s.replace(/\b\d{5,}:[A-Za-z0-9_-]{20,}\b/g, "••••");
   // token=... / secret=... pairs
   s = s.replace(
     /\b([A-Za-z0-9_]*(?:secret|token|password|key)[A-Za-z0-9_]*)\s*[:=]\s*([^\s,;]+)/gi,
@@ -113,7 +129,16 @@ export function sanitizeChannelError(raw: unknown): string | null {
 }
 
 export function transportForChannel(channel: string): RimChannelTransport {
-  return isFeishuLike(channel) ? "websocket" : "unknown";
+  if (isKnownChannel(channel)) {
+    if (channel === "telegram") return "long_poll";
+    return "websocket";
+  }
+  return "unknown";
+}
+
+export function transportKeyForChannel(channel: string): string {
+  if (channel === "telegram") return "settings.remoteIm.conn.longPoll";
+  return "settings.remoteIm.conn.websocket";
 }
 
 /** Non-secret mode summary for the health card. */
@@ -121,16 +146,26 @@ export function channelModeLabel(
   channel: string,
   options: Record<string, unknown>,
 ): string | null {
-  if (!isFeishuLike(channel)) return null;
-  const domain = String(options.domain ?? "feishu");
-  if (domain === "lark") return "domain=lark";
-  if (domain === "custom") return "domain=custom";
-  return "domain=feishu";
+  if (channel === "feishu" || channel === "lark") {
+    const domain = String(options.domain ?? "feishu");
+    if (domain === "open.larksuite.com" || domain === "lark") return "domain=lark";
+    if (domain === "custom") return "domain=custom";
+    return "domain=feishu";
+  }
+  if (channel === "telegram") {
+    return options.proxy ? "proxy=on" : "poll=25s";
+  }
+  if (channel === "qqbot") {
+    return options.sandbox === true || options.sandbox === "true"
+      ? "env=sandbox"
+      : "env=production";
+  }
+  return null;
 }
 
 /**
  * Check required bind fields + optional in-form secret keys.
- * Does not read secret values — only presence of keys in secretKeysFilled
+ * Does not read secret vault values — only key presence in secretKeysFilled
  * or hasCredentials flag.
  */
 export function credentialReadiness(
@@ -140,16 +175,34 @@ export function credentialReadiness(
   /** Optional Feishu/Lark app_id for format checks (never stored). */
   appIdValue?: string | null,
 ): { ready: boolean; missingKeys: string[] } {
-  if (!isFeishuLike(channel)) return { ready: false, missingKeys: [] };
   const opts = isRecord(instance.options) ? instance.options : {};
-  const v = validateFeishuConfig({
-    options: opts,
-    secretKeysFilled,
-    hasCredentials: instance.hasCredentials,
-    appIdValue,
-    channel: channel as RemoteChannelId,
-  });
-  return { ready: v.ok, missingKeys: [...v.missing] };
+  if (channel === "feishu" || channel === "lark") {
+    const v = validateFeishuConfig({
+      options: opts,
+      secretKeysFilled,
+      hasCredentials: instance.hasCredentials,
+      appIdValue,
+      channel: channel as RemoteChannelId,
+    });
+    return { ready: v.ok, missingKeys: [...v.missing] };
+  }
+  if (channel === "telegram") {
+    const v = validateTelegramConfig({
+      options: opts,
+      secretKeysFilled,
+      hasCredentials: instance.hasCredentials,
+    });
+    return { ready: v.ok, missingKeys: [...v.missing] };
+  }
+  if (channel === "qqbot") {
+    const v = validateQqbotConfig({
+      options: opts,
+      secretKeysFilled,
+      hasCredentials: instance.hasCredentials,
+    });
+    return { ready: v.ok, missingKeys: [...v.missing] };
+  }
+  return { ready: false, missingKeys: [] };
 }
 
 export function classifyChannelHealth(
@@ -162,7 +215,6 @@ export function classifyChannelHealth(
     ...savedOpts,
     ...(isRecord(input.draftOptions) ? input.draftOptions : {}),
   };
-  // Readiness evaluates against draft-merged options for honest mode switches.
   const readinessInstance: ChannelInstance = {
     ...instance,
     options: opts,
@@ -181,8 +233,6 @@ export function classifyChannelHealth(
   );
 
   // Honest status: never "connected" without vault + complete bind + Bridge link.
-  // Incomplete drafts (bad shapes, missing keys) stay at most "configured" —
-  // soft-fail, never a live claim.
   const credsUsable = !!instance.hasCredentials && credentialsReady;
 
   let tone: ChannelStatusTone = "unconfigured";
@@ -195,17 +245,14 @@ export function classifyChannelHealth(
     bridgeLinked
   ) {
     tone = "connected";
-  } else if (credsUsable && instance.enabled && bridgeRunning) {
-    // Enabled + bridge up but not yet linked — "configured" until linked
-    tone = "configured";
   } else if (credsUsable) {
     tone = "configured";
   } else if (instance.hasCredentials && !credentialsReady) {
-    // Saved vault but current draft incomplete
     tone = "configured";
   }
 
   const transport = transportForChannel(channel);
+  const transportKey = transportKeyForChannel(channel);
   const hintKeys: string[] = [];
 
   if (!instance.hasCredentials && !credentialsReady) {
@@ -222,7 +269,7 @@ export function classifyChannelHealth(
     hintKeys.push("settings.remoteIm.health.hint.openAcl");
   }
 
-  if (isFeishuLike(channel)) {
+  if (channel === "feishu" || channel === "lark") {
     const feishuV = validateFeishuConfig({
       options: opts,
       secretKeysFilled: input.secretKeysFilled,
@@ -237,6 +284,31 @@ export function classifyChannelHealth(
     for (const k of feishuHealthHintKeys(feishuV, {
       openAcl: openAcl && instance.hasCredentials,
       enableFeishuCard,
+    })) {
+      hintKeys.push(k);
+    }
+  } else if (channel === "telegram") {
+    const tgV = validateTelegramConfig({
+      options: opts,
+      secretKeysFilled: input.secretKeysFilled,
+      hasCredentials: instance.hasCredentials,
+      tokenValue: input.draftSecrets?.token ?? null,
+    });
+    for (const k of telegramHealthHintKeys(tgV, {
+      openAcl: openAcl && instance.hasCredentials,
+    })) {
+      hintKeys.push(k);
+    }
+  } else if (channel === "qqbot") {
+    const qqV = validateQqbotConfig({
+      options: opts,
+      secretKeysFilled: input.secretKeysFilled,
+      hasCredentials: instance.hasCredentials,
+      appIdValue:
+        typeof opts.app_id === "string" ? opts.app_id : input.appIdValue,
+    });
+    for (const k of qqbotHealthHintKeys(qqV, {
+      openAcl: openAcl && instance.hasCredentials,
     })) {
       hintKeys.push(k);
     }
@@ -256,7 +328,7 @@ export function classifyChannelHealth(
     badgeTone: toneToBadge(tone),
     statusKey: statusKeyFor(tone),
     transport,
-    transportKey: "settings.remoteIm.conn.websocket",
+    transportKey,
     modeLabel: channelModeLabel(channel, opts),
     hasCredentials: !!instance.hasCredentials,
     enabled: !!instance.enabled,
@@ -271,5 +343,5 @@ export function classifyChannelHealth(
 
 /** True when this channel gets the deeper health card (not just badge). */
 export function channelHasDeepHealth(channel: string): boolean {
-  return isFeishuLike(channel);
+  return isKnownChannel(channel);
 }

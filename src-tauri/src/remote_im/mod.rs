@@ -1,4 +1,4 @@
-//! Remote IM host: config, secrets, Feishu QR, **in-process Rust** Feishu / Lark bridge.
+//! Remote IM host: config, secrets, Feishu QR, **in-process Rust** bridge (Feishu / Lark · Telegram · QQ Bot).
 
 mod app_sessions;
 mod bridge;
@@ -219,8 +219,11 @@ pub use bridge::start_health_watchdog;
 pub async fn remote_im_test_connection(
     channel: String,
     instance_id: String,
+    credentials: Option<std::collections::HashMap<String, String>>,
+    options: Option<serde_json::Value>,
+    acl: Option<serde_json::Value>,
 ) -> Result<TestConnectionDto, String> {
-    validate::test_connection(&channel, &instance_id).await
+    validate::test_connection_with_input(&channel, &instance_id, credentials, options, acl).await
 }
 
 #[tauri::command]
@@ -249,6 +252,10 @@ pub async fn remote_im_save_instance(
     state: State<'_, std::sync::Arc<RemoteImState>>,
     body: SaveInstanceRequest,
 ) -> Result<ChannelInstanceDto, String> {
+    // Fail-closed ACL on enabled saves (same contract Settings enforces): allowFrom must be explicit.
+    if body.instance.enabled && outbound::allow_from_blocks_enable(&body.instance.acl) {
+        return Err("allow_from is required before enabling a channel".to_string());
+    }
     let saved = config::save_instance(&body.instance, &body.secrets)?;
     if body.connect_after_save && saved.enabled && saved.has_credentials {
         let mut rt = state.inner.lock().await;

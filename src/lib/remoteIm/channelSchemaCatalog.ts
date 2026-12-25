@@ -146,6 +146,95 @@ const FEISHU_FIELDS: ChannelSchema["fields"] = [
   },
 ];
 
+const PROXY = {
+  key: "proxy",
+  labelKey: "settings.remoteIm.field.proxy",
+  control: "text" as const,
+  section: "advanced" as const,
+  defaultValue: "",
+};
+
+/** QQ Bot (official Gateway) */
+const QQBOT_FIELDS: ChannelSchema["fields"] = [
+  {
+    key: "app_id",
+    labelKey: "settings.remoteIm.field.appId",
+    control: "text",
+    section: "bind",
+    required: true,
+    helpKey: "settings.remoteIm.qqbot.appIdHelp",
+    placeholderKey: "settings.remoteIm.qqbot.appIdPlaceholder",
+  },
+  {
+    key: "app_secret",
+    labelKey: "settings.remoteIm.field.appSecret",
+    control: "password",
+    section: "bind",
+    required: true,
+    secret: true,
+    helpKey: "settings.remoteIm.qqbot.appSecretHelp",
+    placeholderKey: "settings.remoteIm.qqbot.appSecretPlaceholder",
+  },
+  {
+    key: "intents",
+    labelKey: "settings.remoteIm.field.intents",
+    control: "text",
+    section: "advanced",
+    helpKey: "settings.remoteIm.qqbot.intentsHelp",
+    placeholderKey: "settings.remoteIm.qqbot.intentsPlaceholder",
+  },
+  {
+    key: "sandbox",
+    labelKey: "settings.remoteIm.field.qqbotSandbox",
+    control: "checkbox",
+    section: "advanced",
+    defaultValue: false,
+    helpKey: "settings.remoteIm.field.qqbotSandboxHelp",
+  },
+];
+
+/** Telegram Bot API (long polling) */
+const TELEGRAM_FIELDS: ChannelSchema["fields"] = [
+  {
+    key: "token",
+    labelKey: "settings.remoteIm.field.botToken",
+    control: "password",
+    section: "bind",
+    required: true,
+    secret: true,
+    helpKey: "settings.remoteIm.telegram.tokenHelp",
+    placeholderKey: "settings.remoteIm.telegram.tokenPlaceholder",
+  },
+  {
+    ...PROXY,
+    helpKey: "settings.remoteIm.telegram.proxyHelp",
+    placeholderKey: "settings.remoteIm.telegram.proxyPlaceholder",
+  },
+  {
+    key: "proxy_username",
+    labelKey: "settings.remoteIm.field.proxyUsername",
+    control: "text",
+    section: "advanced",
+    helpKey: "settings.remoteIm.telegram.proxyUserHelp",
+  },
+  {
+    key: "proxy_password",
+    labelKey: "settings.remoteIm.field.proxyPassword",
+    control: "password",
+    section: "advanced",
+    secret: true,
+    helpKey: "settings.remoteIm.telegram.proxyPassHelp",
+  },
+  {
+    key: "thread_isolation",
+    labelKey: "settings.remoteIm.field.threadIsolation",
+    control: "checkbox",
+    section: "options",
+    defaultValue: false,
+    helpKey: "settings.remoteIm.telegram.threadHelp",
+  },
+];
+
 export const CHANNEL_SCHEMAS: ChannelSchema[] = [
   {
     id: "feishu",
@@ -153,6 +242,10 @@ export const CHANNEL_SCHEMAS: ChannelSchema[] = [
     pasteSupport: true,
     connectionKey: "settings.remoteIm.conn.websocket",
     nameKey: "settings.remoteIm.channel.feishu",
+    guideKeyPrefix: "settings.remoteIm.feishu",
+    guideValidateName: "validateFeishuConfig",
+    guideFeishu: true,
+    pairPaste: true,
     fields: FEISHU_FIELDS,
   },
   {
@@ -161,10 +254,40 @@ export const CHANNEL_SCHEMAS: ChannelSchema[] = [
     pasteSupport: true,
     connectionKey: "settings.remoteIm.conn.websocket",
     nameKey: "settings.remoteIm.channel.lark",
+    guideKeyPrefix: "settings.remoteIm.feishu",
+    guideValidateName: "validateFeishuConfig",
+    guideFeishu: true,
+    pairPaste: true,
     fields: FEISHU_FIELDS.map((f) =>
       f.key === "domain"
         ? { ...f, defaultValue: "open.larksuite.com" }
         : f,
     ),
+  },
+  {
+    id: "telegram",
+    scanSupport: false,
+    pasteSupport: true,
+    connectionKey: "settings.remoteIm.conn.longPoll",
+    nameKey: "settings.remoteIm.channel.telegram",
+    guideKeyPrefix: "settings.remoteIm.telegram",
+    guideStepCount: 3,
+    guideValidateName: "validateTelegramConfig",
+    allowFromHelpKey: "settings.remoteIm.telegram.allowFromHelp",
+    allowFromPlaceholder: "123456789",
+    fields: TELEGRAM_FIELDS,
+  },
+  {
+    id: "qqbot",
+    scanSupport: false,
+    pasteSupport: true,
+    connectionKey: "settings.remoteIm.conn.websocket",
+    nameKey: "settings.remoteIm.channel.qqbot",
+    guideKeyPrefix: "settings.remoteIm.qqbot",
+    guideValidateName: "validateQqbotConfig",
+    showIntentsNote: true,
+    allowFromHelpKey: "settings.remoteIm.qqbot.allowFromHelp",
+    allowFromPlaceholder: "QQ openid / member_openid",
+    fields: QQBOT_FIELDS,
   },
 ];
