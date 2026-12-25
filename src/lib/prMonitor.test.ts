@@ -1,10 +1,9 @@
 /**
- * PR monitor pure-logic tests: row labels, the repo list, and the toast one
- * wake outcome deserves.
+ * PR monitor pure-logic tests: row labels, the repo list and chat-level hints.
  *
  * These drive the shipped functions with payloads shaped like the host's
- * (`src-tauri/src/pr_monitor.rs`), so the rows are exercised the way the branch
- * menu renders them.
+ * (`src-tauri/src/pr_monitor/mod.rs`), so the rows are exercised the way the
+ * environment panel renders them.
  */
 
 import { describe, expect, it } from "vitest";
@@ -12,16 +11,19 @@ import { createT } from "@/i18n";
 import type { GitPrHubEntry, PrChecksSummary } from "@/lib/gitPrHub";
 import {
   PR_ROW_TITLE_MAX,
-  describeWake,
+  PR_LIST_POLL_MS,
+  checksTone,
+  classifyPrListUnavailable,
   formatChecksLine,
   formatPrRowLabel,
   lastChangeOf,
+  normalizePrState,
   pendingWakeCount,
+  prioritizeCheckRows,
   prListRows,
   sortPrsForList,
   truncatePrTitle,
   watchErrorOf,
-  type PrMonitorWakeEvent,
   type PrMonitorWatchInfo,
 } from "@/lib/prMonitor";
 
@@ -118,6 +120,68 @@ describe("formatChecksLine", () => {
     expect(formatChecksLine(summary(), tr)).toBe("");
     expect(formatChecksLine(null, tr)).toBe("");
   });
+
+  it("includes cancelled and skipped runs", () => {
+    expect(
+      formatChecksLine(
+        summary({ pass: 1, cancel: 2, skipping: 3, total: 6 }),
+        tr,
+      ),
+    ).toBe("1 pass · 2 cancelled · 3 skipped");
+  });
+});
+
+describe("PR status and CI helpers", () => {
+  it("derives CI tone from the checks summary", () => {
+    expect(checksTone(null)).toBe("none");
+    expect(checksTone(summary({ pass: 2, total: 2 }))).toBe("pass");
+    expect(checksTone(summary({ pass: 1, pending: 1, total: 2 }))).toBe(
+      "pending",
+    );
+    expect(checksTone(summary({ fail: 1, pending: 1, total: 2 }))).toBe(
+      "fail",
+    );
+    expect(checksTone(summary({ cancel: 3, total: 3 }))).toBe("pending");
+    expect(checksTone(summary({ skipping: 2, total: 2 }))).toBe("pending");
+    expect(checksTone(summary({ pass: 1, cancel: 1, total: 2 }))).toBe(
+      "pending",
+    );
+  });
+
+  it("puts failing and pending checks first and counts the rest", () => {
+    const checks = [
+      { name: "a", state: "SUCCESS", bucket: "pass" },
+      { name: "b", state: "FAILURE", bucket: "fail" },
+      { name: "c", state: "IN_PROGRESS", bucket: "pending" },
+      { name: "d", state: "SKIPPED", bucket: "skipping" },
+      { name: "e", state: "FAILURE", bucket: "fail" },
+    ];
+    const { rows, more } = prioritizeCheckRows(checks, 3);
+    expect(rows.map((r) => r.name)).toEqual(["b", "e", "c"]);
+    expect(more).toBe(2);
+  });
+
+  it("normalizes provider states", () => {
+    expect(normalizePrState("open")).toBe("OPEN");
+    expect(normalizePrState("opened")).toBe("OPEN");
+    expect(normalizePrState("merged")).toBe("MERGED");
+    expect(normalizePrState("closed")).toBe("CLOSED");
+    expect(normalizePrState("locked")).toBe("CLOSED");
+    expect(normalizePrState(null)).toBe("OPEN");
+  });
+
+  it("classifies host soft-fail reasons", () => {
+    expect(classifyPrListUnavailable("gh not available")).toBe("need_gh");
+    expect(classifyPrListUnavailable("gh not found")).toBe("need_gh");
+    expect(classifyPrListUnavailable("git not available")).toBe("need_git");
+    expect(classifyPrListUnavailable("not a git repository")).toBe("not_repo");
+    expect(classifyPrListUnavailable("gh timed out")).toBe("unavailable");
+    expect(classifyPrListUnavailable("")).toBe("unavailable");
+  });
+
+  it("keeps the live PR list poll interval bounded", () => {
+    expect(PR_LIST_POLL_MS).toBeGreaterThanOrEqual(10_000);
+  });
 });
 
 // ── The repo list ───────────────────────────────────────────────────────────
@@ -166,6 +230,13 @@ describe("prListRows", () => {
       "test/pr-monitor-wake-2",
     ]);
     expect(rows[0].checksLine).toBe("4 pass");
+    expect(rows[0]).toMatchObject({
+      isDraft: false,
+      mergeable: null,
+      url: "https://github.com/RongleCat/grok-app/pull/1316",
+      updatedAt: "2026-10-11T09:00:00Z",
+      checks: { pass: 4, total: 4, overall: "pass" },
+    });
     expect(rows[0].watching).toBe(false);
     expect(rows[0].busy).toBe(false);
   });
@@ -187,6 +258,40 @@ describe("prListRows", () => {
     const rows = prListRows([prEntry()], [watch({ snapshot: null })], { tr });
     expect(rows[0].watching).toBe(true);
     expect(rows[0].title).not.toBe("");
+  });
+
+  it("keeps a watched PR visible when the repo list is unavailable", () => {
+    const rows = prListRows(
+      [],
+      [
+        watch({
+          prNumber: 77,
+          snapshot: {
+            number: 77,
+            title: "Watched while gh list failed",
+            url: "https://github.com/o/r/pull/77",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "UNKNOWN",
+            headRefName: "feat/77",
+            baseRefName: "main",
+            updatedAt: "2026-10-11T10:00:00Z",
+            checks: summary({ pass: 1, fail: 1, total: 2, overall: "fail" }),
+          },
+        }),
+      ],
+      { busy: [77], tr },
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      number: 77,
+      title: "Watched while gh list failed",
+      state: "OPEN",
+      checksLine: "1 pass · 1 fail",
+      branch: "feat/77",
+      watching: true,
+      busy: true,
+    });
   });
 });
 
@@ -219,64 +324,5 @@ describe("watch hints", () => {
       watchErrorOf([watch(), watch({ prNumber: 2, lastError: "gh: not logged in" })]),
     ).toBe("gh: not logged in");
     expect(watchErrorOf([watch()])).toBeNull();
-  });
-});
-
-// ── Wake notices ────────────────────────────────────────────────────────────
-
-describe("describeWake", () => {
-  function wake(over: Partial<PrMonitorWakeEvent> = {}): PrMonitorWakeEvent {
-    return {
-      sessionId: "s1",
-      prNumber: 1316,
-      status: "delivered",
-      summary: "New comment from RongleCat: Please rebase.",
-      prState: "OPEN",
-      pending: false,
-      at: "2026-10-11T10:00:00Z",
-      ...over,
-    };
-  }
-
-  it("names the change the chat is following up on", () => {
-    expect(describeWake(wake(), tr)).toEqual({
-      text: "PR #1316 changed — the agent is following up",
-      tone: "info",
-    });
-  });
-
-  it("says when the wake waits for an idle chat", () => {
-    expect(describeWake(wake({ status: "queued", pending: true }), tr)).toEqual({
-      text: "PR #1316 changed — will follow up when this chat is free",
-      tone: "info",
-    });
-  });
-
-  it("says when the PR is done and the watch stopped", () => {
-    expect(
-      describeWake(wake({ status: "settled", prState: "MERGED" }), tr),
-    ).toEqual({ text: "PR MERGED — stopped watching", tone: "info" });
-  });
-
-  it("reports a failed wake as an error, with the reason", () => {
-    expect(
-      describeWake(wake({ status: "failed", reason: "chat has no live agent" }), tr),
-    ).toEqual({
-      text: "Could not wake this chat: chat has no live agent",
-      tone: "error",
-    });
-  });
-
-  it("says nothing for a missing payload", () => {
-    expect(describeWake(null, tr)).toBeNull();
-    expect(describeWake(undefined, tr)).toBeNull();
-  });
-
-  it("speaks the app language", () => {
-    const zh = createT("zh");
-    expect(describeWake(wake({ status: "settled", prState: "MERGED" }), zh)?.text).toBe(
-      "PR MERGED — 已停止监视",
-    );
-    expect(describeWake(wake(), zh)?.text).toBe("PR #1316 有更新 — Agent 正在跟进");
   });
 });

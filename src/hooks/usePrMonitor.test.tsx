@@ -3,23 +3,24 @@
  *
  * usePrMonitor tests.
  *
- * The host owns the watches, so this hook reads the repository's open PRs once
- * per menu open and this chat's watch rows on subscribe, on menu open and after
- * a bell click; everything else is what the host pushes. The tests drive
- * it through real pushes from a stubbed transport — the transport is the only
- * thing replaced, never the logic under test.
+ * The host owns the watches, so this hook reads the repository's open PRs when
+ * the environment panel opens and polls them while the panel is visible; this
+ * chat's watch rows read on subscribe, on panel open and after a bell click,
+ * and everything else is what the host pushes. The tests drive pushes from a
+ * stubbed transport — the transport is the only thing replaced, never the
+ * logic under test.
  */
 import "@/test/jsdomStubs";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GitPrHubListResult } from "@/lib/gitPrHub";
-import type { PrMonitorStateEvent, PrMonitorWakeEvent } from "@/lib/prMonitor";
+import { PR_LIST_POLL_MS, type PrMonitorStateEvent } from "@/lib/prMonitor";
 const gitPrList = vi.hoisted(() => vi.fn());
 const prMonitorState = vi.hoisted(() => vi.fn());
 const prMonitorWatch = vi.hoisted(() => vi.fn());
 const prMonitorUnwatch = vi.hoisted(() => vi.fn());
 const onPrMonitorState = vi.hoisted(() => vi.fn());
-const onPrMonitorWake = vi.hoisted(() => vi.fn());
 const isDesktopHost = vi.hoisted(() => vi.fn(() => true));
 
 vi.mock("@/lib/api", () => ({
@@ -28,7 +29,6 @@ vi.mock("@/lib/api", () => ({
   prMonitorWatch,
   prMonitorUnwatch,
   onPrMonitorState,
-  onPrMonitorWake,
   isDesktopHost,
 }));
 
@@ -38,7 +38,6 @@ const PROJECT = "/Users/me/repo";
 const SESSION = "session-1";
 
 let pushState: ((payload: PrMonitorStateEvent) => void) | null = null;
-let pushWake: ((payload: PrMonitorWakeEvent) => void) | null = null;
 
 function listResult(over: Partial<GitPrHubListResult> = {}): GitPrHubListResult {
   return {
@@ -90,25 +89,22 @@ function watchInfo(over: Record<string, unknown> = {}) {
 }
 
 function setup(over: Partial<Parameters<typeof usePrMonitor>[0]> = {}) {
-  const notify = vi.fn();
   const hook = renderHook(() =>
     usePrMonitor({
       enabled: true,
       projectPath: PROJECT,
       sessionId: SESSION,
       locale: "en",
-      notify,
       ...over,
     }),
   );
-  return { hook, notify };
+  return { hook };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   isDesktopHost.mockReturnValue(true);
   pushState = null;
-  pushWake = null;
   gitPrList.mockResolvedValue(listResult());
   prMonitorState.mockResolvedValue({ sessionId: SESSION, watches: [] });
   prMonitorWatch.mockResolvedValue({ ok: true });
@@ -118,14 +114,6 @@ beforeEach(() => {
       pushState = handler;
       return () => {
         pushState = null;
-      };
-    },
-  );
-  onPrMonitorWake.mockImplementation(
-    async (handler: (payload: PrMonitorWakeEvent) => void) => {
-      pushWake = handler;
-      return () => {
-        pushWake = null;
       };
     },
   );
@@ -217,18 +205,56 @@ describe("usePrMonitor", () => {
     expect(hook.result.current.watching).toBe(0);
   });
 
-  it("stays quiet on window focus and visibility changes", async () => {
+  it("stays quiet on window focus; visibility return refreshes only the PR list", async () => {
     const { hook } = setup();
     await waitFor(() => expect(prMonitorState).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(hook.result.current.ready).toBe(true));
+    expect(gitPrList).toHaveBeenCalledTimes(1);
 
     window.dispatchEvent(new Event("focus"));
-    document.dispatchEvent(new Event("visibilitychange"));
     await Promise.resolve();
+    expect(gitPrList).toHaveBeenCalledTimes(1);
 
-    // No background reconcile: only the push, the menu open, and a bell click
-    // read the rows.
+    document.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(gitPrList).toHaveBeenCalledTimes(2));
+
+    // Watch rows stay push-driven: no background reconcile read.
     expect(prMonitorState).toHaveBeenCalledTimes(1);
     expect(hook.result.current.watching).toBe(0);
+  });
+
+  it("polls the repo PR list while the panel is open and stops when disabled", async () => {
+    vi.useFakeTimers();
+    try {
+      const hook = renderHook(
+        ({ enabled }: { enabled: boolean }) =>
+          usePrMonitor({
+            enabled,
+            projectPath: PROJECT,
+            sessionId: SESSION,
+            locale: "en",
+          }),
+        { initialProps: { enabled: true } },
+      );
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(gitPrList).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(PR_LIST_POLL_MS);
+      });
+      expect(gitPrList).toHaveBeenCalledTimes(2);
+
+      hook.rerender({ enabled: false });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(PR_LIST_POLL_MS * 2);
+      });
+      expect(gitPrList).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("drops a read of the previous chat when the chat changes", async () => {
@@ -333,48 +359,6 @@ describe("usePrMonitor", () => {
     expect(hook.result.current.watching).toBe(1);
   });
 
-  it("tells the user when the host wakes this chat", async () => {
-    const { notify } = setup();
-    await waitFor(() => expect(pushWake).toBeTypeOf("function"));
-
-    pushWake!({
-      sessionId: SESSION,
-      prNumber: 1316,
-      status: "delivered",
-      summary: "New comment from RongleCat: Please rebase.",
-      prState: "OPEN",
-      pending: false,
-      at: "2026-10-11T10:00:00Z",
-    });
-    expect(notify).toHaveBeenCalledWith(
-      "PR #1316 changed — the agent is following up",
-      "info",
-    );
-
-    pushWake!({
-      sessionId: SESSION,
-      prNumber: 1316,
-      status: "settled",
-      summary: "PR state: OPEN → MERGED",
-      prState: "MERGED",
-      pending: false,
-      at: "2026-10-11T10:05:00Z",
-    });
-    expect(notify).toHaveBeenCalledWith("PR MERGED — stopped watching", "info");
-
-    pushWake!({
-      sessionId: "another-session",
-      prNumber: 2,
-      status: "failed",
-      summary: "",
-      prState: "OPEN",
-      reason: "nope",
-      pending: false,
-      at: "2026-10-11T10:06:00Z",
-    });
-    expect(notify).toHaveBeenCalledTimes(2);
-  });
-
   it("mounts a watch for a PR of this project and stops it again", async () => {
     prMonitorState.mockResolvedValue({
       sessionId: SESSION,
@@ -399,33 +383,31 @@ describe("usePrMonitor", () => {
 
   it("reports a refused mount instead of pretending to watch", async () => {
     prMonitorWatch.mockResolvedValue({ ok: false, error: "too many PR watches" });
-    const { hook, notify } = setup();
+    const { hook } = setup();
     await waitFor(() => expect(hook.result.current.ready).toBe(true));
 
     hook.result.current.toggleWatch(1316);
     await waitFor(() =>
-      expect(notify).toHaveBeenCalledWith(
-        "Could not watch this PR: Error: too many PR watches",
-        "error",
+      expect(hook.result.current.actionError).toBe(
+        "Could not watch this PR: too many PR watches",
       ),
     );
     expect(hook.result.current.watching).toBe(0);
   });
 
-  it("reports a refused stop with its own copy", async () => {
+  it("reports a refused stop inline with its own copy", async () => {
     prMonitorState.mockResolvedValue({
       sessionId: SESSION,
       watches: [watchInfo()],
     });
     prMonitorUnwatch.mockRejectedValue(new Error("host is wedged"));
-    const { hook, notify } = setup();
+    const { hook } = setup();
     await waitFor(() => expect(hook.result.current.watching).toBe(1));
 
     hook.result.current.toggleWatch(1316);
     await waitFor(() =>
-      expect(notify).toHaveBeenCalledWith(
-        "Could not stop watching this PR: Error: host is wedged",
-        "error",
+      expect(hook.result.current.actionError).toBe(
+        "Could not stop watching this PR: host is wedged",
       ),
     );
   });
@@ -550,5 +532,14 @@ describe("usePrMonitor", () => {
     expect(prMonitorState).not.toHaveBeenCalled();
     expect(hook.result.current.prs).toEqual([]);
     expect(hook.result.current.watching).toBe(0);
+  });
+
+  it("does not subscribe to watches while disabled (GitLab / parked panel)", async () => {
+    const { hook } = setup({ enabled: false });
+    await waitFor(() => expect(hook.result.current.ready).toBe(true));
+    expect(gitPrList).not.toHaveBeenCalled();
+    expect(prMonitorState).not.toHaveBeenCalled();
+    expect(onPrMonitorState).not.toHaveBeenCalled();
+    expect(hook.result.current.canWatch).toBe(false);
   });
 });

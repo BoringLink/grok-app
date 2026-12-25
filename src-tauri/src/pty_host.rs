@@ -326,6 +326,14 @@ fn apply_cli_color_env(cmd: &mut PtyCommandSpec) {
     cmd.env("FORCE_COLOR", "1");
 }
 
+/// Apply the owning chat's in-memory env vars to a local shell spawn.
+/// Values may be secrets — never log keys or values.
+fn apply_session_env(cmd: &mut PtyCommandSpec, owner_key: Option<&str>) {
+    for (key, value) in crate::session_env::pairs_for_owner_key(owner_key) {
+        cmd.env(key, value);
+    }
+}
+
 /// macOS PTY launch via `posix_spawn`.
 ///
 /// `portable-pty` sets `pre_exec`, which forces Rust std onto `fork()+exec`.
@@ -700,7 +708,8 @@ mod macos_spawn {
 /// a fresh UUID so remounts / Strict Mode cannot collide with a dying reader.
 ///
 /// When `ssh_alias` is set, spawn `ssh -tt` (ControlMaster) instead of a local
-/// `$SHELL`. The remote path is not a local `std::fs` cwd.
+/// `$SHELL`. The remote path is not a local `std::fs` cwd. Local shells inherit
+/// the owning chat's in-memory env vars (`owner_key = session:<id>`).
 pub fn spawn(
     app: AppHandle,
     _session_id: Option<String>,
@@ -786,6 +795,11 @@ pub fn spawn(
         cmd.env("LC_CTYPE", &lang);
     }
     apply_cli_color_env(&mut cmd);
+    // Session env applies after app defaults so user values win. `ssh -tt`
+    // runs on the remote host and cannot receive local env.
+    if alias.is_none() {
+        apply_session_env(&mut cmd, owner_key.as_deref());
+    }
 
     let mut child: Box<dyn Child + Send + Sync> = {
         #[cfg(target_os = "macos")]
@@ -1286,6 +1300,41 @@ mod tests {
         assert_eq!(env_str(&cmd, "CLICOLOR").as_deref(), Some("1"));
         assert_eq!(env_str(&cmd, "CLICOLOR_FORCE").as_deref(), Some("1"));
         assert_eq!(env_str(&cmd, "FORCE_COLOR").as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn session_env_overrides_terminal_defaults() {
+        let id = format!("pty-env-{}", Uuid::new_v4());
+        crate::session_env::set(
+            &id,
+            vec![
+                crate::session_env::SessionEnvVar {
+                    key: "TERM".into(),
+                    value: "xterm-ghostty".into(),
+                },
+                crate::session_env::SessionEnvVar {
+                    key: "TEST_API_KEY".into(),
+                    value: "secret value".into(),
+                },
+                crate::session_env::SessionEnvVar {
+                    key: "NO_COLOR".into(),
+                    value: "1".into(),
+                },
+            ],
+        )
+        .expect("set session env");
+        let mut cmd = PtyCommandSpec::new("zsh");
+        apply_interactive_term_env(&mut cmd);
+        apply_cli_color_env(&mut cmd);
+        apply_session_env(&mut cmd, Some(&format!("session:{id}")));
+        assert_eq!(env_str(&cmd, "TERM").as_deref(), Some("xterm-ghostty"));
+        assert_eq!(
+            env_str(&cmd, "TEST_API_KEY").as_deref(),
+            Some("secret value")
+        );
+        assert_eq!(env_str(&cmd, "NO_COLOR").as_deref(), Some("1"));
+        assert_eq!(env_str(&cmd, "TERM_PROGRAM").as_deref(), Some("grok-app"));
+        crate::session_env::remove(&id);
     }
 
     /// One session holding its write lock must not block resize/write on another.

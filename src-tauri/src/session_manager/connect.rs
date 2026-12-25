@@ -755,6 +755,11 @@ impl SessionManager {
             );
         }
 
+        // Per-session env vars are local-only and live in host memory, so read
+        // them fresh at each reuse gate / spawn rather than caching across
+        // awaits (a save during connect must reach the next spawn). Compare
+        // digests only — keys/values are never logged.
+
         // Already live on this App session with a healthy agent → no-op.
         // Includes mid-turn (streaming / open tools): never respawn or cancel.
         // Never no-op on Disconnected/Idle — leftover busy flags after fail_with
@@ -771,10 +776,23 @@ impl SessionManager {
                     if !route_matches && busy {
                         self.queue_pending_soft_respawn(&meta.id, "effort");
                     }
+                    let env_matches = s.acp.as_ref().is_none_or(|acp| {
+                        let pairs: Vec<(String, String)> = if ssh_alias.is_some() {
+                            Vec::new()
+                        } else {
+                            crate::session_env::pairs_for_session(&meta.id)
+                        };
+                        acp.session_env_fingerprint()
+                            == crate::session_env::fingerprint_pairs(&pairs)
+                    });
+                    if !env_matches && busy {
+                        self.queue_pending_soft_respawn(&meta.id, "session_env");
+                    }
                     let preserve = Self::should_preserve_live_process(s);
                     let ready_match = matches!(s.fsm.state(), SessionState::Ready)
                         && !busy
                         && route_matches
+                        && env_matches
                         && s.project_path == project_path
                         && s.effort.as_deref() == effective_effort.as_deref();
                     if preserve || ready_match {
@@ -827,12 +845,24 @@ impl SessionManager {
                     .acp
                     .as_ref()
                     .is_none_or(|acp| acp.route_provider_id() == route);
-                if !effort_ok || !policy_ok || !route_ok {
+                // The parked child was spawned with the env current at park
+                // time; a chat whose session env changed since then must not
+                // reuse it (compare digests only — values stay unlogged).
+                let env_ok = live.acp.as_ref().is_none_or(|acp| {
+                    let pairs: Vec<(String, String)> = if ssh_alias.is_some() {
+                        Vec::new()
+                    } else {
+                        crate::session_env::pairs_for_session(&meta.id)
+                    };
+                    acp.session_env_fingerprint() == crate::session_env::fingerprint_pairs(&pairs)
+                });
+                if !effort_ok || !policy_ok || !route_ok || !env_ok {
                     tracing::info!(
                         session = %meta.id,
                         parked_effort = ?live.effort,
                         want_effort = ?effective_effort,
                         parked_policy = ?live.policy,
+                        env_match = env_ok,
                         "unpark spawn-flag mismatch — cold spawn"
                     );
                     if let Some(acp) = live.acp {
@@ -1073,6 +1103,8 @@ impl SessionManager {
                 meta.extra_rules.as_deref(),
                 meta.system_prompt_override.as_deref(),
                 &meta.plugin_dirs,
+                // SSH never receives local env, so it keeps prewarm reuse.
+                ssh_alias.is_none() && !crate::session_env::is_empty(&meta.id),
             );
             let eff_sandbox = {
                 let project_sandbox = project_row_early
@@ -1155,10 +1187,11 @@ impl SessionManager {
                 // old-thread drain.
                 // Skip entirely when this connect needs process-level flags the
                 // ownerless prewarm never received (trust / rules / override /
-                // plugin dirs). Leave the Ready prewarm for a later unbound chat.
+                // plugin dirs / session env). Leave the Ready prewarm for a
+                // later unbound chat.
                 if session_spawn_flags_need_cold {
                     rejected.push(
-                        "prewarm: session needs trust/rules/system-prompt/plugin-dirs (cold spawn)"
+                        "prewarm: session needs trust/rules/system-prompt/plugin-dirs/session-env (cold spawn)"
                             .into(),
                     );
                 }
@@ -1587,6 +1620,11 @@ impl SessionManager {
             ssh_alias: ssh_alias.clone(),
             folder_trust,
             app_session_id: Some(meta.id.clone()),
+            extra_env: if ssh_alias.is_some() {
+                Vec::new()
+            } else {
+                crate::session_env::pairs_for_session(&meta.id)
+            },
         };
 
         let cwd_str = cwd.to_string_lossy().to_string();
@@ -2348,6 +2386,7 @@ impl SessionManager {
         extra_rules: Option<&str>,
         system_prompt_override: Option<&str>,
         plugin_dirs: &[String],
+        has_session_env: bool,
     ) -> bool {
         folder_trust
             || extra_rules.map(str::trim).is_some_and(|s| !s.is_empty())
@@ -2355,6 +2394,7 @@ impl SessionManager {
                 .map(str::trim)
                 .is_some_and(|s| !s.is_empty())
             || !plugin_dirs.is_empty()
+            || has_session_env
     }
 
     /// Whether warm-reuse is safe for OS sandbox vs spawn cwd (#986).
@@ -3221,37 +3261,51 @@ mod reuse_gate_tests {
             false,
             None,
             None,
-            &[]
+            &[],
+            false
         ));
         assert!(SessionManager::session_needs_cold_spawn_for_flags(
             true,
             None,
             None,
-            &[]
+            &[],
+            false
         ));
         assert!(SessionManager::session_needs_cold_spawn_for_flags(
             false,
             Some(" always write tests "),
             None,
-            &[]
+            &[],
+            false
         ));
         assert!(SessionManager::session_needs_cold_spawn_for_flags(
             false,
             None,
             Some("you are terse"),
-            &[]
+            &[],
+            false
         ));
         assert!(SessionManager::session_needs_cold_spawn_for_flags(
             false,
             None,
             None,
-            &[String::from("/tmp/plugin")]
+            &[String::from("/tmp/plugin")],
+            false
         ));
         assert!(!SessionManager::session_needs_cold_spawn_for_flags(
             false,
             Some("   \n"),
             Some(""),
-            &[]
+            &[],
+            false
+        ));
+        // Session env is process-level: a prewarmed process never received it.
+        assert!(SessionManager::session_needs_cold_spawn_for_flags(
+            false,
+            None,
+            None,
+            &[],
+            true
         ));
     }
 

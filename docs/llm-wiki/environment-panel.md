@@ -1,0 +1,143 @@
+# Environment panel — duty blocks, agent runtime env vars, PR state, subagents, running terminals
+
+Entry: the **Environment** button in the main top-right chrome (`EnvInfoButton`).
+It is also rendered in the phone top bar so the blocks below stay reachable on
+small screens. It opens as a dropdown by default and can be pinned into the
+chat-column dock (`grok.envInfoPinned`); the dock parks while the right rail is
+open. A count badge on the entry (`data-testid="env-active-badge"`) shows when
+this chat has saved agent environment variables.
+
+## Duty blocks
+
+The panel shell owns only trigger / pin / dock / floating positioning and the
+active-env badge. Each duty lives in `src/components/side-workbench/env/`:
+
+| Block | File | Duty |
+| --- | --- | --- |
+| Workspace | `EnvOverviewBlock.tsx` | Changes (opens Review), Local (opens the project files tab), Branch (copies the branch name), Commit or push (opens the in-app ship modal via `grok:open-ship-flow`) |
+| Pull request | `EnvChangeRequestBlock.tsx` + `EnvPrList.tsx` | Repository open PR list (`usePrMonitor`), expandable rows with state + CI detail (`git_pr_checks`) and inline watch bells — the single UI authority for PR monitoring |
+| Agent environment | `EnvVarsBlock.tsx` | Per-chat env var editor injected into the agent runtime |
+| Subagents | `EnvSubagentsBlock.tsx` | Current chat's subagent runs; click a row to open the right-rail subagent viewer |
+| Running terminals | `EnvBackgroundTasksBlock.tsx` | Agent-started background commands across chats (current chat first); open the owning chat or terminate one/all |
+
+`useGitEnvSnapshot.ts` loads branch + dirty count on open. `EnvInfoJump` lives
+in `env/types.ts`; `WorkbenchMain` wires review / local / branch / push
+handlers.
+
+### Subagents and running terminals blocks
+
+The title bar keeps only the single Environment entry; subagents and running
+terminals live in the panel as blocks.
+
+- **Subagents** follows the current chat: it appears only while that chat has
+  runs and hides when it has none. The block head counts running subagents
+  (hidden at 0); rows show only a status dot (running/completed/failed/
+  cancelled/finished styles; the localized status text is exposed through the
+  dot's tooltip and accessible name, never as a visible label), description,
+  `type · model` identity (only CLI-supplied fields, model without the
+  `provider__` prefix; child session ids stay internal) and a counter line.
+  Clicking a row closes the
+  dropdown (a pinned dock stays open) and opens the right-rail Subagents viewer
+  on that child. Output stays in the viewer.
+- **Running terminals** lists only commands the agent moved to the background
+  (`session://background_task`), never user-started Side Workbench shells. It
+  appears while at least one task is live, sorts the current chat's tasks
+  first, shows description/cwd, owning chat title and command, and keeps the
+  block head count. Clicking a row closes the dropdown and jumps to the owning
+  chat; each row has a terminate control and multiple rows add "Terminate all"
+  (`session_kill_background_task`, removing finished tasks from the store).
+
+## Active-env indicator
+
+`EnvInfoButton` fetches `session_env_get` when the active chat changes and
+shows the saved variable count on the chrome entry; `EnvVarsBlock` reports its
+load/save count through `onCountChange` so the badge updates without closing the
+panel. The badge is hidden for drafts without a session and for SSH projects
+(local env is not injected remotely).
+
+## Agent runtime environment variables (session-scoped)
+
+Users can inject key/value env vars into one chat's agent runtime — for example
+a test `*_API_KEY` + `*_BASE_URL` while debugging an agent that runs with only
+a small inherited environment. The **agent runtime is the primary target**;
+local terminals opened in the same workspace inherit the same values as a side
+benefit because they open in the workspace the agent runs in.
+
+- **Scope & lifetime**: host memory keyed by App session id
+  (`src-tauri/src/session_env.rs`); never written to disk, never logged, cleared
+  on `session_delete` and app quit. Forked sessions start empty.
+- **Agent runtime**: `SpawnOptions.extra_env` applies the pairs after the
+  app-managed env (`GROK_HOME`, proxy, sandbox, MCP toggles) on local spawns.
+  WSL forwards the extra keys through `WSLENV`. SSH cannot forward local env
+  and an ACP TCP server has no local process env (the panel shows the
+  local-only notice in both modes). Warm-reused processes are only reused when
+  their spawn-time env
+  digest matches; a prewarmed process is never reused for a session that has
+  env vars. Changing vars calls
+  `soft_respawn_with_reason("session_env")` when the session is the live slot
+  (deferred if mid-turn), so a parked process with the old digest cold-spawns.
+- **Terminal shells (side benefit)**: `pty_host::spawn` resolves
+  `owner_key = session:<id>` to the same vars; new shells created after saving
+  see them. Existing shells keep their spawn env until restarted. SSH terminals
+  cannot receive local env.
+- **Validation** (`src/lib/sessionEnv.ts` + `session_env.rs` keep the same
+  rules): max 64 vars; key `[A-Za-z_][A-Za-z0-9_]*` ≤ 128 chars, unique
+  case-insensitively; value ≤ 16 KiB UTF-8 bytes, no NUL; total block ≤ 32 KiB;
+  reserved names `GROK_HOME`, `GROK_SESSION_ID`, `WSLENV`, `GROK_APP_*`.
+  Values stay masked in the UI until revealed.
+- **Commands**: `session_env_get(id)` → `{ sessionId, vars }`;
+  `session_env_set(id, vars)` → `{ sessionId, vars, agentRestart }`
+  (`"requested"` when this chat has a tracked agent process — live, background
+  or parked — and a soft respawn was queued/flushed; `"none"` when nothing is
+  running, so the next spawn reads the new env; a deferred respawn finishes
+  when the chat goes idle).
+
+## Pull request list and PR monitor
+
+The **Pull request** block lists the repository's open PRs through
+`usePrMonitor` (`git_pr_list` → `gh pr list --json`), up to 30, newest update
+first; there is no separate "Open pull requests" block and no current-branch
+card:
+
+- **Expandable rows**: clicking a PR row unfolds / folds it in place. The
+  collapsed row shows `#number title` plus the concise state / checks / head
+  branch line and a trailing watch bell. The unfolded detail shows localized
+  state / draft / conflict / watching badges, relative update time, an
+  open-in-browser action (`openExternalUrl`), and expanded CI detail fetched
+  from `git_pr_checks(project_path, number)`: every check, failures / pending /
+  cancelled prioritized first, in a bounded scroll area; linked check rows open
+  the CI job. Clicking a row never navigates to Settings → PR hub.
+- **Inline PR watch**: each row's bell mounts / unmounts a host watch for this
+  chat (`pr_monitor_watch` / `pr_monitor_unwatch`). Watched state, the header
+  `{count} watching` chip, pending wakes, last delivered change and poll/watch
+  errors show inline. Watched PRs missing from a failed `gh pr list` read stay
+  visible from their host watch snapshot.
+- **Live list**: while the panel is enabled (visible, desktop host, git
+  project), `usePrMonitor` polls `git_pr_list` every 20 s and on visibility
+  return; the header refresh button re-reads the list, the watches and any
+  unfolded CI detail. Hidden documents stay quiet. The `pr_monitor_state` watch
+  read stays push-driven (subscribe, panel open, bell click) — no timer.
+- **Honest empty / error states**: no open PRs → "No open pull requests". No
+  `gh` / no git / not a repo / read failure maps the host's soft-fail reason to
+  a localized hint (watched rows still render when present). The app never
+  invents a PR.
+- Watching and the PR list are GitHub-only (`gh`); the old
+  `git_vcs_status` / GitLab `glab` card and its client hook were removed end to
+  end.
+- **No app notifications for CI/comment changes**: the host still delivers the
+  follow-up turn into the watching chat, and the client ignores
+  `pr-monitor://wake` — no toast, no OS notification, no UI interruption.
+
+The composer branch menu no longer hosts PR monitoring; the environment entry is
+the single authoritative source of PR state, watches and the repo PR list.
+
+## Tests
+
+- `src/lib/sessionEnv.test.ts`, `src/lib/prMonitor.test.ts` — pure
+  models/validation.
+- `src/components/side-workbench/env/EnvVarsBlock.test.tsx`,
+  `env/EnvChangeRequestBlock.test.tsx`, `env/EnvSubagentsBlock.test.tsx`,
+  `env/EnvBackgroundTasksBlock.test.tsx`, `EnvInfoButton.test.tsx` — UI behavior.
+- `src/hooks/usePrMonitor.test.tsx` — host-push/watch reconcile behavior.
+- `src-tauri/src/session_env.rs`, `src-tauri/src/pty_host.rs` — Rust
+  validation/env wiring tests.

@@ -2,7 +2,7 @@
  * Composer column: welcome mark, ask-user / permission bars, context chips, portal wrap.
  * Draft/queue chrome lives in WorkbenchComposerShell.
  */
-import { useMemo, type Dispatch, type MouseEvent as ReactMouseEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
+import { type Dispatch, type MouseEvent as ReactMouseEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { createT } from "@/i18n";
 import type { AccountStatus } from "@/lib/api/account";
 import type { Project, SessionRow } from "@/lib/app/sidebarModels";
@@ -39,9 +39,7 @@ import { ComposerRemoteMenu } from "@/components/ComposerRemoteMenu";
 import { ComposerWorktreeMenu } from "@/components/ComposerWorktreeMenu";
 import { ComposerWorktreeOptionChip } from "@/components/ComposerWorktreeOptionChip";
 import type { DraftWorktreeBinding } from "@/lib/newSessionWorktree";
-import { usePrMonitor } from "@/hooks/usePrMonitor";
-import { prListRows } from "@/lib/prMonitor";
-import { buildPrHubDeepLink } from "@/lib/prHubDeepLink";
+import { OPEN_SHIP_FLOW_EVENT } from "@/lib/workbenchEvents";
 import { AskUserBar } from "@/components/AskUserBar";
 import { PermissionCountdown } from "@/components/PermissionCountdown";
 import { SuperGrokMark } from "@/components/SuperGrokMark";
@@ -375,31 +373,12 @@ export function WorkbenchComposerColumn(p: WorkbenchComposerColumnProps) {
   const askUserLiveRef = useRef(askUser);
   askUserLiveRef.current = askUser;
 
-  // ── PR monitor: the repository's open PRs + this chat's watches ───────────
-  // A pull request is opened against a repository, so the list is the repo's and
-  // no branch enters the model; the host owns the watches and pushes their state.
-  const prMonitor = usePrMonitor({
-    enabled: api.isDesktopHost() && !!activeProject?.path,
-    projectPath: activeProject?.path ?? null,
-    sessionId: session.sessionId ?? null,
-    locale,
-    notify: (message, tone) => showToast(message, tone === "error" ? 5000 : 3200),
-  });
-  const prRows = useMemo(
-    () =>
-      prListRows(prMonitor.prs, prMonitor.watches, {
-        busy: prMonitor.busy,
-        tr,
-      }),
-    [prMonitor.prs, prMonitor.watches, prMonitor.busy, tr],
-  );
-  // The PR hub already owns the PR detail view: reuse its deep link (Settings →
-  // runtime/tools focused on that row) instead of building a second surface.
-  const openPrHubForNumber = (prNumber: number) => {
-    if (typeof window === "undefined") return;
-    const hash = buildPrHubDeepLink({ prNumber });
-    if (window.location.hash !== hash) window.location.hash = hash;
-  };
+  // Env panel "Commit or push" row opens the in-app ship flow from any pane.
+  useEffect(() => {
+    const onOpenShip = () => openShipFlow();
+    window.addEventListener(OPEN_SHIP_FLOW_EVENT, onOpenShip);
+    return () => window.removeEventListener(OPEN_SHIP_FLOW_EVENT, onOpenShip);
+  }, [openShipFlow]);
   const previewText = displayPermissionPreview(perm?.preview);
   useEffect(() => {
     setPermBusy(false);
@@ -821,36 +800,7 @@ export function WorkbenchComposerColumn(p: WorkbenchComposerColumnProps) {
                       cliWorktreeMissingPath: tr(
                         "composer.cliWorktreeMissingPath",
                       ),
-                      pr: tr("prMonitor.menuHead"),
-                      prEmpty: tr("prMonitor.empty"),
-                      prWatch: tr("prMonitor.watch"),
-                      prUnwatch: tr("prMonitor.unwatch"),
-                      prWatchTip: tr("prMonitor.watchTip"),
-                      prUnwatchTip: tr("prMonitor.unwatchTip"),
-                      prOpenHub: tr("prMonitor.openHub"),
-                      prChipCount: tr("prMonitor.chipCount"),
-                      prChipCountTip: tr("prMonitor.chipCountTip"),
-                      prPendingWakes: tr("prMonitor.pendingWakes"),
-                      prWatchingLabel: tr("prMonitor.watching"),
-                      prLastUpdate: tr("prMonitor.lastUpdate"),
-                      prUnavailable: tr("prMonitor.unavailable"),
                     }}
-                    prRows={prRows}
-                    prLoading={prMonitor.loading}
-                    prAvailable={prMonitor.available}
-                    prCanWatch={prMonitor.canWatch}
-                    prWatchingCount={prMonitor.watching}
-                    prPendingWakes={prMonitor.pendingCount}
-                    prLastChange={prMonitor.lastChange}
-                    prWatchError={prMonitor.watchError}
-                    onTogglePrWatch={prMonitor.toggleWatch}
-                    onPrMenuOpen={() => {
-                      // Opening the menu is when watch state becomes visible:
-                      // re-read it, so an agent mount the push missed shows up.
-                      prMonitor.refresh();
-                      prMonitor.refreshWatches();
-                    }}
-                    onOpenPrHub={openPrHubForNumber}
                     onSwitch={(wt) => {
                       void switchToWorktree(wt);
                     }}

@@ -209,6 +209,22 @@ impl SessionManager {
             .await;
     }
 
+    /// Ask one chat's agent process (live, background or parked) to respawn so
+    /// new spawn-time env applies. Non-tracked chats return `false` (nothing to
+    /// restart; the next spawn reads the new env). Keeps `agent_session_id` so
+    /// the respawned process resumes the same agent session.
+    pub async fn respawn_for_session_env(&self, app: &AppHandle, session_id: &str) -> bool {
+        let tracked = self.is_live_session(session_id)
+            || self.background.lock().contains_key(session_id)
+            || self.parked.lock().contains_key(session_id);
+        if !tracked {
+            return false;
+        }
+        self.queue_pending_soft_respawn(session_id, "session_env");
+        self.flush_pending_soft_respawn(app, session_id).await;
+        true
+    }
+
     pub(super) async fn flush_pending_soft_respawn_during_connect(
         &self,
         app: &AppHandle,

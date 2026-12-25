@@ -100,7 +100,6 @@ export type {
   PrChecksSummary,
   PrChecksOverall,
 } from "../gitPrHub";
-
 /** List PRs for a project folder via `gh pr list --json`. Soft-fails when gh/git missing. */
 export async function gitPrList(
   projectPath: string,

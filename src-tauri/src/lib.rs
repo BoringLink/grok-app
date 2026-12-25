@@ -209,6 +209,8 @@ mod shared_config;
 
 mod session_content_search;
 
+mod session_env;
+
 mod session_fsm;
 
 mod session_import;
