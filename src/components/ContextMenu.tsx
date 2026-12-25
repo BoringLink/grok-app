@@ -558,15 +558,9 @@ export function ContextMenu({
       const navKeys = new Set(["ArrowDown", "ArrowUp", "Home", "End", "ArrowLeft", "ArrowRight"]);
       if (!navKeys.has(e.key)) return;
 
-      // 不抢占输入框/可编辑元素或其他非本菜单交互控件的方向键。
+      // 不抢占输入框/可编辑元素（包括 extra 插槽内的 input）或其他弹层控件的方向键。
       const active = document.activeElement as HTMLElement | null;
-      const inOurPanel = Boolean(active?.closest?.("[data-menu-level]"));
-      if (
-        !inOurPanel &&
-        active &&
-        active !== document.body &&
-        active !== document.documentElement
-      ) {
+      if (active) {
         const tag = active.tagName;
         if (
           tag === "INPUT" ||
@@ -574,16 +568,21 @@ export function ContextMenu({
           tag === "SELECT" ||
           active.isContentEditable ||
           active.getAttribute("role") === "slider" ||
-          active.getAttribute("role") === "dialog" ||
           active.getAttribute("role") === "listbox"
         ) {
           return;
         }
-        // 焦点在其他弹层/组件的非菜单按钮上时也不抢方向键。
-        if (!active.closest(".context-menu")) {
-          if (active.closest('[role="dialog"], [role="listbox"], .modal, .overlay')) {
-            return;
-          }
+      }
+      const inOurPanel = Boolean(active?.closest?.("[data-menu-level]"));
+      if (
+        !inOurPanel &&
+        active &&
+        active !== document.body &&
+        active !== document.documentElement &&
+        !active.closest(".context-menu")
+      ) {
+        if (active.closest('[role="dialog"], [role="listbox"], .modal, .overlay')) {
+          return;
         }
       }
       // 解析当前操作的面板层级：优先按 activeElement 所在面板；否则使用最深打开层。
