@@ -414,14 +414,6 @@ fn libc_kill(pid: i32, sig: i32) -> i32 {
 }
 
 #[cfg(unix)]
-fn libc_setsid() -> i32 {
-    extern "C" {
-        fn setsid() -> i32;
-    }
-    unsafe { setsid() }
-}
-
-#[cfg(unix)]
 fn libc_waitpid(pid: i32) -> i32 {
     extern "C" {
         fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
@@ -495,15 +487,9 @@ fn spawn_serve_process(
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        // SAFETY: runs in child before exec; setsid → new session = process group.
-        unsafe {
-            cmd.pre_exec(|| {
-                if libc_setsid() == -1 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
+        // Avoid `pre_exec`: it forces fork(), which runs unsafe CEF atfork handlers on macOS.
+        // `process_group` keeps descendants killpg-able through spawn attributes.
+        cmd.process_group(0);
     }
     #[cfg(windows)]
     {

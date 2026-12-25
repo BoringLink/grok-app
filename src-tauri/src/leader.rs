@@ -31,7 +31,7 @@ static TRACKED_LEADER: Mutex<Option<TrackedLeader>> = Mutex::new(None);
 #[derive(Debug, Clone)]
 struct TrackedLeader {
     pid: u32,
-    /// Unix process-group id (same as pid when we call setsid).
+    /// Unix process-group id (same as pid with `process_group(0)`).
     pgid: Option<i32>,
     /// Socket we passed to spawn (informational / future diagnostics).
     #[allow(dead_code)]
@@ -500,7 +500,7 @@ fn kill_tracked(pid: u32, pgid: Option<i32>) {
             let _ = libc_kill(-g, 15); // SIGTERM group
             std::thread::sleep(Duration::from_millis(200));
             let _ = libc_kill(-g, 9);
-            // Reap best-effort (if we are parent — usually not after setsid)
+            // Reap best-effort if we are still the child's parent.
             let _ = libc_waitpid(pid as i32);
         }
     }
@@ -521,14 +521,6 @@ fn libc_kill(pid: i32, sig: i32) -> i32 {
         fn kill(pid: i32, sig: i32) -> i32;
     }
     unsafe { kill(pid, sig) }
-}
-
-#[cfg(unix)]
-fn libc_setsid() -> i32 {
-    extern "C" {
-        fn setsid() -> i32;
-    }
-    unsafe { setsid() }
 }
 
 #[cfg(unix)]
@@ -666,15 +658,9 @@ fn spawn_leader_process(cli_path: &Path, socket_path: &Path) -> Result<TrackedLe
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        // SAFETY: runs in child before exec; setsid → new session = process group.
-        unsafe {
-            cmd.pre_exec(|| {
-                if libc_setsid() == -1 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
+        // Avoid `pre_exec`: it forces fork(), which runs unsafe CEF atfork handlers on macOS.
+        // `process_group` keeps descendants killpg-able through spawn attributes.
+        cmd.process_group(0);
     }
     #[cfg(windows)]
     {

@@ -14,9 +14,8 @@ use tokio::process::{Child, Command};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
-// tokio::process::Command::pre_exec is available on Unix without importing
-// std::os::unix::process::CommandExt. On Windows, `creation_flags` is an
-// inherent tokio method — no std CommandExt import needed.
+// Unix process-group configuration and Windows `creation_flags` are inherent
+// tokio methods, so no platform-specific CommandExt import is needed.
 
 /// How long to wait for URL + registered connection.
 const TUNNEL_READY_TIMEOUT: Duration = Duration::from_secs(90);
@@ -265,18 +264,12 @@ async fn start_tunnel_attempt(
         .stderr(Stdio::piped())
         .kill_on_drop(false);
 
-    // New process group / session so stop can kill descendants.
+    // New process group so stop can kill descendants.
     #[cfg(unix)]
     {
-        // SAFETY: pre_exec runs in child before exec; setsid creates a new session = process group.
-        unsafe {
-            cmd.pre_exec(|| {
-                if libc_setsid() == -1 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
+        // Avoid `pre_exec`: it forces fork(), which runs unsafe CEF atfork handlers on macOS.
+        // `process_group` keeps descendants killpg-able through spawn attributes.
+        cmd.process_group(0);
     }
     #[cfg(windows)]
     {
@@ -697,14 +690,6 @@ fn kill_process_group(pid: Option<u32>, pgid: Option<i32>) {
         }
     }
     let _ = (pid, pgid);
-}
-
-#[cfg(unix)]
-fn libc_setsid() -> i32 {
-    extern "C" {
-        fn setsid() -> i32;
-    }
-    unsafe { setsid() }
 }
 
 #[cfg(unix)]

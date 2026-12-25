@@ -1,9 +1,12 @@
 //! Cross-platform process / path helpers (Windows GUI spawn, home dir, PATH).
 
+use std::io::Read;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::process::Command as StdCommand;
+use std::process::{Child, Command as StdCommand, Output};
+use std::sync::mpsc;
 use std::thread;
+use std::time::{Duration, Instant};
 
 /// User home directory.
 ///
@@ -235,6 +238,68 @@ pub fn kill_process_tree(pid: u32) -> bool {
         let _ = pid;
         false
     }
+}
+
+/// Wait for a spawned child with a hard timeout while draining stdout/stderr.
+///
+/// Polling `try_wait()` without reading large outputs can deadlock once the
+/// child fills the OS pipe buffer (e.g. `glab api .../jobs` with many jobs).
+/// Reader threads drain both pipes; timeout kills and reaps the child. The
+/// drain wait is bounded too so a descendant holding the pipe cannot hang the
+/// caller after exit.
+pub fn wait_child_with_timeout(
+    mut child: Child,
+    timeout: Duration,
+    label: &str,
+) -> Result<Output, String> {
+    fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> mpsc::Receiver<Vec<u8>> {
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut buf);
+            }
+            let _ = tx.send(buf);
+        });
+        rx
+    }
+    let stdout_rx = drain(child.stdout.take());
+    let stderr_rx = drain(child.stderr.take());
+
+    let start = Instant::now();
+    let status_result = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) => {
+                if start.elapsed() > timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break Err(format!("{label} timed out after {}s", timeout.as_secs()));
+                }
+                thread::sleep(Duration::from_millis(40));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break Err(format!("{label} wait failed: {e}"));
+            }
+        }
+    };
+    let status = status_result?;
+    const DRAIN_GRACE: Duration = Duration::from_secs(2);
+    let drain_deadline = Instant::now() + DRAIN_GRACE;
+    let remaining = || drain_deadline.saturating_duration_since(Instant::now());
+    let stdout = stdout_rx
+        .recv_timeout(remaining())
+        .map_err(|_| format!("{label} stdout did not close after exit"))?;
+    let stderr = stderr_rx
+        .recv_timeout(remaining())
+        .map_err(|_| format!("{label} stderr did not close after exit"))?;
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 /// Whether process env already has a non-empty `HOME`.
@@ -1242,6 +1307,36 @@ mod tests {
         for p in &parts {
             assert!(seen.insert(*p), "duplicate PATH entry: {p}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wait_child_with_timeout_drains_large_output_and_times_out() {
+        use std::process::{Command as StdCommand, Stdio};
+        let child = StdCommand::new("awk")
+            .args([
+                "BEGIN { for (i = 0; i < 4000; i++) printf \"abcdefghijklmnopqrstuvwxyz0123456789\" }",
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn awk");
+        let out = wait_child_with_timeout(child, Duration::from_secs(5), "awk")
+            .expect("large child output drained");
+        assert!(out.status.success());
+        assert_eq!(out.stdout.len(), 4000 * 36);
+
+        let slow = StdCommand::new("sh")
+            .args(["-c", "exec sleep 5"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn sleep");
+        let start = Instant::now();
+        let err = wait_child_with_timeout(slow, Duration::from_millis(150), "sleep")
+            .expect_err("slow child must time out");
+        assert!(err.contains("timed out"), "{err}");
+        assert!(start.elapsed() < Duration::from_secs(3));
     }
 
     #[test]

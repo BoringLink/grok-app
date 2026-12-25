@@ -830,10 +830,13 @@ fn probe_gh() -> bool {
         cmd.env("PATH", path_env);
     }
     cmd.arg("--version")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let Ok(child) = cmd.spawn() else {
+        return false;
+    };
+    process_util::wait_child_with_timeout(child, Duration::from_secs(10), "gh --version")
+        .map(|out| out.status.success())
         .unwrap_or(false)
 }
 
@@ -850,32 +853,12 @@ pub(crate) fn run_gh_in_project(project: &str, args: &[&str]) -> Result<Output, 
     // `--json` stdout is parsed: a colored terminal must not wrap it in ANSI.
     process_util::apply_no_color_env_std(&mut cmd);
 
-    // Best-effort timeout via spawn + wait (sync path for Tauri command).
-    let mut child = cmd
+    let child = cmd
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|e| format!("failed to spawn gh: {e}"))?;
-
-    let timeout = Duration::from_secs(GH_PR_TIMEOUT_SECS);
-    let start = std::time::Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) => {
-                if start.elapsed() > timeout {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(format!("gh timed out after {}s", GH_PR_TIMEOUT_SECS));
-                }
-                std::thread::sleep(Duration::from_millis(40));
-            }
-            Err(e) => return Err(format!("gh wait failed: {e}")),
-        }
-    }
-    child
-        .wait_with_output()
-        .map_err(|e| format!("gh output failed: {e}"))
+    process_util::wait_child_with_timeout(child, Duration::from_secs(GH_PR_TIMEOUT_SECS), "gh")
 }
 
 fn soft_fail_list(
