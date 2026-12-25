@@ -1542,20 +1542,31 @@ mod tests {
         let row = crate::commands::app_worktree_row_for_path(&created.path).unwrap();
         assert_eq!(row.name, "fix-login-retry");
         assert_eq!(row.branch.as_deref(), Some("fix/login-retry"));
-        // 接近 64 字节上限的种子在碰撞重试时仍能生成合法且 ≤64 字节的分支名。
-        let long_seed = format!("feat/{}", "a".repeat(58));
-        assert_eq!(long_seed.len(), 63);
-        assert!(is_valid_session_branch(&long_seed));
-        let retried = create_worktree_from_main(main, &long_seed).unwrap();
-        let retried_2 = create_worktree_from_main(main, &long_seed).unwrap();
-        assert_eq!(retried_2.branch, format!("feat/{}-2", "a".repeat(57)));
-        assert_eq!(retried_2.branch.len(), 64);
+        // 典型派生长度分支（chore/ + 40 字符 slug = 46 字节，扁平目录名也是 46 字节）碰撞加后缀。
+        let derived_seed = format!("chore/{}", "a".repeat(40));
+        let retried = create_worktree_from_main(main, &derived_seed).unwrap();
+        let retried_2 = create_worktree_from_main(main, &derived_seed).unwrap();
+        assert_eq!(retried_2.branch, format!("{derived_seed}-2"));
         assert!(is_valid_session_branch(&retried_2.branch));
         remove_created_worktree(&retried.path).unwrap();
         remove_created_worktree(&retried_2.path).unwrap();
         remove_created_worktree(&created.path).unwrap();
         assert!(!Path::new(&created.path).exists());
         let _ = std::fs::remove_dir_all(repo);
+    }
+
+    #[test]
+    fn branch_with_suffix_keeps_candidates_within_64_bytes() {
+        let long_seed = format!("feat/{}", "a".repeat(58));
+        assert_eq!(long_seed.len(), 63);
+        assert!(is_valid_session_branch(&long_seed));
+        let retried = branch_with_suffix(&long_seed, "-2").unwrap();
+        assert_eq!(retried, format!("feat/{}-2", "a".repeat(57)));
+        assert_eq!(retried.len(), 64);
+        assert!(is_valid_session_branch(&retried));
+        assert_eq!(branch_with_suffix(&long_seed, "").as_deref(), Some(long_seed.as_str()));
+        assert_eq!(branch_with_suffix("feat/ab", "-2").as_deref(), Some("feat/ab-2"));
+        assert!(branch_with_suffix("feat/a", "-very-long-suffix").is_none());
     }
 
     #[test]
