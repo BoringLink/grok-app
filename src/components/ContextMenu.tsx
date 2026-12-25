@@ -16,7 +16,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,  type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -185,7 +184,6 @@ function ContextMenuFlyout({
   onPositioned,
   onPanelEnter,
   onPanelLeave,
-  onKeyDown,
   registerPanel,
   children,
 }: {
@@ -196,7 +194,6 @@ function ContextMenuFlyout({
   onPositioned: (level: number, side: AimSide) => void;
   onPanelEnter: (level: number) => void;
   onPanelLeave: (level: number) => void;
-  onKeyDown: (level: number, e: ReactKeyboardEvent) => void;
   registerPanel: (level: number, el: HTMLDivElement | null) => void;
   children?: ReactNode;
 }) {
@@ -259,7 +256,6 @@ function ContextMenuFlyout({
       onMouseDown={(e) => e.stopPropagation()}
       onMouseEnter={() => onPanelEnter(level)}
       onMouseLeave={() => onPanelLeave(level)}
-      onKeyDown={(e) => onKeyDown(level, e)}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -536,16 +532,69 @@ export function ContextMenu({
     [closeFlyoutsFromLevel],
   );
 
-  const handlePanelKeyDown = useCallback(
-    (panelLevel: number, e: ReactKeyboardEvent<Element>) => {
-      const panel = panelsRef.current.get(panelLevel) ?? null;
+  /**
+   * 统一键盘导航（绑定在 window 捕获阶段）：
+   * - Escape：先收起最深一级 flyout，无 flyout 时关闭根菜单；
+   * - ArrowUp/Down/Home/End：在当前聚焦所在面板循环移动（焦点不在面板内时回退到最深 flyout，再回根面板）；
+   * - ArrowRight：父行展开子菜单并聚焦首项；ArrowLeft：收起当前层并聚焦父行。
+   */
+  const handleMenuKeyDown = useCallback(
+    (e: KeyboardEvent) => {
+      if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+      const stack = subStackRef.current;
+
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        if (stack.length > 0) {
+          closeFlyoutsFromLevel(stack.length, { restoreFocus: true });
+        } else {
+          onClose();
+        }
+        return;
+      }
+
+      const navKeys = new Set(["ArrowDown", "ArrowUp", "Home", "End", "ArrowLeft", "ArrowRight"]);
+      if (!navKeys.has(e.key)) return;
+
+      // 解析当前操作的面板层级：优先按 activeElement 所在面板；否则使用最深打开层。
+      const active = document.activeElement as HTMLElement | null;
+      const activePanel = active?.closest<HTMLElement>("[data-menu-level]");
+      let panelLevel = activePanel
+        ? Number(activePanel.dataset.menuLevel)
+        : stack.length > 0
+          ? stack.length
+          : 0;
+      // ArrowLeft 在根面板（level 0）且无子菜单时不消费，允许宿主继续处理。
+      if (e.key === "ArrowLeft") {
+        if (panelLevel === 0) {
+          if (stack.length > 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            closeFlyoutsFromLevel(stack.length, { restoreFocus: true });
+          }
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        closeFlyoutsFromLevel(panelLevel, { restoreFocus: true });
+        return;
+      }
+
+      const panel = panelsRef.current.get(panelLevel) ?? rootRef.current;
       if (!panel) return;
+      // 兜底同步真实 panelLevel（activePanel 为根面板但焦点在 body 等情况）。
+      panelLevel = Number(panel.dataset.menuLevel) || 0;
       const btns = Array.from(
         panel.querySelectorAll<HTMLButtonElement>(":scope > button.context-menu__item"),
       );
       const enabledBtns = btns.filter((b) => !b.disabled);
-      const active = document.activeElement as HTMLButtonElement | null;
-      const currentIdx = btns.indexOf(active ?? ({} as HTMLButtonElement));
+      const activeBtn =
+        active && panel.contains(active)
+          ? (btns.find((b) => b === active || b.contains(active)) ?? null)
+          : null;
+      const currentIdx = activeBtn ? btns.indexOf(activeBtn) : -1;
 
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
@@ -566,7 +615,7 @@ export function ContextMenu({
           }
         }
         if (target) {
-          if (panelLevel < subStackRef.current.length) {
+          if (panelLevel < stack.length) {
             closeFlyoutsFromLevel(panelLevel + 1, { restoreFocus: false });
           }
           target.focus();
@@ -577,7 +626,7 @@ export function ContextMenu({
       if (e.key === "Home" || e.key === "End") {
         e.preventDefault();
         e.stopPropagation();
-        if (panelLevel < subStackRef.current.length) {
+        if (panelLevel < stack.length) {
           closeFlyoutsFromLevel(panelLevel + 1, { restoreFocus: false });
         }
         focusEdgeButton(panel, e.key === "Home" ? "first" : "last");
@@ -585,41 +634,16 @@ export function ContextMenu({
       }
 
       if (e.key === "ArrowRight") {
-        if (!active || !panel.contains(active) || active.disabled) return;
-        if (active.dataset.menuHasChildren === "1") {
+        if (!activeBtn || activeBtn.disabled) return;
+        if (activeBtn.dataset.menuHasChildren === "1") {
           e.preventDefault();
           e.stopPropagation();
-          const key = active.dataset.menuItemKey ?? "";
-          openSubmenuAt(panelLevel, key, active, { focusFirst: true });
-        }
-        return;
-      }
-
-      if (e.key === "ArrowLeft") {
-        if (panelLevel === 0) return;
-        e.preventDefault();
-        e.stopPropagation();
-        closeFlyoutsFromLevel(panelLevel, { restoreFocus: true });
-        return;
-      }
-
-      if (e.key === "Enter" || e.key === " ") {
-        if (!active || !panel.contains(active) || active.disabled) return;
-        if (active.dataset.menuHasChildren === "1") {
-          // 父行 Enter/Space 展开并聚焦子菜单首项（叶子行保留原生 button click）。
-          e.preventDefault();
-          e.stopPropagation();
-          const key = active.dataset.menuItemKey ?? "";
-          const isOpen = subStackRef.current[panelLevel]?.itemId === key;
-          if (isOpen && e.key === "Enter") {
-            closeFlyoutsFromLevel(panelLevel + 1, { restoreFocus: false });
-          } else {
-            openSubmenuAt(panelLevel, key, active, { focusFirst: true });
-          }
+          const key = activeBtn.dataset.menuItemKey ?? "";
+          openSubmenuAt(panelLevel, key, activeBtn, { focusFirst: true });
         }
       }
     },
-    [closeFlyoutsFromLevel, openSubmenuAt],
+    [closeFlyoutsFromLevel, onClose, openSubmenuAt],
   );
 
   useLayoutEffect(() => {
@@ -666,32 +690,17 @@ export function ContextMenu({
       if (t?.closest?.(".context-menu")) return;
       onClose();
     };
-    // 在 window 捕获阶段接管 Escape：先于 AppWorkbench 的 document 捕获 Esc-stop，
-    // 子菜单打开时只收起最内层子菜单；无子菜单时关闭整个菜单。
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.isComposing) return;
-      const stack = subStackRef.current;
-      e.preventDefault();
-      e.stopPropagation();
-      e.stopImmediatePropagation();
-      if (stack.length > 0) {
-        // stack.length 即当前最深 flyout 的 level。
-        closeFlyoutsFromLevel(stack.length, { restoreFocus: true });
-      } else {
-        onClose();
-      }
-    };
-    // Defer so the opening contextmenu / click does not immediately dismiss.
+    // 在 window 捕获阶段接管键盘：先于 AppWorkbench 的 document 捕获 Esc-stop。
     const timer = window.setTimeout(() => {
       document.addEventListener("mousedown", onDoc, true);
     }, 0);
-    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("keydown", handleMenuKeyDown, true);
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener("mousedown", onDoc, true);
-      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("keydown", handleMenuKeyDown, true);
     };
-  }, [open, onClose, closeFlyoutsFromLevel, disposeAimFromFlyoutLevel]);
+  }, [open, onClose, handleMenuKeyDown, disposeAimFromFlyoutLevel]);
 
   const renderPanelItems = useCallback(
     (panelItems: ContextMenuItem[], level: number) => {
@@ -819,7 +828,6 @@ export function ContextMenu({
             role="menu"
             tabIndex={-1}
             data-menu-level={0}
-            onKeyDown={(e) => handlePanelKeyDown(0, e)}
             onMouseDown={(e) => e.stopPropagation()}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -845,7 +853,6 @@ export function ContextMenu({
           onPositioned={onPositioned}
           onPanelEnter={handlePanelEnter}
           onPanelLeave={handlePanelLeave}
-          onKeyDown={handlePanelKeyDown}
           registerPanel={registerPanel}
         >
           {renderPanelItems(visible, level)}

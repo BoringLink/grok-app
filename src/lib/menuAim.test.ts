@@ -185,10 +185,11 @@ describe("MenuAimGuard lifecycle & timers", () => {
     // 移入子菜单面板
     movePointer(180, 200);
     expect(guard.isProtecting()).toBe(true);
-    // 离开子菜单到空白区域
+    // 离开子菜单到空白区域（同时移出以离开时位置为顶点的保护扇形）
     movePointer(420, 400);
     guard.leaveSubmenu();
     expect(guard.isProtecting()).toBe(false);
+    movePointer(80, 650);
     vi.advanceTimersByTime(MENU_AIM_INTENT_DELAY_MS + 20);
     expect(onLeaveSafeZone).toHaveBeenCalledTimes(1);
     guard.dispose();
@@ -208,8 +209,8 @@ describe("MenuAimGuard lifecycle & timers", () => {
     expect(intercepted).toBe(true);
     expect(switchRow).not.toHaveBeenCalled();
 
-    // 指针持续停留在该兄弟行上 → intent 到期后切换到该行
-    vi.advanceTimersByTime(MENU_AIM_INTENT_DELAY_MS + 10);
+    // 指针持续停留在该兄弟行上 → grace 到期后切换到该行
+    vi.advanceTimersByTime(MENU_AIM_GRACE_MS + MENU_AIM_INTENT_DELAY_MS + 30);
     expect(switchRow).toHaveBeenCalledTimes(1);
     expect(onLeaveSafeZone).not.toHaveBeenCalled();
     guard.dispose();

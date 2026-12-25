@@ -476,6 +476,20 @@ html[data-sidebar-density="compact"] .session-row__meta {
   pointer-events: auto;
 }
 
+/* 向左展开的主题浮层从右侧淡入，并与父行子箭头方向保持一致。 */
+.user-menu__flyout[data-side="left"] {
+  transform-origin: center right;
+  transform: translateX(6px) scale(0.97) translateZ(0);
+}
+
+.user-menu__flyout[data-side="left"].is-open {
+  transform: translateZ(0);
+}
+
+.user-menu__item--submenu[data-side="left"] .user-menu__sub-chev {
+  transform: rotate(180deg);
+}
+
 .user-menu__check {
   width: 16px;
   height: 16px;

@@ -183,9 +183,9 @@ setAppDialog({
   3. 指针在三角区内掠过兄弟行（`interceptRowEnter`）→ 暂不立即切换；继续进入子菜单则不打扰，停留在该兄弟行超过短延迟才切换；指针在三角区外进入兄弟行 → 立即切换或关闭。
   4. 深层子菜单仍被保护时，通过 `isExtraProtected` 保持其祖先层 flyout 一并打开；关闭/卸载必须清理 `MenuAimGuard`（`dispose`）及全部定时器和 `document` 监听。
 - **已接入组件与写法约束**：
-  - `ContextMenu`（`src/components/ContextMenu.tsx`）：支持 **递归多级** `children` 嵌套 flyout。所有层级平级 portal 到 `document.body`，统一使用实心 `menu-panel context-menu context-menu--flyout att-menu`（禁止裸 `.menu-panel`、禁止透明面板）；层级 `z-index` 为根 `13000`、各级 flyout `13000 + level`；`computeFlyoutStyle` 做左右翻转与视口钳制，向左展开时 `data-side="left"` 同步翻转子箭头。键盘：`ArrowRight` 展开并聚焦首项、`ArrowLeft` 收起当前层并交回父行焦点、`ArrowUp`/`ArrowDown`/`Home`/`End` 循环跳过 disabled；`Escape` 在 `window` 捕获阶段先收起最内层子菜单，无子菜单时再关闭整单（防止冒泡触发全局 Esc-stop 误停生成）。注意：React `onMouseEnter` 进入内层行时会冒泡触发祖先面板 `onMouseEnter`，因此**禁止在面板 `onMouseEnter` 中截断更深层 flyout**。
+  - `ContextMenu`（`src/components/ContextMenu.tsx`）：支持 **递归多级** `children` 嵌套 flyout。所有层级平级 portal 到 `document.body`，统一使用实心 `menu-panel context-menu context-menu--flyout att-menu`（禁止裸 `.menu-panel`、禁止透明面板）；层级 `z-index` 为根 `13000`、各级 flyout `13000 + level`；`computeFlyoutStyle` 做左右翻转与视口钳制，向左展开时 `data-side="left"` 同步翻转子箭头。键盘统一在 `window` 捕获阶段处理（不依赖 DOM 冒泡路径，焦点在 `body` 时回退到最深面板）：`ArrowRight` 展开并聚焦首项、`ArrowLeft` 收起当前层并交回父行焦点、`ArrowUp`/`ArrowDown`/`Home`/`End` 循环跳过 disabled；`Escape` 先收起最内层子菜单，无子菜单时再关闭整单（防止冒泡触发全局 Esc-stop 误停生成）。注意：React `onMouseEnter` 进入内层行时会冒泡触发祖先面板 `onMouseEnter`，因此**禁止在面板 `onMouseEnter` 中截断更深层 flyout**。
   - `ComposerModelMenu`（模型选择器）：`modelsRowRef` ↔ 已 portaled 的 `flyoutRef` 之间接 `useMenuAim`（方向取 `placeModelFlyout` 的 `flySide`），保留 `placeModelFlyout` 定位、搜索输入与 type-to-search；Escape 同样先关模型浮层、再关主面板。
-  - `UserMenu`（主题子菜单）：`themeItemRef` ↔ `themeFlyoutRef` 之间接 `useMenuAim`（方向随 `computeThemeFlyoutStyle` 计算位置自动识别左/右）。
+  - `UserMenu`（主题子菜单）：`themeItemRef` ↔ `themeFlyoutRef` 之间接 `useMenuAim`（方向取 `computeThemeFlyoutStyle` 返回的 `side` 并通过 `data-side` 同步箭头方向）；Escape 先收起主题子菜单，无子菜单时交给 `useFloatingMenu` 关闭账号面板。
 
 ## 禁止清单
 

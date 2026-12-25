@@ -128,7 +128,7 @@ function computeThemeFlyoutStyle(
   anchor: DOMRect,
   panelW: number,
   panelH: number,
-): CSSProperties {
+): { style: CSSProperties; side: "left" | "right" } {
   const vw =
     typeof window.innerWidth === "number" ? window.innerWidth : 1024;
   const vh =
@@ -137,22 +137,29 @@ function computeThemeFlyoutStyle(
 
   // Prefer open to the right of the theme row (sidebar sits left).
   let left = anchor.right + FLYOUT_GAP;
+  let side: "left" | "right" = "right";
   if (left + panelW > vw - margin) {
     left = anchor.left - FLYOUT_GAP - panelW;
+    side = "left";
   }
   left = Math.max(margin, Math.min(left, vw - margin - panelW));
+  if (left + panelW <= anchor.left + 2) side = "left";
+  else if (left >= anchor.right - 2) side = "right";
 
   // Vertically center the flyout on the theme menu item.
   let top = anchor.top + anchor.height / 2 - panelH / 2;
   top = Math.max(margin, Math.min(top, vh - margin - panelH));
 
   return {
-    position: "fixed",
-    top,
-    left,
-    minWidth: FLYOUT_MIN_W,
-    // Above the account menu (FLOATING_MENU_Z_INDEX) so the flyout is not clipped under it.
-    zIndex: FLOATING_MENU_Z_INDEX + 1,
+    style: {
+      position: "fixed",
+      top,
+      left,
+      minWidth: FLYOUT_MIN_W,
+      // Above the account menu (FLOATING_MENU_Z_INDEX) so the flyout is not clipped under it.
+      zIndex: FLOATING_MENU_Z_INDEX + 1,
+    },
+    side,
   };
 }
 
@@ -189,6 +196,7 @@ export function UserMenu({
   const themeFlyoutRef = useRef<HTMLDivElement>(null);
   const [themeSubOpen, setThemeSubOpen] = useState(false);
   const [flyoutStyle, setFlyoutStyle] = useState<CSSProperties | null>(null);
+  const [themeFlySide, setThemeFlySide] = useState<"left" | "right">("right");
 
   useEffect(() => {
     if (!open) setThemeSubOpen(false);
@@ -203,6 +211,7 @@ export function UserMenu({
     token: "theme-flyout",
     anchorRef: themeItemRef,
     flyoutRef: themeFlyoutRef,
+    side: themeFlySide,
     onClose: () => setThemeSubOpen(false),
   });
 
@@ -239,7 +248,9 @@ export function UserMenu({
     const fly = themeFlyoutRef.current;
     const pw = fly?.offsetWidth || FLYOUT_MIN_W;
     const ph = fly?.offsetHeight || FLYOUT_EST_H;
-    setFlyoutStyle(computeThemeFlyoutStyle(r, pw, ph));
+    const next = computeThemeFlyoutStyle(r, pw, ph);
+    setFlyoutStyle(next.style);
+    setThemeFlySide(next.side);
   }, []);
 
   useLayoutEffect(() => {
@@ -330,6 +341,7 @@ export function UserMenu({
             }
             role="menu"
             aria-label={labels.theme}
+            data-side={themeFlySide}
             style={flyoutStyle}
             onMouseEnter={() => themeAim.onFlyoutEnter()}
             onMouseLeave={() => themeAim.onFlyoutLeave()}
@@ -646,6 +658,7 @@ export function UserMenu({
               role="menuitem"
               aria-haspopup="menu"
               aria-expanded={themeSubOpen}
+              data-side={themeSubOpen ? themeFlySide : undefined}
               onClick={() => openThemeSub()}
               onMouseEnter={(e) => openThemeSub({ x: e.clientX, y: e.clientY })}
               onMouseLeave={scheduleCloseThemeSub}
