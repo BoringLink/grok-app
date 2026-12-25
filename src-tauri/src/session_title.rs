@@ -69,13 +69,13 @@ fn truncate_words(s: &str, max: usize) -> String {
     let prefix: String = s.chars().take(max - 1).collect();
     if let Some(space) = prefix.rfind(char::is_whitespace) {
         let head = prefix[..space].trim_end_matches(|c: char| !c.is_alphanumeric());
-        // 按词截断后若末尾停在短虚词（of / in / to …）上，一并去掉虚词更自然。
         let head = (0..8).fold(head, |acc, _| {
-            let last_word = acc.rsplit(char::is_whitespace).next().unwrap_or("");
-            if matches!(
-                last_word,
-                "of" | "in" | "on" | "to" | "by" | "at" | "as" | "or" | "an"
-            ) {
+            let last_word = acc
+                .rsplit(char::is_whitespace)
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if crate::commands::is_slug_stop_word(&last_word) {
                 acc.rfind(char::is_whitespace)
                     .map(|last_space| &acc[..last_space])
                     .unwrap_or("")
@@ -724,6 +724,21 @@ mod tests {
             "Fix login redirect"
         );
         assert_eq!(heuristic_title("   "), "Chat");
+        assert_eq!(heuristic_title("- "), "Chat");
+        assert_eq!(heuristic_title("###"), "Chat");
+        // 非 worktree 会话的标题保留票据上下文；slug 侧单独去掉 `T-n`。
+        assert_eq!(
+            heuristic_title("T-123 login page broken"),
+            "T-123 login page broken"
+        );
+        assert_eq!(
+            heuristic_title("Refactor auth and add role checks for admin users"),
+            "Refactor auth and add role…"
+        );
+        assert_eq!(
+            heuristic_title("Refactor the naming of worktree"),
+            "Refactor the naming…"
+        );
     }
 
     #[test]

@@ -224,11 +224,12 @@ describe("useSessionConnect", () => {
       reused: false,
       title: "Worktree branch naming",
     });
+    // 模拟 warm session 在 provision rename 之前缓存了旧标题：sessionConnect 仍回旧占位标题。
     vi.spyOn(api, "sessionConnect").mockResolvedValue({
       ...IDLE_SNAPSHOT,
       sessionId: "session-a",
       state: "ready",
-      title: "Worktree branch naming",
+      title: "New chat",
     });
 
     const host = createSessionConnectHost();

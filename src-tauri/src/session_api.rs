@@ -1427,9 +1427,7 @@ fn parse_create_body(body: &CreateSessionBody) -> Result<ParsedCreate, Box<TurnR
     // `createWorktree` 分支创建时就把标题定为干净任务标题，避免省略 title 时会话一直叫 New chat。
     let create_title = match title {
         Some(t) => Some(t),
-        None if create_worktree.is_some() => {
-            Some(crate::session_title::heuristic_title(prompt))
-        }
+        None if create_worktree.is_some() => Some(crate::session_title::heuristic_title(prompt)),
         None => None,
     };
     Ok(ParsedCreate {

@@ -157,7 +157,11 @@ pub async fn worktree_provision_for_session(
                 tracing::warn!("worktree provisioning: session rename failed: {error}");
                 applied_title = None;
             } else {
-                // 复用既有标题事件同步侧栏与当前会话头部，无需前端二次拉取。
+                // 同步 Host live meta：否则 warm / parked 会话之后的 session://state
+                // 或 sessionConnect 快照会带着旧占位标题把刚写的标题冲掉。
+                if let Some(mgr) = tauri::Manager::try_state::<Arc<SessionManager>>(&app) {
+                    let _ = mgr.apply_title(&app, &id, &title);
+                }
                 let _ = app.emit(
                     "session://title",
                     serde_json::json!({ "sessionId": id, "title": title }),
@@ -542,7 +546,7 @@ const LEAD_IN_VERBS: &[&str] = &[
     "enhance",
 ];
 
-fn is_slug_stop_word(word: &str) -> bool {
+pub(crate) fn is_slug_stop_word(word: &str) -> bool {
     SLUG_STOP_WORDS.contains(&word)
 }
 
@@ -594,13 +598,11 @@ fn strip_list_marker_once(raw: &str) -> &str {
     } else {
         None
     };
-    let s = after_number.unwrap_or(s);
-
-    strip_leading_ref_key(s).unwrap_or(s).trim()
+    after_number.unwrap_or(s).trim()
 }
 
 fn strip_leading_list_markers(raw: &str) -> &str {
-    // 固定 8 层上限：对 `- [ ] 1. # T-2 …` 这类组合前缀足够，且永不死循环。
+    // 固定 8 层上限：对 `- [ ] 1. # …` 这类组合前缀足够，且永不死循环。
     (0..8).fold(raw.trim(), |acc, _| strip_list_marker_once(acc))
 }
 
@@ -624,20 +626,16 @@ fn strip_leading_ref_key(s: &str) -> Option<&str> {
     }
 }
 
-/// 会话标题里的干净任务文本：取首个非空行、剥离列表标记并折叠空白。
+/// 会话标题里的干净任务文本：从首个剥离列表标记后仍有内容的行折叠空白；
+/// 全部行都只是 `- `、`###` 之类标记时返回空串，不回落成裸标记。
 pub fn clean_task_title(title: &str) -> String {
-    let line = title
+    title
         .lines()
         .map(str::trim)
-        .find(|l| !l.is_empty())
-        .unwrap_or("");
-    let stripped = strip_leading_list_markers(line);
-    let collapsed = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
-    if collapsed.is_empty() {
-        title.trim().to_string()
-    } else {
-        collapsed
-    }
+        .map(strip_leading_list_markers)
+        .map(|stripped| stripped.split_whitespace().collect::<Vec<_>>().join(" "))
+        .find(|cleaned| !cleaned.is_empty())
+        .unwrap_or_default()
 }
 
 fn strip_filler_once(s: &str) -> &str {
@@ -691,8 +689,12 @@ pub(crate) fn clean_task_slug(text: &str, max_chars: usize, max_words: usize) ->
     if max_chars == 0 || max_words == 0 {
         return None;
     }
-    let title = clean_task_title(text);
-    let source = strip_filler_lead_ins(&title);
+    let clean_title = clean_task_title(text);
+    // 去引用键 T-n / #n，避免 t-<seq>-t-12-… 重复（会话标题本身保留票据号）。
+    let no_ref = (0..4).fold(clean_title.as_str(), |acc, _| {
+        strip_leading_ref_key(acc).unwrap_or(acc).trim()
+    });
+    let source = strip_filler_lead_ins(no_ref);
     let raw_words: Vec<String> = source
         .split(|ch: char| !ch.is_ascii_alphanumeric())
         .filter(|part| !part.is_empty())
@@ -700,34 +702,58 @@ pub(crate) fn clean_task_slug(text: &str, max_chars: usize, max_words: usize) ->
         .map(|word| word.to_ascii_lowercase())
         .collect();
     let last_idx = raw_words.len().saturating_sub(1);
-    let words: Vec<String> = raw_words
+    let kept: Vec<String> = raw_words
         .iter()
         .enumerate()
         .filter(|(i, word)| {
             if !is_slug_stop_word(word) {
                 return true;
             }
-            // 保留 `end-to-end` 这类连接相同两端词的 `to`。
-            *i > 0 && *i < last_idx && raw_words[*i - 1] == raw_words[*i + 1]
+            // 保留 `end-to-end` 这类夹在两个相同实词之间的连接词（纯虚词组合如 `a to a` 不保留）。
+            *i > 0
+                && *i < last_idx
+                && raw_words[*i - 1] == raw_words[*i + 1]
+                && !is_slug_stop_word(&raw_words[*i - 1])
         })
         .map(|(_, word)| word.clone())
         .collect();
 
-    let first = words.first()?;
-    // 首词先按 max_chars 截断（仅单个超长词会触发）；后续词只在整词放得下时追加。
-    let (budget_slug, _) = words.iter().take(max_words).skip(1).fold(
-        (first.chars().take(max_chars).collect::<String>(), false),
-        |(mut out, full), word| {
-            if full || out.len() + 1 + word.len() > max_chars {
-                return (out, true);
+    // 按整词装包且保持前缀顺序：放不下的词直接停止（超长首词则跳过看后续词），绝不切断单词。
+    let (chosen, _, _) = kept.iter().take(max_words).fold(
+        (Vec::<String>::new(), 0usize, false),
+        |(mut acc, len, full), word| {
+            if full {
+                return (acc, len, true);
             }
-            out.push('-');
-            out.push_str(word);
-            (out, false)
+            if acc.is_empty() && word.len() > max_chars {
+                return (acc, len, false);
+            }
+            let next_len = len + word.len() + usize::from(!acc.is_empty());
+            if next_len > max_chars {
+                return (acc, len, true);
+            }
+            acc.push(word.clone());
+            (acc, next_len, false)
         },
     );
+    let chosen = trim_edge_stop_words(chosen);
+    (!chosen.is_empty()).then(|| chosen.join("-"))
+}
 
-    (!budget_slug.is_empty() && valid_provision_name(&budget_slug)).then_some(budget_slug)
+fn trim_edge_stop_words(mut words: Vec<String>) -> Vec<String> {
+    let total = words.len();
+    (0..total).for_each(|_| {
+        if words.len() > 1 && words.last().is_some_and(|w| is_slug_stop_word(w)) {
+            words.pop();
+        }
+        if words.len() > 1 && words.first().is_some_and(|w| is_slug_stop_word(w)) {
+            words.remove(0);
+        }
+    });
+    if words.len() == 1 && words.first().is_some_and(|w| is_slug_stop_word(w)) {
+        words.clear();
+    }
+    words
 }
 
 /// LLM / 标题 / 提示词派生的干净分支名：小写 kebab-case、≤ 48 字符、按词边界截断。
@@ -911,6 +937,8 @@ mod tests {
         );
         assert_eq!(clean_branch_slug("修复 登录"), None);
         assert_eq!(clean_branch_slug("the of and when"), None);
+        assert_eq!(clean_branch_slug("a to a"), None);
+        assert_eq!(clean_branch_slug("the to the"), None);
     }
 
     #[test]
@@ -925,13 +953,15 @@ mod tests {
             assert!(slug.split('-').count() <= 5, "{slug}");
             assert!(!slug.ends_with('-') && !slug.contains("--"), "{slug}");
             for word in slug.split('-') {
-                assert!(
-                    !is_slug_stop_word(word) || word == "to",
-                    "stop word leaked in {slug}"
-                );
+                assert!(!is_slug_stop_word(word), "stop word leaked in {slug}");
             }
         }
-        // `supercalifragilistic` 单词本身未超限，第二个长词放不下就整体停在词边界。
+        // 超长首词绝不从单词中间切开：跳过它取后续能整词放下的词；全是超长词则返回 None。
+        assert_eq!(
+            clean_branch_slug(&format!("{} retry login flow", "a".repeat(70))).as_deref(),
+            Some("retry-login-flow")
+        );
+        assert_eq!(clean_branch_slug(&"a".repeat(70)), None);
         let long = clean_branch_slug(
             "Internationalization configuration management for enterprise administration consoles",
         )
@@ -944,7 +974,13 @@ mod tests {
             .as_deref(),
             Some("websocket-reconnect-backoff-exponential-delay")
         );
-        assert_eq!(clean_branch_slug(&"a".repeat(70)).unwrap().len(), 48);
+        // 只保留短虚词连接时被截断的尾部虚词要去掉：`end to end` 装到 9 字符内先选 `end-to` 再去尾得 `end`。
+        assert_eq!(clean_task_slug("end to end to end", 9, 4).as_deref(), Some("end"));
+        // 裸列表标记剥光后返回空串，而不是回落成 `- ` 本身；票据号在会话标题里保留。
+        assert_eq!(clean_task_title("- "), "");
+        assert_eq!(clean_task_title("- \n* \n  "), "");
+        assert_eq!(clean_task_title("- Fix login\nDetails"), "Fix login");
+        assert_eq!(clean_task_title("T-123 login broken"), "T-123 login broken");
     }
 
     #[test]
