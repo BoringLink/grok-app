@@ -16,8 +16,6 @@ use std::path::{Path, PathBuf};
 
 use toml_edit::{DocumentMut, Item};
 
-use crate::paths::{agent_config_toml, resolve_agent_grok_home};
-
 const MODEL_TABLE: &str = "model";
 const MODEL_PROVIDERS_TABLE: &str = "model_providers";
 
@@ -196,7 +194,6 @@ pub fn create_shared_custom_sealed_home(
     agent_home: &Path,
     sandbox_profile: Option<&str>,
     inject_official_aux: bool,
-    provider_is_text_only: bool,
 ) -> Result<PathBuf, String> {
     let dir = crate::agent_proc_home::create_from(shared_home, true, None)?;
     let build_result = (|| {
@@ -227,9 +224,7 @@ pub fn create_shared_custom_sealed_home(
             let script_path = hooks_dir.join(crate::official_aux::NATIVE_MEDIA_BLOCK_HOOK_SCRIPT);
             fs::write(
                 &script_path,
-                crate::official_aux::native_media_block_hook_script_body_with(
-                    provider_is_text_only,
-                ),
+                crate::official_aux::native_media_block_hook_script_body(),
             )
             .map_err(|e| format!("write sealed media block script: {e}"))?;
             #[cfg(unix)]
@@ -245,22 +240,6 @@ pub fn create_shared_custom_sealed_home(
         return Err(e);
     }
     Ok(dir)
-}
-
-/// 供 `models_aux` 等 Host 侧读取辅助槽位（如 `image_description`）使用的配置文本。
-///
-/// 在共享模式下，自定义路由的有效配置是「共享 base + agent-home 自定义模型段落」的合并结果。
-pub fn effective_custom_config_text(session_data_mode: &str) -> String {
-    if session_data_mode.trim().eq_ignore_ascii_case("shared") {
-        let shared_home = resolve_agent_grok_home(session_data_mode);
-        let agent_home = crate::paths::agent_home_dir();
-        build_shared_custom_config_text(&shared_home, &agent_home).unwrap_or_else(|e| {
-            tracing::warn!(target: "shared_config", error = %e, "fallback to agent-home config");
-            read_config_text(&agent_home_config_path(&agent_home))
-        })
-    } else {
-        read_config_text(&agent_config_toml())
-    }
 }
 
 #[cfg(test)]
@@ -361,7 +340,7 @@ yolo = true
         )
         .unwrap();
 
-        let sealed = create_shared_custom_sealed_home(&shared_home, &agent_home, None, true, true)
+        let sealed = create_shared_custom_sealed_home(&shared_home, &agent_home, None, true)
             .expect("seal ok");
         let sealed_cfg = fs::read_to_string(sealed.join("config.toml")).unwrap();
         assert!(sealed_cfg.contains("default = \"deepseek-v4.1-flash\""));

@@ -15,7 +15,7 @@
    - [automations.md](docs/llm-wiki/automations.md) — automation design (Build `/loop` / scheduler; non-blocking)  
    - [account.md](docs/llm-wiki/account.md) — official login, membership, quota, heatmap  
    - [providers.md](docs/llm-wiki/providers.md) — custom relays, agent `GROK_HOME`, editors  
-   - [model-routing.md](docs/llm-wiki/model-routing.md) — **official tool inject for custom main only** (never official subscription; MCP `official-aux` tools-first; Host vision for text-only custom)
+   - [model-routing.md](docs/llm-wiki/model-routing.md) — **official tool inject for custom main only** (never official subscription; MCP `official-aux` tools-first; uploaded images passed natively as ACP image blocks on all routes)
    - [session-continuity.md](docs/llm-wiki/session-continuity.md) — load/bootstrap; **pasted UUIDs default to Grok App session ids** (not CLI agent ids)
    - [session-api.md](docs/llm-wiki/session-api.md) — **local session API**: list + continue-by-id (#626); create in a trusted project + one-session status + optional existing worktree (#1356, no badge); `createWorktree` + per-session model/effort/permission; `task_start_session` (worktree + session + claim, all or nothing)
    - [tasks.md](docs/llm-wiki/tasks.md) — **project tasks**: host-owned per-project store, claims / stale claims / pre-claim, task sessions in worktrees (`task_start_session`), local ff-only land (`task_land`, never pushes; stays in_review), agent Done gate (`review` + `started`, `ready_unclaimed`), finish cleanup + startup resume, `tasks` MCP tools and `/v1/tasks` routes
