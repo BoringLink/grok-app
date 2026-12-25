@@ -145,9 +145,10 @@ describe("EnvChangeRequestBlock", () => {
     expect(screen.queryByText("Open in PR hub")).toBeNull();
     expect(list.querySelectorAll('[data-testid="env-pr-row"]')).toHaveLength(2);
     expect(screen.getByTestId("env-pr-toggle-58").textContent).toContain("#58");
-    expect(screen.getByTestId("env-pr-toggle-58").textContent).toContain(
+    expect(screen.getByTestId("env-pr-toggle-58").textContent).not.toContain(
       "feat/notification-timing",
     );
+    expect(screen.getByTestId("env-pr-open-58")).toBeTruthy();
     // Newest update first.
     const labels = Array.from(
       list.querySelectorAll('[data-testid="env-pr-toggle-58"], [data-testid="env-pr-toggle-12"]'),
@@ -170,6 +171,7 @@ describe("EnvChangeRequestBlock", () => {
     expect(onOpenExternal).toHaveBeenCalledWith("https://ci/unit");
     fireEvent.click(screen.getByTestId("env-pr-open-58"));
     expect(onOpenExternal).toHaveBeenCalledWith("https://github.com/o/r/pull/58");
+    expect(screen.queryByTestId("env-pr-detail-58")).not.toBeNull();
     expect(apiMock.gitPrList).toHaveBeenCalledTimes(1);
 
     // Folding hides the detail again.
@@ -385,6 +387,42 @@ describe("EnvChangeRequestBlock", () => {
     fireEvent.click(await screen.findByTestId("env-pr-toggle-78"));
     await screen.findByTestId("env-pr-detail-78");
     expect(screen.queryByTestId("env-pr-state-78")).toBeNull();
+  });
+
+  it("polls the PR list and expanded CI detail every 30 seconds while active", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      apiMock.gitPrList.mockResolvedValue({
+        available: true,
+        ghFound: true,
+        reason: null,
+        prs: [prEntry()],
+      });
+      render(
+        <EnvChangeRequestBlock
+          locale="en"
+          active
+          sessionId="s1"
+          projectPath="/repo"
+          isGitProject
+        />,
+      );
+      fireEvent.click(await screen.findByTestId("env-pr-toggle-58"));
+      await screen.findByTestId("env-pr-checks-58");
+      expect(apiMock.gitPrList).toHaveBeenCalledTimes(1);
+      expect(apiMock.gitPrChecks).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(apiMock.gitPrList).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.waitFor(() =>
+        expect(apiMock.gitPrChecks.mock.calls.length).toBeGreaterThanOrEqual(2),
+      );
+      expect(apiMock.gitPrList.mock.calls.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("refreshes the list and expanded CI detail from the header button", async () => {

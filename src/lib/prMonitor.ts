@@ -21,7 +21,7 @@ type TFn = ReturnType<typeof createT>;
 /** Longest PR title kept in a menu row, in code points. */
 export const PR_ROW_TITLE_MAX = 80;
 /** While the environment panel is open, re-read the repo PR list this often. */
-export const PR_LIST_POLL_MS = 20_000;
+export const PR_LIST_POLL_MS = 30_000;
 /** Cap on row-summary characters (a change line from the host). */
 const SUMMARY_CAP = 200;
 

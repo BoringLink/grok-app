@@ -12,8 +12,6 @@ import {
   IconAlertTriangle,
   IconBell,
   IconBellOff,
-  IconChevronDown,
-  IconChevronRight,
   IconExternalLink,
 } from "@/components/icons";
 import { Tip } from "@/components/ui/tooltip";
@@ -22,8 +20,9 @@ import { formatRelativeTime } from "@/lib/accountUi";
 import type { GitPrCheckEntry, PrChecksSummary } from "@/lib/gitPrHub";
 import {
   checksTone,
-  formatPrRowLabel,
   normalizePrState,
+  PR_ROW_TITLE_MAX,
+  truncatePrTitle,
   prioritizeCheckRows,
   type PrListRow,
 } from "@/lib/prMonitor";
@@ -187,9 +186,9 @@ function PrRow({
             : rawState;
   const conflict =
     state === "OPEN" && String(row.mergeable ?? "").toUpperCase() === "CONFLICTING";
-  const label = formatPrRowLabel(row);
+  const title = truncatePrTitle(row.title, PR_ROW_TITLE_MAX) || row.title || `#${row.number}`;
   const meta = [
-    row.state ? row.state.toUpperCase() : "",
+    state ? (row.isDraft && state === "OPEN" ? stateLabel : state) : "",
     row.checksLine ?? "",
     row.branch ?? "",
   ]
@@ -218,22 +217,32 @@ function PrRow({
           type="button"
           className="sw-env-prrow__main"
           aria-expanded={open}
-          title={[row.title, row.branch].filter(Boolean).join("\n")}
+          title={[row.title, meta].filter(Boolean).join("\n")}
           data-testid={`env-pr-toggle-${row.number}`}
           onClick={() => setOpen((value) => !value)}
         >
-          <span className="sw-env-prrow__chev" aria-hidden>
-            {open ? (
-              <IconChevronDown size={13} />
-            ) : (
-              <IconChevronRight size={13} />
-            )}
-          </span>
-          <span className="sw-env-prrow__text">
-            <span className="sw-env-prrow__label">{label}</span>
-            {meta ? <span className="sw-env-prrow__meta">{meta}</span> : null}
+          <span
+            className={`sw-env-dot sw-env-dot--${tone}`}
+            title={stateLabel ?? undefined}
+            aria-hidden
+          />
+          <span className="sw-env-prrow__label">
+            <span className="sw-env-prrow__num">#{row.number}</span> {title}
           </span>
         </button>
+        {row.url && onOpenExternal ? (
+          <Tip label={tr("prHub.openInBrowser")} className="ui-tip--wrap">
+            <button
+              type="button"
+              className="sw-env-iconbtn"
+              aria-label={tr("prHub.openInBrowser")}
+              data-testid={`env-pr-open-${row.number}`}
+              onClick={() => onOpenExternal(row.url!)}
+            >
+              <IconExternalLink size={13} aria-hidden />
+            </button>
+          </Tip>
+        ) : null}
         <Tip
           label={
             row.watching ? tr("prMonitor.unwatchTip") : tr("prMonitor.watchTip")
@@ -302,17 +311,6 @@ function PrRow({
               </span>
             ) : null}
           </div>
-          {row.url && onOpenExternal ? (
-            <button
-              type="button"
-              className="sw-env-linkbtn sw-env-prdetail__open"
-              data-testid={`env-pr-open-${row.number}`}
-              onClick={() => onOpenExternal(row.url!)}
-            >
-              <IconExternalLink size={12} aria-hidden />
-              <span>{tr("prHub.openInBrowser")}</span>
-            </button>
-          ) : null}
           <div className="sw-env-prdetail__checks">
             <div className="sw-env-ci__head sw-env-ci__head--static">
               <span>{tr("side.env.checksTitle")}</span>
