@@ -20,8 +20,24 @@ export type EndOfTurnReason =
   | "cancelled"
   | "unknown";
 
+const ERROR_END_REASONS: ReadonlySet<EndOfTurnReason> = new Set<EndOfTurnReason>([
+  "host_exit",
+  "agent_exit",
+  "error",
+  "permission_denied",
+]);
+
+/**
+ * Errors and breakdowns render as the inline error row (with Retry), never as
+ * an end-of-turn hint chip.
+ */
+export function isErrorEndOfTurnReason(reason: EndOfTurnReason): boolean {
+  return ERROR_END_REASONS.has(reason);
+}
+
+/** Only user Stop keeps the inline Continue action on the hint chip. */
 export function endOfTurnChipShowsContinue(reason: EndOfTurnReason): boolean {
-  return reason === "host_exit" || reason === "agent_exit" || reason === "user_stop";
+  return reason === "user_stop";
 }
 
 export interface EndOfTurnChipModel {
@@ -164,6 +180,43 @@ export function isEndOfTurnMarker(marker: string | null | undefined): boolean {
   );
 }
 
+export interface EndOfTurnRowLike {
+  role?: string;
+  marker?: string | null;
+  content?: string | null;
+  toolStatus?: string | null;
+}
+
+/** True for a transcript row that renders as an end-of-turn marker. */
+export function isEndOfTurnMessageRow(
+  m: EndOfTurnRowLike | null | undefined,
+): boolean {
+  if (!m) return false;
+  if (isEndOfTurnMarker(m.marker)) return true;
+  if (m.role !== "tool") return false;
+  const c = (m.content || "").trim();
+  return c.startsWith("turn_cancelled") || c.startsWith("turn_end|");
+}
+
+/** Reason carried by an end-of-turn marker row (null for non-marker rows). */
+export function endOfTurnReasonForMessage(
+  m: EndOfTurnRowLike | null | undefined,
+): EndOfTurnReason | null {
+  if (!isEndOfTurnMessageRow(m)) return null;
+  const fromContent = parseEndOfTurnContent(m?.content);
+  if (fromContent) return fromContent;
+  if (m?.toolStatus) return mapEndOfTurnReason(m.toolStatus).reason;
+  return "cancelled";
+}
+
+/** True when an end-of-turn marker row must render as the inline error row. */
+export function isErrorEndOfTurnMessageRow(
+  m: EndOfTurnRowLike | null | undefined,
+): boolean {
+  const reason = endOfTurnReasonForMessage(m);
+  return reason !== null && isErrorEndOfTurnReason(reason);
+}
+
 function messageLooksLikeEndOfTurn(m: {
   marker?: string | null;
   content?: string | null;
@@ -234,6 +287,38 @@ export function parseEndOfTurnContent(
   // Legacy bare marker with no reason payload.
   if (content === "turn_cancelled" || content.startsWith("turn_cancelled")) {
     return "cancelled";
+  }
+  return null;
+}
+
+export interface RetryableErrorRowLike extends EndOfTurnRowLike {
+  id: string;
+  isError?: boolean;
+  streaming?: boolean;
+}
+
+/**
+ * Id of the row that owns the current turn's error-row Retry action.
+ * The last settled assistant row owns Retry when it is an error row; an
+ * error/breakdown end-of-turn marker owns it when no assistant row follows.
+ * A normal answer after the marker (or an old turn) yields null.
+ */
+export function latestRetryableErrorRowId(
+  messages: ReadonlyArray<RetryableErrorRowLike>,
+): string | null {
+  let lastUser = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]?.role === "user") {
+      lastUser = i;
+      break;
+    }
+  }
+  for (let i = messages.length - 1; i > lastUser; i--) {
+    const m = messages[i]!;
+    if (m.role === "assistant" && !m.streaming) {
+      return m.isError ? m.id : null;
+    }
+    if (isErrorEndOfTurnMessageRow(m)) return m.id;
   }
   return null;
 }

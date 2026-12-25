@@ -17,7 +17,7 @@ import {
   type ReactNode,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import type { Locale } from "@/i18n";
+import type { Locale, MessageKey } from "@/i18n";
 import { createT } from "@/i18n";
 import {
   formatTurnErrorBody,
@@ -44,7 +44,14 @@ import {
   planScrollToMessage,
 } from "@/lib/messageNodeDeepLink";
 import { MessageNodeRail } from "./MessageNodeRail";
-import { isEndOfTurnMarker } from "@/lib/endOfTurn";
+import {
+  endOfTurnReasonForMessage,
+  isEndOfTurnMarker,
+  isEndOfTurnMessageRow,
+  isErrorEndOfTurnReason,
+  latestRetryableErrorRowId,
+  mapEndOfTurnReason,
+} from "@/lib/endOfTurn";
 import { latestContinuableEndMessageId } from "@/lib/continueInterruptedTurn";
 import type { Attachment } from "@/lib/attachments";
 import {
@@ -147,7 +154,6 @@ import { Thinking } from "./Thinking";
 import { LeadFragmentsStrip } from "./LeadFragmentsStrip";
 import { BackBottom } from "./BackBottom";
 import { InlineUserEdit } from "./InlineUserEdit";
-import { HighlightedText } from "@/components/HighlightedText";
 import { UserMessageBody } from "./ThreadUserBody";
 import { findChatMatches } from "@/lib/chatFind";
 import { extractAutomationPayload } from "@/lib/automationSetup";
@@ -157,6 +163,7 @@ import {
   pickRunningTurnTool,
 } from "./AgentActivity";
 import { EndOfTurnChip } from "./EndOfTurnChip";
+import { TurnErrorNotice } from "./TurnErrorNotice";
 import {
   TimelineToolRow,
   TimelineToolGroup,
@@ -496,7 +503,7 @@ export interface ConversationThreadProps {
     comment: string;
     sourceMessageId?: string;
   }) => void;
-  /** Resume after host_exit / agent_exit / user_stop (new prompt; not permission RPC). */
+  /** Resume after user_stop from the hint chip (new prompt; not permission RPC). */
   onContinueInterrupted?: (reason: string) => void;
   attachLabels: {
     open: string;
@@ -687,6 +694,7 @@ type TranscriptMessageRowProps = {
   onAddAttachmentToComposer?: ConversationThreadProps["onAddAttachmentToComposer"];
   onContinueInterrupted?: ConversationThreadProps["onContinueInterrupted"];
   latestContinuableEndId?: string | null;
+  latestRetryableErrorId?: string | null;
   onOpenSessionChanges?: ConversationThreadProps["onOpenSessionChanges"];
   onOpenModifiedPath?: ConversationThreadProps["onOpenModifiedPath"];
   sessionChanges?: ConversationThreadProps["sessionChanges"];
@@ -725,6 +733,7 @@ function transcriptRowPropsEqual(
   if (a.onContinueInterrupted !== b.onContinueInterrupted) return false;
   if (a.onRetryTurnError !== b.onRetryTurnError) return false;
   if (a.latestContinuableEndId !== b.latestContinuableEndId) return false;
+  if (a.latestRetryableErrorId !== b.latestRetryableErrorId) return false;
   if (a.onOpenSessionChanges !== b.onOpenSessionChanges) return false;
   if (a.onOpenModifiedPath !== b.onOpenModifiedPath) return false;
   if (a.sessionChanges !== b.sessionChanges) return false;
@@ -826,6 +835,7 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
   onAddAttachmentToComposer,
   onContinueInterrupted,
   latestContinuableEndId,
+  latestRetryableErrorId,
   onOpenSessionChanges,
   onOpenModifiedPath,
   sessionChanges,
@@ -875,13 +885,14 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
     );
   }
 
-  if (
-    isEndOfTurnMarker(m.marker) ||
-    m.marker === "turn_cancelled" ||
-    (m.role === "tool" &&
-      (m.content?.startsWith("turn_cancelled") ||
-        m.content?.startsWith("turn_end|")))
-  ) {
+  const endOfTurnRow = isEndOfTurnMessageRow(m);
+  const endOfTurnReason = endOfTurnRow
+    ? endOfTurnReasonForMessage(m)
+    : null;
+  const errorEndRow =
+    endOfTurnReason !== null && isErrorEndOfTurnReason(endOfTurnReason);
+
+  if (endOfTurnRow && !errorEndRow) {
     return wrap(
       <EndOfTurnChip
         key={m.id}
@@ -893,6 +904,32 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
             : undefined
         }
         continueDisabled={turnLive}
+      />,
+    );
+  }
+
+  if (errorEndRow && endOfTurnReason) {
+    const isFindHit = !!findHitMessageIds?.has(m.id);
+    const isFindCurrent = findActive?.messageId === m.id;
+    const isNodeFocus = focusMessageId === m.id;
+    const canRetryError =
+      !!onRetryTurnError && latestRetryableErrorId === m.id;
+    return wrap(
+      <TurnErrorNotice
+        key={m.id}
+        messageId={m.id}
+        text={tr(mapEndOfTurnReason(endOfTurnReason).messageKey as MessageKey)}
+        tr={tr}
+        findQuery={findQuery}
+        findHit={isFindHit}
+        findCurrent={isFindCurrent}
+        findActiveOccurrence={
+          isFindCurrent ? (findActive?.occurrence ?? null) : null
+        }
+        isNodeFocus={isNodeFocus}
+        canRetry={canRetryError}
+        canRegenerate={canRegenerate}
+        onRetry={() => onRetryTurnError?.(m)}
       />,
     );
   }
@@ -1213,55 +1250,25 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
     const isFindCurrent = findActive?.messageId === m.id;
     const isNodeFocus = focusMessageId === m.id;
     const canRetryError =
-      !!onRetryTurnError && regenerableAssistantId === m.id;
+      !!onRetryTurnError && latestRetryableErrorId === m.id;
     // Codex-style soft notice — muted pill, no red box.
     return wrap(
-      <div
+      <TurnErrorNotice
         key={m.id}
-        className={
-          "lobe-chat-error" +
-          (isFindHit ? " lobe-chat-item--find-hit" : "") +
-          (isFindCurrent ? " lobe-chat-item--find-current" : "") +
-          (isNodeFocus ? " lobe-chat-item--node-focus" : "")
+        messageId={m.id}
+        text={friendly}
+        tr={tr}
+        findQuery={findQuery}
+        findHit={isFindHit}
+        findCurrent={isFindCurrent}
+        findActiveOccurrence={
+          isFindCurrent ? (findActive?.occurrence ?? null) : null
         }
-        role="status"
-        data-testid="chat-turn-error"
-        data-message-id={m.id}
-      >
-        <div className="lobe-chat-error__pill">
-          <span className="lobe-chat-error__icon" aria-hidden>
-            ℹ
-          </span>
-          <span className="lobe-chat-error__text">
-            {findQuery.trim() ? (
-              <HighlightedText
-                text={friendly}
-                query={findQuery}
-                activeOccurrence={
-                  isFindCurrent
-                    ? (findActive?.occurrence ?? null)
-                    : null
-                }
-              />
-            ) : (
-              friendly
-            )}
-          </span>
-          {canRetryError ? (
-            <span className="lobe-chat-error__actions">
-              <MessageRegenerateButton
-                label={tr("error.action.retry")}
-                disabled={!canRegenerate}
-                iconSize={14}
-                onRegenerate={() => {
-                  if (!canRegenerate) return;
-                  onRetryTurnError?.(m);
-                }}
-              />
-            </span>
-          ) : null}
-        </div>
-      </div>,
+        isNodeFocus={isNodeFocus}
+        canRetry={canRetryError}
+        canRegenerate={canRegenerate}
+        onRetry={() => onRetryTurnError?.(m)}
+      />,
     );
   }
 
@@ -2110,6 +2117,10 @@ export function ConversationThread({
   const windowMessages = useStableShallowArray(rawWindowMessages);
   const latestContinuableEndId = useMemo(
     () => latestContinuableEndMessageId(transcriptMessages),
+    [transcriptMessages],
+  );
+  const latestRetryableErrorId = useMemo(
+    () => latestRetryableErrorRowId(transcriptMessages),
     [transcriptMessages],
   );
   const [activeNodeId, setActiveNodeId] = useState<string | null>(null);
@@ -3041,6 +3052,7 @@ export function ConversationThread({
               onAddAttachmentToComposer={onAddAttachmentToComposer}
               onContinueInterrupted={onContinueInterrupted}
               latestContinuableEndId={latestContinuableEndId}
+              latestRetryableErrorId={latestRetryableErrorId}
               onOpenSessionChanges={onOpenSessionChanges}
               onOpenModifiedPath={onOpenModifiedPath}
               sessionChanges={sessionChanges}
@@ -3140,6 +3152,7 @@ export function ConversationThread({
                 onAddAttachmentToComposer={onAddAttachmentToComposer}
                 onContinueInterrupted={onContinueInterrupted}
                 latestContinuableEndId={latestContinuableEndId}
+                latestRetryableErrorId={latestRetryableErrorId}
                 onOpenSessionChanges={onOpenSessionChanges}
                 onOpenModifiedPath={onOpenModifiedPath}
                 sessionChanges={sessionChanges}

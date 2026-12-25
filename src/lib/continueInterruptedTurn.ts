@@ -4,6 +4,7 @@ import {
   endOfTurnChipShowsContinue,
   mapEndOfTurnReason,
   parseEndOfTurnContent,
+  type EndOfTurnReason,
 } from "./endOfTurn";
 
 export interface ContinueInterruptContext {
@@ -69,14 +70,28 @@ export function buildContinueAfterErrorPrompt(): string {
 }
 
 /**
- * Same continuable set as the end-of-turn chip.
- * Aliases such as `process_exit` and `host` map before the check.
+ * Prompt for the inline error row's Retry action. Host restarts and process
+ * exits keep the interrupted-turn context; other errors use the generic prompt.
+ */
+export function buildRetryAfterErrorPrompt(opts: {
+  reason: EndOfTurnReason | null;
+  interruptContext?: ContinueInterruptContext | null;
+}): string {
+  if (opts.reason === "host_exit" || opts.reason === "agent_exit") {
+    return buildContinueAgentPrompt(opts.interruptContext ?? null);
+  }
+  return buildContinueAfterErrorPrompt();
+}
+
+/**
+ * Same continuable set as the end-of-turn hint chip (user Stop only).
+ * Errors and breakdowns render as the inline error row with Retry instead.
  */
 export function isContinuableEndReason(reason: string | null | undefined): boolean {
   return endOfTurnChipShowsContinue(mapEndOfTurnReason(reason).reason);
 }
 
-/** Last continuable end chip after the last user prompt (or null). */
+/** Last continuable (user Stop) end chip after the last user prompt (or null). */
 export function latestContinuableEndMessageId(
   messages: Array<{
     id: string;
