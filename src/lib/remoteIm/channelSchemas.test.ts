@@ -12,13 +12,23 @@ import {
 import type { ChannelSchema } from "./types";
 
 describe("remoteIm channelSchemas", () => {
-  it("lists exactly Feishu and Lark", () => {
-    expect(CHANNEL_SCHEMAS.map((c) => c.id)).toEqual(["feishu", "lark"]);
-    expect(REQUIRED_CHANNEL_IDS).toEqual(["feishu", "lark"]);
+  it("lists Feishu, Lark, Telegram Bot, and QQ Bot", () => {
+    expect(CHANNEL_SCHEMAS.map((c) => c.id)).toEqual([
+      "feishu",
+      "lark",
+      "telegram",
+      "qqbot",
+    ]);
+    expect(REQUIRED_CHANNEL_IDS).toEqual([
+      "feishu",
+      "lark",
+      "telegram",
+      "qqbot",
+    ]);
   });
 
   it("does not recognise removed channel ids", () => {
-    for (const id of ["telegram", "weixin", "dingtalk", "wps-xiezuo"]) {
+    for (const id of ["qq", "weixin", "dingtalk", "wps-xiezuo"]) {
       expect(isRemoteChannelId(id)).toBe(false);
       expect(getChannelSchema(id)).toBeUndefined();
     }
@@ -135,15 +145,47 @@ describe("remoteIm channelSchemas", () => {
     }
   });
 
-  it("drops instances of channels this build no longer ships", () => {
+  it("keeps instances of supported channels and drops removed channels", () => {
     const kept = knownChannelInstances([
       { id: "fs-1", channel: "feishu" },
       { id: "tg-1", channel: "telegram" },
+      { id: "qq-1", channel: "qqbot" },
+      { id: "wx-1", channel: "weixin" },
       { id: "lk-1", channel: "lark" },
       null,
       { id: "broken" },
     ]);
-    expect(kept.map((i) => i.id)).toEqual(["fs-1", "lk-1"]);
+    expect(kept.map((i) => i.id)).toEqual(["fs-1", "tg-1", "qq-1", "lk-1"]);
     expect(knownChannelInstances({ nope: true })).toEqual([]);
+  });
+
+  it("telegram schema binds masked bot token and optional proxy / thread isolation", () => {
+    const tg = getChannelSchema("telegram")!;
+    expect(tg.scanSupport).toBe(false);
+    expect(tg.pasteSupport).toBe(true);
+    const token = tg.fields.find((f) => f.key === "token");
+    expect(token).toMatchObject({
+      control: "password",
+      secret: true,
+      required: true,
+      section: "bind",
+    });
+    expect(validateBindFields(tg, { token: "123456789:AAH..." }).ok).toBe(true);
+    expect(validateBindFields(tg, {}).ok).toBe(false);
+    const advKeys = tg.fields.filter((f) => f.section !== "bind").map((f) => f.key);
+    expect(advKeys).toContain("proxy");
+    expect(advKeys).toContain("thread_isolation");
+  });
+
+  it("qqbot schema binds app_id + app_secret and optional intents/sandbox", () => {
+    const qq = getChannelSchema("qqbot")!;
+    expect(qq.scanSupport).toBe(false);
+    expect(validateBindFields(qq, { app_id: "102012345" }).ok).toBe(false);
+    expect(
+      validateBindFields(qq, { app_id: "102012345", app_secret: "sec" }).ok,
+    ).toBe(true);
+    const keys = qq.fields.map((f) => f.key);
+    expect(keys).toContain("intents");
+    expect(keys).toContain("sandbox");
   });
 });

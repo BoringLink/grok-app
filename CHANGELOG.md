@@ -13,6 +13,14 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+### Added
+- Telegram Bot and QQ Bot channels now work in Remote IM settings. They support native command menus and selection buttons.
+- 远程 IM 新增 Telegram Bot 与 QQ 机器人渠道，支持原生命令菜单与按钮选择。
+
+### Changed
+- The left sidebar remote entry now reads Remote control in every language.
+- 左侧主导航远程入口名称统一为「远程控制」。
+
 ### Fixed
 - Desktop alerts now appear only when Grok App needs your attention.
 - Shared mode now applies `~/.grok/config.toml` to custom provider chats too. App custom model sections are overlaid into a private sealed home so `~/.grok/config.toml` stays untouched.

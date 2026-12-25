@@ -33,6 +33,10 @@ describe("remoteImChannelLabel", () => {
   it("localizes known channels", () => {
     expect(remoteImChannelLabel("feishu", "zh")).toBe("飞书");
     expect(remoteImChannelLabel("weixin", "en")).toBe("WeChat");
+    expect(remoteImChannelLabel("telegram", "zh")).toBe("Telegram");
+    expect(remoteImChannelLabel("qqbot", "zh")).toBe("QQ 机器人");
+    expect(remoteImChannelLabel("qqbot", "zh-TW")).toBe("QQ 機器人");
+    expect(remoteImChannelLabel("qqbot", "en")).toBe("QQ Bot");
     expect(remoteImChannelLabel("unknown-x", "zh")).toBe("unknown-x");
   });
 });

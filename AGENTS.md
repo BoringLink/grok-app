@@ -21,7 +21,7 @@
    - [tasks.md](docs/llm-wiki/tasks.md) — **project tasks**: host-owned per-project store, claims / stale claims / pre-claim, task sessions in worktrees (`task_start_session`), local ff-only land (`task_land`, never pushes; stays in_review), agent Done gate (`review` + `started`, `ready_unclaimed`), finish cleanup + startup resume, `tasks` MCP tools and `/v1/tasks` routes
    - [setup.md](docs/llm-wiki/setup.md) — first-run gate (CLI required, account optional)  
    - [icons.md](docs/llm-wiki/icons.md) — app dock icons vs tray/status-bar icons (never mix)  
-   - [remote-im.md](docs/llm-wiki/remote-im.md) — **Remote IM** GUI 配置飞书 / Lark · Bridge · Grok Build；本条目即现行规格
+   - [remote-im.md](docs/llm-wiki/remote-im.md) — **Remote IM** GUI 配置飞书 / Lark / QQ Bot / Telegram · Bridge · Grok Build；本条目即现行规格
    - [maintain.md](docs/llm-wiki/maintain.md) — **open-source maintenance**: Issues triage, PR review, community intake, ship loop, **branch hygiene**, commit-then-push, **no remote-ahead after merge**, local CI before PR
    - [chatcut.md](docs/llm-wiki/chatcut.md) — **ChatCut Codex plugin**: adapter, MCP surface header, Resources browser handoff, re-pull migration
    - [website.md](docs/llm-wiki/website.md) — **官网**: `site/` source, xAI DESIGN.md style contract, GitHub Pages deploy, domain cutover

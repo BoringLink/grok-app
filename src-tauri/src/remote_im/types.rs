@@ -82,12 +82,33 @@ pub struct IncomingMessage {
     pub sender_id: String,
     pub content: String,
     pub mentioned_bot: bool,
+    /// Telegram forum / private-topic thread (`message_thread_id`).
+    pub thread_id: Option<String>,
+    /// QQ Bot `INTERACTION_CREATE` outer event id — passive replies to interactions
+    /// must send `event_id` rather than `msg_id`.
+    pub interaction_event_id: Option<String>,
     /// Media downloaded to store staging; the engine commits it after resolving
     /// the App session and checking the 512 MB session budget.
     pub staged_attachments: Vec<StagedRemoteAttachment>,
     /// Agent-facing note about attachment failures/truncation. Never written to
     /// the journal as user content.
     pub attachment_note: Option<String>,
+}
+
+impl IncomingMessage {
+    pub fn thread_id(&self) -> Option<&str> {
+        self.thread_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+
+    pub fn interaction_event_id(&self) -> Option<&str> {
+        self.interaction_event_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

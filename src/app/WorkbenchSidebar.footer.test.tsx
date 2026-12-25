@@ -21,7 +21,16 @@ vi.mock("@/components/SidebarUpdateButton", () => ({
   SidebarUpdateButton: () => null,
 }));
 
-afterEach(cleanup);
+const isDesktopHostMock = vi.hoisted(() => vi.fn(() => false));
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  return { ...actual, isDesktopHost: isDesktopHostMock };
+});
+
+afterEach(() => {
+  cleanup();
+  isDesktopHostMock.mockReturnValue(false);
+});
 
 const tr = createT("en");
 
@@ -278,4 +287,27 @@ it("puts DeepSeek balance + refresh at the top of the open user menu", () => {
   const refresh = screen.getByRole("button", { name: "Refresh balance" });
   fireEvent.click(refresh);
   expect(loadProviderBalance).toHaveBeenCalled();
+});
+
+it("labels the left-sidebar Remote IM entry via settings.nav.remoteIm (zh: 远程控制)", () => {
+  isDesktopHostMock.mockReturnValue(true);
+  const onNavigateRemoteIm = vi.fn();
+  const { unmount } = render(
+    <WorkbenchSidebar
+      {...props({
+        tr: createT("zh"),
+        locale: "zh",
+        onNavigateRemoteIm,
+      })}
+    />,
+  );
+  const zhBtn = screen.getByRole("button", { name: "远程控制" });
+  expect(zhBtn.getAttribute("title")).toBe("远程控制");
+  expect(screen.queryByRole("button", { name: "连接设备" })).toBeNull();
+  fireEvent.click(zhBtn);
+  expect(onNavigateRemoteIm).toHaveBeenCalledTimes(1);
+  unmount();
+
+  render(<WorkbenchSidebar {...props({ onNavigateRemoteIm })} />);
+  expect(screen.getByRole("button", { name: "Remote control" })).toBeTruthy();
 });

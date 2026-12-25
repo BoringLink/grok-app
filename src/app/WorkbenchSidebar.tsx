@@ -390,7 +390,7 @@ export function WorkbenchSidebar(props: WorkbenchSidebarProps) {
               <span className="nav-item__icon">
                 <IconDeviceMobile size={16} />
               </span>
-              {tr("mirror.connect")}
+              {tr("settings.nav.remoteIm")}
             </button>
           ) : null}
         </div>
