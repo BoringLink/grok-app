@@ -99,24 +99,25 @@ The **Pull request** block lists the repository's open PRs through
 first; there is no separate "Open pull requests" block and no current-branch
 card:
 
-- **Expandable rows**: clicking a PR row unfolds / folds it in place. The
-  collapsed row shows `#number title` plus the concise state / checks / head
-  branch line and a trailing watch bell. The unfolded detail shows localized
-  state / draft / conflict / watching badges, relative update time, an
-  open-in-browser action (`openExternalUrl`), and expanded CI detail fetched
-  from `git_pr_checks(project_path, number)`: every check, failures / pending /
-  cancelled prioritized first, in a bounded scroll area; linked check rows open
-  the CI job. Clicking a row never navigates to Settings → PR hub.
+- **Compact rows**: collapsed rows show a status dot, `#number title` and
+  trailing open-in-browser + watch bell buttons. Clicking a PR row unfolds /
+  folds it in place. The unfolded detail shows localized state / draft /
+  conflict / watching badges, relative update time, and expanded CI detail
+  fetched from `git_pr_checks(project_path, number)`: every check, failures /
+  pending / cancelled prioritized first, in a bounded scroll area; linked
+  check rows open the CI job. Clicking a row never navigates to Settings →
+  PR hub.
 - **Inline PR watch**: each row's bell mounts / unmounts a host watch for this
   chat (`pr_monitor_watch` / `pr_monitor_unwatch`). Watched state, the header
   `{count} watching` chip, pending wakes, last delivered change and poll/watch
   errors show inline. Watched PRs missing from a failed `gh pr list` read stay
   visible from their host watch snapshot.
 - **Live list**: while the panel is enabled (visible, desktop host, git
-  project), `usePrMonitor` polls `git_pr_list` every 20 s and on visibility
-  return; the header refresh button re-reads the list, the watches and any
-  unfolded CI detail. Hidden documents stay quiet. The `pr_monitor_state` watch
-  read stays push-driven (subscribe, panel open, bell click) — no timer.
+  project), `usePrMonitor` polls `git_pr_list` every 30 s and on visibility
+  return; each repo-list refresh also re-reads any unfolded CI detail, and the
+  header refresh button additionally re-reads the watches. Hidden documents
+  stay quiet. The `pr_monitor_state` watch read stays push-driven (subscribe,
+  panel open, bell click) — no timer.
 - **Honest empty / error states**: no open PRs → "No open pull requests". No
   `gh` / no git / not a repo / read failure maps the host's soft-fail reason to
   a localized hint (watched rows still render when present). The app never

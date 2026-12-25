@@ -5,7 +5,14 @@
  * The host polls watched PRs and wakes the agent without user notifications.
  */
 
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createT, type Locale } from "@/i18n";
 import { IconBrandGithub, IconRefresh } from "@/components/icons";
 import * as api from "@/lib/api";
@@ -68,10 +75,18 @@ export function EnvChangeRequestBlock({
     [prs, watches, busy, tr],
   );
 
+  // PR list polls land with a fresh array reference; forward that tick so
+  // expanded CI checks stay in sync with the 30 s polling cadence as well.
+  const polledPrsRef = useRef(prs);
+  useEffect(() => {
+    if (polledPrsRef.current === prs) return;
+    polledPrsRef.current = prs;
+    setRefreshToken((n) => n + 1);
+  }, [prs]);
+
   const refreshAll = useCallback(() => {
     refresh();
     refreshWatches();
-    setRefreshToken((n) => n + 1);
   }, [refresh, refreshWatches]);
 
   let body: ReactNode;

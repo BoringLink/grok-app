@@ -179,8 +179,8 @@ describe("PR status and CI helpers", () => {
     expect(classifyPrListUnavailable("")).toBe("unavailable");
   });
 
-  it("keeps the live PR list poll interval bounded", () => {
-    expect(PR_LIST_POLL_MS).toBeGreaterThanOrEqual(10_000);
+  it("polls the live PR list every 30 seconds", () => {
+    expect(PR_LIST_POLL_MS).toBe(30_000);
   });
 });
 

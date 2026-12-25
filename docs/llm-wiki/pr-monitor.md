@@ -36,7 +36,7 @@ bells or a watch count.
   still render from snapshots). The app never invents a PR. Watching and the
   PR list are GitHub-only because they use `gh`.
 - The repository's PRs are read when the environment panel opens and polled
-  every 20 s while the panel is enabled (desktop host, visible document), plus
+  every 30 s while the panel is enabled (desktop host, visible document), plus
   on visibility return and from the block's refresh button; a project change
   during a read starts the new project's read when the old one finishes.
 - Watches are pushed by the host; nothing polls them on a timer and no window
