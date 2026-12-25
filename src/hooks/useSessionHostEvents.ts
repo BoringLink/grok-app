@@ -86,7 +86,7 @@ import {
   shouldMarkUnreadOnTurnDone,
 } from "@/lib/sessionUnread";
 import {
-  shouldShowDesktopNotify,
+  shouldNotifyTurnDone,
   showDesktopNotification,
 } from "@/lib/desktopNotify";
 import {
@@ -341,6 +341,44 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
     let cancelled = false;
     const cleanups: Array<() => void> = [];
     const registrationPromises: Promise<unknown>[] = [];
+    // Last state reported by the Host per session. Turn-done notification
+    // timing trusts only Host transitions; optimistic UI "streaming" painted
+    // when a session is created or a send starts must not fire a phantom alert.
+    const hostStateBySession = new Map<string, SessionSnapshot["state"]>();
+    const rememberHostSessionState = (
+      sessionId: string,
+      state: SessionSnapshot["state"],
+    ) => {
+      hostStateBySession.delete(sessionId);
+      hostStateBySession.set(sessionId, state);
+      if (hostStateBySession.size > 200) {
+        const oldest = hostStateBySession.keys().next().value;
+        if (oldest != null) hostStateBySession.delete(oldest);
+      }
+    };
+    const recordHostSessionState = (
+      sessionId: string | null | undefined,
+      nextState: SessionSnapshot["state"],
+    ): SessionSnapshot["state"] | null => {
+      if (!sessionId) return null;
+      const previous = hostStateBySession.get(sessionId) ?? null;
+      rememberHostSessionState(sessionId, nextState);
+      return previous;
+    };
+    const seedHostSessionState = (snap: SessionSnapshot) => {
+      if (snap.sessionId && !hostStateBySession.has(snap.sessionId)) {
+        recordHostSessionState(snap.sessionId, snap.state);
+      }
+    };
+    const recordHostStreamActivity = (chunk: StreamPayload) => {
+      const sid = chunk.sessionId;
+      if (!sid || chunk.done || !chunk.text) return;
+      // Only seed sessions we have not observed via Host state yet (e.g. a
+      // demoted turn already running across a remount). Never overwrite an
+      // already-known state — late chunks after `ready` must not resurrect busy.
+      if (hostStateBySession.has(sid)) return;
+      rememberHostSessionState(sid, "streaming");
+    };
 
     /**
      * Registering a listener is an IPC operation in both desktop and mirror
@@ -542,6 +580,50 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
           streamCoalescer?.flushAll();
         };
 
+        const handleHostTurnState = (s: SessionSnapshot): boolean => {
+          if (cancelled || !s.sessionId) return false;
+          const prevLiveState = c.liveMapRef.current[s.sessionId]?.state;
+          const prevHostState = recordHostSessionState(s.sessionId, s.state);
+          const stopLatch = c.stopLatchRef.current;
+          const stopLatchMatches =
+            stopLatch.phase !== "idle" &&
+            (!stopLatch.sessionId || stopLatch.sessionId === s.sessionId);
+          if (
+            stopLatchMatches &&
+            s.state !== "streaming" &&
+            s.state !== "awaiting_permission"
+          ) {
+            const cleared = createStopLatchState();
+            c.stopLatchRef.current = cleared;
+            c.setStopLatch(cleared);
+          }
+          if (
+            shouldNotifyTurnDone({
+              previousHostState: prevHostState,
+              nextHostState: s.state,
+              prefs: c.notifyPrefsRef.current,
+              suppressForUserStop: stopLatchMatches,
+            })
+          ) {
+            showDesktopNotification(
+              buildTurnDoneNotification({
+                tr: c.trRef.current,
+                sessionId: s.sessionId,
+                sessionTitle: sessionTitleForNotification(
+                  c.sessionsRef.current,
+                  s.sessionId,
+                  s.title,
+                ),
+                messages: c.messagesBySessionRef.current.get(s.sessionId),
+              }),
+            );
+          }
+          return (
+            s.state === "ready" &&
+            isTurnDoneReadyTransition(prevLiveState, s.state)
+          );
+        };
+
         // Snapshot hydration runs after all event channels are registered.
         const hydrateInitialSnapshot = async (opts?: {
           adoptHostFocus?: boolean;
@@ -551,8 +633,16 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
           const requestedOpening = c.openingSessionIdRef?.current ?? null;
           const snap = await api.sessionGetState();
           if (!cancelled) {
-          c.setLiveHost(snap);
-          c.liveHostRef.current = snap;
+          // Seed before projecting so a mid-turn reload still notifies on
+          // completion, while preferring any newer Host state already received.
+          const knownState = snap.sessionId
+            ? hostStateBySession.get(snap.sessionId)
+            : undefined;
+          const effectiveSnap =
+            knownState != null ? { ...snap, state: knownState } : snap;
+          seedHostSessionState(snap);
+          c.setLiveHost(effectiveSnap);
+          c.liveHostRef.current = effectiveSnap;
           // Project Host live row into liveMap for sidebar busy badges.
           // Secondary windows keep their deep-link focus — never adopt the
           // Host live slot as the viewed session (that would fight main).
@@ -562,9 +652,12 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
           if (snap.sessionId) {
             c.setLiveMap((prev) =>
               projectHostIntoLiveMap(prev, {
-                sessionId: snap.sessionId,
-                state: snap.state,
-                streamingMessageId: snap.streamingMessageId,
+                sessionId: snap.sessionId!,
+                state: effectiveSnap.state,
+                streamingMessageId:
+                  effectiveSnap.state === snap.state
+                    ? snap.streamingMessageId
+                    : null,
               }),
             );
             const canAdoptHostFocus =
@@ -574,8 +667,8 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
               (c.openingSessionIdRef?.current ?? null) === requestedOpening;
             if (!secondary && canAdoptHostFocus) {
               c.setSession((prev) => ({
-                ...snap,
-                state: reconcileSessionState(snap.state, prev.state),
+                ...effectiveSnap,
+                state: reconcileSessionState(effectiveSnap.state, prev.state),
               }));
               c.viewingSessionIdRef.current = snap.sessionId;
             } else if (
@@ -585,8 +678,8 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
               // Same chat is already live on Host — mirror state without
               // passive warm-connect (secondary still follows streams by id).
               c.setSession((prev) => ({
-                ...snap,
-                state: reconcileSessionState(snap.state, prev.state),
+                ...effectiveSnap,
+                state: reconcileSessionState(effectiveSnap.state, prev.state),
               }));
               c.viewingSessionIdRef.current = snap.sessionId;
             }
@@ -645,24 +738,16 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
             if (cancelled) return;
             // Host focus slot (the process under the live cursor). Multi-session
             // busy demotions also emit session://runtime so liveMap stays honest.
-            const prevLiveState = s.sessionId
-              ? c.liveMapRef.current[s.sessionId]?.state
-              : undefined;
-            // Stamp unread before liveMap drops `working`, so the pet done-bubble
-            // never has a gap. Unfocused viewing still counts as unread.
-            let background = false;
+            const isTurnDone = handleHostTurnState(s);
             if (
+              isTurnDone &&
               s.sessionId &&
-              s.state === "ready" &&
-              isTurnDoneReadyTransition(prevLiveState, s.state)
-            ) {
-              background = shouldMarkUnreadOnTurnDone({
+              shouldMarkUnreadOnTurnDone({
                 sessionId: s.sessionId,
                 viewingSessionId: c.viewingSessionIdRef.current,
-              });
-              if (background) {
-                markSessionUnread(s.sessionId);
-              }
+              })
+            ) {
+              markSessionUnread(s.sessionId);
             }
             const stopLatch = c.stopLatchRef.current;
             const heldState = projectStateAfterUserStop(
@@ -689,50 +774,6 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
                 streamingMessageId: heldStreamingMessageId,
               }),
             );
-            if (
-              s.sessionId &&
-              s.state === "ready" &&
-              isTurnDoneReadyTransition(prevLiveState, s.state)
-            ) {
-              // Desktop notify for turn_done:
-              // - background chat: force (app may be focused on another chat)
-              // - current chat: only when window unfocused (hasFocus gate inside)
-              if (
-                shouldShowDesktopNotify(
-                  "turn_done",
-                  c.notifyPrefsRef.current,
-                )
-              ) {
-                const notify = buildTurnDoneNotification({
-                  tr: c.trRef.current,
-                  sessionId: s.sessionId,
-                  sessionTitle: sessionTitleForNotification(
-                    c.sessionsRef.current,
-                    s.sessionId,
-                    s.title,
-                  ),
-                  messages: c.messagesBySessionRef.current.get(s.sessionId),
-                });
-                showDesktopNotification({
-                  kind: notify.kind,
-                  title: notify.title,
-                  subtitle: notify.subtitle,
-                  body: notify.body,
-                  tag: notify.tag,
-                  sessionId: notify.sessionId,
-                  force: background,
-                });
-              }
-            }
-            if (
-              s.state !== "streaming" &&
-              s.state !== "awaiting_permission" &&
-              c.stopLatchRef.current.phase !== "idle"
-            ) {
-              const cleared = createStopLatchState();
-              c.stopLatchRef.current = cleared;
-              c.setStopLatch(cleared);
-            }
             // Only update the workbench session when the user is viewing it.
             // Otherwise switching sessions would yank selection back to the live agent.
             // Turn-done desktop notify is handled above for all sessions (not only
@@ -791,17 +832,13 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
               // tail) and resolve `images/N.jpg` short paths into image cards.
               // Retry once: Host may still be flushing the final assistant row
               // when the ready event lands (early prompt_complete race).
-              if (s.state === "ready") {
-                const sid = s.sessionId;
-                if (
-                  isTurnDoneReadyTransition(prevLiveState, s.state) &&
-                  sid
-                ) {
-                  scheduleJournalRehydrate(sid, 0);
+              if (s.state === "ready" && s.sessionId) {
+                if (isTurnDone) {
+                  scheduleJournalRehydrate(s.sessionId, 0);
                 }
                 applyResolvedRelativeMedia(
-                  sid,
-                  c.messagesBySessionRef.current.get(sid) ?? [],
+                  s.sessionId,
+                  c.messagesBySessionRef.current.get(s.sessionId) ?? [],
                 );
               }
             } else if (!isSessionBusy(s.state)) {
@@ -816,22 +853,18 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
           }),
         );
         // Background / parked multi-session runtime (does not steal liveHost focus).
-       track(
+        track(
           listenWithRetry<SessionSnapshot>("session://runtime", (s) => {
             if (cancelled || !s.sessionId) return;
-            const prevLiveState = c.liveMapRef.current[s.sessionId]?.state;
-            let background = false;
+            const isTurnDone = handleHostTurnState(s);
             if (
-              s.state === "ready" &&
-              isTurnDoneReadyTransition(prevLiveState, s.state)
-            ) {
-              background = shouldMarkUnreadOnTurnDone({
+              isTurnDone &&
+              shouldMarkUnreadOnTurnDone({
                 sessionId: s.sessionId,
                 viewingSessionId: c.viewingSessionIdRef.current,
-              });
-              if (background) {
-                markSessionUnread(s.sessionId);
-              }
+              })
+            ) {
+              markSessionUnread(s.sessionId);
             }
             {
               const stopLatch = c.stopLatchRef.current;
@@ -848,38 +881,6 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
                     heldState !== s.state ? null : s.streamingMessageId,
                 }),
               );
-            }
-            // Background / demoted turn finished → unread + desktop notify.
-            if (
-              s.state === "ready" &&
-              isTurnDoneReadyTransition(prevLiveState, s.state)
-            ) {
-              if (
-                shouldShowDesktopNotify(
-                  "turn_done",
-                  c.notifyPrefsRef.current,
-                )
-              ) {
-                const notify = buildTurnDoneNotification({
-                  tr: c.trRef.current,
-                  sessionId: s.sessionId,
-                  sessionTitle: sessionTitleForNotification(
-                    c.sessionsRef.current,
-                    s.sessionId,
-                    s.title,
-                  ),
-                  messages: c.messagesBySessionRef.current.get(s.sessionId),
-                });
-                showDesktopNotification({
-                  kind: notify.kind,
-                  title: notify.title,
-                  subtitle: notify.subtitle,
-                  body: notify.body,
-                  tag: notify.tag,
-                  sessionId: notify.sessionId,
-                  force: background,
-                });
-              }
             }
             // If user is viewing this demoted session, keep workbench state in sync.
             if (s.sessionId === c.viewingSessionIdRef.current) {
@@ -902,10 +903,7 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
                 title: s.title || prev.title,
               }));
               // Background turn finished while still viewing → heal missed stream tail.
-              if (
-                s.state === "ready" &&
-                isTurnDoneReadyTransition(prevLiveState, s.state)
-              ) {
+              if (s.state === "ready" && isTurnDone) {
                 scheduleJournalRehydrate(s.sessionId, 0, {
                   clearStreaming: true,
                 });
@@ -1156,6 +1154,7 @@ export function useSessionHostEvents(ctx: SessionHostEventsCtx) {
        track(
           listenWithRetry<StreamPayload>("session://stream", (chunk) => {
             if (cancelled) return;
+            recordHostStreamActivity(chunk);
             // Turn-end honesty: drain pending tool + thought/body before done
             // settles the bubble. Leaving thought in the coalesce buffer made
             // CoT paint as the final reply until remount.
