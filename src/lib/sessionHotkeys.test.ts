@@ -95,38 +95,49 @@ describe("isSessionNumberChord", () => {
 });
 
 describe("sessionNumberSlots", () => {
-  it("orders current first, then MRU, then visible sidebar, then live catalog, deduped and capped at 9", () => {
-    const mru = ["m1", "cur", "m2", "archived", "m1", "gone"];
-    const visible = ["s1", "m2", "s2", "cur", "s3"];
-    const live = ["cur", "m1", "m2", "s1", "s2", "s3", "extra1", "extra2", "extra3", "extra4"];
+  it("orders visible sidebar sessions first in visual order 1..N, ignoring current and MRU position", () => {
+    const mru = ["s4", "cur", "s2", "archived", "m1"];
+    const visible = ["s3", "s1", "cur", "s4", "s2"];
+    const live = ["cur", "m1", "m2", "s1", "s2", "s3", "s4", "extra1"];
     const slots = sessionNumberSlots(mru, visible, "cur", live);
-    expect(slots).toEqual([
-      "cur",
-      "m1",
-      "m2",
-      "s1",
-      "s2",
-      "s3",
-      "extra1",
-      "extra2",
-      "extra3",
-    ]);
-    expect(slots).toHaveLength(9);
-    expect(new Set(slots).size).toBe(9);
+    expect(slots).toEqual(["s3", "s1", "cur", "s4", "s2"]);
   });
 
-  it("falls back to sidebar visual order when MRU is empty or a fresh session is selected", () => {
-    const live = ["a", "b", "c", "d"];
-    expect(sessionNumberSlots([], ["c", "a", "b"], "c", live)).toEqual([
-      "c",
-      "a",
-      "b",
-      "d",
+  it("caps visible sidebar slots at 9 (never topped up with MRU or catalog ids)", () => {
+    const visible = Array.from({ length: 12 }, (_, i) => `v${i + 1}`);
+    const live = [...visible, "extra"];
+    const slots = sessionNumberSlots(["extra"], visible, "extra", live);
+    expect(slots).toEqual(visible.slice(0, 9));
+  });
+
+  it("dedupes visible ids, drops non-live/archived ids and blanks, and skips archived rows in the caller's visible list", () => {
+    const visible = ["s2", "s1", "s2", "  ", "archived"];
+    const live = ["s1", "s2", "s3"];
+    expect(sessionNumberSlots(["s1"], visible, "s1", live)).toEqual(["s2", "s1"]);
+  });
+
+  it("falls back to current, MRU, then live catalog only when no visible sidebar row is eligible", () => {
+    const mru = ["m2", "m1", "cur"];
+    const live = ["cur", "m1", "m2", "extra1", "extra2"];
+    expect(sessionNumberSlots(mru, [], "cur", live)).toEqual([
+      "cur",
+      "m2",
+      "m1",
+      "extra1",
+      "extra2",
     ]);
-    expect(sessionNumberSlots(["gone"], ["b", "a"], null, ["a", "b"])).toEqual([
-      "b",
-      "a",
+    // Collapsed-only sidebar ids (non-live filter) also use the fallback:
+    expect(sessionNumberSlots(["m2"], ["archived-only"], "cur", live)).toEqual([
+      "cur",
+      "m2",
+      "m1",
+      "extra1",
+      "extra2",
     ]);
+  });
+
+  it("falls back to MRU/catalog order when no MRU is present and visible is empty", () => {
+    expect(sessionNumberSlots([], [], null, ["a", "b"])).toEqual(["a", "b"]);
   });
 
   it("drops archived/non-live MRU entries and never emits empty ids", () => {

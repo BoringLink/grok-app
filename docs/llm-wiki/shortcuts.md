@@ -29,17 +29,22 @@ One pure function in `src/lib/sessionHotkeys.ts` produces the ordered list of up
 9 session ids. Both the row badges and the key handler read this exact array, so a
 badge number and `Cmd+number` always refer to the same chat:
 
-1. Current session (when live/non-archived).
-2. Recently used sessions from `loadSessionMru()` filtered to live sessions.
-3. Mounted sidebar rows in DOM visual order (`readVisibleSidebarSessionIds()` on
-   `.tree-l3[data-session-id]`, skipping collapsed/closing `.tree-reveal` and
-   `[hidden]`/`[inert]` subtrees; includes mounted rows scrolled outside the
-   virtual-list viewport).
-4. Remaining live catalog ids (`SessionHotkeyBridge.getLiveIds()` = all
-   non-archived catalog sessions, covering collapsed folders or virtualized rows).
+1. Live sessions on mounted sidebar rows in DOM visual order
+   (`readVisibleSidebarSessionIds()` on `.tree-l3[data-session-id]`, skipping
+   collapsed/closing `.tree-reveal` (including 0px-locked boxes), `[hidden]` /
+   `[inert]` subtrees, archived rows (`tree-l3--archived`), and rows being renamed
+   (`tree-l3--renaming`)). Because these occupy slots `1..N` first, visible badges
+   read `1,2,3…` consecutively from top to bottom and `Cmd+N` opens the row badged
+   `N`. Mounted rows scrolled outside the virtual-list viewport keep their visual
+   position relative to other mounted rows.
+2. Fallback only when no eligible visible sidebar row exists (e.g. sidebar
+   hidden): current session, then recently used sessions from `loadSessionMru()`
+   filtered to live sessions, then remaining live catalog ids
+   (`SessionHotkeyBridge.getLiveIds()` = all non-archived catalog sessions,
+   covering collapsed folders or virtualized rows).
 
-IDs are trimmed and deduplicated (first occurrence wins). Archived sessions never
-render a badge.
+IDs are trimmed and deduplicated (first occurrence wins), filtered to non-archived
+live catalog ids. Archived rows never render a badge and never consume a slot.
 
 ## Session opening path
 
