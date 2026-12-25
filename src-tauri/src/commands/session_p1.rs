@@ -99,7 +99,7 @@ pub async fn session_send(
     }
 }
 
-/// Discard one Grok App turn-error row from the journal (Retry operation).
+/// Discard one inline turn-error row from the journal (Retry operation).
 #[tauri::command]
 pub async fn session_dismiss_turn_error(
     session_id: String,
@@ -108,7 +108,7 @@ pub async fn session_dismiss_turn_error(
     crate::store::remove_turn_error_message(&session_id, &message_id)
 }
 
-/// Pending command from an interrupted turn lease (Continue chip).
+/// Pending command from an interrupted turn lease (error-row Retry after restart).
 #[tauri::command]
 pub fn session_interrupt_context(
     session_id: String,

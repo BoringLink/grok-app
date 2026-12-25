@@ -1,6 +1,5 @@
 import { useCallback, useRef, useState } from "react";
 import type { MessageKey } from "@/i18n";
-import * as api from "@/lib/api";
 import {
   END_AND_CONTINUE_READY_MS,
   runChipContinue,
@@ -12,7 +11,7 @@ import {
 type SendContinue = (args: ContinueSendArgs) => Promise<unknown>;
 
 /**
- * End-and-continue and the end-of-turn Continue chip.
+ * End-and-continue and the user-stop Continue chip.
  * Busy is a ref set before the first await so a second click is ignored.
  * The clicked session id is captured up front and is not re-read after a switch.
  */
@@ -67,7 +66,6 @@ export function useEndAndContinue(opts: {
           sessionId: sid,
           reason,
           hostState: o.readHostState(sid),
-          loadInterruptContext: () => api.sessionInterruptContext(sid),
           send: (args) => o.sendContinue(args),
           storedDisplay: o.tr("endOfTurn.continuePrompt"),
           notifyNotReady: () =>

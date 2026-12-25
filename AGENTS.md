@@ -25,8 +25,7 @@
    - [maintain.md](docs/llm-wiki/maintain.md) — **open-source maintenance**: Issues triage, PR review, community intake, ship loop, **branch hygiene**, commit-then-push, **no remote-ahead after merge**, local CI before PR
    - [chatcut.md](docs/llm-wiki/chatcut.md) — **ChatCut Codex plugin**: adapter, MCP surface header, Resources browser handoff, re-pull migration
    - [website.md](docs/llm-wiki/website.md) — **官网**: `site/` source, xAI DESIGN.md style contract, GitHub Pages deploy, domain cutover
-   - [desktop-e2e.md](docs/llm-wiki/desktop-e2e.md) — **desktop E2E**: `agent-desktop` drives the real app's accessibility tree (`Grok Dev` under `pnpm dev`); permissions, snapshot/ref loop, verification
-   - [testing.md](docs/llm-wiki/testing.md) — **测试结构**: 任务验收 vs 产品回归；unit / guard / integration / e2e 位置与命令；验收用例验收后销毁
+   - [testing.md](docs/llm-wiki/testing.md) — **测试结构**: 任务验收 vs 产品回归；unit / guard / integration 位置与命令；验收用例验收后销毁
    - [pr-monitor.md](docs/llm-wiki/pr-monitor.md) — **PR monitor**: session-owned watches over the repo's open PRs (one row per PR, inline bell, chip count), host poll + fingerprint dedup, the host delivers the localized follow-up into the chat; **the agent gets its own MCP tools** (`pr_watch` / `pr_unwatch` / `pr_watches` over loopback `/v1/pr-monitor/watches`) so it watches the PR it just opened and stops when the PR is done; process-lifetime, watches not persisted (ADR 0005)
    - [subagent-activity.md](docs/llm-wiki/subagent-activity.md) — **子代理实时活动**：ACP 文本分块聚合、工具活动与兼容降级
    - [side-browser.md](docs/llm-wiki/side-browser.md) — **应用内浏览器**：页面内运行时 `__GROK_BROWSER__`（snapshot / act / console / network / picker / 页面内 DevTools 面板）、宿主命令、Agent 的 `browser_*` MCP 工具族、dev server DevTools 端点注入、元素 chip；本条目即现行规格
@@ -81,10 +80,3 @@ Five canonical roles: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-fo
 ### Domain docs
 
 Single-context: product vocabulary lives in `CONTEXT.md`; decisions live in `docs/adr/`.
-
-### Desktop E2E
-
-Use `agent-desktop` to see and operate the real desktop app. Before the first use, run
-`agent-desktop status`, `agent-desktop skills get desktop`, and `agent-desktop skills get platform`, and follow them.
-Verify UI-facing changes in the running `Grok Dev` app (`pnpm dev`) when the flow is reachable, and report what you exercised.
-Setup, permissions, and the snapshot/ref loop: [docs/llm-wiki/desktop-e2e.md](docs/llm-wiki/desktop-e2e.md).

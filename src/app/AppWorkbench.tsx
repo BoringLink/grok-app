@@ -11151,6 +11151,7 @@ export function AppWorkbench() {
       );
     },
     dismissErrorRow: api.sessionDismissTurnError,
+    loadInterruptContext: api.sessionInterruptContext,
   });
 
   const { endAndContinueBusy, endAndContinue, onThreadContinueInterrupted } =
