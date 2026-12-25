@@ -1034,3 +1034,174 @@ fn native_image_turn_matches_inline_typed_image_ref_without_path_in_agent_text()
     let report = inspect(&fixture);
     assert_eq!(report.verdict, CoverageVerdict::Complete, "{report:?}");
 }
+
+fn write_user_rows_with_images(fixture: &Fixture, rows: &[(String, bool, Vec<String>)]) {
+    let mut all = Vec::new();
+    for (text, is_interjection, b64s) in rows {
+        let mut content = vec![serde_json::json!({
+            "type": "text",
+            "text": format!("<image_files>\nassets/img.png\n</image_files>\n\n<user_query>\n{text}\n</user_query>")
+        })];
+        for b64 in b64s {
+            content.push(
+                serde_json::json!({"type": "image", "url": format!("data:image/png;base64,{b64}")}),
+            );
+        }
+        let mut row = serde_json::json!({"type": "user", "content": content});
+        if *is_interjection {
+            row["synthetic_reason"] = serde_json::json!("interjection");
+        }
+        all.push(row.to_string());
+        all.push(serde_json::json!({"type":"assistant","content":"OK"}).to_string());
+    }
+    fs::write(
+        fixture.agent_dir.join("chat_history.jsonl"),
+        all.join("\n") + "\n",
+    )
+    .unwrap();
+}
+
+fn native_att(path: &str) -> MessageAttachmentStored {
+    MessageAttachmentStored {
+        path: path.into(),
+        name: path.rsplit('/').next().unwrap_or(path).into(),
+        kind: Some("image".into()),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn image_interjection_is_verified_and_does_not_force_recovery_on_next_send() {
+    let fixture = setup(&[
+        ("user", "start work"),
+        ("user", "steer with screenshot"),
+        ("assistant", "OK"),
+    ]);
+    let mut j = store::load_messages_strict(&fixture.session_id).unwrap();
+    j[1].marker = Some("interjection".into());
+    j[1].attachments = Some(vec![native_att("/tmp/steer.png")]);
+    store::replace_messages(&fixture.session_id, &j).unwrap();
+
+    let b64 = "aGVsbG8=";
+    let r0 = serde_json::json!({"type":"user","prompt_index":0,"content":"<user_query>\nstart work\n</user_query>"}).to_string();
+
+    let r1 = serde_json::json!({"type":"user","synthetic_reason":"interjection","content":[
+        {"type":"text","text":"<image_files>\n1. assets/i.png\n</image_files>\nThe user sent a message while you were working:\n<user_query>\nsteer with screenshot\n</user_query>\nIf the user is asking for a response, address the user first."},
+        {"type":"image","url":format!("data:image/png;base64,{b64}")}
+    ]})
+    .to_string();
+    // Journal context: after m0, assistant context rows include m2 ("OK"), which history has (r1 then final assistant row).
+    let a1 = serde_json::json!({"type":"assistant","content":"OK"}).to_string();
+    fs::write(
+        fixture.agent_dir.join("chat_history.jsonl"),
+        format!("{r0}\n{r1}\n{a1}\n"),
+    )
+    .unwrap();
+
+    let report = inspect(&fixture);
+    assert_eq!(report.verdict, CoverageVerdict::Complete, "{report:?}");
+    assert_eq!(
+        crate::continuity::decide_coverage(&report),
+        crate::continuity::CoverageDecision::Verified
+    );
+}
+
+#[test]
+fn native_branch_rejects_wrong_image_bytes_when_body_empty_and_count_equal() {
+    let fixture = setup(&[("user", ""), ("assistant", "OK")]);
+    set_attachments(&fixture, "m0", vec![native_att("/tmp/a.png")]);
+    let sent_b64 = "aGVsbG8=";
+    let wrong_b64 = "d29ybGQ=";
+    write_user_rows_with_images(&fixture, &[("".into(), false, vec![sent_b64.into()])]);
+
+    let mut checkpoint = crate::continuity::ContinuityCheckpoint::default();
+    checkpoint.begin_turn("m0");
+    let journal = store::load_messages_strict(&fixture.session_id).unwrap();
+    checkpoint.record_prepared_prompt_digests(
+        crate::continuity::journal_prompt_digest(&journal[0].content, &journal[0].attachments),
+        super::agent_native_prompt_digest_for_turn(
+            "",
+            &[serde_json::json!({"type":"image","data":sent_b64,"mimeType":"image/png"})],
+        )
+        .unwrap(),
+    );
+    crate::continuity::save(&fixture.session_id, &checkpoint).unwrap();
+    assert_eq!(inspect(&fixture).verdict, CoverageVerdict::Complete);
+
+    // Exact-digest checkpoint: replace image with different bytes -> must NOT match Complete.
+    write_user_rows_with_images(&fixture, &[("".into(), false, vec![wrong_b64.into()])]);
+    assert_ne!(
+        inspect(&fixture).verdict,
+        CoverageVerdict::Complete,
+        "wrong image bytes must not match recorded native digest"
+    );
+}
+
+#[test]
+fn image_only_prompt_rejects_when_expected_image_count_is_greater_than_delivered() {
+    let fixture = setup(&[("user", ""), ("assistant", "OK")]);
+    set_attachments(
+        &fixture,
+        "m0",
+        vec![native_att("/tmp/1.png"), native_att("/tmp/2.png")],
+    );
+    write_user_rows_with_images(&fixture, &[("".into(), false, vec!["aGVsbG8=".into()])]);
+    assert_ne!(
+        inspect(&fixture).verdict,
+        CoverageVerdict::Complete,
+        "fewer images than expected must fail coverage"
+    );
+}
+
+#[test]
+fn text_only_turn_does_not_match_unrelated_image_row() {
+    let fixture = setup(&[("user", "same caption"), ("assistant", "OK")]);
+    write_user_rows_with_images(
+        &fixture,
+        &[("same caption".into(), false, vec!["aGVsbG8=".into()])],
+    );
+    assert_ne!(inspect(&fixture).verdict, CoverageVerdict::Complete);
+}
+
+#[test]
+fn missing_image_fallback_at_path_must_still_appear_in_agent_text() {
+    let fixture = setup(&[
+        ("user", "look at this\n\n@/tmp/good.png\n@/tmp/missing.png"),
+        ("assistant", "OK"),
+    ]);
+    set_attachments(
+        &fixture,
+        "m0",
+        vec![native_att("/tmp/good.png"), native_att("/tmp/missing.png")],
+    );
+    let b64 = "aGVsbG8=";
+    let rows = [
+        serde_json::json!({"type":"user","content":[
+            {"type":"text","text":"<image_files>\n1. assets/a.png\n</image_files>\n\n<user_query>\nlook at this\n\n@/tmp/missing.png\n</user_query>"},
+            {"type":"image","url":format!("data:image/png;base64,{b64}")}
+        ]})
+        .to_string(),
+        serde_json::json!({"type":"assistant","content":"OK"}).to_string(),
+    ];
+    fs::write(
+        fixture.agent_dir.join("chat_history.jsonl"),
+        rows.join("\n") + "\n",
+    )
+    .unwrap();
+    assert_eq!(inspect(&fixture).verdict, CoverageVerdict::Complete);
+
+    let bad_rows = [
+        serde_json::json!({"type":"user","content":[
+            {"type":"text","text":"<user_query>\nlook at this\n</user_query>"},
+            {"type":"image","url":format!("data:image/png;base64,{b64}")}
+        ]})
+        .to_string(),
+        serde_json::json!({"type":"assistant","content":"OK"}).to_string(),
+    ];
+    fs::write(
+        fixture.agent_dir.join("chat_history.jsonl"),
+        bad_rows.join("\n") + "\n",
+    )
+    .unwrap();
+    assert_ne!(inspect(&fixture).verdict, CoverageVerdict::Complete);
+}

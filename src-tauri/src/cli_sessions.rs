@@ -1247,15 +1247,16 @@ pub(crate) struct CoverageHistoryRow {
     pub role: String,
     pub content: String,
     pub tool_id: Option<String>,
-    pub image_base64s: Vec<String>,
-    pub dropped_image_notice: bool,
+    /// SHA-256 hex of decoded image bytes (compact, safe for O(N*M) matching).
+    pub image_sha256s: Vec<String>,
+    pub dropped_image_count: usize,
 }
 
-pub(crate) fn image_base64_from_history_item(item: &Value) -> Option<String> {
+pub(crate) fn image_b64_from_history_item(item: &Value) -> Option<&str> {
     if let Some(data) = item.get("data").and_then(|v| v.as_str()) {
         let trimmed = data.trim();
         if !trimmed.is_empty() {
-            return Some(trimmed.to_string());
+            return Some(trimmed);
         }
     }
     let url = item.get("url").and_then(|v| v.as_str())?.trim();
@@ -1264,8 +1265,24 @@ pub(crate) fn image_base64_from_history_item(item: &Value) -> Option<String> {
     if b64.is_empty() {
         None
     } else {
-        Some(b64.to_string())
+        Some(b64)
     }
+}
+
+/// Count explicit `Image N was dropped before send` entries in drop notices.
+pub(crate) fn count_dropped_image_notices(text: &str) -> usize {
+    text.match_indices("was dropped before send").count()
+}
+
+/// SHA-256 hex of an image's raw bytes (base64-decoded) so byte-identical
+/// passthrough formats (png/jpg/jpeg/webp) can be proven by content.
+pub(crate) fn image_sha256_of_base64(b64: &str) -> String {
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .unwrap_or_else(|_| b64.trim().as_bytes().to_vec());
+    format!("{:x}", Sha256::digest(&bytes))
 }
 
 /// Extract the user's text from a CLI history row (unwraps `<user_query>` and
@@ -1324,18 +1341,18 @@ pub(crate) fn parse_coverage_history_rows(raw: &str) -> Result<Vec<CoverageHisto
         match typ {
             "user" | "assistant" => {
                 let raw_text = v.get("content").map(content_to_text).unwrap_or_default();
-                let mut image_base64s: Vec<String> = Vec::new();
+                let mut image_sha256s: Vec<String> = Vec::new();
                 if let Some(arr) = v.get("content").and_then(|c| c.as_array()) {
                     for item in arr {
                         if item.get("type").and_then(|t| t.as_str()) == Some("image") {
-                            if let Some(b64) = image_base64_from_history_item(item) {
-                                image_base64s.push(b64);
+                            if let Some(b64) = image_b64_from_history_item(item) {
+                                image_sha256s.push(image_sha256_of_base64(b64));
                             }
                         }
                     }
                 }
-                let dropped_image_notice = raw_text.contains("<image_dropped_notice>");
-                let has_images = !image_base64s.is_empty() || dropped_image_notice;
+                let dropped_image_count = count_dropped_image_notices(&raw_text);
+                let has_images = !image_sha256s.is_empty() || dropped_image_count > 0;
                 if typ == "user" {
                     if chat_history_synthetic_reason(&v)
                         .is_some_and(is_synthetic_instruction_reason)
@@ -1343,7 +1360,7 @@ pub(crate) fn parse_coverage_history_rows(raw: &str) -> Result<Vec<CoverageHisto
                     {
                         continue;
                     }
-                    if raw_text.trim().is_empty() && image_base64s.is_empty() {
+                    if raw_text.trim().is_empty() && image_sha256s.is_empty() {
                         continue;
                     }
                     let content = if has_images {
@@ -1358,8 +1375,8 @@ pub(crate) fn parse_coverage_history_rows(raw: &str) -> Result<Vec<CoverageHisto
                         role: "user".into(),
                         content,
                         tool_id: None,
-                        image_base64s,
-                        dropped_image_notice,
+                        image_sha256s,
+                        dropped_image_count,
                     });
                 } else {
                     let content = raw_text.trim().to_string();
@@ -1370,8 +1387,8 @@ pub(crate) fn parse_coverage_history_rows(raw: &str) -> Result<Vec<CoverageHisto
                         role: "assistant".into(),
                         content,
                         tool_id: None,
-                        image_base64s: Vec::new(),
-                        dropped_image_notice: false,
+                        image_sha256s: Vec::new(),
+                        dropped_image_count: 0,
                     });
                 }
             }
@@ -1392,8 +1409,8 @@ pub(crate) fn parse_coverage_history_rows(raw: &str) -> Result<Vec<CoverageHisto
                     role: "tool".into(),
                     content,
                     tool_id: Some(call_id),
-                    image_base64s: Vec::new(),
-                    dropped_image_notice: false,
+                    image_sha256s: Vec::new(),
+                    dropped_image_count: 0,
                 });
             }
             _ => {}
@@ -1530,7 +1547,12 @@ fn imported_user_content(v: &Value, raw: &str) -> Option<String> {
             return None;
         }
     }
-    Some(raw.to_string())
+    let without_image_files = strip_image_files_block(raw);
+    let trimmed = without_image_files.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.to_string())
 }
 
 /// Split display text + `@/abs/path` (or `@C:\path`) sole-line refs — mirrors FE
@@ -2757,8 +2779,11 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].role, "user");
         assert_eq!(rows[0].content, "中文看图\n\n@/tmp/notes.md");
-        assert_eq!(rows[0].image_base64s, vec!["aGVsbG8="]);
-        assert!(!rows[0].dropped_image_notice);
+        assert_eq!(
+            rows[0].image_sha256s,
+            vec![image_sha256_of_base64("aGVsbG8=")]
+        );
+        assert_eq!(rows[0].dropped_image_count, 0);
     }
 
     #[test]

@@ -1927,19 +1927,10 @@ mod tests {
 
     #[test]
     fn detect_x_ignores_non_query_wrapper_text_without_x_signal() {
-        // Regression: after Host vision inject, footer used to contain "X search"
-        // and falsely triggered a second host-x tool (duplicate activity rail).
-        let prompt = r#"看图
-
-[Host vision — image pixels were NOT sent to the main model. Use the descriptions below; do not claim you cannot see the image. Do NOT call vision_describe again unless a description block is missing or failed.]
-
-<image_description path="/tmp/a.png">
-A UI screenshot.
-</image_description>
-"#;
+        let prompt = "看图\n\n<note>本地文件路径 /tmp/a.png，图片已随消息附上</note>\n";
         assert!(
             detect_x_search_intent(prompt).is_none(),
-            "host vision inject must not trigger X"
+            "wrapper text without X signal must not trigger X"
         );
     }
 

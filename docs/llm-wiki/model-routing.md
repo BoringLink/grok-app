@@ -56,7 +56,7 @@ CLI 自身对太小（低于最小像素阈值）或不支持解码的图片会�
 ### 自定义 `config.toml` 的 `vision` 键与 `read_file`
 
 - Grok Build 原生识别 `[model.<id>].vision = true`（App 旧的 `app_supports_vision` 只是 App 字段，CLI 会忽略）。
-- App upsert 规则：解析出的 `supports_vision` 为 true（显式 `input.supports_vision` 或活动目录行 `supportsVision`）时写 `vision = true` 与 `app_supports_vision = "true"`；其余情况（含 `supports_vision = false`）**不写 `vision = false`**，并清理旧段落里残留的 `vision = false` / `vision = true`，让 `vision` 保持未设置、由 CLI `/models` 能力与 ACP 原生图片块决定。generic 子段落同样只在对应模型行 / 通道允许时带 `vision = true`，`CHILD_CHANNEL_KEYS` 同步该键且不写 `false`。
+- App upsert 规则：解析出的 `supports_vision` 为 true（显式 `input.supports_vision` 或活动目录行 `supportsVision`）时写 `vision = true` 与 `app_supports_vision = "true"`；其余情况（含 `supports_vision = false`）**不写 `vision = false`**；显式修改 vision 时移除旧 `vision` 键，未显式修改时保留用户手写的 `vision = true` 并清理残留的 `vision = false`，让 `vision` 保持未设置、由 CLI `/models` 能力与 ACP 原生图片块决定。generic 子段落同样只在对应模型行 / 通道允许时带 `vision = true`，`CHILD_CHANNEL_KEYS` 同步该键且不写 `false`。
 - **PreToolUse hook**：自定义 + inject 开启时，`grok-app-block-native-imagine` 只拦截裸 `image_gen` / `image_edit` / `image_to_video` / `reference_to_video`（引导改调 `official-aux__*`），**不再拦截 `read_file` 读图片**，hook JSON matcher 中也移除了 `read_file` / `Read` / `NotebookRead`。
 - `official_aux_session_rules_text()` 与 `scripts/official-aux-mcp.mjs` 中的 `vision_describe` 描述已改为：**按需、可选**的二次识图工具；用户上传的图片已经以原生像素送达，不需要再调 `vision_describe` 预识别。`vision_describe` MCP 工具本身保留可用。
 

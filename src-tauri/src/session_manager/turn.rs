@@ -370,10 +370,8 @@ impl SessionManager {
             return Err(format!("JOURNAL_WRITE_FAILED: {e}"));
         }
         // The session slot is now in `Streaming` and owns its ACP client. Do
-        // not hold the global connect/park lock while host vision or another
-        // side-channel performs network/CLI work (official vision can take
-        // minutes). Keeping the guard here used to block every other chat's
-        // connect/send path until that preparation completed.
+        // not hold the global connect/park lock across prompt dispatch or
+        // side-channel work, so other chats can connect and send concurrently.
         drop(_focus_guard);
         self.emit_for_session(&app, &app_sid);
         // Mirror / other windows did not run local optimistic UI — publish the
@@ -395,6 +393,14 @@ impl SessionManager {
         let agent_prompt_text = match goal_cmd {
             Some(cmd) => prefix_goal_command(&cmd, &agent_prompt),
             None => agent_prompt,
+        };
+        let native_digest = if native_image_blocks.is_empty() {
+            None
+        } else {
+            crate::cli_sessions::continuity_coverage::agent_native_prompt_digest_for_turn(
+                &agent_prompt_text,
+                &native_image_blocks,
+            )
         };
         let prompt_blocks =
             crate::models_aux::build_prompt_blocks(&agent_prompt_text, native_image_blocks);
@@ -434,6 +440,7 @@ impl SessionManager {
             &pending_prompt_id,
             &journal_prompt_digest,
             &agent_prompt_text,
+            native_digest.as_deref(),
             has_bootstrap,
         )
         .await;
@@ -766,19 +773,39 @@ impl SessionManager {
         session_id: Option<String>,
     ) -> Result<SessionSnapshot, String> {
         let text = text.trim().to_string();
-        if text.is_empty() {
+        let attachments = attachments.filter(|items| !items.is_empty());
+        let has_attachments = attachments.as_ref().is_some_and(|items| !items.is_empty());
+        if text.is_empty() && !has_attachments {
             return Err("empty interjection".into());
         }
-        let attachments = attachments.filter(|items| !items.is_empty());
+        // Ensure every local attachment has a `@path` token in the steer text so
+        // even a text-only fallback still tells the model where the files are.
+        let text_for_images = if let Some(ref atts) = attachments {
+            append_journal_attachment_refs(text.clone(), atts)
+        } else {
+            text.clone()
+        };
         let native_images = {
-            let t = text.clone();
+            let t = text_for_images.clone();
             let atts = attachments.clone();
-            tokio::task::spawn_blocking(move || {
+            match tokio::task::spawn_blocking(move || {
                 crate::models_aux::build_native_image_prompt(&t, atts.as_deref())
             })
             .await
-            .unwrap_or_default()
+            {
+                Ok(images) => images,
+                Err(e) => {
+                    tracing::warn!(target: "session", "interject native image task failed: {e}");
+                    crate::models_aux::build_native_image_prompt(
+                        &text_for_images,
+                        attachments.as_deref(),
+                    )
+                }
+            }
         };
+        // Plain-text fallback keeps every attachment's `@path` ref (including
+        // images that failed to convert into native blocks).
+        let plain_fallback_text = text_for_images.trim().to_string();
         // Same display blank-line policy as send_message (no wholesale trim).
         let mut journal_content = display_text
             .and_then(|s| {
@@ -880,13 +907,20 @@ impl SessionManager {
                     tracing::info!(
                         "interject: app_session={app_sid} agent_session={sid} turn={turn_id}"
                     );
-                    let steer_text = if native_images.has_images() {
-                        native_images.text.as_str()
-                    } else {
-                        text.as_str()
-                    };
+                    let steer_text = native_images.text.trim();
+                    let steer_text =
+                        if steer_text.is_empty() && native_images.image_blocks.is_empty() {
+                            plain_fallback_text.as_str()
+                        } else {
+                            steer_text
+                        };
                     client
-                        .interject_for_with_blocks(&sid, steer_text, native_images.image_blocks)
+                        .interject_for_with_blocks(
+                            &sid,
+                            steer_text,
+                            native_images.image_blocks,
+                            &plain_fallback_text,
+                        )
                         .await
                         .map_err(|e| {
                             tracing::warn!("interject: ACP failed app={app_sid} agent={sid}: {e}");

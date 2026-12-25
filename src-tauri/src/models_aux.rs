@@ -58,7 +58,7 @@ fn path_is_image(path: &str) -> bool {
 /// `input_image` / base64 `image`). Other extensions stay as `@path` text.
 const NATIVE_IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 
-fn supports_native_image_block(path: &str) -> bool {
+pub fn supports_native_image_block(path: &str) -> bool {
     let ext = path_ext(path);
     NATIVE_IMAGE_EXTS.iter().any(|e| *e == ext)
 }
@@ -98,21 +98,39 @@ fn parse_at_abs_path(trimmed: &str) -> Option<&str> {
 
 /// Remove mid-line `@/abs/img.png` (or Windows) tokens; collect paths.
 /// Walks by `char` so UTF-8 captions are never corrupted.
-fn strip_inline_image_at_refs(line: &str) -> (String, Vec<String>) {
+/// Boundary characters that close a path token without belonging to it.
+fn is_token_trailing_char(ch: char) -> bool {
+    ch.is_whitespace()
+        || ch == '@'
+        || matches!(
+            ch,
+            '`' | '"' | '\'' | ')' | '(' | ']' | '[' | '，' | '。' | '）' | '、'
+        )
+}
+
+/// Walk one line for image `@abs` refs. `in_code` tracks inline backtick spans;
+/// when true inside a code span, refs are left untouched.
+fn scan_inline_image_line<F>(line: &str, in_code: &mut bool, mut on_token: F) -> String
+where
+    F: FnMut(&str) -> bool,
+{
     let mut out = String::with_capacity(line.len());
-    let mut found = Vec::new();
     let mut chars = line.char_indices().peekable();
     while let Some((i, c)) = chars.next() {
-        if c == '@' {
+        if c == '`' {
+            *in_code = !*in_code;
+            out.push(c);
+            continue;
+        }
+        if c == '@' && !*in_code {
             let rest = &line[i + c.len_utf8()..];
             if is_abs_local_path(rest) {
-                let end = rest
-                    .find(|ch: char| ch.is_whitespace() || ch == '@')
-                    .unwrap_or(rest.len());
-                let path = &rest[..end];
-                if path_is_image(path) {
-                    found.push(path.to_string());
-                    let skip_to = i + c.len_utf8() + end;
+                let raw_end = rest.find(is_token_trailing_char).unwrap_or(rest.len());
+                // Trim sentence punctuation (`.`, `,`, `:`) while keeping real file extensions intact.
+                let trimmed = rest[..raw_end].trim_end_matches(['.', ',', ';', ':']);
+                let consumed = trimmed.len();
+                if path_is_image(trimmed) && on_token(trimmed) {
+                    let skip_to = i + c.len_utf8() + consumed;
                     while chars.peek().map(|(j, _)| *j < skip_to).unwrap_or(false) {
                         chars.next();
                     }
@@ -122,11 +140,25 @@ fn strip_inline_image_at_refs(line: &str) -> (String, Vec<String>) {
         }
         out.push(c);
     }
+    out
+}
+
+fn strip_inline_image_at_refs(line: &str) -> (String, Vec<String>) {
+    let mut in_code = false;
+    let mut found = Vec::new();
+    let out = scan_inline_image_line(line, &mut in_code, |p| {
+        found.push(p.to_string());
+        true
+    });
     let mut cleaned = out;
     while cleaned.contains("  ") {
         cleaned = cleaned.replace("  ", " ");
     }
     (cleaned, found)
+}
+
+fn is_fence_line(trimmed: &str) -> bool {
+    trimmed.starts_with("```") || trimmed.starts_with("~~~")
 }
 
 /// Strip image `@path` refs (sole-line and mid-line). Returns `(cleaned_text, paths)`.
@@ -135,27 +167,36 @@ pub fn strip_image_at_paths(prompt: &str) -> (String, Vec<String>) {
     let mut stripped: Vec<String> = Vec::new();
     let mut out_lines: Vec<String> = Vec::new();
 
+    let mut in_fence = false;
     for line in prompt.lines() {
         let trimmed = line.trim();
-        if let Some(path) = parse_at_abs_path(trimmed) {
-            if path_is_image(path) {
-                if !stripped.iter().any(|p| p == path) {
-                    stripped.push(path.to_string());
-                }
-                continue;
-            }
-        }
-        let (rest, found) = strip_inline_image_at_refs(line);
-        for p in found {
-            if !stripped.iter().any(|x| x == &p) {
-                stripped.push(p);
-            }
-        }
-        let rest = rest.trim().to_string();
-        if rest.is_empty() {
+        if is_fence_line(trimmed) {
+            in_fence = !in_fence;
+            out_lines.push(line.to_string());
             continue;
         }
-        out_lines.push(rest);
+        if !in_fence {
+            if let Some(path) = parse_at_abs_path(trimmed) {
+                if path_is_image(path) {
+                    if !stripped.iter().any(|p| p == path) {
+                        stripped.push(path.to_string());
+                    }
+                    continue;
+                }
+            }
+        }
+        if !in_fence {
+            let (rest, found) = strip_inline_image_at_refs(line);
+            for p in found {
+                if !stripped.iter().any(|x| x == &p) {
+                    stripped.push(p);
+                }
+            }
+            let rest = rest.trim_end().to_string();
+            out_lines.push(rest);
+        } else {
+            out_lines.push(line.to_string());
+        }
     }
     while out_lines
         .last()
@@ -305,11 +346,8 @@ fn build_native_image_prompt_with(
 
     // Prompt text must keep attachment `@path` tokens for non-images, while
     // inline/sole-line image `@path` tokens are scanned in appearance order.
-    let (_, inline_image_paths) = strip_image_at_paths(prompt);
-    for p in inline_image_paths {
-        if supports_native_image_block(&p) {
-            push_candidate(p);
-        }
+    for p in extract_native_inline_image_paths(prompt) {
+        push_candidate(p);
     }
 
     if candidates.is_empty() {
@@ -357,47 +395,77 @@ fn build_native_image_prompt_with(
         return out;
     }
 
-    out.text = strip_only_delivered_image_refs(prompt, &delivered_set);
+    out.text = strip_delivered_native_refs(prompt, &delivered_set);
     out
 }
 
-fn strip_only_delivered_image_refs(prompt: &str, delivered_keys: &HashSet<String>) -> String {
+pub(crate) fn extract_native_inline_image_paths(prompt: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut in_fence = false;
+    for line in prompt.replace("\r\n", "\n").replace('\r', "\n").lines() {
+        let trimmed = line.trim();
+        if is_fence_line(trimmed) {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        if let Some(path) = parse_at_abs_path(trimmed) {
+            if supports_native_image_block(path) && !out.iter().any(|p| p == path) {
+                out.push(path.to_string());
+            }
+        }
+        let mut in_code = false;
+        scan_inline_image_line(line, &mut in_code, |p| {
+            if supports_native_image_block(p) && !out.iter().any(|x| x == p) {
+                out.push(p.to_string());
+            }
+            false
+        });
+    }
+    out
+}
+
+/// Strip ONLY native-supported image `@path` tokens that were delivered
+/// (used by both prompt building and continuity text comparison).
+pub fn strip_delivered_native_refs(prompt: &str, delivered_keys: &HashSet<String>) -> String {
+    strip_native_refs_matching(prompt, &|p| {
+        delivered_keys.contains(&canonical_dedup_key(p))
+    })
+}
+
+/// Remove all native-image `@path` tokens for symmetric text comparison.
+pub fn strip_all_native_image_refs(prompt: &str) -> String {
+    strip_native_refs_matching(prompt, &|p| supports_native_image_block(p))
+}
+
+fn strip_native_refs_matching(prompt: &str, should_strip: &dyn Fn(&str) -> bool) -> String {
     let normalized = prompt.replace("\r\n", "\n").replace('\r', "\n");
     let mut kept: Vec<String> = Vec::new();
+    let mut in_fence = false;
     for line in normalized.split('\n') {
         let trimmed = line.trim();
+        if is_fence_line(trimmed) {
+            in_fence = !in_fence;
+            kept.push(line.to_string());
+            continue;
+        }
+        if in_fence {
+            kept.push(line.to_string());
+            continue;
+        }
         if let Some(path) = parse_at_abs_path(trimmed) {
-            if supports_native_image_block(path)
-                && delivered_keys.contains(&canonical_dedup_key(path))
-            {
+            if supports_native_image_block(path) && should_strip(path) {
                 continue;
             }
             kept.push(line.to_string());
             continue;
         }
-        let mut cleaned = String::with_capacity(line.len());
-        let mut chars = line.char_indices().peekable();
-        while let Some((i, c)) = chars.next() {
-            if c == '@' {
-                let rest = &line[i + c.len_utf8()..];
-                if is_abs_local_path(rest) {
-                    let end = rest
-                        .find(|ch: char| ch.is_whitespace() || ch == '@')
-                        .unwrap_or(rest.len());
-                    let candidate = &rest[..end];
-                    if supports_native_image_block(candidate)
-                        && delivered_keys.contains(&canonical_dedup_key(candidate))
-                    {
-                        let skip_to = i + c.len_utf8() + end;
-                        while chars.peek().map(|(j, _)| *j < skip_to).unwrap_or(false) {
-                            chars.next();
-                        }
-                        continue;
-                    }
-                }
-            }
-            cleaned.push(c);
-        }
+        let mut in_code = false;
+        let mut cleaned = scan_inline_image_line(line, &mut in_code, |candidate| {
+            supports_native_image_block(candidate) && should_strip(candidate)
+        });
         while cleaned.contains("  ") {
             cleaned = cleaned.replace("  ", " ");
         }

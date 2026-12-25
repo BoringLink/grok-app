@@ -3287,7 +3287,6 @@ pub fn session_set_model_id_for(provider_id: &str, composer_model: &str) -> Stri
             provider.model_catalog_corrupt || provider.models.is_empty(),
         );
     }
-    let _ = ensure_generic_model_sections();
     let generic_sections = generic_sections_for_provider(id);
     let requested = composer_model.trim();
     if generic_sections
@@ -3821,11 +3820,17 @@ pub fn upsert_custom_provider(input: UpsertProviderInput) -> Result<ProvidersLis
         }
         if supports_vision_explicit {
             known.insert(APP_SUPPORTS_VISION_KEY.into());
+            known.insert(CLI_VISION_KEY.into());
+        } else if ex
+            .fields
+            .get(CLI_VISION_KEY)
+            .map(|v| !parse_app_bool_field(Some(v.as_str())))
+            .unwrap_or(false)
+        {
+            // Drop stale `vision = false` only; hand-written `vision = true` on
+            // an edit that omits supports_vision is preserved via merge below.
+            known.insert(CLI_VISION_KEY.into());
         }
-        // Never copy a stale `vision = false` from a previous App write; App
-        // either writes `vision = true` (above) or leaves `vision` unset so
-        // Grok Build `/models` + native ACP image blocks control delivery.
-        known.insert(CLI_VISION_KEY.into());
         if efforts_explicit {
             known.insert(APP_EFFORTS_KEY.into());
         }

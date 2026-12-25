@@ -3885,8 +3885,7 @@ impl AcpClient {
     /// `x.ai/interject` returns -32601). Still fall back to `x.ai/interject`
     /// for hosts that only expose the unprefixed name.
     pub async fn interject_for(&self, session_id: &str, text: &str) -> Result<(), String> {
-        self.interject_for_with_blocks(session_id, text, Vec::new())
-            .await
+        self.interject_for_plain(session_id, text).await
     }
 
     /// Soft-steer with optional native image blocks attached in `content`.
@@ -3898,59 +3897,76 @@ impl AcpClient {
         session_id: &str,
         text: &str,
         image_blocks: Vec<Value>,
+        plain_fallback_text: &str,
     ) -> Result<(), String> {
         let text = text.trim();
         if text.is_empty() && image_blocks.is_empty() {
             return Err("empty interjection".into());
         }
-        let has_images = !image_blocks.is_empty();
-        let mut params = wire_session_interject_params(session_id, text);
-        if has_images {
-            let mut content = Vec::with_capacity(image_blocks.len() + 1);
-            if !text.is_empty() {
-                content.push(json!({ "type": "text", "text": text }));
-            }
-            content.extend(image_blocks);
-            params["content"] = Value::Array(content);
+        if image_blocks.is_empty() {
+            return self.interject_for_plain(session_id, text).await;
         }
-        match self.request("_x.ai/interject", params.clone()).await {
+        let mut content = Vec::with_capacity(image_blocks.len() + 1);
+        if !text.is_empty() {
+            content.push(json!({ "type": "text", "text": text }));
+        }
+        content.extend(image_blocks);
+        let mut params = wire_session_interject_params(session_id, text);
+        params["content"] = Value::Array(content.clone());
+
+        match self.request("_x.ai/interject", params).await {
             Ok(_) => {
-                info!("acp _x.ai/interject ok session={session_id}");
+                info!("acp _x.ai/interject with images ok session={session_id}");
                 Ok(())
-            }
-            Err(e) if has_images && !rpc_looks_like_method_not_found(&e) => {
-                warn!("acp interject with content blocks failed ({e}); retrying text-only");
-                self.interject_for_plain(session_id, text).await
             }
             Err(e) if rpc_looks_like_method_not_found(&e) => {
-                self.interject_for_plain_fallback_method(session_id, params)
+                warn!("acp _x.ai/interject not found ({e}); trying x.ai/interject");
+                // Try unprefixed WITH content blocks first (hosts that implement
+                // unprefixed usually support the full content schema).
+                let mut unprefixed = wire_session_interject_params(session_id, text);
+                unprefixed["content"] = Value::Array(content);
+                match self.request("x.ai/interject", unprefixed).await {
+                    Ok(_) => {
+                        info!("acp x.ai/interject with images ok session={session_id}");
+                        Ok(())
+                    }
+                    Err(e2) if rpc_looks_like_method_not_found(&e2) => {
+                        self.interject_for_plain(session_id, plain_fallback_text)
+                            .await
+                    }
+                    Err(e2) => {
+                        warn!("x.ai/interject with content failed ({e2}); falling back to text with @path");
+                        self.interject_for_plain(session_id, plain_fallback_text)
+                            .await
+                    }
+                }
+            }
+            Err(e) => {
+                warn!(
+                    "acp interject with image blocks failed ({e}); falling back to text with @path"
+                );
+                self.interject_for_plain(session_id, plain_fallback_text)
                     .await
             }
-            Err(e) => Err(format!("interject: {e}")),
-        }
-    }
-
-    async fn interject_for_plain_fallback_method(
-        &self,
-        session_id: &str,
-        params: Value,
-    ) -> Result<(), String> {
-        match self.request("x.ai/interject", params).await {
-            Ok(_) => {
-                info!("acp x.ai/interject ok session={session_id}");
-                Ok(())
-            }
-            Err(e2) => Err(format!("interject: {e2}")),
         }
     }
 
     async fn interject_for_plain(&self, session_id: &str, text: &str) -> Result<(), String> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err("interject text-only fallback: empty text".into());
+        }
         let params = wire_session_interject_params(session_id, text);
         match self.request("_x.ai/interject", params.clone()).await {
-            Ok(_) => Ok(()),
+            Ok(_) => {
+                info!("acp _x.ai/interject plain text ok session={session_id}");
+                Ok(())
+            }
             Err(e) if rpc_looks_like_method_not_found(&e) => {
-                self.interject_for_plain_fallback_method(session_id, params)
-                    .await
+                match self.request("x.ai/interject", params).await {
+                    Ok(_) => Ok(()),
+                    Err(e2) => Err(format!("interject: {e2}")),
+                }
             }
             Err(e) => Err(format!("interject: {e}")),
         }

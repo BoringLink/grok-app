@@ -244,7 +244,7 @@ pub(crate) fn inspect_agent_history_coverage_with_checkpoint(
                 scope_start = at;
                 next_prompt = at;
                 let appended_prompt_matches = bootstrap_prompt_suffix(content)
-                    .map(|suffix| agent_prompt_key_for_text(suffix, &[], row.dropped_image_notice))
+                    .map(|suffix| agent_prompt_key_for_text(suffix, &[], row.dropped_image_count))
                     .is_some_and(|agent_key| prompt_matches(&prompt_keys[at], &agent_key));
                 let full_bootstrap_row_matches =
                     prompt_matches(&prompt_keys[at], &agent_prompt_key(row));
@@ -502,7 +502,7 @@ fn validate_bootstrap_context(
 
     let expected_prompt = prompt_match_key(&turns[prompt_index].prompt, Some(checkpoint));
     let same_row_has_prompt = bootstrap_prompt_suffix(&rows[row_index].content)
-        .map(|suffix| agent_prompt_key_for_text(suffix, &[], rows[row_index].dropped_image_notice))
+        .map(|suffix| agent_prompt_key_for_text(suffix, &[], rows[row_index].dropped_image_count))
         .is_some_and(|agent_key| prompt_matches(&expected_prompt, &agent_key))
         || prompt_matches(&expected_prompt, &agent_prompt_key(&rows[row_index]));
     let next_user_has_prompt = rows
@@ -546,10 +546,14 @@ struct PromptMatchKey {
     attachment_paths: Option<Vec<String>>,
     agent_prompt_digest: Option<String>,
     expected_agent_prompt_digest: Option<String>,
+    /// Number of native `image` blocks actually present in agent history.
     native_image_count: usize,
+    /// Number of images dropped by CLI itself (e.g. <512px) per `<image_dropped_notice>`.
+    dropped_image_count: usize,
     expected_native_image_count: usize,
     native_text_paths: Option<Vec<String>>,
-    dropped_image_notice: bool,
+    full_journal_prompt: String,
+    full_prompt_for_compare: String,
 }
 
 fn message_attachment_paths(message: &ChatMessageStored) -> Option<Vec<String>> {
@@ -575,54 +579,70 @@ fn message_attachment_paths(message: &ChatMessageStored) -> Option<Vec<String>> 
     )
 }
 
-fn is_native_image_ref(path: &str) -> bool {
-    let lower = path.trim().to_ascii_lowercase();
-    if lower.starts_with("http://") || lower.starts_with("https://") {
-        return false;
-    }
-    ["png", "jpg", "jpeg", "gif", "webp", "bmp"]
-        .iter()
-        .any(|ext| lower.ends_with(&format!(".{ext}")))
-}
-
 /// Returns `(non_native_paths, expected_native_image_count)` for a journal prompt.
 fn native_delivery_evidence(message: &ChatMessageStored) -> (Option<Vec<String>>, usize) {
-    let mut text_paths = Vec::new();
-    let mut native_count = 0usize;
-    let mut seen_images = std::collections::HashSet::new();
+    let mut text_paths: Vec<String> = Vec::new();
+    let mut image_keys: Vec<String> = Vec::new();
     if let Some(attachments) = message.attachments.as_deref() {
         for attachment in attachments {
             if attachment.is_dir {
                 continue;
             }
             let path = attachment.path.trim();
-            let kind_is_image = attachment
+            let name_img = crate::models_aux::supports_native_image_block(&attachment.name);
+            let path_img = crate::models_aux::supports_native_image_block(path);
+            let kind_img = attachment
                 .kind
                 .as_deref()
                 .is_some_and(|k| k.eq_ignore_ascii_case("image"));
-            let is_img = (kind_is_image || is_native_image_ref(&attachment.name))
-                && (path.is_empty() || is_native_image_ref(path))
-                && (attachment.id.is_some() || !path.is_empty());
-            if is_img {
-                if path.is_empty() || seen_images.insert(path.to_string()) {
-                    native_count += 1;
+            if (kind_img || name_img || path_img)
+                && (path_img || name_img || attachment.id.is_some())
+            {
+                let key = if !path.is_empty() {
+                    path.to_string()
+                } else {
+                    format!("id:{}", attachment.id.as_deref().unwrap_or(""))
+                };
+                if !image_keys.iter().any(|k| k == &key) {
+                    image_keys.push(key);
                 }
-            } else if !path.is_empty() && !text_paths.iter().any(|p| p == path) {
+                continue;
+            }
+            if !path.is_empty() && !text_paths.iter().any(|p| p == path) {
                 text_paths.push(path.to_string());
             }
         }
     }
-    let (_, inline_atts) = parse_at_path_attachments(&message.content);
-    for att in inline_atts {
-        if is_native_image_ref(&att.path) {
-            if seen_images.insert(att.path) {
-                native_count += 1;
-            }
-        } else if !text_paths.contains(&att.path) {
-            text_paths.push(att.path);
+    let prompt_text = crate::session_attach::strip_chat_tokens(&message.content);
+    let card_paths: std::collections::HashSet<&str> = message
+        .attachments
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .map(|a| a.path.trim())
+        .filter(|p| !p.is_empty())
+        .collect();
+    for p in crate::models_aux::extract_native_inline_image_paths(&prompt_text) {
+        let covered_by_card = card_paths.iter().any(|cp| **cp == p);
+        if !covered_by_card && !image_keys.iter().any(|k| k == &p) {
+            image_keys.push(p);
         }
     }
-    (Some(text_paths), native_count)
+    // Non-native image @refs (e.g. .svg/.heic/.avif) stay as `@path` text in both
+    // prompt and history — require them in text.
+    for line in prompt_text.lines() {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix('@').map(str::trim) {
+            let lower = rest.to_ascii_lowercase();
+            let is_image_ext = ["svg", "heic", "avif"]
+                .iter()
+                .any(|e| lower.ends_with(&format!(".{e}")));
+            if is_image_ext && !text_paths.iter().any(|p| p == rest) {
+                text_paths.push(rest.to_string());
+            }
+        }
+    }
+    (Some(text_paths), image_keys.len())
 }
 
 fn prompt_match_key(
@@ -651,35 +671,84 @@ fn prompt_match_key(
         agent_prompt_digest: None,
         expected_agent_prompt_digest,
         native_image_count: 0,
+        dropped_image_count: 0,
         expected_native_image_count: row.native_delivery.1,
         native_text_paths: row.native_delivery.0.clone(),
-        dropped_image_notice: false,
+        full_journal_prompt: crate::session_attach::strip_chat_tokens(&row.content),
+        full_prompt_for_compare: String::new(),
     }
 }
 
 fn agent_prompt_key(row: &CoverageHistoryRow) -> PromptMatchKey {
-    agent_prompt_key_for_text(&row.content, &row.image_base64s, row.dropped_image_notice)
+    agent_prompt_key_for_text(&row.content, &row.image_sha256s, row.dropped_image_count)
 }
 
 fn agent_prompt_key_for_text(
     text: &str,
-    image_base64s: &[String],
-    dropped_image_notice: bool,
+    image_sha256s: &[String],
+    dropped_image_count: usize,
 ) -> PromptMatchKey {
     let (body, _) = parse_at_path_attachments(text);
     let body = body.trim().to_string();
     let attachment_paths = Some(agent_attachment_paths(text));
-    let agent_prompt_digest = continuity::agent_prompt_digest(&body, &attachment_paths);
+    let agent_prompt_digest = if !image_sha256s.is_empty() {
+        native_prompt_digest(&body, image_sha256s)
+    } else {
+        continuity::agent_prompt_digest(&body, &attachment_paths)
+    };
     PromptMatchKey {
-        agent_prompt_digest: Some(agent_prompt_digest),
         body,
         attachment_paths,
+        agent_prompt_digest: Some(agent_prompt_digest),
         expected_agent_prompt_digest: None,
-        native_image_count: image_base64s.len(),
+        native_image_count: image_sha256s.len(),
+        dropped_image_count,
         expected_native_image_count: 0,
         native_text_paths: None,
-        dropped_image_notice,
+        full_journal_prompt: String::new(),
+        full_prompt_for_compare: text.to_string(),
     }
+}
+
+/// Digest over the clean prompt text and exact image byte hashes of native
+/// blocks actually sent by the Host. Matches `chat_history.jsonl` for
+/// passthrough formats (png/jpg/jpeg/webp); GIF/BMP fall back to count matching.
+const NATIVE_DIGEST_PREFIX: &str = "native-img:v1:";
+
+/// Canonical text for native prompt digest and fallback comparison:
+/// strip all native image `@path` refs and sole-line non-image `@path` lines
+/// identically on both Host and inspector sides.
+pub(crate) fn canonical_native_compare_text(text: &str) -> String {
+    let stripped = crate::models_aux::strip_all_native_image_refs(text);
+    parse_at_path_attachments(&stripped).0.trim().to_string()
+}
+
+/// Compute the Host-side native digest from text and base64 image blocks just sent.
+///
+/// Returns `None` for formats Grok CLI transcodes before persisting (GIF/BMP
+/// become PNG), so those turns verify via strict count + text fallback instead.
+pub(crate) fn agent_native_prompt_digest_for_turn(
+    text: &str,
+    image_blocks: &[serde_json::Value],
+) -> Option<String> {
+    let mut hashes = Vec::with_capacity(image_blocks.len());
+    for block in image_blocks {
+        let mime = block.get("mimeType").and_then(|m| m.as_str()).unwrap_or("");
+        if matches!(mime, "image/gif" | "image/bmp") {
+            return None;
+        }
+        let b64 = block.get("data").and_then(|d| d.as_str()).unwrap_or("");
+        hashes.push(crate::cli_sessions::image_sha256_of_base64(b64));
+    }
+    Some(native_prompt_digest(text, &hashes))
+}
+
+pub(crate) fn native_prompt_digest(text: &str, image_sha256s: &[String]) -> String {
+    use sha2::{Digest, Sha256};
+    let clean = canonical_native_compare_text(text);
+    let encoded = serde_json::to_vec(&("user-native-image", clean.trim(), image_sha256s))
+        .expect("native prompt digest serializes");
+    format!("{NATIVE_DIGEST_PREFIX}{:x}", Sha256::digest(encoded))
 }
 
 fn agent_attachment_paths(content: &str) -> Vec<String> {
@@ -702,7 +771,7 @@ fn agent_attachment_paths(content: &str) -> Vec<String> {
 }
 
 pub(crate) fn agent_prompt_digest_for_content(content: &str) -> String {
-    agent_prompt_key_for_text(content, &[], false)
+    agent_prompt_key_for_text(content, &[], 0)
         .agent_prompt_digest
         .expect("Agent prompt key contains its digest")
 }
@@ -711,7 +780,10 @@ fn journal_turns(journal: &[ChatMessageStored]) -> Vec<JournalTurn> {
     let mut turns: Vec<JournalTurn> = Vec::new();
     for message in journal {
         let attachment_paths = message_attachment_paths(message);
-        let native_delivery = if store::is_user_prompt_message(message) {
+        // Compute native image expectations for ALL user rows — prompts AND
+        // mid-turn interjections (interjections with images also land in
+        // `chat_history.jsonl` as native image blocks).
+        let native_delivery = if message.role == "user" {
             native_delivery_evidence(message)
         } else {
             (Some(Vec::new()), 0)
@@ -810,9 +882,10 @@ fn tool_call_ids_match(expected: &str, actual: &str) -> bool {
 
 /// 正文与附件路径都必须覆盖；不能用被截断的 Agent 正文证明完整 prompt。
 fn prompt_matches(journal_key: &PromptMatchKey, agent_key: &PromptMatchKey) -> bool {
-    // Native ACP image delivery branch: agent history row carries native image
-    // blocks (or an explicit CLI drop notice for tiny images).
-    if agent_key.native_image_count > 0 || agent_key.dropped_image_notice {
+    // Native branch applies ONLY when the agent history row carries native
+    // `image` blocks or explicit CLI `<image_dropped_notice>` lines.
+    let agent_has_native = agent_key.native_image_count > 0 || agent_key.dropped_image_count > 0;
+    if agent_has_native {
         if journal_key.expected_native_image_count == 0 {
             return false;
         }
@@ -824,14 +897,58 @@ fn prompt_matches(journal_key: &PromptMatchKey, agent_key: &PromptMatchKey) -> b
         if !text_paths_match {
             return false;
         }
-        let jb_clean = crate::models_aux::strip_image_at_paths(&journal_key.body).0;
-        let ab_clean = crate::models_aux::strip_image_at_paths(&agent_key.body).0;
-        let jb = jb_clean.trim();
-        let ab = ab_clean.trim();
+
+        // 1) Exact cryptographic proof recorded at send time (png/jpg/webp):
+        //    require exact digest match — a different image never passes.
+        if let Some(expected) = journal_key
+            .expected_agent_prompt_digest
+            .as_deref()
+            .filter(|d| d.starts_with(NATIVE_DIGEST_PREFIX))
+        {
+            return agent_key.agent_prompt_digest.as_deref() == Some(expected);
+        }
+
+        let delivered_in_agent = agent_key.native_image_count + agent_key.dropped_image_count;
+        if delivered_in_agent >= journal_key.expected_native_image_count {
+            let jb = canonical_native_compare_text(&journal_key.full_journal_prompt);
+            let ab = canonical_native_compare_text(&agent_key.full_prompt_for_compare);
+            if jb.is_empty() || ab.is_empty() {
+                return jb.is_empty() && ab.is_empty();
+            }
+            return ab == jb
+                || ab.ends_with(&format!("\n{jb}"))
+                || (delivered_in_agent == journal_key.expected_native_image_count
+                    && ab.ends_with(&jb));
+        }
+
+        // Partial delivery (some image files unreadable and kept as `@path` text):
+        // an expected image is accounted for either by appearing as `@path` in
+        // agent text (fallback) or by a delivered native image block.
+        let all_journal_imgs =
+            crate::models_aux::extract_native_inline_image_paths(&journal_key.full_journal_prompt);
+        let kept_as_text = all_journal_imgs
+            .iter()
+            .filter(|p| {
+                agent_key
+                    .attachment_paths
+                    .as_ref()
+                    .is_some_and(|list| list.contains(p))
+                    || agent_key.body.contains(&format!("@{p}"))
+            })
+            .count();
+        let native_needed = journal_key
+            .expected_native_image_count
+            .saturating_sub(kept_as_text)
+            .max(all_journal_imgs.len().saturating_sub(kept_as_text));
+        if native_needed > delivered_in_agent {
+            return false;
+        }
+        let jb = canonical_native_compare_text(&journal_key.full_journal_prompt);
+        let ab = canonical_native_compare_text(&agent_key.full_prompt_for_compare);
         if jb.is_empty() || ab.is_empty() {
             return jb.is_empty() && ab.is_empty();
         }
-        return ab == jb || ab.ends_with(jb);
+        return ab == jb || ab.ends_with(&format!("\n{jb}")) || ab.ends_with(&jb);
     }
 
     // Legacy / text `@path` rows: original path + body evidence.

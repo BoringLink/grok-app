@@ -287,6 +287,7 @@ pub(super) async fn record_prepared_prompt_digests(
     pending_prompt_id: &str,
     journal_prompt_digest: &str,
     final_prompt: &str,
+    native_prompt_digest: Option<&str>,
     has_bootstrap: bool,
 ) {
     let bootstrap_body = if has_bootstrap {
@@ -315,10 +316,10 @@ pub(super) async fn record_prepared_prompt_digests(
     if let Some(body) = bootstrap_body {
         updated.refresh_bootstrap_bundle_id(&body);
     }
-    updated.record_prepared_prompt_digests(
-        journal_prompt_digest.to_string(),
-        crate::cli_sessions::continuity_coverage::agent_prompt_digest_for_content(final_prompt),
-    );
+    let agent_digest = native_prompt_digest.map(str::to_string).unwrap_or_else(|| {
+        crate::cli_sessions::continuity_coverage::agent_prompt_digest_for_content(final_prompt)
+    });
+    updated.record_prepared_prompt_digests(journal_prompt_digest.to_string(), agent_digest);
     let Some(_connect_guard) = manager.try_lock_connect(COVERAGE_INSPECT_TIMEOUT).await else {
         return;
     };
