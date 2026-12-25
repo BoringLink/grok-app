@@ -721,6 +721,7 @@ pub async fn project_archive_sessions(
         .into_iter()
         .filter(|s| s.project_id.as_deref() == Some(id.as_str()) && !s.archived)
         .collect();
+    // Plan from rows that are still live BEFORE archiving flips their flag.
     let n = store::archive_project_sessions(&id)?;
     collect_session_worktrees(&app, &mgr, going).await;
     Ok(n)
@@ -992,10 +993,24 @@ pub async fn session_delete(
     mgr: State<'_, Arc<SessionManager>>,
     id: String,
 ) -> Result<(), String> {
-    let gone_meta = delete_session_record(&app, &mgr, &id).await?;
+    let all_sessions = store::load_sessions_index();
+    let going: Vec<SessionMeta> = all_sessions
+        .iter()
+        .filter(|s| s.id == id)
+        .cloned()
+        .collect();
+    let candidates = plan_worktree_collects(&all_sessions, &store::load_projects(), &going);
+    let batch = WorktreeCollectBatch::from_planned(&app, candidates);
+    let gone_meta = match delete_session_record(&app, &mgr, &id).await {
+        Ok(meta) => meta,
+        Err(err) => {
+            drop(batch);
+            return Err(err);
+        }
+    };
     // Last chat on a linked worktree → collect the checkout (safe remove).
     if let Some(meta) = gone_meta {
-        collect_session_worktrees(&app, &mgr, vec![meta]).await;
+        collect_session_worktrees_with_batch(&app, &mgr, vec![meta], batch).await;
     }
     Ok(())
 }
@@ -1059,9 +1074,32 @@ pub async fn session_set_archived(
     id: String,
     archived: bool,
 ) -> Result<SessionMeta, String> {
-    let meta = store::set_session_archived(&id, archived)?;
+    // Only archive triggers collection. Plan from live pre-archive rows,
+    // then flip the flag and collect; Drop closes the batch on error.
+    let mut batch = None;
     if archived {
-        collect_session_worktrees(&app, &mgr, vec![meta.clone()]).await;
+        // Plan from live pre-archive rows, then flip the flag and collect.
+        let all_sessions = store::load_sessions_index();
+        let going: Vec<SessionMeta> = all_sessions
+            .iter()
+            .filter(|s| s.id == id)
+            .cloned()
+            .collect();
+        let candidates = plan_worktree_collects(&all_sessions, &store::load_projects(), &going);
+        batch = Some(WorktreeCollectBatch::from_planned(&app, candidates));
+    }
+    let batch = batch;
+    let meta = match store::set_session_archived(&id, archived) {
+        Ok(meta) => meta,
+        Err(err) => {
+            drop(batch);
+            return Err(err);
+        }
+    };
+    if archived {
+        if let Some(batch) = batch {
+            collect_session_worktrees_with_batch(&app, &mgr, vec![meta.clone()], batch).await;
+        }
     }
     Ok(meta)
 }

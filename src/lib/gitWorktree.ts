@@ -564,8 +564,10 @@ export type SessionWorktreeMeta = {
   isWorktreeSession?: boolean;
 };
 
-/** Host event: a session archive / delete tried to collect its worktree. */
+/** Host event: a session archive / delete started or finished collecting worktrees. */
 export const WORKTREE_COLLECT_EVENT = "worktree://collected";
+
+export type WorktreeCollectPhase = "started" | "finished";
 
 /** Payload of {@link WORKTREE_COLLECT_EVENT} (host `WorktreeCollectEvent`). */
 export type WorktreeCollectEvent = {
@@ -577,11 +579,21 @@ export type WorktreeCollectEvent = {
   removed: boolean;
   /**
    * Why nothing was removed: `none` | `shared` | `not-a-worktree` | `main` |
-   * `remove-failed`. `null` when `removed` is true.
+   * `unmanaged` | `remove-failed` | `interrupted` | `timeout`.
+   * `null` when `removed` is true.
    */
   reason: string | null;
   /** Trimmed git message when `reason === "remove-failed"`. */
   detail: string | null;
+  /**
+   * `"started"` before slow agent / process teardown, `"finished"` on each outcome.
+   * Legacy payloads without `phase` are completion events.
+   */
+  phase?: WorktreeCollectPhase;
+  /** Batch id correlating `started` with `finished` events of one collection pass. */
+  collectId?: string;
+  /** Number of worktree candidates in this pass (present on `started`). */
+  total?: number;
 };
 
 /** Host event emitted after a session worktree is provisioned. */
