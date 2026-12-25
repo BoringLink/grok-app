@@ -568,6 +568,7 @@ import {
   terminalScopeKey,
   type SidePickerKind,
 } from "@/lib/sideWorkbench";
+import { adoptTerminalDockScopeOf } from "@/lib/terminalDockStore";
 import {
   shouldHideChatForSideExpand,
 } from "@/lib/sideFloatComposer";
@@ -1766,6 +1767,7 @@ export function AppWorkbench() {
     hostRef: sideWorkbenchHostRef,
     projectId: activeProject?.id,
     projectPath: effectiveProjectPath,
+    sshAlias: activeProject?.sshAlias ?? null,
     sessionId: session.sessionId,
     asideCollapsed: layout.asideCollapsed,
     phoneLayout,
@@ -3155,6 +3157,7 @@ export function AppWorkbench() {
     connectHost.onDraftMaterialized = ({ sessionId, projectPath }) => {
       const from = terminalScopeKey({ projectPath });
       const to = terminalScopeKey({ sessionId });
+      adoptTerminalDockScopeOf(from, to);
       setSideWorkbench((s) => adoptTerminalOwner(s, from, to));
     };
     const host = sessionNavHostRef.current;

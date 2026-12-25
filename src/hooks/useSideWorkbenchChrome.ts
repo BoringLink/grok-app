@@ -29,12 +29,17 @@ import {
   openSideTab,
   openSideTabFromPicker,
   SIDE_TABS_MAX,
+  sessionTerminalScopeKey,
   terminalScopeKey,
   type SideTab,
   type SidePickerKind,
   type SideWorkbenchState,
 } from "@/lib/sideWorkbench";
 import { useSideWorkbenchProjectIsolation } from "@/hooks/useSideWorkbenchProjectIsolation";
+import {
+  newTerminalDockTabFor,
+  removeTerminalDockScopesOf,
+} from "@/lib/terminalDockStore";
 
 type TFn = ReturnType<typeof createT>;
 
@@ -73,6 +78,7 @@ export function useSideWorkbenchChrome(opts: {
   hostRef: MutableRefObject<SideWorkbenchChromeHost>;
   projectId: string | null | undefined;
   projectPath: string | null;
+  sshAlias?: string | null;
   /** Open chat session — terminals are grouped per session. */
   sessionId?: string | null;
   asideCollapsed: boolean;
@@ -190,6 +196,17 @@ export function useSideWorkbenchChrome(opts: {
 
   const openPicker = useCallback(
     (kind: SidePickerKind) => {
+      // Terminals open in the bottom dock beneath the open panel so a file or
+      // browser panel stays usable in parallel (top/bottom split); with no
+      // other panel open the dock fills the pane.
+      if (kind === "terminal") {
+        newTerminalDockTabFor(terminalScopeRef.current, {
+          projectPath: opts.projectPath,
+          sshAlias: opts.sshAlias ?? null,
+        });
+        hostRef.current.openAsidePane();
+        return;
+      }
       setSideWorkbench((s) => {
         const next = openSideTabFromPicker(
           s,
@@ -203,7 +220,7 @@ export function useSideWorkbenchChrome(opts: {
       });
       hostRef.current.openAsidePane();
     },
-    [hostRef, sideIsGitProject],
+    [hostRef, opts.projectPath, opts.sshAlias, sideIsGitProject],
   );
 
   const openReview = useCallback(() => {
@@ -251,8 +268,13 @@ export function useSideWorkbenchChrome(opts: {
    */
   const closeSessionTerminals = useCallback(
     (sessionIds: Iterable<string>) => {
+      const ids = Array.from(sessionIds);
+      const scopes = ids
+        .map((id) => sessionTerminalScopeKey(id))
+        .filter(Boolean);
+      removeTerminalDockScopesOf(scopes, terminalScopeRef.current);
       setSideWorkbench((s) => {
-        const next = closeSessionTerminalTabs(s, sessionIds);
+        const next = closeSessionTerminalTabs(s, ids);
         if (next === s) return s;
         // Keep focus inside the live session when it owned the active shell.
         return focusSideWorkbenchScope(next, terminalScopeRef.current);

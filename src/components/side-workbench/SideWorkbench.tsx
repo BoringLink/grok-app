@@ -4,7 +4,15 @@
  * layer only; does not invent a second design system.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { createT, type Locale, type MessageKey } from "@/i18n";
 import { GlassModal } from "@/components/GlassModal";
 import type { PlanReviewState } from "@/lib/planBody";
@@ -20,6 +28,9 @@ import {
   openSideTab,
   openSideTabFromPicker,
   planBulkClose,
+  resolveSideSplitTab,
+  setSideSplitTab,
+  sideSplitCandidates,
   terminalScopeKey,
   visibleSideTabs,
   type BulkCloseAction,
@@ -27,8 +38,15 @@ import {
   setTreeVisible,
   toggleSideExpanded,
   type SidePickerKind,
+  type SideTab,
   type SideWorkbenchState,
 } from "@/lib/sideWorkbench";
+import {
+  clampSideSplitRatio,
+  loadSideSplitRatio,
+  saveSideSplitRatio,
+  type SideSplitStorage,
+} from "@/lib/sideWorkbenchSplit";
 import { isShortcutRecordingActive } from "@/lib/shortcutRemap";
 import * as api from "@/lib/api";
 import type { ResourceOpenTarget } from "@/components/resource-viewer/types";
@@ -42,6 +60,20 @@ import { TasksTab } from "./TasksTab";
 import { SidePicker } from "./SidePicker";
 import { SideTabBar } from "./SideTabBar";
 import { SideTabBody } from "./SideTabBody";
+import { SideSplitResizer } from "./SideSplitResizer";
+import { TerminalDock } from "./TerminalDock";
+import { useTerminalDock } from "@/hooks/useTerminalDock";
+import {
+  closeTerminalDockTabFor,
+  closeTerminalDockPanel,
+  newTerminalDockTabFor,
+  openTerminalDockFor,
+  restartActiveTerminalDockTabFor,
+  selectTerminalDockTabFor,
+  setTerminalDockHeightPx,
+  syncTerminalDockScopeFor,
+  toggleTerminalDockFor,
+} from "@/lib/terminalDockStore";
 import { subscribeSubagentViewerRequests } from "@/lib/subagentViewerRequest";
 import { subagentLiveStore } from "@/lib/subagentLiveStore";
 import { useSubagents } from "@/hooks/useSubagents";
@@ -89,6 +121,14 @@ export type SideWorkbenchProps = {
   skillsLoadError?: string | null;
   onSelectSkill?: (skill: SkillsPickerSkill) => void;
 };
+
+function splitStorage(): SideSplitStorage | null {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
 
 export function updateBrowserTabMetadata(
   state: SideWorkbenchState,
@@ -161,6 +201,29 @@ export function SideWorkbench({
     () => visibleSideTabs(state.tabs, terminalScope),
     [state.tabs, terminalScope],
   );
+  const terminalDock = useTerminalDock();
+  const dockMeta = useMemo(
+    () => ({ projectPath, sshAlias }),
+    [projectPath, sshAlias],
+  );
+  const [splitRatio, setSplitRatio] = useState(() =>
+    loadSideSplitRatio(splitStorage()),
+  );
+
+  // Keep scope metadata current while hidden; an open dock entering a new chat
+  // gets that scope's first tab while the other scopes remain mounted.
+  useEffect(() => {
+    if (!terminalDock.scopes[terminalScope]) {
+      if (terminalDock.open) openTerminalDockFor(terminalScope, dockMeta);
+      return;
+    }
+    syncTerminalDockScopeFor(terminalScope, dockMeta);
+  }, [terminalDock.open, terminalDock.scopes, terminalScope, dockMeta]);
+
+  const onToggleTerminalDock = useCallback(() => {
+    const next = toggleTerminalDockFor(terminalScope, dockMeta);
+    if (!next.open && visibleTabs.length === 0) onCloseSide();
+  }, [terminalScope, dockMeta, visibleTabs.length, onCloseSide]);
   const lastPlanFocusKey = useRef<number | null>(null);
   const [dirtyPaths, setDirtyPaths] = useState<string[]>([]);
   const [closePathRequest, setClosePathRequest] = useState<{
@@ -354,16 +417,58 @@ export function SideWorkbench({
     () => activeSideTab({ ...state, tabs: visibleTabs }),
     [state, visibleTabs],
   );
+  const splitTab = useMemo(
+    () => resolveSideSplitTab(state, terminalScope),
+    [state, terminalScope],
+  );
+  const splitCandidates = useMemo(
+    () => sideSplitCandidates(state, terminalScope),
+    [state, terminalScope],
+  );
+  const splitActive = !!active && !!splitTab;
+  const splitRatioClamped = clampSideSplitRatio(splitRatio);
+  const onSplitTab = useCallback(
+    (tabId: string) => {
+      setState(setSideSplitTab(state, tabId, terminalScope));
+    },
+    [setState, state, terminalScope],
+  );
+  const onCloseSplit = useCallback(() => {
+    setState(setSideSplitTab(state, null, terminalScope));
+  }, [setState, state, terminalScope]);
+  const commitSplitRatio = useCallback((ratio: number) => {
+    const clamped = clampSideSplitRatio(ratio);
+    setSplitRatio(clamped);
+    saveSideSplitRatio(clamped, splitStorage());
+  }, []);
   const hasFileTabs = visibleTabs.some((t) => t.kind === "file");
+  // One FilesWorkspace instance serves the visible file pane (primary or the
+  // split secondary); all file tabs share its editor buffer state.
+  const filePaneTab =
+    splitActive && splitTab?.kind === "file"
+      ? splitTab
+      : active?.kind === "file"
+        ? active
+        : null;
+  const filePaneSide: "primary" | "secondary" | null = filePaneTab
+    ? filePaneTab.id === active?.id
+      ? "primary"
+      : "secondary"
+    : null;
   const activeFilePath =
-    active?.kind === "file" ? (active.path ?? null) : null;
+    filePaneTab?.kind === "file" ? (filePaneTab.path ?? null) : null;
   const activeFileLine =
-    active?.kind === "file" ? (active.line ?? null) : null;
+    filePaneTab?.kind === "file" ? (filePaneTab.line ?? null) : null;
   const activeFileColumn =
-    active?.kind === "file" ? (active.column ?? null) : null;
+    filePaneTab?.kind === "file" ? (filePaneTab.column ?? null) : null;
 
   const pick = useCallback(
     (kind: SidePickerKind) => {
+      // The Terminal picker creates a shell beneath any panel already open.
+      if (kind === "terminal") {
+        newTerminalDockTabFor(terminalScope, dockMeta);
+        return;
+      }
       const next = openSideTabFromPicker(
         state,
         kind,
@@ -375,7 +480,7 @@ export function SideWorkbench({
         setState(next);
       }
     },
-    [state, isGitProject, setState, terminalScope],
+    [state, isGitProject, setState, terminalScope, dockMeta],
   );
 
   const onTreeFileOpen = useCallback(
@@ -482,11 +587,121 @@ export function SideWorkbench({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRequest]);
 
+  const isInlinePanelKind = (tab: SideTab | null): tab is SideTab =>
+    !!tab &&
+    (tab.kind === "review" ||
+      tab.kind === "plan" ||
+      tab.kind === "tasks" ||
+      tab.kind === "skills");
+  const primaryPanel = isInlinePanelKind(active) ? active : null;
+  const secondaryPanel =
+    splitActive && isInlinePanelKind(splitTab) ? splitTab : null;
+  const paneStyle = (side: "primary" | "secondary"): CSSProperties | undefined =>
+    splitActive
+      ? {
+          flexGrow:
+            side === "primary"
+              ? splitRatioClamped
+              : 1 - splitRatioClamped,
+          flexBasis: 0,
+        }
+      : undefined;
+  const renderPanel = (tab: SideTab): ReactNode => {
+    if (tab.kind === "review") {
+      return (
+        <ReviewTab
+          locale={locale}
+          projectPath={projectPath}
+          sessionChanges={sessionChanges}
+          isGitProject={isGitProject}
+          onOpenFile={onTreeFileOpen}
+          focusPath={reviewFocusPathProp || reviewFocusPath}
+          focusToken={
+            reviewFocusTokenProp > 0
+              ? reviewFocusTokenProp
+              : reviewFocusToken
+          }
+          pinnedFocusPaths={reviewPinnedPaths}
+        />
+      );
+    }
+    if (tab.kind === "plan") {
+      return (
+        <PlanTab
+          locale={locale}
+          sessionId={sessionId}
+          plan={plan}
+          planFocusKey={planFocusKey}
+          planChrome={planChrome}
+          onApprovePlan={onApprovePlan}
+          onRequestPlanChanges={onRequestPlanChanges}
+          onDismissPlan={onDismissPlan}
+          onOpenPlanHistory={onOpenPlanHistory}
+        />
+      );
+    }
+    if (tab.kind === "tasks") {
+      return (
+        <TasksTab
+          locale={locale}
+          projectPath={taskProjectPath}
+          remote={!!sshAlias}
+        />
+      );
+    }
+    if (tab.kind === "skills") {
+      return (
+        <SkillsTab
+          locale={locale}
+          skills={skillInfos}
+          loading={skillsLoading}
+          hostError={skillsLoadError}
+          sshAlias={sshAlias}
+          onSelectSkill={(skill) => onSelectSkill?.(skill)}
+        />
+      );
+    }
+    return null;
+  };
+
+  const terminalOnly = terminalDock.open && visibleTabs.length === 0;
+  const onNewTerminalDockTab = useCallback(
+    (scope: string) => newTerminalDockTabFor(scope, dockMeta),
+    [dockMeta],
+  );
+  const onSelectTerminalDockTab = useCallback(
+    (scope: string, tabId: string) =>
+      selectTerminalDockTabFor(scope, tabId),
+    [],
+  );
+  const onCloseTerminalDockTab = useCallback(
+    (scope: string, tabId: string) => {
+      const next = closeTerminalDockTabFor(scope, tabId);
+      if (
+        scope === terminalScope &&
+        !next.scopes[scope] &&
+        visibleTabs.length === 0
+      ) {
+        onCloseSide();
+      }
+    },
+    [terminalScope, visibleTabs.length, onCloseSide],
+  );
+  const onCloseTerminalDock = useCallback(() => {
+    closeTerminalDockPanel();
+    if (visibleTabs.length === 0) onCloseSide();
+  }, [visibleTabs.length, onCloseSide]);
+
   return (
     <div
-      className={"rp sw" + (state.expanded ? " sw--expanded" : "")}
+      className={
+        "rp sw" +
+        (state.expanded ? " sw--expanded" : "") +
+        (terminalOnly ? " sw--terminal-only" : "")
+      }
       data-testid="side-workbench"
       data-expanded={state.expanded ? "true" : "false"}
+      data-terminal-only={terminalOnly ? "true" : undefined}
     >
       <SideTabBar
         locale={locale}
@@ -508,11 +723,20 @@ export function SideWorkbench({
         onPickNew={pick}
         onToggleExpand={onToggleExpand}
         onToggleDockComposer={onToggleDockComposer}
+        terminalDockOpen={terminalDock.open}
+        onToggleTerminalDock={onToggleTerminalDock}
+        splitId={splitTab?.id ?? null}
+        splitCandidates={splitCandidates}
+        onSplitTab={onSplitTab}
+        onCloseSplit={onCloseSplit}
         onToggleSide={onCloseSide}
         closeToggleInBar={closeToggleInBar}
       />
 
-      <div className="sw__content">
+      <div
+        className={"sw__content" + (splitActive ? " sw__content--split" : "")}
+        data-split={splitActive ? "true" : undefined}
+      >
         {visibleTabs.length === 0 || !active ? (
           <div className="rp__empty-state sw__empty" data-testid="side-empty">
             <SidePicker
@@ -521,96 +745,91 @@ export function SideWorkbench({
               onPick={pick}
             />
           </div>
-        ) : (
-          <>
-            {hasFileTabs ? (
-              <div
-                className="sw__files-host"
-                hidden={active.kind !== "file"}
-                aria-hidden={active.kind !== "file"}
-              >
-                <FilesWorkspace
-                  key={`${sshAlias || ""}:${projectPath || "orphan"}`}
-                  locale={locale}
-                  projectPath={projectPath}
-                  sshAlias={sshAlias}
-                  projectName={projectName}
-                  treeVisible={state.treeVisible}
-                  onTreeVisibleChange={(v) =>
-                    setState(setTreeVisible(state, v))
+        ) : null}
+
+        {hasFileTabs ? (
+          <div
+            className={
+              "sw__files-host" +
+              (splitActive && filePaneTab ? " sw__pane" : "") +
+              (filePaneSide === "primary" ? " sw__pane--primary" : "") +
+              (filePaneSide === "secondary" ? " sw__pane--secondary" : "")
+            }
+            hidden={!filePaneTab}
+            aria-hidden={!filePaneTab}
+            style={
+              splitActive && filePaneTab
+                ? {
+                    flexGrow:
+                      filePaneSide === "primary"
+                        ? splitRatioClamped
+                        : 1 - splitRatioClamped,
+                    flexBasis: 0,
                   }
-                  activePath={activeFilePath}
-                  activeLine={activeFileLine}
-                  activeColumn={activeFileColumn}
-                  onFileOpen={onTreeFileOpen}
-                  onDirtyPathsChange={setDirtyPaths}
-                  closePathRequest={
-                    closePathRequest
-                      ? {
-                          path: closePathRequest.path,
-                          token: closePathRequest.token,
-                        }
-                      : null
-                  }
-                  onClosePathResult={onClosePathResult}
-                  paneActive={paneActive && active.kind === "file"}
-                  sessionChanges={sessionChanges}
-                />
-              </div>
-            ) : null}
+                : undefined
+            }
+          >
+            <FilesWorkspace
+              key={`${sshAlias || ""}:${projectPath || "orphan"}`}
+              locale={locale}
+              projectPath={projectPath}
+              sshAlias={sshAlias}
+              projectName={projectName}
+              treeVisible={state.treeVisible}
+              onTreeVisibleChange={(v) =>
+                setState(setTreeVisible(state, v))
+              }
+              activePath={activeFilePath}
+              activeLine={activeFileLine}
+              activeColumn={activeFileColumn}
+              onFileOpen={onTreeFileOpen}
+              onDirtyPathsChange={setDirtyPaths}
+              closePathRequest={
+                closePathRequest
+                  ? {
+                      path: closePathRequest.path,
+                      token: closePathRequest.token,
+                    }
+                  : null
+              }
+              onClosePathResult={onClosePathResult}
+              paneActive={paneActive && !!filePaneTab}
+              sessionChanges={sessionChanges}
+            />
+          </div>
+        ) : null}
 
-            {active.kind === "review" ? (
-              <ReviewTab
-                locale={locale}
-                projectPath={projectPath}
-                sessionChanges={sessionChanges}
-                isGitProject={isGitProject}
-                onOpenFile={onTreeFileOpen}
-                focusPath={reviewFocusPathProp || reviewFocusPath}
-                focusToken={
-                  reviewFocusTokenProp > 0
-                    ? reviewFocusTokenProp
-                    : reviewFocusToken
-                }
-                pinnedFocusPaths={reviewPinnedPaths}
-              />
-            ) : null}
+        <div
+          className={
+            "sw__pane sw__pane--primary" +
+            (splitActive ? "" : " sw__pane--solo")
+          }
+          data-testid="side-pane-primary"
+          hidden={!primaryPanel}
+          aria-hidden={!primaryPanel}
+          style={paneStyle("primary")}
+        >
+          {primaryPanel ? renderPanel(primaryPanel) : null}
+        </div>
 
-            {active.kind === "plan" ? (
-              <PlanTab
-                locale={locale}
-                sessionId={sessionId}
-                plan={plan}
-                planFocusKey={planFocusKey}
-                planChrome={planChrome}
-                onApprovePlan={onApprovePlan}
-                onRequestPlanChanges={onRequestPlanChanges}
-                onDismissPlan={onDismissPlan}
-                onOpenPlanHistory={onOpenPlanHistory}
-              />
-            ) : null}
+        {splitActive ? (
+          <SideSplitResizer
+            locale={locale}
+            ratio={splitRatioClamped}
+            onChange={setSplitRatio}
+            onCommit={commitSplitRatio}
+          />
+        ) : null}
 
-            {active.kind === "tasks" ? (
-              <TasksTab
-                locale={locale}
-                projectPath={taskProjectPath}
-                remote={!!sshAlias}
-              />
-            ) : null}
-
-            {active.kind === "skills" ? (
-              <SkillsTab
-                locale={locale}
-                skills={skillInfos}
-                loading={skillsLoading}
-                hostError={skillsLoadError}
-                sshAlias={sshAlias}
-                onSelectSkill={(skill) => onSelectSkill?.(skill)}
-              />
-            ) : null}
-
-          </>
-        )}
+        {splitActive && secondaryPanel ? (
+          <div
+            className="sw__pane sw__pane--secondary"
+            data-testid="side-pane-secondary"
+            style={paneStyle("secondary")}
+          >
+            {renderPanel(secondaryPanel)}
+          </div>
+        ) : null}
         {/* Keep long-lived browser, terminal, and subagent views mounted across
             tab switches and session switches — even while the strip is empty
             for this session, other sessions' terminals must keep their PTY. */}
@@ -648,6 +867,20 @@ export function SideWorkbench({
             );
           })}
       </div>
+
+      <TerminalDock
+        locale={locale}
+        state={terminalDock}
+        fill={terminalOnly}
+        activeScope={terminalScope}
+        paneActive={paneActive}
+        onClose={onCloseTerminalDock}
+        onNewTab={onNewTerminalDockTab}
+        onSelectTab={onSelectTerminalDockTab}
+        onCloseTab={onCloseTerminalDockTab}
+        onRestart={restartActiveTerminalDockTabFor}
+        onHeightChange={setTerminalDockHeightPx}
+      />
 
       <GlassModal
         open={!!bulkCloseConfirm}

@@ -65,7 +65,98 @@ export type SideWorkbenchState = {
   treeVisible: boolean;
   /** Expand side workbench into chat area. */
   expanded: boolean;
+  /** Secondary tab shown beside the active one in the dynamic split layout. */
+  splitId?: string | null;
 };
+
+/**
+ * Kinds the dynamic split layout may squeeze. Browser webviews break when
+ * squeezed and terminal/subagent views own persistent full-pane hosts, so they
+ * always stay solo.
+ */
+const SIDE_SPLIT_KINDS: readonly SideTabKind[] = [
+  "file",
+  "review",
+  "plan",
+  "tasks",
+  "skills",
+];
+
+/** True when `tab` may share the side pane with another panel. */
+export function isSideTabSplittable(
+  tab: Pick<SideTab, "kind"> | null | undefined,
+): boolean {
+  return !!tab && SIDE_SPLIT_KINDS.includes(tab.kind);
+}
+
+function splitPairValid(a: SideTab, b: SideTab): boolean {
+  if (a.id === b.id) return false;
+  if (!isSideTabSplittable(a) || !isSideTabSplittable(b)) return false;
+  // All file tabs share one FilesWorkspace editor instance; one file pane max.
+  if (a.kind === "file" && b.kind === "file") return false;
+  return true;
+}
+
+/** The secondary tab that is actually shown beside the active tab, or null. */
+export function resolveSideSplitTab(
+  state: SideWorkbenchState,
+  scope?: string,
+): SideTab | null {
+  const splitId = state.splitId ?? null;
+  if (!splitId) return null;
+  const active = activeSideTab(state);
+  const split = state.tabs.find((t) => t.id === splitId) ?? null;
+  if (!active || !split) return null;
+  if (scope && !isSideTabVisibleInScope(split, scope)) return null;
+  return splitPairValid(active, split) ? split : null;
+}
+
+/** Tabs that can be placed beside the active tab right now. */
+export function sideSplitCandidates(
+  state: SideWorkbenchState,
+  scope?: string,
+): SideTab[] {
+  const active = activeSideTab(state);
+  if (!active || !isSideTabSplittable(active)) return [];
+  return visibleSideTabs(state.tabs, scope).filter(
+    (tab) => tab.id !== active.id && splitPairValid(active, tab),
+  );
+}
+
+/** Open `tabId` beside the active tab, or close the split with `null`. */
+export function setSideSplitTab(
+  state: SideWorkbenchState,
+  tabId: string | null,
+  scope?: string,
+): SideWorkbenchState {
+  const nextId = (tabId ?? "").trim() || null;
+  const current = state.splitId ?? null;
+  if (!nextId) {
+    return current ? { ...state, splitId: null } : state;
+  }
+  const active = activeSideTab(state);
+  const split = state.tabs.find((t) => t.id === nextId) ?? null;
+  if (!active || !split || !splitPairValid(active, split)) return state;
+  if (scope && !isSideTabVisibleInScope(split, scope)) return state;
+  if (current === nextId) return state;
+  return { ...state, splitId: nextId };
+}
+
+export function clearSideSplit(state: SideWorkbenchState): SideWorkbenchState {
+  return (state.splitId ?? null) ? { ...state, splitId: null } : state;
+}
+
+/** Drop a stale/incompatible split reference after tabs or active changed. */
+function reconcileSideSplit<T extends SideWorkbenchState>(state: T): T {
+  const current = state.splitId ?? null;
+  if (!current) return state;
+  const active = activeSideTab(state);
+  const split = state.tabs.find((t) => t.id === current) ?? null;
+  if (!active || !split || !splitPairValid(active, split)) {
+    return { ...state, splitId: null } as T;
+  }
+  return state;
+}
 
 /**
  * Terminal tabs own a host PTY and span projects (process lifetime, not
@@ -137,7 +228,7 @@ export function focusSideWorkbenchScope(
   const ownTerminal = visible.find((t) => t.kind === "terminal");
   const nextActive = ownTerminal?.id ?? visible[0]?.id ?? null;
   if (nextActive === state.activeId) return state;
-  return { ...state, activeId: nextActive };
+  return reconcileSideSplit({ ...state, activeId: nextActive });
 }
 
 /**
@@ -274,6 +365,7 @@ export function emptySideWorkbenchState(): SideWorkbenchState {
     // File preview is full-width. Picker「文件」/ env jump still reveal the tree.
     treeVisible: false,
     expanded: false,
+    splitId: null,
   };
 }
 
@@ -508,13 +600,13 @@ export function openSideTab(
       [refreshed, ...rest],
       keepPlaceholder ? refreshed.id : undefined,
     );
-    return {
+    return reconcileSideSplit({
       ...state,
       tabs: nextTabs,
       activeId: refreshed.id,
       created: false,
       droppedIds: [],
-    };
+    });
   }
 
   const tab = buildTab(kind, meta);
@@ -530,13 +622,13 @@ export function openSideTab(
     droppedIds.push(next[dropIdx]!.id);
     next = [...next.slice(0, dropIdx), ...next.slice(dropIdx + 1)];
   }
-  return {
+  return reconcileSideSplit({
     ...state,
     tabs: next,
     activeId: tab.id,
     created: true,
     droppedIds,
-  };
+  });
 }
 
 /** Open from picker — rejects non-creatable kinds. */
@@ -565,10 +657,19 @@ export function closeSideTab(
   const tabs = state.tabs.filter((t) => t.id !== tabId);
   if (tabs.length === state.tabs.length) return state;
   let activeId = state.activeId;
+  let splitId = state.splitId ?? null;
+  if (splitId === tabId) splitId = null;
   if (activeId === tabId) {
-    activeId = tabs[0]?.id ?? null;
+    if (splitId && tabs.some((t) => t.id === splitId)) {
+      // Closing the left pane promotes the right pane instead of flashing
+      // some unrelated first tab.
+      activeId = splitId;
+      splitId = null;
+    } else {
+      activeId = tabs[0]?.id ?? null;
+    }
   }
-  return { ...state, tabs, activeId };
+  return reconcileSideSplit({ ...state, tabs, activeId, splitId });
 }
 
 /**
@@ -736,11 +837,11 @@ export function closeOtherSideTabs(
   if (visible.length <= 1) {
     return state.activeId === tabId ? state : { ...state, activeId: tabId };
   }
-  return {
+  return reconcileSideSplit({
     ...state,
     tabs: [hit, ...hiddenSideTabs(state.tabs, scope)],
     activeId: tabId,
-  };
+  });
 }
 
 export type BulkCloseAction = "others" | "all" | "left" | "right";
@@ -786,10 +887,12 @@ export function closeAllSideTabs(
 ): SideWorkbenchState {
   const hidden = hiddenSideTabs(state.tabs, scope);
   if (!hidden.length) {
-    if (state.tabs.length === 0 && state.activeId == null) return state;
-    return { ...state, tabs: [], activeId: null };
+    if (state.tabs.length === 0 && state.activeId == null && !state.splitId) {
+      return state;
+    }
+    return reconcileSideSplit({ ...state, tabs: [], activeId: null });
   }
-  return { ...state, tabs: hidden, activeId: null };
+  return reconcileSideSplit({ ...state, tabs: hidden, activeId: null });
 }
 
 /**
@@ -840,7 +943,7 @@ function rebindActiveAfterClose(
       ? preferredId
       : (tabs[0]?.id ?? null);
   }
-  return { ...state, tabs, activeId };
+  return reconcileSideSplit({ ...state, tabs, activeId });
 }
 
 /** True for POSIX/Windows absolute filesystem paths (not bare filenames). */
@@ -915,9 +1018,27 @@ export function setActiveSideTab(
   state: SideWorkbenchState,
   tabId: string,
 ): SideWorkbenchState {
-  if (!state.tabs.some((t) => t.id === tabId)) return state;
+  const hit = state.tabs.find((t) => t.id === tabId);
+  if (!hit) return state;
   if (state.activeId === tabId) return state;
-  return { ...state, activeId: tabId };
+  const splitId = state.splitId ?? null;
+  const split = splitId
+    ? (state.tabs.find((t) => t.id === splitId) ?? null)
+    : null;
+  // Clicking the split (right) tab promotes it to primary and moves the old
+  // primary to the right, so both panes stay one click apart.
+  if (splitId && splitId === tabId) {
+    const prev = activeSideTab(state);
+    if (prev && splitPairValid(prev, hit)) {
+      return { ...state, activeId: tabId, splitId: prev.id };
+    }
+  }
+  // File pane on the right + choosing another file tab replaces the file pane
+  // instead of closing the split (two file tabs cannot share one editor).
+  if (split && split.kind === "file" && hit.kind === "file") {
+    return { ...state, splitId: hit.id };
+  }
+  return reconcileSideSplit({ ...state, activeId: tabId });
 }
 
 export function setSideExpanded(
