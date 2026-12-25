@@ -466,7 +466,13 @@ export function useSessionConnect(opts: {
           }
           h.onDraftMaterialized?.({
             sessionId: meta.id,
-            projectPath: connectProject?.path || h.generalWorkspacePath || null,
+            // Match the draft's effective cwd (selected worktree first) so
+            // draft-scope terminals move onto the new chat scope.
+            projectPath:
+              connectOpts.draftWorktree?.path ||
+              connectProject?.path ||
+              h.generalWorkspacePath ||
+              null,
           });
           if (api.isTauri() && connectProject?.path) {
             // 用户在草稿上选定的 workspace worktree 优先；否则沿用「项目路径本身

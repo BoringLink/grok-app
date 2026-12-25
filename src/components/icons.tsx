@@ -42,6 +42,7 @@ import {
   IconCircle as TbCircle,
   IconCircleDashed as TbCircleDashed,
   IconClick as TbClick,
+  IconColumns2 as TbColumns2,
   IconCopy as TbCopy,
   IconGridDots as TbGridDots,
   IconGripVertical as TbGripVertical,
@@ -300,6 +301,7 @@ export const IconBrandGithub = wrap(TbBrandGithub);
 export const IconGitCommit = wrap(TbGitCommit);
 /** Expand side workbench into chat area (四角外扩). */
 export const IconSideExpand = wrap(TbArrowsMaximize);
+export const IconSplit = wrap(TbColumns2);
 /** Floating composer toggle when side is expanded. */
 export const IconFloatComposer = wrap(TbMessage);
 /** Drag handle for the floating composer card. */
