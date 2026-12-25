@@ -14,15 +14,71 @@ active-env badge. Each duty lives in `src/components/side-workbench/env/`:
 
 | Block | File | Duty |
 | --- | --- | --- |
-| Workspace | `EnvOverviewBlock.tsx` | Changes (opens Review), Local (opens the project files tab), Branch (copies the branch name), Commit or push (opens the in-app ship modal via `grok:open-ship-flow`) |
+| Workspace | `EnvOverviewBlock.tsx` + `EnvComputerSelector.tsx` | Changes (opens Review), **Local** computer selector (Local or an SSH host from `ssh_list_hosts`; hover folder icon opens the workspace Files tree), Branch (copies the branch name), Commit or push (opens the in-app ship modal via `grok:open-ship-flow`) |
 | Pull request | `EnvChangeRequestBlock.tsx` + `EnvPrList.tsx` | Repository open PR list (`usePrMonitor`), expandable rows with state + CI detail (`git_pr_checks`) and inline watch bells — the single UI authority for PR monitoring |
 | Agent environment | `EnvVarsBlock.tsx` | Per-chat env var editor injected into the agent runtime |
 | Subagents | `EnvSubagentsBlock.tsx` | Current chat's subagent runs; click a row to open the right-rail subagent viewer |
 | Running terminals | `EnvBackgroundTasksBlock.tsx` | Agent-started background commands across chats (current chat first); open the owning chat or terminate one/all |
 
-`useGitEnvSnapshot.ts` loads branch + dirty count on open. `EnvInfoJump` lives
-in `env/types.ts`; `WorkbenchMain` wires review / local / branch / push
-handlers.
+`useGitEnvSnapshot.ts` loads branch + dirty count on open for local projects
+only. `EnvInfoJump` lives in `env/types.ts`; `WorkbenchMain` wires review /
+local / branch / push handlers.
+
+### Local / SSH computer selector (`side.env.local`)
+
+The **Local** item (`data-testid="env-row-local"`, label `side.env.local`) is a
+computer selector instead of a plain files-tab button. Its right side shows the
+current computer context (`Remote {alias}` on an SSH project, project name
+locally) with `title` `alias:path` (remote) or full path (local). A small folder
+button (`env-local-open-files`, `side.env.computerOpenFolder`) opens the current
+workspace's Files tree in the right rail without switching computers.
+
+- **Menu surface**: clicking the row opens a portaled solid
+  `menu-panel context-menu` (`env-computer-menu`) via `useFloatingMenu`, listed
+  in `envPanelRef` roots so outside clicks inside the Env panel do not close the
+  panel and vice versa. Escape closes the computer menu first; the Env dropdown
+  stays open. Pinning the Env panel into the dock keeps the selector working.
+- **Data source**: while the panel is open and visible, `useEnvComputers`
+  calls `ssh_list_hosts` (`api.sshListHosts`) — all concrete aliases from
+  `~/.ssh/config`, **not** only watched aliases. No remote connections are
+  made to render the list.
+- **States**:
+  - *Loading*: `env-computer-loading` with `role="status"` and `aria-busy`.
+  - *Empty / setup*: `env-computer-empty` distinguishes missing `ssh` binary
+    (`settings.ssh.sshBinaryMissing`), missing `~/.ssh/config`
+    (`settings.ssh.configMissing` with `configPath`), and config present with
+    no concrete Host aliases (`settings.ssh.noHosts`); each offers a link to
+    Settings → Runtime → SSH (`#/settings/runtime/ssh`). A header refresh
+    button (`env-computer-refresh`) re-reads `ssh_list_hosts` on demand.
+  - *Error*: rejected `ssh_list_hosts` renders `env-computer-error`
+    (`role="alert"`, includes reason + Retry button); soft-fail `list.error`
+    renders inline. Non-desktop (`!isDesktopHost()`) shows
+    `env-computer-desktop-only` and does not call `ssh_list_hosts`.
+- **Switching**:
+  - *SSH host*: clicking an alias closes the Env dropdown (a pinned dock stays
+    open) and opens `SshPathPickerModal` (`ssh_list_dir` browse, home / parent /
+    go). Browse failures show an inline `composer.remote.loadError` alert and
+    never leave an empty silent modal. Confirming the folder runs
+    `project_add_ssh(alias, path, false)` and moves the workspace context.
+  - *Local*: shown as an action when currently on an SSH project; runs the
+    native directory picker (`pick_directory`) then `project_add(path, false)`.
+    Selecting it while already on Local simply closes the menu.
+  - *Commit path*: draft chats (no persisted session row) bind
+    `activeProject` directly. Persisted chats move via
+    `session_move_to_project` — untrusted folders confirm trust first
+    (`project_trust`), then a `session.move.confirm` in-app dialog confirms
+    the move before the host drops the old agent process and resets worktree /
+    agent identity. Cancelled dialogs reset `switching`. Failures surface as a
+    localized `side.env.computer*` toast and never close silently.
+- **Remote context honesty**:
+  - Branch, dirty count, PR list, and Commit/push are local-disk / local `gh`
+    features today: for an `sshAlias` project, `useGitEnvSnapshot` and
+    `useGitDirtyStatus` skip `git_status`, `useGitWorktreeChrome` and
+    `useSideWorkbenchChrome` skip local worktree/git probes, Changes / Branch /
+    Commit-or-push rows are disabled with a remote-hint tooltip, and the Pull
+    request block shows `env-pr-remote` (`side.env.computerRemotePr`) instead of
+    running `gh` against a nonexistent local path. `EnvVarsBlock` already shows
+    its local-only notice (`env-vars-remote`).
 
 ### Subagents and running terminals blocks
 
@@ -138,7 +194,10 @@ the single authoritative source of PR state, watches and the repo PR list.
   models/validation.
 - `src/components/side-workbench/env/EnvVarsBlock.test.tsx`,
   `env/EnvChangeRequestBlock.test.tsx`, `env/EnvSubagentsBlock.test.tsx`,
-  `env/EnvBackgroundTasksBlock.test.tsx`, `EnvInfoButton.test.tsx` — UI behavior.
+  `env/EnvBackgroundTasksBlock.test.tsx`, `env/envComputerModel.test.ts`,
+  `EnvInfoButton.test.tsx` (includes computer selector loading / empty / error /
+  retry / non-Tauri states, SSH path picker, trust + move confirmation and SSH
+  remote context honesty) — UI behavior.
 - `src/hooks/usePrMonitor.test.tsx` — host-push/watch reconcile behavior.
 - `src-tauri/src/session_env.rs`, `src-tauri/src/pty_host.rs` — Rust
   validation/env wiring tests.

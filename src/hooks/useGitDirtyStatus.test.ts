@@ -71,4 +71,21 @@ describe("useGitDirtyStatus", () => {
       expect(onStatus).toHaveBeenCalledWith("/repo", raw);
     });
   });
+
+  it("never probes local git for SSH projects and clears stale dirty state", async () => {
+    gitStatusMock.mockResolvedValue({
+      available: true,
+      files: [dirtyFile("local.ts")],
+    } as Awaited<ReturnType<typeof api.gitStatus>>);
+    const { result, rerender } = renderHook(
+      ({ remote }: { remote: boolean }) =>
+        useGitDirtyStatus({ projectPath: "/srv/api", busy: false, remote }),
+      { initialProps: { remote: false } },
+    );
+    await vi.waitFor(() => expect(gitStatusMock).toHaveBeenCalledTimes(1));
+    gitStatusMock.mockClear();
+    rerender({ remote: true });
+    await vi.waitFor(() => expect(result.current.gitDirtySummary).toBeNull());
+    expect(gitStatusMock).not.toHaveBeenCalled();
+  });
 });

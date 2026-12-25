@@ -46,9 +46,15 @@ import { EnvOverviewBlock } from "./env/EnvOverviewBlock";
 import { EnvSubagentsBlock } from "./env/EnvSubagentsBlock";
 import { EnvVarsBlock } from "./env/EnvVarsBlock";
 import { useGitEnvSnapshot } from "./env/useGitEnvSnapshot";
+import {
+  useEnvComputers,
+  type EnvComputerHostBridge,
+} from "./env/useEnvComputers";
 import type { EnvChangeSummary, EnvInfoJump } from "./env/types";
+import { SshPathPickerModal } from "@/components/SshPathPickerModal";
 
 export type { EnvChangeSummary, EnvInfoJump } from "./env/types";
+export type { EnvComputerHostBridge } from "./env/useEnvComputers";
 
 export type EnvInfoButtonProps = {
   locale: Locale | string;
@@ -76,6 +82,8 @@ export type EnvInfoButtonProps = {
   onOpenBackgroundTask?: (task: AgentBackgroundTask) => void;
   onTerminateBackgroundTask?: (task: AgentBackgroundTask) => void;
   onTerminateAllBackgroundTasks?: (tasks: AgentBackgroundTask[]) => void;
+  /** Host bridge for the Local / SSH computer selector (switching chats/workspaces). */
+  computerBridge?: EnvComputerHostBridge | null;
 };
 
 export function EnvInfoButton({
@@ -95,12 +103,15 @@ export function EnvInfoButton({
   onOpenBackgroundTask,
   onTerminateBackgroundTask,
   onTerminateAllBackgroundTasks,
+  computerBridge = null,
 }: EnvInfoButtonProps) {
   const tr = useMemo(() => createT(locale as Locale), [locale]);
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(loadEnvInfoPinnedPref);
   const [parked, setParked] = useState(false);
   const [activeEnvCount, setActiveEnvCount] = useState(0);
+  const remoteAlias = (sshAlias || "").trim();
+  const isRemoteProject = !!remoteAlias;
   // SSH and ACP TCP server modes cannot receive local agent env vars.
   const remoteProject =
     !!(sshAlias || "").trim() || !!(acpServerAddr || "").trim();
@@ -123,6 +134,7 @@ export function EnvInfoButton({
     triggerRef,
     panelRef,
     onClose: () => {
+      if (document.querySelector('[data-testid="env-computer-menu"]')) return;
       if (!pinnedRef.current) setOpen(false);
     },
     placement: "down",
@@ -195,13 +207,15 @@ export function EnvInfoButton({
   useEffect(() => {
     if (!presence.mounted || !pinned) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       if (
         target?.closest?.("input, textarea, select, [contenteditable='true']")
       ) {
         return;
       }
+      if (document.querySelector('[data-testid="env-computer-menu"]')) return;
+      if (document.querySelector(".overlay .modal")) return;
       setOpen(false);
     };
     document.addEventListener("keydown", onKey);
@@ -212,23 +226,28 @@ export function EnvInfoButton({
 
   const localLabel = useMemo(() => {
     const named = (projectName || "").trim();
+    if (isRemoteProject) return named || remoteAlias;
     if (named) return named;
     const path = (projectPath || "").trim();
     if (!path) return "";
     return pathBaseName(path) || path;
-  }, [projectName, projectPath]);
+  }, [isRemoteProject, projectName, projectPath, remoteAlias]);
 
   const snap = useGitEnvSnapshot({
     active: panelActive,
     projectPath,
     isGitProject,
     branchProp,
+    sshAlias: remoteAlias || null,
   });
 
-  const branchName = (branchProp || "").trim() || (snap.branch || "").trim();
+  const branchName = isRemoteProject
+    ? ""
+    : (branchProp || "").trim() || (snap.branch || "").trim();
   const branchLabel = branchName || tr("side.env.branch");
 
   const changesRight = useMemo((): ReactNode => {
+    if (isRemoteProject) return null;
     const add = changeSummary?.add;
     const del = changeSummary?.del;
     if (
@@ -256,9 +275,20 @@ export function EnvInfoButton({
       );
     }
     return null;
-  }, [changeSummary, snap.dirtyCount, tr]);
+  }, [changeSummary, isRemoteProject, snap.dirtyCount, tr]);
 
-  const gitReady = snap.isGit || isGitProject;
+  const gitReady = !isRemoteProject && (snap.isGit || isGitProject);
+
+  const closeEnvPanel = useCallback(() => {
+    if (!pinned) setOpen(false);
+  }, [pinned]);
+
+  const computers = useEnvComputers({
+    active: panelActive,
+    tr,
+    bridge: computerBridge,
+    onSwitched: closeEnvPanel,
+  });
 
   const handleJump = useCallback(
     (jump: EnvInfoJump) => {
@@ -332,11 +362,16 @@ export function EnvInfoButton({
             tr={tr}
             localLabel={localLabel}
             projectPath={projectPath}
+            sshAlias={remoteAlias || null}
             branchLabel={branchLabel}
             branchName={branchName}
             changesRight={changesRight}
             gitReady={gitReady}
             onJump={handleJump}
+            computers={computers}
+            envPanelRef={panelRef}
+            panelActive={panelActive}
+            onClosePanel={closeEnvPanel}
           />
         </EnvBlock>
         <EnvChangeRequestBlock
@@ -345,6 +380,7 @@ export function EnvInfoButton({
           sessionId={sessionId}
           projectPath={projectPath}
           isGitProject={gitReady}
+          sshAlias={remoteAlias || null}
           onOpenExternal={openExternal}
         />
         <EnvVarsBlock
@@ -426,6 +462,20 @@ export function EnvInfoButton({
         </button>
       </Tip>
       {overlay}
+      {computers.pickerAlias ? (
+        <SshPathPickerModal
+          open
+          alias={computers.pickerAlias}
+          initialPath={
+            remoteAlias === computers.pickerAlias ? (projectPath || "") : ""
+          }
+          t={(key, vars) => tr(key as Parameters<typeof tr>[0], vars)}
+          onClose={computers.closePicker}
+          onOpen={(path) => {
+            if (!pinned) setOpen(false);
+            void computers.openRemotePath(path);
+          }}
+        />      ) : null}
     </>
   );
 }

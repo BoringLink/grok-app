@@ -5,7 +5,10 @@
 import type { Dispatch, MouseEvent, ReactNode, SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { Tip } from "@/components/ui/tooltip";
-import { EnvInfoButton } from "@/components/side-workbench/EnvInfoButton";
+import {
+  EnvInfoButton,
+  type EnvComputerHostBridge,
+} from "@/components/side-workbench/EnvInfoButton";
 import { PaneToggleButton } from "@/components/PaneToggleButton";
 import { requestOpenShipFlow } from "@/lib/workbenchEvents";
 import { sessionKillBackgroundTask } from "@/lib/api/session";
@@ -94,6 +97,7 @@ export type WorkbenchMainProps = {
   showToast: (text: string, ms?: number) => void;
   /** Switch to another chat (background terminal owner jump). */
   onOpenSession: (sessionId: string) => void;
+  computerBridge: EnvComputerHostBridge | null;
 };
 
 export function WorkbenchMain(props: WorkbenchMainProps) {
@@ -132,6 +136,7 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
     openAsidePane,
     showToast,
     onOpenSession,
+    computerBridge,
   } = props;
 
   const cur = sessions.find((s) => s.id === session.sessionId);
@@ -184,6 +189,7 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
         onOpenBackgroundTask={openAgentTask}
         onTerminateBackgroundTask={terminateAgentTask}
         onTerminateAllBackgroundTasks={terminateAllAgentTasks}
+        computerBridge={computerBridge}
         changeSummary={
           sessionChangesSummary?.mode === "diff"
             ? {
@@ -221,15 +227,15 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
             return;
           }
           if (jump.type === "local") {
+            const name = activeProject
+              ? projectDisplayName(activeProject, tr)
+              : undefined;
+            // Open the Files tree rooted at the current workspace (local or
+            // remote); passing a directory as a file path would fail to read.
             const next = openSideTab(
               sideWorkbench,
               "file",
-              {
-                path: effectiveProjectPath || undefined,
-                name: activeProject
-                  ? projectDisplayName(activeProject, tr)
-                  : undefined,
-              },
+              name ? { name } : undefined,
               undefined,
               terminalScope,
             );

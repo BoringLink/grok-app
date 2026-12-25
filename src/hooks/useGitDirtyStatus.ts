@@ -23,6 +23,8 @@ export type GitStatusBranchPatch = (
 export function useGitDirtyStatus(opts: {
   /** Absolute path of the active project; null when none. */
   projectPath: string | null | undefined;
+  /** True for SSH projects: their path lives on the remote host, never local disk. */
+  remote?: boolean;
   /** True while a turn is streaming / awaiting permission (faster poll). */
   busy: boolean;
   /**
@@ -33,7 +35,7 @@ export function useGitDirtyStatus(opts: {
   /** Change key for busy (e.g. session id) to re-arm the poll cadence. */
   busyKey?: string | number | null;
 }) {
-  const { projectPath, busy, onStatus, busyKey } = opts;
+  const { projectPath, busy, onStatus, busyKey, remote = false } = opts;
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
 
@@ -45,7 +47,7 @@ export function useGitDirtyStatus(opts: {
 
   const refresh = useCallback(async () => {
     const path = projectPath?.trim() || null;
-    if (!path || !api.isTauri()) {
+    if (remote || !path || !api.isTauri()) {
       reqRef.current += 1;
       setGitDirtySummary((prev) => (prev == null ? prev : null));
       return;
@@ -63,7 +65,7 @@ export function useGitDirtyStatus(opts: {
       if (reqId !== reqRef.current) return;
       setGitDirtySummary((prev) => (prev == null ? prev : null));
     }
-  }, [projectPath]);
+  }, [projectPath, remote]);
 
   useEffect(() => {
     void refresh();
@@ -72,7 +74,7 @@ export function useGitDirtyStatus(opts: {
     // Ticks pause while the window is hidden — a minimized app has nothing
     // to paint, and `git status` is a process spawn per poll.
     const path = projectPath?.trim() || null;
-    if (!path || !api.isTauri()) return;
+    if (remote || !path || !api.isTauri()) return;
     const intervalMs = busy ? 2000 : 8000;
     const poll = startVisibilityPoll({
       tick: () => void refresh(),
@@ -86,7 +88,7 @@ export function useGitDirtyStatus(opts: {
       poll.dispose();
       window.removeEventListener("focus", onFocus);
     };
-  }, [projectPath, refresh, busy, busyKey]);
+  }, [projectPath, remote, refresh, busy, busyKey]);
 
   return { gitDirtySummary, refreshGitDirtyStatus: refresh };
 }

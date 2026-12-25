@@ -132,6 +132,23 @@ describe("useSideWorkbenchChrome", () => {
     expect(host.openAsidePane).toHaveBeenCalledTimes(2);
   });
 
+  it("skips local git probe for SSH projects", async () => {
+    const host = createSideWorkbenchChromeHost();
+    renderHook(() =>
+      useSideWorkbenchChrome({
+        hostRef: { current: host },
+        projectId: "p-ssh",
+        projectPath: "/srv/remote",
+        sshAlias: "devbox",
+        asideCollapsed: true,
+        phoneLayout: false,
+        resourceOpenTarget: null,
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    expect(vi.mocked(api.gitStatus)).not.toHaveBeenCalled();
+  });
+
   it("openPicker(review) is a no-op until git is confirmed", () => {
     const { result } = setup();
     act(() => {

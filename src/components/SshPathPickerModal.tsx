@@ -26,15 +26,20 @@ export function SshPathPickerModal({
   const [path, setPath] = useState(initialPath);
   const [listing, setListing] = useState<api.SshListDirResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [browseError, setBrowseError] = useState<string | null>(null);
 
   const browse = useCallback(
     async (next: string) => {
       if (!api.isTauri()) return;
       setLoading(true);
+      setBrowseError(null);
       try {
         const r = await api.sshListDir(alias, next || null);
         setListing(r);
         if (r.ok && r.path) setPath(r.path);
+      } catch (err) {
+        setListing(null);
+        setBrowseError(err instanceof Error ? err.message : String(err));
       } finally {
         setLoading(false);
       }
@@ -115,6 +120,11 @@ export function SshPathPickerModal({
             {t("composer.remote.browse")}
           </button>
         </div>
+        {browseError ? (
+          <div className="settings-row__hint is-danger" role="alert" data-testid="ssh-path-browse-error">
+            {t("composer.remote.loadError", { reason: browseError })}
+          </div>
+        ) : null}
         {listing && !listing.ok ? (
           <div className="settings-row__hint is-danger" role="status">
             {listing.error || t("settings.ssh.unknownHost")}
@@ -122,7 +132,7 @@ export function SshPathPickerModal({
         ) : null}
         {loading ? (
           <div className="settings-row__hint">{t("settings.ssh.loading")}</div>
-        ) : (
+        ) : !browseError && listing?.ok ? (
           <ul className="ssh-path-list">
             {dirs.map((d) => {
               const next = `${listing?.path?.replace(/\/+$/, "") || ""}/${d.name}`.replace(
@@ -142,7 +152,7 @@ export function SshPathPickerModal({
               );
             })}
           </ul>
-        )}
+        ) : null}
       </div>
     </GlassModal>
   );

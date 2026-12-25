@@ -47,6 +47,7 @@ import {
   IconGridDots as TbGridDots,
   IconGripVertical as TbGripVertical,
   IconDeviceDesktop as TbDeviceDesktop,
+  IconServer as TbServer,
   IconDeviceMobile as TbDeviceMobile,
   IconDots as TbDots,
   IconCrop as TbCrop,
@@ -385,6 +386,7 @@ export const IconFork = wrap(TbGitBranch);
 export const IconGitBranch = wrap(TbGitBranch);
 /** Local machine / desktop workspace. */
 export const IconDeviceDesktop = wrap(TbDeviceDesktop);
+export const IconServer = wrap(TbServer);
 export const IconUpload = wrap(TbUpload);
 export const IconFiles = wrap(TbFiles);
 /** Session changes / diff panel (resource viewer). */

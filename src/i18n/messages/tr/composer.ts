@@ -138,6 +138,7 @@ export const trComposer = {
   "composer.remote.pathTitle": "{alias} üzerindeki klasör",
   "composer.remote.pathPlaceholder": "Uzak yol, ör. /home/siz/src",
   "composer.remote.browse": "Git",
+  "composer.remote.loadError": "Klasör listelenemiyor: {reason}",
   "composer.remote.parent": "Üst klasör",
   "composer.remote.open": "Aç",
   "composer.remote.home": "Ana dizin",
