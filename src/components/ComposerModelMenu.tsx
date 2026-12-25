@@ -21,6 +21,7 @@ import {
   effortDisplayLabel,
   effortsForModel,
   findModel,
+  highestEffortId,
   type EffortOption,
   type ModelOption,
   type PermissionModeId,
@@ -54,6 +55,7 @@ import {
   type ComposerPortalMenu,
 } from "@/components/ComposerPortalPop";
 import { FLOATING_MENU_Z_INDEX } from "@/lib/floatingMenu";
+import { useMenuAim } from "@/lib/menuAim";
 
 const FLYOUT_GAP = 8;
 const FLYOUT_EDGE = 8;
@@ -394,13 +396,6 @@ function effortLabelFor(
   return effortDisplayLabel(option, effortI18n(labels));
 }
 
-/** Neon accent only for a canonical top tier, never merely the last option. */
-function isUltraEffort(id: string): boolean {
-  return ["xhigh", "max", "ultra", "maximum"].includes(
-    id.trim().toLowerCase(),
-  );
-}
-
 /** Claude desktop effort picker: snap-to-stops, Faster ↔ Smarter. */
 function EffortStopPicker({
   options,
@@ -424,6 +419,8 @@ function EffortStopPicker({
   const t = n <= 1 ? 0 : index / (n - 1);
   const selected = options[index];
   const selectedLabel = selected ? effortLabelFor(selected, labels) : "";
+  // 紫色跟随当前阶梯的最高思考档，不写死 max / xhigh。
+  const highestId = highestEffortId(options);
 
   const applyFromClientX = (clientX: number) => {
     const el = railRef.current;
@@ -446,7 +443,7 @@ function EffortStopPicker({
         ref={railRef}
         className={
           "cmm__stops-rail" +
-          (selected && isUltraEffort(selected.id) ? " is-ultra" : "")
+          (selected && selected.id === highestId ? " is-ultra" : "")
         }
         role="slider"
         tabIndex={pending ? -1 : 0}
@@ -494,7 +491,7 @@ function EffortStopPicker({
               className={
                 "cmm__stops-dot" +
                 (i === index ? " is-active" : "") +
-                (isUltraEffort(option.id) ? " is-ultra" : "")
+                (option.id === highestId ? " is-ultra" : "")
               }
             />
           ))}
@@ -502,7 +499,7 @@ function EffortStopPicker({
         <span
           className={
             "cmm__stops-thumb" +
-            (selected && isUltraEffort(selected.id) ? " is-ultra" : "")
+            (selected && selected.id === highestId ? " is-ultra" : "")
           }
           aria-hidden
         />
@@ -547,7 +544,6 @@ export function ComposerModelMenu({
   const [modelsOpen, setModelsOpen] = useState(false);
   const [flyPos, setFlyPos] = useState<CSSProperties>();
   const [flySide, setFlySide] = useState<"left" | "right">("right");
-  const flyLeave = useRef(0);
   const modelMenu = useComposerPortalMenu({
     estHeight: 280,
     width: 280,
@@ -562,13 +558,22 @@ export function ComposerModelMenu({
     exitMs: 320,
   });
 
-  const showFlyout = () => {
-    window.clearTimeout(flyLeave.current);
+  const modelAim = useMenuAim({
+    open: modelsOpen && !modelMenu.exiting,
+    token: "model-flyout",
+    anchorRef: modelsRowRef,
+    flyoutRef,
+    side: flySide,
+    onClose: () => setModelsOpen(false),
+  });
+
+  const showFlyout = (point?: { x: number; y: number }) => {
+    if (point && point.x !== 0 && point.y !== 0) modelAim.setPointer(point);
+    modelAim.keepOpen();
     setModelsOpen(true);
   };
   const hideFlyoutSoon = () => {
-    window.clearTimeout(flyLeave.current);
-    flyLeave.current = window.setTimeout(() => setModelsOpen(false), 140);
+    modelAim.onAnchorAreaLeave();
   };
   const modelList = models.length > 0 ? models : GROK_BUILD_MODELS;
   const groups = buildComposerModelGroups({
@@ -593,12 +598,12 @@ export function ComposerModelMenu({
 
   useEffect(() => {
     if (modelMenu.open && !modelMenu.exiting) return;
+    modelAim.reset();
     setModelsOpen(false);
     if (modelMenu.open) return;
     clearModelQuery();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modelMenu.open, modelMenu.exiting]);
-
-  useEffect(() => () => window.clearTimeout(flyLeave.current), []);
 
   useLayoutEffect(() => {
     if (!modelsOpen || modelMenu.exiting) {
@@ -642,11 +647,18 @@ export function ComposerModelMenu({
   useEffect(() => {
     if (!modelMenu.open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && modelsOpen) {
+      if (e.key === "Escape") {
+        if (e.isComposing || e.keyCode === 229) return;
+        // 在 window 捕获阶段关闭菜单/子菜单，避免 AppWorkbench 的 Esc-stop 中断正在生成的回合。
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
-        setModelsOpen(false);
+        if (modelsOpen) {
+          modelAim.reset();
+          setModelsOpen(false);
+        } else {
+          modelMenu.requestClose();
+        }
         return;
       }
       if (!modelsOpen) return;
@@ -664,8 +676,9 @@ export function ComposerModelMenu({
       setModelQuery((q) => q + e.key);
       modelSearchRef.current?.focus();
     };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modelMenu.open, modelsOpen]);
 
   const routeProviderId = providerRoute.providerId;
@@ -696,7 +709,8 @@ export function ComposerModelMenu({
       : activeEffort
         ? stopLabelFor(activeEffort)
         : labels.effort;
-  const activeIsStrongest = !!activeEffort && isUltraEffort(activeEffort.id);
+  const activeIsStrongest =
+    activeEffort != null && activeEffort.id === highestEffortId(effortOptions);
   const triggerText = `${modelLabel} ${eLabel}`;
   const widthCandidates = useMemo(() => {
     const labelsForOptions =
@@ -729,9 +743,9 @@ export function ComposerModelMenu({
           className={"cmm__row" + (modelsOpen ? " is-fly" : "")}
           aria-haspopup="true"
           aria-expanded={modelsOpen}
-          onMouseEnter={showFlyout}
-          onFocus={showFlyout}
-          onClick={showFlyout}
+          onMouseEnter={(e) => showFlyout({ x: e.clientX, y: e.clientY })}
+          onFocus={() => showFlyout()}
+          onClick={() => showFlyout()}
         >
           <span>{labels.model}</span>
           <span className="cmm__row-val">
@@ -777,8 +791,8 @@ export function ComposerModelMenu({
               className="cmm__pop cmm__pop--portal cmm__pop--flyout cmm__pop--flyout-models"
               data-side={flySide}
               style={flyPos}
-              onMouseEnter={showFlyout}
-              onMouseLeave={hideFlyoutSoon}
+              onMouseEnter={() => modelAim.onFlyoutEnter()}
+              onMouseLeave={() => modelAim.onFlyoutLeave()}
             >
               {groups.length === 0 ? (
                 <div className="cmm__opt cmm__opt--muted" role="status">

@@ -45,6 +45,7 @@ const tStub = (key: string) => {
     "shortcuts.toggleSidebar": "Toggle sidebar",
     "shortcuts.sidebarSessionNav": "Next / previous chat in sidebar",
     "shortcuts.recentSessionMru": "Next / previous recently used chat",
+    "shortcuts.sessionNumberSelect": "Select session 1–9",
     "shortcuts.settings": "Settings",
     "shortcuts.help": "Keyboard shortcuts",
     "shortcuts.doctor": "Doctor",
@@ -159,6 +160,25 @@ describe("shortcuts catalog", () => {
     expect(
       (GLOBAL_MOD_SHORTCUT_IDS as readonly string[]).includes("recentSessionMru"),
     ).toBe(false);
+  });
+
+  it("lists Cmd/Ctrl+1–9 session selection as display-only and keeps 0 for zoom", () => {
+    const row = SHORTCUTS.find((s) => s.id === "sessionNumberSelect");
+    expect(row).toBeDefined();
+    expect(row!.labelKey).toBe("shortcuts.sessionNumberSelect");
+    expect(row!.group).toBe("navigation");
+    expect(row!.scope).toBe("global");
+    expect(row!.mac).toBe("⌘ 1–9");
+    expect(row!.win).toBe("Ctrl 1–9");
+    expect(row!.mac).not.toMatch(/0/);
+    expect(row!.win).not.toMatch(/0/);
+    expect(
+      (GLOBAL_MOD_SHORTCUT_IDS as readonly string[]).includes("sessionNumberSelect"),
+    ).toBe(false);
+    expect(matchGlobalShortcut(chord({ key: "1" }), {})).toBeNull();
+    expect(
+      tStub("shortcuts.sessionNumberSelect"),
+    ).toBe("Select session 1–9");
   });
 
   it("formats settings hint for the current platform and remaps", () => {
@@ -451,6 +471,7 @@ describe("matchGlobalShortcut", () => {
       "stop",
       "sidebarSessionNav",
       "recentSessionMru",
+      "sessionNumberSelect",
       "quit",
       "zoomIn",
       "zoomOut",

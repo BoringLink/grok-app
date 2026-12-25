@@ -53,6 +53,13 @@ import {
 
 type TFn = ReturnType<typeof createT>;
 
+/** `sessionConnect` 快照带的是占位标题而本次 provision 已生成正式标题时，以新标题为准。 */
+function isStaleConnectTitle(snapTitle: string | undefined): boolean {
+  if (!snapTitle || !snapTitle.trim()) return true;
+  const trimmed = snapTitle.trim().toLowerCase();
+  return ["new chat", "chat", "untitled", "新会话", "新对话", "新對話", "未命名"].includes(trimmed);
+}
+
 export type SessionConnectHost = {
   tr: TFn;
   session: SessionSnapshot;
@@ -533,6 +540,7 @@ export function useSessionConnect(opts: {
         // worktree；宿主按已落盘的提示数判断是否首条（乐观消息此时已在内存里，
         // 不能作为依据）。
         let provisionedPath: string | null = null;
+        let provisionedTitle: string | null = null;
         if (
           sessionId &&
           connectOpts.createWorktree === true &&
@@ -551,6 +559,9 @@ export function useSessionConnect(opts: {
             // 绑定信息写进会话索引后要让侧栏行立刻带上 worktreePath，
             // 否则同一帧里的 composer 分支条 / 终端仍会沿用工作区根目录。
             if (provision.path || provision.title) await h.refreshSessions();
+            // provision.title 只在原会话仍是占位标题时由宿主返回；留到 sessionConnect
+            // 返回后再应用，避免 warm session 的旧快照标题把它盖回去。
+            provisionedTitle = provision.title;
           } catch (error) {
             // 会话保留：发送会重排，重试通过 `onSessionMaterialized` 复用这个
             // 会话并在它上面重新尝试创建 worktree。删掉会话会让视图停在一个
@@ -569,25 +580,29 @@ export function useSessionConnect(opts: {
           sessionId: sessionId ?? undefined,
           sshAlias: connectProject?.sshAlias ?? null,
         });
-        h.setLiveHost(snap);
-        h.liveHostRef.current = snap;
+        const resolvedSnap =
+          provisionedTitle && isStaleConnectTitle(snap.title)
+            ? { ...snap, title: provisionedTitle }
+            : snap;
+        h.setLiveHost(resolvedSnap);
+        h.liveHostRef.current = resolvedSnap;
         if (
-          snap.sessionId &&
-          shouldAdoptView(originView, h.currentViewFocus(), snap.sessionId)
+          resolvedSnap.sessionId &&
+          shouldAdoptView(originView, h.currentViewFocus(), resolvedSnap.sessionId)
         ) {
-          h.viewingSessionIdRef.current = snap.sessionId;
+          h.viewingSessionIdRef.current = resolvedSnap.sessionId;
           // Mid-send connect paints Host Ready before sessionSend. Keep the
           // optimistic streaming busy so Stop stays up with no Send flash.
-          const sendKey = queueSessionKey(snap.sessionId);
+          const sendKey = queueSessionKey(resolvedSnap.sessionId);
           const draftKey = queueSessionKey(null);
           const preserveStreaming =
             h.sendInFlightBySessionRef.current.has(sendKey) ||
             h.sendInFlightBySessionRef.current.has(draftKey);
           h.setSession((prev) => {
-            const state = reconcileSessionState(snap.state, prev.state, {
+            const state = reconcileSessionState(resolvedSnap.state, prev.state, {
               preserveStreaming,
             });
-            return { ...snap, state };
+            return { ...resolvedSnap, state };
           });
           const mapState =
             preserveStreaming && snap.state === "ready"
@@ -602,7 +617,7 @@ export function useSessionConnect(opts: {
             }),
           );
           if (mapState === "streaming" && snap.state !== "streaming") {
-            const held = { ...snap, state: "streaming" as const };
+            const held = { ...resolvedSnap, state: "streaming" as const };
             h.setLiveHost(held);
             h.liveHostRef.current = held;
           }

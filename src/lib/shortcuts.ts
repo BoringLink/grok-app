@@ -57,6 +57,7 @@ export type ShortcutId =
   | "quit"
   | "sidebarSessionNav"
   | "recentSessionMru"
+  | "sessionNumberSelect"
   | "settings"
   | "help"
   | "zoomIn"
@@ -83,7 +84,8 @@ export type ShortcutRow = {
 /**
  * Stable catalog id order — same as SHORTCUTS.
  * Includes display-only rows (send, newline, steer, stop, quit,
- * sidebarSessionNav, recentSessionMru, zoom*, promptHistory, typeToFocus)
+ * sidebarSessionNav, recentSessionMru, sessionNumberSelect, zoom*,
+ * promptHistory, typeToFocus)
  * that are not matched by {@link matchGlobalShortcut}.
  */
 export const SHORTCUT_IDS: readonly ShortcutId[] = [
@@ -105,6 +107,7 @@ export const SHORTCUT_IDS: readonly ShortcutId[] = [
   "quit",
   "sidebarSessionNav",
   "recentSessionMru",
+  "sessionNumberSelect",
   "settings",
   "help",
   "zoomIn",
@@ -279,6 +282,16 @@ export const SHORTCUTS: ShortcutRow[] = [
     win: "Ctrl Tab · Ctrl Shift Tab",
   },
   {
+    // Display-only: Cmd+1…9 on macOS / Ctrl+1…9 elsewhere handled by
+    // useSessionHotkeyNav; Cmd/Ctrl+0 stays on zoom reset.
+    id: "sessionNumberSelect",
+    labelKey: "shortcuts.sessionNumberSelect",
+    group: "navigation",
+    scope: "global",
+    mac: "⌘ 1–9",
+    win: "Ctrl 1–9",
+  },
+  {
     id: "settings",
     labelKey: "shortcuts.settings",
     group: "navigation",
@@ -366,6 +379,7 @@ export function shortcutScope(id: ShortcutId): ShortcutScope {
  * special-cased in App for order vs overlays), `sidebarSessionNav`
  * (plain j/k when focus is in the sidebar
  * session list), `recentSessionMru` (Ctrl+Tab / Ctrl+Shift+Tab, ctrl-only),
+ * `sessionNumberSelect` (Cmd/Ctrl+1…9 via useSessionHotkeyNav),
  * `closeSideTab` (⌘W / Ctrl+W handled in SideWorkbench — only
  * steals when tabs are open), `quit` (Ctrl+Q twice via `useDoublePressQuit`),
  * `zoomIn` / `zoomOut` / `zoomReset` (`installZoomHotkeys` in main),

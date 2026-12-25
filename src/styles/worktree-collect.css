@@ -1,0 +1,122 @@
+/* Worktree collection loading & outcome indicators (archive / delete). */
+
+.wt-collect-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  margin-left: 4px;
+  color: var(--text-secondary);
+}
+
+.wt-collect-chip__spinner {
+  color: var(--text-primary);
+}
+
+.wt-collect-pill-anchor {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  /* Above sidebar / settings chrome (<=10050), below GlassModal (12000),
+     floating menus (13000) and app toast (14000). */
+  z-index: 11500;
+  pointer-events: none;
+  max-width: min(420px, calc(100vw - 40px));
+}
+
+.wt-collect-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border-radius: var(--menu-context-radius, 10px);
+  /* Solid context surface: never transparent over chat / settings content. */
+  background: var(--menu-context-bg);
+  border: 1px solid var(--menu-context-border);
+  box-shadow: var(--menu-context-shadow);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.4;
+  animation: drop-overlay-in 160ms ease-out;
+}
+
+.wt-collect-pill__icon {
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+}
+
+.wt-collect-pill--busy .wt-collect-pill__icon {
+  color: var(--text-primary);
+}
+
+.wt-collect-pill--done .wt-collect-pill__icon {
+  color: var(--success, #3fb950);
+}
+
+.wt-collect-pill--error {
+  border-color: color-mix(in srgb, var(--warning) 45%, var(--menu-context-border));
+}
+
+.wt-collect-pill--error .wt-collect-pill__icon {
+  color: var(--warning);
+}
+
+.wt-collect-pill__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wt-collect-pill--busy .wt-collect-pill__text,
+.wt-collect-pill--done .wt-collect-pill__text {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.wt-collect-pill__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.wt-collect-pill__close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin: -2px -4px -2px 0;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  -webkit-appearance: none;
+}
+
+.wt-collect-pill__close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.cwm__action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.cwm__action:disabled:hover {
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wt-collect-pill {
+    animation: none;
+  }
+}

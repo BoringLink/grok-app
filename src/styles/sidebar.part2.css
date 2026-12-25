@@ -500,6 +500,35 @@ html[data-sidebar-density="compact"] .tree-date-group__head {
   pointer-events: none;
 }
 
+/* Cmd/Ctrl-held numeric order badge (replaces trailing time/actions; fixed row box). */
+.tree-l3__num-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  flex-shrink: 0;
+  margin-left: auto;
+  min-width: 24px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--accent, var(--text-primary));
+  background: color-mix(in srgb, var(--accent, #6b9fff) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent, #6b9fff) 28%, transparent);
+  pointer-events: none;
+  user-select: none;
+}
+
+.tree-l3__num-badge-mod {
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
 /* In-progress session: always-visible spinner on the right (replaces hover actions). */
 .tree-l3__status {
   display: inline-flex;
@@ -957,4 +986,25 @@ html[data-sidebar-density="compact"] .tree-date-group__head {
 .session-mru-panel .search-panel__row.is-active {
   background: var(--accent-muted);
   color: var(--text-primary);
+}
+.session-mru-panel__num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+  background: color-mix(in srgb, var(--text-tertiary) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text-tertiary) 18%, transparent);
+  pointer-events: none;
+}
+.session-mru-panel .search-panel__row.is-active .session-mru-panel__num {
+  color: var(--accent, var(--text-primary));
+  border-color: color-mix(in srgb, var(--accent, #6b9fff) 35%, transparent);
+  background: color-mix(in srgb, var(--accent, #6b9fff) 14%, transparent);
 }

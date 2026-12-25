@@ -346,13 +346,6 @@ pub fn get_top_level_string(text: &str, key: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-/// Read `[table].key` string / scalar when present.
-pub fn get_table_string(text: &str, table: &str, key: &str) -> Option<String> {
-    value_for_key_in_scope(text, Some(table), key)
-        .map(parse_toml_scalar)
-        .filter(|s| !s.is_empty())
-}
-
 // ── Duplicate-key scan / heal ────────────────────────────────────────────────
 
 /// Scope id for duplicate detection.
@@ -755,10 +748,7 @@ app_model_for = \"ada-anthropic\"
         assert_eq!(get_table_bool(&t, "memory", "enabled"), Some(true));
 
         let t2 = set_table_string(&t, "ui", "permission_mode", "acceptEdits");
-        assert_eq!(
-            get_table_string(&t2, "ui", "permission_mode").as_deref(),
-            Some("acceptEdits")
-        );
+        assert!(t2.contains("permission_mode = \"acceptEdits\""));
         assert_eq!(get_table_bool(&t2, "memory", "enabled"), Some(true));
 
         let t3 = set_table_bool(&t2, "memory", "enabled", false);

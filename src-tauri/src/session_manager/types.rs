@@ -414,7 +414,6 @@ pub(super) struct HistoryBootstrapBundle {
 /// Keeps recent turns so the model still "remembers" the chat after respawn.
 pub(super) fn build_history_bootstrap_bundle(
     app_session_id: &str,
-    describe_history_images: bool,
 ) -> Result<Option<HistoryBootstrapBundle>, String> {
     let msgs = store::load_messages_strict(app_session_id)?;
     let attach_journal = crate::session_attach::BootstrapAttachJournal::default();
@@ -434,17 +433,9 @@ pub(super) fn build_history_bootstrap_bundle(
     let Some(turns) = compacted else {
         return Ok(None);
     };
-    // 纯文本主模型的历史附图只复用当时 Host 识图得到的描述：既不把 `@image`
-    // 重新交给它（会 400），也不让每一轮都重新触发 Host 识图。官方 / 自定义
-    // 多模态主模型仍保留 `@image`，历史图片照常作为图片送达。
-    let history = if describe_history_images {
-        let descriptions = crate::models_aux::journal_image_descriptions(&msgs);
-        crate::models_aux::rewrite_history_image_refs(&turns.body, &descriptions)
-    } else {
-        turns.body
-    };
+    // 历史回合保留原始 `@image` 文本引用（当前轮次的附图由 ACP 原生 image 块送达像素）。
     let mut body = String::from(crate::continuity::BOOTSTRAP_HEADER);
-    body.push_str(&history);
+    body.push_str(&turns.body);
     body.push_str(crate::continuity::BOOTSTRAP_FOOTER);
     let bundle_id = crate::continuity::bootstrap_bundle_id(&body);
     Ok(Some(HistoryBootstrapBundle {
@@ -923,67 +914,6 @@ pub(super) fn enrich_tool_identity_from_raw(
     }
 
     (kind_out, title_out)
-}
-
-/// Persist a Host side-channel tool (vision) into the session journal so
-/// reload weaves it into the same activity rail as native ACP tools.
-pub(super) fn journal_host_tool_step(
-    app_sid: &str,
-    tool_call_id: &str,
-    status: &str,
-    kind: &str,
-    title: &str,
-    detail: &str,
-) {
-    if app_sid.is_empty() || tool_call_id.is_empty() {
-        return;
-    }
-    let st = if status.is_empty() {
-        "completed"
-    } else {
-        status
-    };
-    let kind_store = if kind.is_empty() { "tool" } else { kind };
-    let label = if title.trim().is_empty() {
-        kind_store
-    } else {
-        title.trim()
-    };
-    let mut content = format!("tool_step|{st}|{kind_store}|{label}");
-    let d = detail.trim();
-    if !d.is_empty() {
-        content.push('\n');
-        // Cap journal size; UI already holds live stream via session://tool.
-        content.push_str(&d.chars().take(6_000).collect::<String>());
-    }
-    let mid = format!("tool-{tool_call_id}");
-    let mut msgs = store::load_messages(app_sid);
-    if let Some(slot) = msgs.iter_mut().find(|m| m.id == mid) {
-        if tool_journal_richer(&slot.content, &content) {
-            slot.content = content;
-            slot.marker = Some("tool_step".into());
-            slot.is_error = matches!(st, "failed" | "error");
-            if let Err(e) = store::save_messages(app_sid, &msgs) {
-                tracing::error!(session = %app_sid, tool = %tool_call_id, "host tool journal update failed: {e}");
-            }
-        }
-    } else {
-        if let Err(e) = store::append_message(
-            app_sid,
-            ChatMessageStored {
-                id: mid,
-                role: "tool".into(),
-                content,
-                thought: None,
-                created_at: chrono::Utc::now(),
-                is_error: matches!(st, "failed" | "error"),
-                attachments: None,
-                marker: Some("tool_step".into()),
-            },
-        ) {
-            tracing::error!(session = %app_sid, tool = %tool_call_id, "host tool journal append failed: {e}");
-        }
-    }
 }
 
 /// Owned completed-tool journal RMW inputs. Clone under a session-map lock;
@@ -2282,17 +2212,13 @@ mod bootstrap_history_image_tests {
     }
 
     #[test]
-    fn history_images_reuse_the_journal_description_without_retriggering_vision() {
-        let _home = crate::test_support::TestAppHome::new("bootstrap-history-image");
+    fn bootstrap_keeps_history_image_refs_without_description_substitution() {
+        let _home = crate::test_support::TestAppHome::new("bootstrap-history-native-img");
         let session = store::create_session(None, Some("image history".into()), false).unwrap();
         store::replace_messages(
             &session.id,
             &[
-                message(
-                    "m0",
-                    "user",
-                    "看看这张图\n\n@/tmp/shot.png",
-                ),
+                message("m0", "user", "看看这张图\n\n@/tmp/shot.png"),
                 message(
                     "tool-host-vision-1",
                     "tool",
@@ -2304,54 +2230,17 @@ mod bootstrap_history_image_tests {
         )
         .unwrap();
 
-        let bundle = build_history_bootstrap_bundle(&session.id, true)
-            .unwrap()
-            .expect("journal has history");
-        assert!(
-            !bundle.body.contains("@/tmp/shot.png"),
-            "history must not carry an attachable image ref: {}",
-            bundle.body
-        );
-        assert!(
-            bundle
-                .body
-                .contains("<image_description path=\"/tmp/shot.png\">\nA dark-mode settings card."),
-            "history must reuse the cached description: {}",
-            bundle.body
-        );
-        assert!(
-            crate::models_aux::strip_image_at_paths(&bundle.body)
-                .1
-                .is_empty(),
-            "no image refs may survive the bootstrap"
-        );
-    }
-
-    #[test]
-    fn multimodal_history_keeps_image_refs_for_the_main_model() {
-        let _home = crate::test_support::TestAppHome::new("bootstrap-history-multimodal");
-        let session =
-            store::create_session(None, Some("multimodal history".into()), false).unwrap();
-        store::replace_messages(
-            &session.id,
-            &[
-                message("m0", "user", "看看这张图\n\n@/tmp/shot.png"),
-                message("m1", "assistant", "这张图是一个设置卡片。"),
-            ],
-        )
-        .unwrap();
-
-        let bundle = build_history_bootstrap_bundle(&session.id, false)
+        let bundle = build_history_bootstrap_bundle(&session.id)
             .unwrap()
             .expect("journal has history");
         assert!(
             bundle.body.contains("@/tmp/shot.png"),
-            "multimodal / official main must still receive the image: {}",
+            "history must keep original @image refs: {}",
             bundle.body
         );
         assert!(
-            !bundle.body.contains("<image_description"),
-            "{}",
+            !bundle.body.contains("A dark-mode settings card."),
+            "bootstrap must not synthesize <image_description> blocks: {}",
             bundle.body
         );
     }

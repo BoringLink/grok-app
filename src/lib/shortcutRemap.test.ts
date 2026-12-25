@@ -17,6 +17,7 @@ import {
   findChordConflicts,
   formatChordDisplay,
   hasAnyShortcutRemaps,
+  isRemappableShortcutId,
   loadIgnoreCrossScopeConflicts,
   loadShortcutRemaps,
   normalizeChordString,
@@ -326,6 +327,8 @@ describe("findChordConflicts", () => {
     expect(CHORD_CONFLICT_IGNORE_IDS.has("steer")).toBe(true);
     expect(CHORD_CONFLICT_IGNORE_IDS.has("sidebarSessionNav")).toBe(true);
     expect(CHORD_CONFLICT_IGNORE_IDS.has("recentSessionMru")).toBe(true);
+    expect(CHORD_CONFLICT_IGNORE_IDS.has("sessionNumberSelect")).toBe(true);
+    expect(isRemappableShortcutId("sessionNumberSelect")).toBe(false);
     expect(CHORD_CONFLICT_IGNORE_IDS.has("zoomIn")).toBe(true);
     expect(CHORD_CONFLICT_IGNORE_IDS.has("promptHistory")).toBe(true);
     // Even if a remap used bare "j", sidebarSessionNav must not join a group.

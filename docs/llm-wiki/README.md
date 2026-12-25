@@ -33,6 +33,7 @@ Agent 与贡献者的**可执行知识库**。改产品行为或 UI 文案前，
 | [plugins-marketplace.md](./plugins-marketplace.md) | **插件市场**：插件目录、安装流与兼容性约束 |
 | [remote-im.md](./remote-im.md) | **Remote IM**：GUI 配置飞书 / Lark · Bridge · Grok Build；本条目即现行规格 |
 | [environment-panel.md](./environment-panel.md) | **环境面板**：右上角 Environment 的分块（工作区 / 可展开的 PR 列表与 PR 监视 / agent 运行环境变量 / 子代理 / 运行中的终端）、活跃变量徽标、`session_env` 宿主契约 |
+| [shortcuts.md](./shortcuts.md) | **快捷键**：`Cmd/Ctrl+1…9` 选择会话、`Cmd/Ctrl` 按住显示顺序角标（`Cmd/Ctrl+0` 保留给缩放重置）与 `Ctrl+Tab` MRU 切换器角标 |
 
 ## 原则
 
