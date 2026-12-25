@@ -1,0 +1,557 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "@testing-library/jest-dom/vitest";
+import "@/test/jsdomStubs";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { SidebarSessionRow, type SidebarSessionRowLabels } from "@/components/SidebarSessionRow";
+import { SessionHotkeyBadges } from "@/components/SessionHotkeyBadges";
+import { setShortcutRecordingActive } from "@/lib/shortcutRemap";
+import { SESSION_MRU_STORAGE_KEY } from "@/lib/sessionMru";
+import { setSessionMruPanelState } from "@/lib/sessionMruPanelStore";
+import { sessionNumberSlots } from "@/lib/sessionHotkeys";
+import {
+  registerSessionHotkeyBridge,
+  resetSessionHotkeyStoreForTests,
+} from "@/lib/sessionHotkeyStore";
+
+const labels: SidebarSessionRowLabels = {
+  unreadAria: "Unread",
+  planPendingAria: "Plan awaiting review",
+  pinned: "Pinned",
+  muted: "Muted",
+  noteAria: "Note",
+  automationsTag: "Automation",
+  working: "Working",
+  pin: "Pin",
+  unpin: "Unpin",
+  archive: "Archive",
+  unarchive: "Unarchive",
+  menu: "Menu",
+  untitled: "Untitled",
+  renameLabel: "Rename chat",
+  renamePlaceholder: "Chat title",
+};
+
+function Row({ id, title = id, archived = false }: { id: string; title?: string; archived?: boolean }) {
+  return (
+    <SidebarSessionRow
+      session={{ id, title, archived, updatedAt: "2026-12-25T10:00:00Z" }}
+      variant="project"
+      active={false}
+      working={false}
+      unread={false}
+      checked={false}
+      selectMode={false}
+      muted={false}
+      noteTitle={null}
+      worktreeBadge={null}
+      labels={labels}
+      locale="en"
+      showRelativeTime
+      onOpen={vi.fn()}
+      onContextMenu={vi.fn()}
+      onToggleSelect={vi.fn()}
+      onPin={vi.fn()}
+      onArchive={vi.fn()}
+      onMenu={vi.fn()}
+      onRename={vi.fn()}
+    />
+  );
+}
+
+function renderWorkbench(
+  ids: string[],
+  opts?: { liveIds?: string[]; currentId?: string | null; withBridge?: boolean },
+) {
+  const opened: string[] = [];
+  let current: string | null | undefined = opts?.currentId ?? ids[0] ?? null;
+  const liveIds = opts?.liveIds ?? ids;
+  if (opts?.withBridge !== false) {
+    registerSessionHotkeyBridge({
+      getCurrentId: () => current,
+      getLiveIds: () => liveIds,
+      openById: (id) => {
+        opened.push(id);
+        current = id;
+      },
+      isEnabled: () => true,
+    });
+  }
+
+  function Host() {
+    return (
+      <div className="workbench">
+        <aside className="sidebar" data-testid="sidebar">
+          {ids.map((id) => (
+            <Row key={id} id={id} />
+          ))}
+        </aside>
+        <SessionHotkeyBadges />
+      </div>
+    );
+  }
+
+  const utils = render(<Host />);
+  return { ...utils, opened };
+}
+
+function key(type: "keydown" | "keyup", init: KeyboardEventInit): KeyboardEvent {
+  const e = new KeyboardEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
+  act(() => {
+    window.dispatchEvent(e);
+  });
+  return e;
+}
+
+function badgesIn(container: HTMLElement) {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>('[data-testid="session-order-badge"]'),
+  );
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  resetSessionHotkeyStoreForTests();
+  setShortcutRecordingActive(false);
+  setSessionMruPanelState(null);
+});
+
+afterEach(() => {
+  cleanup();
+  setShortcutRecordingActive(false);
+  setSessionMruPanelState(null);
+  resetSessionHotkeyStoreForTests();
+  localStorage.clear();
+  document.querySelectorAll(".overlay, .settings-page, .context-menu").forEach((n) => n.remove());
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => "visible",
+  });
+});
+
+describe("session hotkey nav + SidebarSessionRow badges", () => {
+  it("renders unchanged rows when modifier is not held (no badges, relative time kept)", () => {
+    const { container } = renderWorkbench(["s1", "s2"]);
+    expect(badgesIn(container)).toHaveLength(0);
+    expect(container.querySelector(".tree-l3__time")).not.toBeNull();
+  });
+
+  it("shows numbered badges on Meta hold and clears them on Meta keyup", () => {
+    const { container } = renderWorkbench(["s1", "s2", "s3"], {
+      liveIds: ["s1", "s2", "s3"],
+      currentId: "s1",
+    });
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+
+    const badges = badgesIn(container);
+    expect(badges.map((b) => b.textContent)).toEqual(["⌘1", "⌘2", "⌘3"]);
+    expect(screen.getAllByTitle("Switch to session 1").length).toBeGreaterThan(0);
+
+    key("keyup", { key: "Meta", code: "MetaLeft", metaKey: false });
+    expect(badgesIn(container)).toHaveLength(0);
+    expect(container.querySelector(".tree-l3__time")).not.toBeNull();
+  });
+
+  it("keeps badge number === Cmd+number target for every badged row", () => {
+    const ids = Array.from({ length: 12 }, (_, i) => `s${i + 1}`);
+    localStorage.setItem(SESSION_MRU_STORAGE_KEY, JSON.stringify(["s5", "s4", "s2"]));
+    const { container, opened } = renderWorkbench(ids, {
+      liveIds: ids,
+      currentId: "s2",
+    });
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    localStorage.setItem(SESSION_MRU_STORAGE_KEY, JSON.stringify(["s5", "s4", "s2"]));
+
+    // 1. Static rendering matches the shared pure slot function exactly.
+    const expectedSlots = sessionNumberSlots(
+      ["s5", "s4", "s2"],
+      ids,
+      "s2",
+      ids,
+    );
+    const badgeBySlot = new Map<number, string>();
+    container
+      .querySelectorAll<HTMLElement>(".tree-l3[data-session-id]")
+      .forEach((row) => {
+        const slotAttr = row
+          .querySelector<HTMLElement>('[data-testid="session-order-badge"]')
+          ?.getAttribute("data-slot");
+        if (!slotAttr) return;
+        const slot = Number(slotAttr);
+        expect(row.getAttribute("data-session-id")).toBe(expectedSlots[slot - 1]);
+        expect(badgeBySlot.has(slot)).toBe(false);
+        badgeBySlot.set(slot, row.getAttribute("data-session-id")!);
+      });
+    expect(badgeBySlot.size).toBe(9);
+
+    // 2. Even after MRU/current shifts on each open, the badge currently on a row
+    //    always matches what pressing that slot opens right now.
+    const currentBefore = "s2";
+    let curId = currentBefore;
+    for (let slot = 1; slot <= 9; slot++) {
+      const rowWithBadge = container.querySelector<HTMLElement>(
+        `.tree-l3[data-session-id]:has([data-testid="session-order-badge"][data-slot="${slot}"])`,
+      );
+      expect(rowWithBadge, `row with badge ${slot}`).not.toBeNull();
+      const expectedId = rowWithBadge!.getAttribute("data-session-id")!;
+      opened.length = 0;
+      const e = key("keydown", {
+        key: String(slot),
+        code: `Digit${slot}`,
+        metaKey: true,
+      });
+      expect(e.defaultPrevented).toBe(true);
+      if (expectedId === curId) {
+        expect(opened).toEqual([]);
+      } else {
+        expect(opened).toEqual([expectedId]);
+      }
+      curId = expectedId;
+    }
+  });
+
+  it("opens slot 2 on Meta+2, prevents default, and updates MRU via bridge pipeline", () => {
+    const { opened } = renderWorkbench(["s1", "s2", "s3"], {
+      liveIds: ["s1", "s2", "s3"],
+      currentId: "s1",
+    });
+    const e = key("keydown", { key: "2", code: "Digit2", metaKey: true });
+    expect(e.defaultPrevented).toBe(true);
+    expect(opened).toEqual(["s2"]);
+  });
+
+  it("supports Ctrl+1..9 on non-mac (Ctrl+number opens slot) and Numpad digits", () => {
+    const { opened } = renderWorkbench(["s1", "s2", "s3"]);
+    const e1 = key("keydown", { key: "3", code: "Digit3", ctrlKey: true });
+    expect(e1.defaultPrevented).toBe(true);
+    expect(opened).toEqual(["s3"]);
+
+    const e2 = key("keydown", { key: "1", code: "Numpad1", metaKey: true });
+    expect(e2.defaultPrevented).toBe(true);
+    // After opening s3, s3 is current so slot 1 points at s3 (no-op reload skipped).
+    expect(opened).toEqual(["s3"]);
+  });
+
+  it("never intercepts Cmd+0 (zoom reset), Shift+digit, Alt+digit, or plain typing", () => {
+    const { opened } = renderWorkbench(["s1", "s2"]);
+    const zero = key("keydown", { key: "0", code: "Digit0", metaKey: true });
+    expect(zero.defaultPrevented).toBe(false);
+
+    const shot = key("keydown", { key: "#", code: "Digit3", metaKey: true, shiftKey: true });
+    expect(shot.defaultPrevented).toBe(false);
+
+    const alt = key("keydown", { key: "1", code: "Digit1", metaKey: true, altKey: true });
+    expect(alt.defaultPrevented).toBe(false);
+
+    const plain = key("keydown", { key: "1", code: "Digit1" });
+    expect(plain.defaultPrevented).toBe(false);
+
+    expect(opened).toEqual([]);
+  });
+
+  it("leaves Cmd+C / Cmd+V untouched while Cmd is held and hides badges on release", () => {
+    const { container, opened } = renderWorkbench(["s1", "s2"]);
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    expect(badgesIn(container)).toHaveLength(2);
+
+    const copy = key("keydown", { key: "c", code: "KeyC", metaKey: true });
+    expect(copy.defaultPrevented).toBe(false);
+    expect(opened).toEqual([]);
+    expect(badgesIn(container)).toHaveLength(2);
+
+    key("keyup", { key: "Meta", code: "MetaLeft", metaKey: false });
+    expect(badgesIn(container)).toHaveLength(0);
+  });
+
+  it("clears badges on window blur and on document visibilitychange hidden", () => {
+    const { container } = renderWorkbench(["s1", "s2"]);
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    expect(badgesIn(container)).toHaveLength(2);
+
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    expect(badgesIn(container)).toHaveLength(0);
+
+    // While unfocused, Meta chords must not switch sessions.
+    const meta1 = key("keydown", { key: "1", code: "Digit1", metaKey: true });
+    expect(meta1.defaultPrevented).toBe(false);
+
+    window.dispatchEvent(new Event("focus"));
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    expect(badgesIn(container)).toHaveLength(2);
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(badgesIn(container)).toHaveLength(0);
+  });
+
+  it("clears badges on Escape and when a keyup reports metaKey=false (swallowed keyup)", () => {
+    const { container } = renderWorkbench(["s1", "s2"]);
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    expect(badgesIn(container)).toHaveLength(2);
+    key("keydown", { key: "Escape", code: "Escape" });
+    expect(badgesIn(container)).toHaveLength(0);
+
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    expect(badgesIn(container)).toHaveLength(2);
+    key("keyup", { key: "Tab", code: "Tab", metaKey: false });
+    expect(badgesIn(container)).toHaveLength(0);
+  });
+
+  it("suppresses badges and selection during shortcut recording, modals, and settings, and hides only badges when sidebar is hidden", () => {
+    const { container, opened } = renderWorkbench(["s1", "s2"]);
+
+    setShortcutRecordingActive(true);
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    expect(badgesIn(container)).toHaveLength(0);
+    expect(key("keydown", { key: "1", code: "Digit1", metaKey: true }).defaultPrevented).toBe(false);
+    expect(opened).toEqual([]);
+    setShortcutRecordingActive(false);
+
+    // Modal overlay
+    const overlay = document.createElement("div");
+    overlay.className = "overlay";
+    document.body.appendChild(overlay);
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    expect(badgesIn(container)).toHaveLength(0);
+    expect(key("keydown", { key: "1", code: "Digit1", metaKey: true }).defaultPrevented).toBe(false);
+    overlay.remove();
+
+    // Context menu
+    const menu = document.createElement("div");
+    menu.className = "menu-panel context-menu";
+    document.body.appendChild(menu);
+    expect(key("keydown", { key: "1", code: "Digit1", metaKey: true }).defaultPrevented).toBe(false);
+    menu.remove();
+
+    // Settings page
+    const settings = document.createElement("div");
+    settings.className = "settings-page";
+    document.body.appendChild(settings);
+    expect(key("keydown", { key: "1", code: "Digit1", metaKey: true }).defaultPrevented).toBe(false);
+    settings.remove();
+
+    // Collapsed sidebar: inline badges are hidden, but Cmd+number still selects sessions.
+    const sidebar = screen.getByTestId("sidebar");
+    sidebar.classList.add("sidebar--collapsed");
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    expect(badgesIn(container)).toHaveLength(0);
+    expect(key("keydown", { key: "2", code: "Digit2", metaKey: true }).defaultPrevented).toBe(true);
+    expect(opened.length).toBeGreaterThan(0);
+  });
+
+  it("yields a number chord to an explicit user remap of a remappable action", () => {
+    localStorage.setItem(
+      "grok.shortcutRemap",
+      JSON.stringify({ search: "mod+2" }),
+    );
+    const { opened } = renderWorkbench(["s1", "s2", "s3"]);
+    const two = key("keydown", { key: "2", code: "Digit2", metaKey: true });
+    expect(two.defaultPrevented).toBe(false);
+    expect(opened).toEqual([]);
+
+    const three = key("keydown", { key: "3", code: "Digit3", metaKey: true });
+    expect(three.defaultPrevented).toBe(true);
+    expect(opened).toEqual(["s3"]);
+  });
+
+  it("skips session rows inside collapsed (aria-hidden / inert) tree reveals", () => {
+    const { container } = renderWorkbench(["s1", "s2", "s3"]);
+    const hiddenWrap = document.createElement("div");
+    hiddenWrap.className = "tree-reveal";
+    hiddenWrap.setAttribute("aria-hidden", "true");
+    hiddenWrap.inert = true;
+    container.querySelector(".sidebar")!.appendChild(hiddenWrap);
+    const row4 = document.createElement("div");
+    row4.className = "tree-l3";
+    row4.setAttribute("data-session-id", "s-hidden");
+    hiddenWrap.appendChild(row4);
+
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    expect(badgesIn(container).map((b) => b.dataset.slot)).toEqual(["1", "2", "3"]);
+    expect(hiddenWrap.querySelector('[data-testid="session-order-badge"]')).toBeNull();
+  });
+
+  it("dispatches window fallback event when no session bridge is registered", () => {
+    const seen: string[] = [];
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ sessionId: string }>).detail;
+      seen.push(detail.sessionId);
+    };
+    window.addEventListener("grok:open-session-by-id", handler);
+    try {
+      renderWorkbench(["s1", "s2"], { withBridge: false, currentId: null });
+      key("keydown", { key: "2", code: "Digit2", metaKey: true });
+      expect(seen).toEqual(["s2"]);
+    } finally {
+      window.removeEventListener("grok:open-session-by-id", handler);
+    }
+  });
+
+  it("shows no badge for archived rows even if present in slots", () => {
+    const { container } = render(
+      <div className="workbench">
+        <aside className="sidebar">
+          <Row id="live1" />
+          <Row id="arch" archived />
+        </aside>
+        <SessionHotkeyBadges />
+      </div>,
+    );
+    act(() => {
+      registerSessionHotkeyBridge({
+        getCurrentId: () => "arch",
+        getLiveIds: () => ["live1", "arch"],
+        openById: () => {},
+      });
+    });
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    const archRow = container.querySelector('[data-session-id="arch"]')!;
+    expect(archRow.querySelector('[data-testid="session-order-badge"]')).toBeNull();
+  });
+
+  it("never resurrects badges on visibilitychange visible or after closing a modal once suppressed", async () => {
+    const { container, opened } = renderWorkbench(["s1", "s2", "s3"]);
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    expect(badgesIn(container)).toHaveLength(3);
+
+    // Hide + show visibility transition: badges must NOT come back without a fresh Meta press.
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(badgesIn(container)).toHaveLength(0);
+    // Passive DOM mutations (e.g. sidebar update) must not resurrect badges.
+    const extra = document.createElement("div");
+    screen.getByTestId("sidebar").appendChild(extra);
+    await awaitMutation();
+    expect(badgesIn(container)).toHaveLength(0);
+
+    // Plain typing (metaKey: false) never triggers session switch.
+    expect(key("keydown", { key: "2", code: "Digit2", metaKey: false }).defaultPrevented).toBe(false);
+    expect(opened).toEqual([]);
+
+    // Real Cmd+2 keydown after visibility restore DOES work (ground truth keydown).
+    expect(key("keydown", { key: "2", code: "Digit2", metaKey: true }).defaultPrevented).toBe(true);
+    expect(opened).toEqual(["s2"]);
+    opened.length = 0;
+
+    // Open modal while Meta held → suppressed clears held flags; even after removing modal,
+    // no badges come back and Cmd+1 while stale metaKey=true still requires real Meta keydown.
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    expect(badgesIn(container)).toHaveLength(3);
+    const overlay = document.createElement("div");
+    overlay.className = "overlay";
+    document.body.appendChild(overlay);
+    await awaitMutation();
+    expect(badgesIn(container)).toHaveLength(0);
+    overlay.remove();
+    key("keydown", { key: "1", code: "Digit1", metaKey: true });
+    expect(opened).toEqual([]);
+  });
+
+  it("ignores Ctrl+Shift+Numpad digits (terminal/IME chords are never stolen)", () => {
+    const { opened } = renderWorkbench(["s1", "s2", "s3"]);
+    const e = key("keydown", { key: "2", code: "Numpad2", ctrlKey: true, shiftKey: true });
+    expect(e.defaultPrevented).toBe(false);
+    expect(opened).toEqual([]);
+  });
+
+  it("skips redundant openSession when pressing Cmd+1 while slot 1 is already the current session", () => {
+    const { opened } = renderWorkbench(["s1", "s2"], {
+      currentId: "s1",
+      liveIds: ["s1", "s2"],
+    });
+    const e = key("keydown", { key: "1", code: "Digit1", metaKey: true });
+    // Consumed (no digit typed into composer) but no redundant full reload.
+    expect(e.defaultPrevented).toBe(true);
+    expect(opened).toEqual([]);
+  });
+
+  it("supports MetaRight and ControlRight modifier holds and releases", () => {
+    const { container } = renderWorkbench(["s1", "s2"]);
+    key("keydown", { key: "Meta", code: "MetaRight", metaKey: true });
+    expect(badgesIn(container)).toHaveLength(2);
+    key("keyup", { key: "Meta", code: "MetaRight", metaKey: false });
+    expect(badgesIn(container)).toHaveLength(0);
+
+    key("keydown", { key: "Control", code: "ControlRight", ctrlKey: true });
+    expect(badgesIn(container)).toHaveLength(2);
+    key("keyup", { key: "Control", code: "ControlRight", ctrlKey: false });
+    expect(badgesIn(container)).toHaveLength(0);
+  });
+
+  it("does not dispatch Tauri tray://open-session in the fallback path (single transport only)", async () => {
+    const internals = { invoke: vi.fn() };
+    (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = internals;
+    try {
+      const seen: string[] = [];
+      const handler = (e: Event) => {
+        seen.push((e as CustomEvent<{ sessionId: string }>).detail.sessionId);
+      };
+      window.addEventListener("grok:open-session-by-id", handler);
+      try {
+        renderWorkbench(["s1", "s2"], { withBridge: false, currentId: null });
+        key("keydown", { key: "2", code: "Digit2", metaKey: true });
+        expect(seen).toEqual(["s2"]);
+        await new Promise((r) => setTimeout(r, 20));
+        expect(internals.invoke).not.toHaveBeenCalled();
+      } finally {
+        window.removeEventListener("grok:open-session-by-id", handler);
+      }
+    } finally {
+      delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    }
+  });
+
+  it("does not fall back to window event when bridge is disabled (secondary window)", () => {
+    const seen: string[] = [];
+    const handler = (e: Event) => {
+      seen.push((e as CustomEvent<{ sessionId: string }>).detail.sessionId);
+    };
+    window.addEventListener("grok:open-session-by-id", handler);
+    try {
+      render(<SessionHotkeyBadges />);
+      act(() => {
+        registerSessionHotkeyBridge({
+          getCurrentId: () => "s1",
+          getLiveIds: () => ["s1", "s2"],
+          openById: () => {},
+          isEnabled: () => false,
+        });
+      });
+      key("keydown", { key: "2", code: "Digit2", metaKey: true });
+      expect(seen).toEqual([]);
+    } finally {
+      window.removeEventListener("grok:open-session-by-id", handler);
+    }
+  });
+});
+
+function awaitMutation() {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, 30);
+  });
+}

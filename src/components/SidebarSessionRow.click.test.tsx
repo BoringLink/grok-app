@@ -5,8 +5,8 @@
  * (and a horizontal-only trackpad twitch) must open the chat, never get
  * swallowed by the session-move drag hook's trailing-click blocker.
  */
-import { cleanup, fireEvent, render } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SidebarSessionRow,
   type SidebarSessionRowLabels,
@@ -14,8 +14,19 @@ import {
 } from "@/components/SidebarSessionRow";
 import { useSidebarSessionMoveDrag } from "@/hooks/useSidebarSessionMoveDrag";
 import type { SessionRow } from "@/lib/app/sidebarModels";
+import {
+  resetSessionHotkeyStoreForTests,
+  setSessionHotkeyBadgeState,
+} from "@/lib/sessionHotkeyStore";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetSessionHotkeyStoreForTests();
+});
+
+beforeEach(() => {
+  resetSessionHotkeyStoreForTests();
+});
 
 const labels: SidebarSessionRowLabels = {
   unreadAria: "Unread",
@@ -102,5 +113,56 @@ describe("SidebarSessionRow click path", () => {
     fireEvent.pointerUp(row, { button: 0, pointerId: 1, clientX: 90, clientY: 40 });
     fireEvent.click(row, { button: 0, detail: 1 });
     expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a slot badge in place of relative time when Cmd/Ctrl-held store is active and hides it on release", () => {
+    act(() => {
+      setSessionHotkeyBadgeState({ active: true, modifier: "meta", slots: ["s1"] });
+    });
+    const onOpen = vi.fn();
+    const { container } = render(<Harness onOpen={onOpen} />);
+    const badge = container.querySelector<HTMLElement>(
+      '[data-testid="session-order-badge"]',
+    );
+    expect(badge?.textContent).toBe("⌘1");
+    expect(badge?.getAttribute("data-slot")).toBe("1");
+
+    act(() => {
+      setSessionHotkeyBadgeState({ active: false, modifier: null });
+    });
+    expect(
+      container.querySelector('[data-testid="session-order-badge"]'),
+    ).toBeNull();
+  });
+
+  it("does not show badges in select mode even while the modifier store is active", () => {
+    setSessionHotkeyBadgeState({ active: true, modifier: "ctrl", slots: ["s1"] });
+    const { container } = render(
+      <SidebarSessionRow
+        session={session}
+        variant="project"
+        active={false}
+        working={false}
+        unread={false}
+        checked={false}
+        selectMode
+        muted={false}
+        noteTitle={null}
+        worktreeBadge={null}
+        labels={labels}
+        locale="en"
+        showRelativeTime={false}
+        onOpen={vi.fn()}
+        onContextMenu={vi.fn()}
+        onToggleSelect={vi.fn()}
+        onPin={vi.fn()}
+        onArchive={vi.fn()}
+        onMenu={vi.fn()}
+        onRename={vi.fn()}
+      />,
+    );
+    expect(
+      container.querySelector('[data-testid="session-order-badge"]'),
+    ).toBeNull();
   });
 });
