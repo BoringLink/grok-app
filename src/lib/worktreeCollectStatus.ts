@@ -295,8 +295,15 @@ export function createWorktreeCollectTransition(
     if (!addedKeys.length && !removedKeys.length) {
       return { state, outcomes: [], addedKeys: [], removedKeys: [] };
     }
+    // Drop tallies for batches that no longer have any active items.
+    const batches: Record<string, BatchAccumulator> = {};
+    Object.keys(state.batches).forEach((collectId) => {
+      if (Object.values(items).some((item) => item.collectId === collectId)) {
+        batches[collectId] = state.batches[collectId]!;
+      }
+    });
     return {
-      state: { ...state, items, revision: state.revision + 1 },
+      state: { ...state, items, batches, revision: state.revision + 1 },
       outcomes: [],
       addedKeys,
       removedKeys,

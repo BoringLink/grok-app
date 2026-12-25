@@ -721,7 +721,8 @@ pub async fn project_archive_sessions(
         .into_iter()
         .filter(|s| s.project_id.as_deref() == Some(id.as_str()) && !s.archived)
         .collect();
-    // Plan from rows that are still live BEFORE archiving flips their flag.
+    // `going` is snapshotted before archiving; `collect_session_worktrees`
+    // plans from it and treats `archived` rows (and `gone`) as non-claiming.
     let n = store::archive_project_sessions(&id)?;
     collect_session_worktrees(&app, &mgr, going).await;
     Ok(n)
