@@ -68,11 +68,9 @@ import {
   closeTerminalDockPanel,
   newTerminalDockTabFor,
   openTerminalDockFor,
-  restartActiveTerminalDockTabFor,
   selectTerminalDockTabFor,
   setTerminalDockHeightPx,
   syncTerminalDockScopeFor,
-  toggleTerminalDockFor,
 } from "@/lib/terminalDockStore";
 import { subscribeSubagentViewerRequests } from "@/lib/subagentViewerRequest";
 import { subagentLiveStore } from "@/lib/subagentLiveStore";
@@ -220,10 +218,6 @@ export function SideWorkbench({
     syncTerminalDockScopeFor(terminalScope, dockMeta);
   }, [terminalDock.open, terminalDock.scopes, terminalScope, dockMeta]);
 
-  const onToggleTerminalDock = useCallback(() => {
-    const next = toggleTerminalDockFor(terminalScope, dockMeta);
-    if (!next.open && visibleTabs.length === 0) onCloseSide();
-  }, [terminalScope, dockMeta, visibleTabs.length, onCloseSide]);
   const lastPlanFocusKey = useRef<number | null>(null);
   const [dirtyPaths, setDirtyPaths] = useState<string[]>([]);
   const [closePathRequest, setClosePathRequest] = useState<{
@@ -665,10 +659,6 @@ export function SideWorkbench({
   };
 
   const terminalOnly = terminalDock.open && visibleTabs.length === 0;
-  const onNewTerminalDockTab = useCallback(
-    (scope: string) => newTerminalDockTabFor(scope, dockMeta),
-    [dockMeta],
-  );
   const onSelectTerminalDockTab = useCallback(
     (scope: string, tabId: string) =>
       selectTerminalDockTabFor(scope, tabId),
@@ -723,8 +713,6 @@ export function SideWorkbench({
         onPickNew={pick}
         onToggleExpand={onToggleExpand}
         onToggleDockComposer={onToggleDockComposer}
-        terminalDockOpen={terminalDock.open}
-        onToggleTerminalDock={onToggleTerminalDock}
         splitId={splitTab?.id ?? null}
         splitCandidates={splitCandidates}
         onSplitTab={onSplitTab}
@@ -875,10 +863,8 @@ export function SideWorkbench({
         activeScope={terminalScope}
         paneActive={paneActive}
         onClose={onCloseTerminalDock}
-        onNewTab={onNewTerminalDockTab}
         onSelectTab={onSelectTerminalDockTab}
         onCloseTab={onCloseTerminalDockTab}
-        onRestart={restartActiveTerminalDockTabFor}
         onHeightChange={setTerminalDockHeightPx}
       />
 

@@ -267,18 +267,6 @@ export function closeTerminalDock(state: TerminalDockState): TerminalDockState {
   return { ...state, open: false };
 }
 
-export function toggleTerminalDock(
-  state: TerminalDockState,
-  scope: string,
-  meta: TerminalDockHostMeta,
-  makeId: () => string = newTerminalDockTabId,
-): TerminalDockState {
-  const hasTabs = (state.scopes[scope.trim()]?.tabs.length ?? 0) > 0;
-  return state.open && hasTabs
-    ? closeTerminalDock(state)
-    : openTerminalDock(state, scope, meta, makeId);
-}
-
 export function setTerminalDockHeight(
   state: TerminalDockState,
   height: number,
@@ -287,33 +275,6 @@ export function setTerminalDockHeight(
   const next = clampTerminalDockHeight(height, maxPx);
   if (next === state.height) return state;
   return { ...state, height: next };
-}
-
-/** Replace the active PTY tab id (remount spawns a fresh shell). */
-export function restartTerminalDockTab(
-  state: TerminalDockState,
-  scope: string,
-  makeId: () => string = newTerminalDockTabId,
-): TerminalDockState {
-  const key = scope.trim();
-  const existing = state.scopes[key];
-  if (!existing || !existing.tabs.some((tab) => tab.tabId === existing.activeTabId)) {
-    return state;
-  }
-  const tabId = makeId();
-  return {
-    ...state,
-    scopes: {
-      ...state.scopes,
-      [key]: {
-        ...existing,
-        tabs: existing.tabs.map((tab) =>
-          tab.tabId === existing.activeTabId ? { ...tab, tabId } : tab,
-        ),
-        activeTabId: tabId,
-      },
-    },
-  };
 }
 
 /** Drop tabs for deleted chats (unmounting kills their PTYs). */

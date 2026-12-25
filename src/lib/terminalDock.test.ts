@@ -12,12 +12,10 @@ import {
   newTerminalDockTab,
   openTerminalDock,
   removeTerminalDockScopes,
-  restartTerminalDockTab,
   saveTerminalDockHeight,
   selectTerminalDockTab,
   setTerminalDockHeight,
   syncTerminalDockScopeMeta,
-  toggleTerminalDock,
 } from "./terminalDock";
 
 function memoryStorage() {
@@ -79,9 +77,9 @@ describe("terminalDock pure model", () => {
     let s = emptyTerminalDockState();
     let seq = 0;
     const makeId = () => `sd_${++seq}`;
-    s = toggleTerminalDock(s, "session:a", meta, makeId);
+    s = openTerminalDock(s, "session:a", meta, makeId);
     expect(s.open).toBe(true);
-    s = toggleTerminalDock(s, "session:a", meta, makeId);
+    s = closeTerminalDock(s);
     expect(s.open).toBe(false);
     s = openTerminalDock(s, "session:b", { projectPath: "/other", sshAlias: "h" }, makeId);
     expect(s.scopes["session:a"]?.tabs[0].tabId).toBe("sd_1");
@@ -90,7 +88,7 @@ describe("terminalDock pure model", () => {
       activeTabId: "sd_2",
     });
 
-    s = toggleTerminalDock(s, "session:c", meta, makeId);
+    s = openTerminalDock(s, "session:c", meta, makeId);
     expect(s.open).toBe(true);
     expect(s.scopes["session:c"]?.tabs[0].tabId).toBe("sd_3");
   });
@@ -133,7 +131,7 @@ describe("terminalDock pure model", () => {
     expect(s.open).toBe(true);
   });
 
-  it("restarts only the active tab and removes all tabs for deleted scopes", () => {
+  it("removes all tabs for deleted scopes", () => {
     let s = openTerminalDock(
       emptyTerminalDockState(),
       "session:a",
@@ -148,15 +146,6 @@ describe("terminalDock pure model", () => {
       () => "sd_3",
     );
     s = selectTerminalDockTab(s, "session:a", "sd_1");
-    s = restartTerminalDockTab(s, "session:a", () => "sd_new");
-    expect(s.scopes["session:a"]).toEqual({
-      tabs: [
-        { tabId: "sd_new", projectPath: "/repo", sshAlias: null },
-        { tabId: "sd_2", projectPath: "/repo", sshAlias: null },
-      ],
-      activeTabId: "sd_new",
-    });
-    expect(s.scopes["session:b"]?.tabs[0].tabId).toBe("sd_3");
 
     s = removeTerminalDockScopes(s, ["session:a", "session:missing"]);
     expect(s.scopes["session:a"]).toBeUndefined();

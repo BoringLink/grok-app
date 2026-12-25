@@ -73,9 +73,6 @@ export type SideTabBarProps = {
   onPickNew: (kind: SidePickerKind) => void;
   onToggleExpand: () => void;
   onToggleDockComposer?: () => void;
-  /** Bottom-docked terminal beneath the side content. */
-  terminalDockOpen?: boolean;
-  onToggleTerminalDock?: () => void;
   /** Dynamic split layout: secondary tab shown beside the active one. */
   splitId?: string | null;
   splitCandidates?: readonly SideTab[];
@@ -143,8 +140,6 @@ export function SideTabBar({
   onPickNew,
   onToggleExpand,
   onToggleDockComposer,
-  terminalDockOpen = false,
-  onToggleTerminalDock,
   splitId = null,
   splitCandidates = [],
   onSplitTab,
@@ -522,23 +517,6 @@ export function SideTabBar({
               }}
             >
               <IconSplit size={16} />
-            </button>
-          </Tip>
-        ) : null}
-        {onToggleTerminalDock ? (
-          <Tip label={tr("side.terminalDock.toggle")}>
-            <button
-              type="button"
-              className={
-                "chrome-btn main__pane-toggle" +
-                (terminalDockOpen ? " is-on" : "")
-              }
-              aria-label={tr("side.terminalDock.toggle")}
-              aria-pressed={terminalDockOpen}
-              data-testid="side-terminal-dock-toggle"
-              onClick={() => onToggleTerminalDock()}
-            >
-              <IconTerminal size={16} />
             </button>
           </Tip>
         ) : null}

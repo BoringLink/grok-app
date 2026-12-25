@@ -12,12 +12,10 @@ import {
   newTerminalDockTab,
   openTerminalDock,
   removeTerminalDockScopes,
-  restartTerminalDockTab,
   saveTerminalDockHeight,
   selectTerminalDockTab,
   setTerminalDockHeight,
   syncTerminalDockScopeMeta,
-  toggleTerminalDock,
   type TerminalDockHostMeta,
   type TerminalDockState,
 } from "./terminalDock";
@@ -97,13 +95,6 @@ export function closeTerminalDockTabFor(
   return commit(closeTerminalDockTab(state, scope, tabId));
 }
 
-export function toggleTerminalDockFor(
-  scope: string,
-  meta: TerminalDockHostMeta,
-): TerminalDockState {
-  return commit(toggleTerminalDock(state, scope, meta));
-}
-
 export function closeTerminalDockPanel(): TerminalDockState {
   return commit(closeTerminalDock(state));
 }
@@ -117,12 +108,6 @@ export function setTerminalDockHeightPx(
     saveTerminalDockHeight(next.height, browserStorage());
   }
   return commit(next);
-}
-
-export function restartActiveTerminalDockTabFor(
-  scope: string,
-): TerminalDockState {
-  return commit(restartTerminalDockTab(state, scope));
 }
 
 export function removeTerminalDockScopesOf(
