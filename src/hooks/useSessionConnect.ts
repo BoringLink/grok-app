@@ -617,7 +617,7 @@ export function useSessionConnect(opts: {
             }),
           );
           if (mapState === "streaming" && snap.state !== "streaming") {
-            const held = { ...snap, state: "streaming" as const };
+            const held = { ...resolvedSnap, state: "streaming" as const };
             h.setLiveHost(held);
             h.liveHostRef.current = held;
           }

@@ -664,12 +664,17 @@ pub fn sanitize_worktree_name(raw: &str) -> Result<String, String> {
     if name.contains('/') || name.contains('\\') || name.contains('\0') {
         return Err("worktree name must not contain path separators".into());
     }
-    // Branch-safe: alphanumeric + . _ - (common for feature names).
-    let ok = name
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-');
+    // Branch-safe: letters (incl. CJK/Unicode), digits, '.', '_', '-', space (hyphenated on slug path).
+    // 路径与 ref 安全由以下显式排除保证（禁止路径分隔、控制字符、git ref 禁用字符 `~^:?*[\`）。
+    let ok = name.chars().all(|c| {
+        !c.is_control()
+            && !matches!(
+                c,
+                '/' | '\\' | '~' | '^' | ':' | '?' | '*' | '[' | ']' | '`' | '{' | '}' | '"' | '<' | '>' | '|'
+            )
+    });
     if !ok {
-        return Err("worktree name may only contain letters, digits, '.', '_' and '-'".into());
+        return Err("worktree name contains invalid characters".into());
     }
     if name.starts_with('-') {
         return Err("worktree name must not start with '-'".into());

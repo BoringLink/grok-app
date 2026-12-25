@@ -264,36 +264,43 @@ fn create_worktree_core(
         if !crate::cli_worktrees::cli_available() {
             return Err("Grok Build CLI is required to create a shared worktree".into());
         }
-        let path = crate::cli_worktrees::cli_worktree_create_blocking(
-            seed,
-            start_ref.as_deref(),
-            Path::new(project_path),
-        )?;
-        let mut selected = None;
-        let mut last_error = String::from("git switch failed");
-        for suffix in ["", "-2", "-3", "-4", "-5"] {
+        // `grok worktree create <name>` 遇到同名 worktree 会直接报错，因此把整个候选名
+        // 的冲突重试放在循环内，保证 worktree 目录名与检出的分支名始终一致。
+        let mut shared_created = None;
+        let mut last_error = String::from("grok worktree create failed");
+        for suffix in ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8"] {
             let candidate = format!("{seed}{suffix}");
-            match git(&path, &["switch", "-c", &candidate]) {
-                Ok(()) => {
-                    selected = Some(candidate);
-                    break;
+            if !valid_provision_name(&candidate) {
+                continue;
+            }
+            match crate::cli_worktrees::cli_worktree_create_blocking(
+                &candidate,
+                start_ref.as_deref(),
+                Path::new(project_path),
+            ) {
+                Ok(path) => {
+                    match git(&path, &["switch", "-c", &candidate]) {
+                        Ok(()) => {
+                            shared_created = Some((path, candidate.clone(), candidate));
+                            break;
+                        }
+                        Err(error) => {
+                            let cleanup = CreatedWorktree {
+                                path: path.clone(),
+                                name: candidate.clone(),
+                                branch: String::new(),
+                                mode: mode.clone(),
+                                main: main.clone(),
+                            };
+                            last_error = rollback_error(&cleanup, error);
+                            continue;
+                        }
+                    }
                 }
                 Err(error) => last_error = error,
             }
         }
-        let Some(branch) = selected else {
-            // CLI 已经登记了这个 worktree：检不出分支就回滚，否则它既没有
-            // App 登记行也没有会话绑定，永远不会被归档回收。
-            let created = CreatedWorktree {
-                path,
-                name: seed.to_string(),
-                branch: String::new(),
-                mode: mode.clone(),
-                main: main.clone(),
-            };
-            return Err(rollback_error(&created, last_error));
-        };
-        (path, seed.to_string(), branch)
+        shared_created.ok_or(last_error)?
     } else {
         let mut created = None;
         let mut last_error = String::from("could not create worktree");
@@ -695,11 +702,13 @@ pub(crate) fn clean_task_slug(text: &str, max_chars: usize, max_words: usize) ->
         strip_leading_ref_key(acc).unwrap_or(acc).trim()
     });
     let source = strip_filler_lead_ins(no_ref);
+    // 使用 Unicode alphanumeric：中文/日文/韩文等非 ASCII 任务标题也能保留为可读 slug，
+    // 避免纯中文任务退化成无意义的随机十六进制串。git ref 支持 UTF-8。
     let raw_words: Vec<String> = source
-        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .split(|ch: char| !ch.is_alphanumeric())
         .filter(|part| !part.is_empty())
         .flat_map(split_camel_case)
-        .map(|word| word.to_ascii_lowercase())
+        .map(|word| word.to_lowercase())
         .collect();
     let last_idx = raw_words.len().saturating_sub(1);
     let kept: Vec<String> = raw_words
@@ -718,17 +727,24 @@ pub(crate) fn clean_task_slug(text: &str, max_chars: usize, max_words: usize) ->
         .map(|(_, word)| word.clone())
         .collect();
 
-    // 按整词装包且保持前缀顺序：放不下的词直接停止（超长首词则跳过看后续词），绝不切断单词。
+    // 按整词装包且保持前缀顺序：放不下的词直接停止（超长首词则按字符边界截断），不切断英文单词。
+    // 预算按字符数计（CJK 一个词往往就是 2~4 个汉字），字节长度由 valid_provision_name 把关 ≤64 字节。
     let (chosen, _, _) = kept.iter().take(max_words).fold(
         (Vec::<String>::new(), 0usize, false),
         |(mut acc, len, full), word| {
             if full {
                 return (acc, len, true);
             }
-            if acc.is_empty() && word.len() > max_chars {
+            let word_chars = word.chars().count();
+            if acc.is_empty() && word_chars > max_chars {
+                // 超长 ASCII 单词不硬切（跳过取后续可整词放入的词）；CJK 无空格长句按字符截断以保留语义。
+                if !word.is_ascii() {
+                    let truncated: String = word.chars().take(max_chars).collect();
+                    return (vec![truncated], max_chars, true);
+                }
                 return (acc, len, false);
             }
-            let next_len = len + word.len() + usize::from(!acc.is_empty());
+            let next_len = len + word_chars + usize::from(!acc.is_empty());
             if next_len > max_chars {
                 return (acc, len, true);
             }
@@ -768,10 +784,24 @@ pub fn task_worktree_seed(seq: i64, title: &str) -> String {
     let prefix = format!("t-{seq}");
     let budget = AUTO_SEED_MAX_CHARS.saturating_sub(prefix.len() + 1);
     let slug = clean_task_slug(title, budget, SLUG_MAX_WORDS).unwrap_or_default();
-    if slug.is_empty() {
+    // 按 UTF-8 字节预算截断，保证纯中文标题也能保留任务词而不是只剩 `t-<seq>`。
+    let mut slug_bytes = 0usize;
+    let fitted: String = slug
+        .chars()
+        .take_while(|ch| {
+            let next = slug_bytes + ch.len_utf8();
+            if next > budget {
+                return false;
+            }
+            slug_bytes = next;
+            true
+        })
+        .collect();
+    let fitted = fitted.trim_matches('-');
+    if fitted.is_empty() {
         return prefix;
     }
-    let seed = format!("{prefix}-{slug}");
+    let seed = format!("{prefix}-{fitted}");
     if seed.len() <= AUTO_SEED_MAX_CHARS && valid_provision_name(&seed) {
         seed
     } else {
@@ -804,7 +834,10 @@ pub fn session_worktree_seed(name: Option<&str>, title: &str, fallback_id: &str)
 }
 
 fn valid_provision_name(value: &str) -> bool {
-    crate::commands::sanitize_worktree_name(value).is_ok() && valid_branch_name(value)
+    // sanitize_worktree_name 的字节上限（64）与字符白名单对齐，但允许 UTF-8 分支名（如中文 slug）。
+    value.len() <= 64
+        && crate::commands::sanitize_worktree_name(value).is_ok()
+        && valid_branch_name(value)
 }
 
 fn valid_branch_name(value: &str) -> bool {
@@ -935,7 +968,7 @@ mod tests {
             clean_branch_slug("End-to-end encrypted sync").as_deref(),
             Some("end-to-end-encrypted-sync")
         );
-        assert_eq!(clean_branch_slug("修复 登录"), None);
+        assert_eq!(clean_branch_slug("修复 登录").as_deref(), Some("修复-登录"));
         assert_eq!(clean_branch_slug("the of and when"), None);
         assert_eq!(clean_branch_slug("a to a"), None);
         assert_eq!(clean_branch_slug("the to the"), None);
@@ -1146,7 +1179,7 @@ mod tests {
     #[test]
     fn task_seeds_carry_the_key_and_a_clean_task_slug() {
         assert_eq!(task_worktree_seed(12, "Add login"), "t-12-add-login");
-        assert_eq!(task_worktree_seed(3, "修复 登录"), "t-3");
+        assert_eq!(task_worktree_seed(3, "修复 登录"), "t-3-修复-登录");
         assert_eq!(task_worktree_seed(4, "  "), "t-4");
         assert_eq!(task_worktree_seed(5, "- Add login"), "t-5-add-login");
         assert_eq!(
@@ -1192,10 +1225,7 @@ mod tests {
             ),
             "naming-worktree-branch-creating-sessions"
         );
-        assert_eq!(
-            session_worktree_seed(None, "修复", "1234-5678-90"),
-            "session-12345678"
-        );
+        assert_eq!(session_worktree_seed(None, "修复", "1234-5678-90"), "修复");
         assert!(!valid_worktree_seed("bad name"));
     }
 
