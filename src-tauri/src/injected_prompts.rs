@@ -36,7 +36,8 @@ fn with_armed<T>(f: impl FnOnce(&mut HashMap<String, String>) -> T) -> Option<T>
 
 /// Mark the next turn of `session_id` as injected by `origin`.
 ///
-/// Origins today: `pr_monitor` (a wake) and `external` (the session API).
+/// Origins today: `pr_monitor` (a wake), `external` (the session API),
+/// `task_notice` (task pushes) and `retry_continue` (turn-error Retry).
 pub fn arm(session_id: &str, origin: &str) {
     let session = session_id.trim();
     if session.is_empty() || origin.trim().is_empty() {

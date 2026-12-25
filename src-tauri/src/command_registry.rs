@@ -21,6 +21,7 @@ pub fn app_invoke_handler(
         commands::session_connect,
         commands::session_prewarm,
         commands::session_send,
+        commands::session_dismiss_turn_error,
         session_api::session_api_status,
         session_api::session_api_reveal_token_file,
         session_api::session_api_install_cli,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildContinueAfterErrorPrompt,
   buildContinueAfterStopPrompt,
   buildContinueAgentPrompt,
   isContinuableEndReason,
@@ -39,6 +40,15 @@ describe("continueInterruptedTurn", () => {
   it("does not tell the agent the host restarted after a user stop", () => {
     const text = buildContinueAfterStopPrompt();
     expect(text).toMatch(/model stream was cut off/i);
+    expect(text).not.toMatch(/host process restarted/i);
+  });
+
+  it("wakes the agent after an error and asks it to keep Steps consistent silently", () => {
+    const text = buildContinueAfterErrorPrompt();
+    expect(text).toMatch(/stopped with an error/i);
+    expect(text).toMatch(/wake up and continue/i);
+    expect(text).toMatch(/steps/i);
+    expect(text).toMatch(/silently/i);
     expect(text).not.toMatch(/host process restarted/i);
   });
 });

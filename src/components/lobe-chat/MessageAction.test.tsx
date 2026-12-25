@@ -29,21 +29,6 @@ describe("MessageRegenerateButton", () => {
     expect(onRegenerate).toHaveBeenCalledTimes(1);
   });
 
-  it("uses onPrimary instead when the error can continue", () => {
-    const onRegenerate = vi.fn();
-    const onPrimary = vi.fn();
-    const { getByRole } = render(
-      <MessageRegenerateButton
-        label="Continue"
-        onRegenerate={onRegenerate}
-        onPrimary={onPrimary}
-      />,
-    );
-    fireEvent.click(getByRole("button", { name: "Continue" }));
-    expect(onPrimary).toHaveBeenCalledTimes(1);
-    expect(onRegenerate).not.toHaveBeenCalled();
-  });
-
   it("does nothing while disabled", () => {
     const onRegenerate = vi.fn();
     const { getByRole } = render(

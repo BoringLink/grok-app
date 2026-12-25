@@ -173,4 +173,26 @@ describe("filterMessagesForTranscript", () => {
       "u1",
     ]);
   });
+
+  it("hides host-injected prompts in both modes but keeps a user interjection", () => {
+    const wake: ChatMessage = {
+      id: "wake1",
+      role: "user",
+      content: "PR #12 changed",
+      marker: "auto_wake",
+    };
+    const steer: ChatMessage = {
+      id: "steer1",
+      role: "user",
+      content: "focus on tests",
+      marker: "interjection",
+    };
+    const rows = [user, wake, steer, asst];
+    expect(filterMessagesForTranscript(rows, "all").map((m) => m.id)).toEqual(
+      ["u1", "steer1", "a1"],
+    );
+    expect(
+      filterMessagesForTranscript(rows, "conversation").map((m) => m.id),
+    ).toEqual(["u1", "steer1", "a1"]);
+  });
 });

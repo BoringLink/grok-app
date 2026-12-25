@@ -379,3 +379,14 @@ export function isInjectedPromptMarker(
 ): boolean {
   return marker === "interjection" || marker === "auto_wake";
 }
+
+/**
+ * A message the Host sent to the assistant on its own (PR-monitor wake, task
+ * notice, external send, retry continue). Hidden from the Grok App transcript;
+ * the assistant's answer still paints as a continuation of the turn above.
+ */
+export function isHostInjectedPromptMessage(
+  message: ChatMessage | undefined,
+): boolean {
+  return message?.role === "user" && message.marker === "auto_wake";
+}
