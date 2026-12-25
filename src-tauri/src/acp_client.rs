@@ -594,6 +594,9 @@ pub struct AcpClient {
     /// On for chat processes (warm start and TCP included). Off for
     /// official aux side tasks.
     use_app_director_rules: bool,
+    /// Digest of `SpawnOptions.extra_env` at spawn. Warm-reuse gates compare
+    /// it against the chat's current session env (values are never stored here).
+    session_env_fingerprint: String,
 }
 
 /// Options applied at agent process start (CLI flags).
@@ -650,6 +653,10 @@ pub struct SpawnOptions {
     /// App session (chat) this agent process serves. The PR-monitor MCP tools
     /// watch PRs *for a chat*, so the injected server needs to know which one.
     pub app_session_id: Option<String>,
+    /// Per-session env vars (in-memory; values may be secrets). Applied to the
+    /// local agent command only — SSH cannot forward env into the remote host.
+    /// Never log keys or values.
+    pub extra_env: Vec<(String, String)>,
 }
 
 impl Default for SpawnOptions {
@@ -675,6 +682,7 @@ impl Default for SpawnOptions {
             ssh_alias: None,
             folder_trust: false,
             app_session_id: None,
+            extra_env: Vec::new(),
         }
     }
 }
@@ -741,7 +749,10 @@ impl AcpClient {
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            return Self::connect_tcp(addr, cwd, opts.use_app_director_rules).await;
+            // TCP has no local process env; keep the desired digest so unpark
+            // reuse does not churn while env-bearing chats stay on this route.
+            let env_fp = crate::session_env::fingerprint_pairs(&opts.extra_env);
+            return Self::connect_tcp(addr, cwd, opts.use_app_director_rules, env_fp).await;
         }
 
         let ssh_alias = opts
@@ -1384,8 +1395,19 @@ impl AcpClient {
             cmd.env(k, v);
         }
         // Forward selected env into the Linux process (GROK_HOME as-is, no /p).
+        // Session env keys must be listed in WSLENV to cross into the distro.
         if wsl_launch.is_some() {
-            crate::wsl_backend::apply_wslenv(&mut cmd);
+            let extra_keys: Vec<String> =
+                opts.extra_env.iter().map(|(key, _)| key.clone()).collect();
+            crate::wsl_backend::apply_wslenv_with_extra(&mut cmd, &extra_keys);
+        }
+        // Per-session env vars come last so they win over app defaults. Values
+        // may be secrets — never log them. SSH runs the remote grok via the
+        // local ssh client, so local env cannot reach it; skip there.
+        if ssh_alias.is_none() {
+            for (key, value) in &opts.extra_env {
+                cmd.env(key, value);
+            }
         }
         tracing::info!(
             "acp: spawn home={} ssh={:?} mode={} model={} effort={:?} native_grok_proxy={} sandbox={:?} max_turns={:?} fork_session={} no_ask_user={} leader_requested={} leader_flag={} subagents={} memory={} compaction_mode={} compaction_detail={} compaction_flags={} agent_profile={:?} agents_json={}",
@@ -1475,6 +1497,7 @@ impl AcpClient {
             wsl_active: wsl_launch.is_some(),
             proc_home: std::sync::Mutex::new(proc_home),
             use_app_director_rules,
+            session_env_fingerprint: crate::session_env::fingerprint_pairs(&opts.extra_env),
         });
 
         client.start_read_loop(Box::new(stdout));
@@ -1520,6 +1543,7 @@ impl AcpClient {
         addr: &str,
         cwd: PathBuf,
         use_app_director_rules: bool,
+        session_env_fingerprint: String,
     ) -> Result<(Arc<Self>, mpsc::Receiver<(Option<String>, AcpEvent)>), AgentError> {
         const ACP_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
         let stream = tokio::time::timeout(ACP_CONNECT_TIMEOUT, TcpStream::connect(addr))
@@ -1575,6 +1599,9 @@ impl AcpClient {
             wsl_active: false,
             proc_home: std::sync::Mutex::new(None),
             use_app_director_rules,
+            // TCP has no local process env; keep the caller's digest so reuse
+            // matching stays stable for env-bearing chats (env is not applied).
+            session_env_fingerprint,
         });
         client.start_read_loop(Box::new(read_half));
         Ok((client, event_rx))
@@ -3176,7 +3203,13 @@ impl AcpClient {
             wsl_active: false,
             proc_home: std::sync::Mutex::new(None),
             use_app_director_rules,
+            session_env_fingerprint: crate::session_env::fingerprint_pairs(&[]),
         })
+    }
+
+    /// Digest of the per-session env this process was spawned with.
+    pub fn session_env_fingerprint(&self) -> &str {
+        &self.session_env_fingerprint
     }
 
     /// Working directory this process was spawned with.
@@ -8347,6 +8380,7 @@ mod prompt_settle_tests {
                 wsl_active: false,
                 proc_home: std::sync::Mutex::new(None),
                 use_app_director_rules: true,
+                session_env_fingerprint: crate::session_env::fingerprint_pairs(&[]),
             })
         }
 

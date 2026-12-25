@@ -11,7 +11,7 @@
   .app-shell--phone .main__top--phone {
     display: grid;
     /* Trailing column sizes to its buttons (account alone = 44px; the
-     * subagents entry adds a second 44px control without overlapping
+     * environment entry adds a second 44px control without overlapping
      * the title). */
     grid-template-columns: 44px minmax(0, 1fr) auto;
     align-items: center;
@@ -49,7 +49,8 @@
   }
 
   .app-shell--phone .main__phone-menu,
-  .app-shell--phone .main__phone-account {
+  .app-shell--phone .main__phone-account,
+  .app-shell--phone .sw-env-btn {
     min-width: 44px;
     min-height: 44px;
     width: 44px;

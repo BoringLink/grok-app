@@ -455,6 +455,7 @@ No repo edits. Prefer built-in tools. Keep the final answer concise and complete
         ssh_alias: None,
         folder_trust: false,
         app_session_id: None,
+        extra_env: Vec::new(),
     };
 
     tracing::info!(

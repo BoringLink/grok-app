@@ -2,18 +2,21 @@
  * usePrMonitor — one chat's PR watches, and the repository's PR list.
  *
  * The host owns the watches: it polls each one, reads a change, delivers the
- * follow-up turn into this chat and pushes the rows (`pr-monitor://state`) plus
- * each wake's outcome (`pr-monitor://wake`). So this hook reads the repo's open
- * PRs once per menu open, reads this chat's watches on subscribe, and then
- * renders what the host pushes. A project change while a read is in flight
- * starts that project's read when the old one finishes.
+ * follow-up turn into this chat and pushes the rows (`pr-monitor://state`).
+ * The environment panel is the single UI surface for PR monitoring: it reads
+ * the repo's open PRs when the panel opens and polls them while the panel is
+ * visible, reads this chat's watches on subscribe, and then renders what the
+ * host pushes. A project change while a read is in flight starts that
+ * project's read when the old one finishes.
  *
  * The watch read is also a reconcile, not only a subscribe: the host's push is
  * the primary path, but an agent can mount a watch while this webview has no
  * listener (window hidden or recreated), and the push is not replayed. So the
- * rows are read again when the branch menu opens — the moment the state becomes
- * visible to a person — and once after a bell click. Nothing reads them on a
- * timer or on a window event, so a background window stays quiet.
+ * rows are read again when the panel opens and once after a bell click.
+ * Nothing reads them on a timer or on a window event, so a background window
+ * stays quiet. Wake outcomes are deliberately not toasted: the host already
+ * delivers the follow-up turn into the chat, and the panel shows the passive
+ * last-change/error state.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -21,22 +24,20 @@ import { createT, type Locale } from "@/i18n";
 import * as api from "@/lib/api";
 import type { GitPrHubEntry } from "@/lib/gitPrHub";
 import {
-  describeWake,
   lastChangeOf,
   pendingWakeCount,
+  PR_LIST_POLL_MS,
   sortPrsForList,
   watchErrorOf,
   type PrMonitorWatchInfo,
 } from "@/lib/prMonitor";
 
 export type UsePrMonitorOptions = {
-  /** Desktop host with a bound project — the host side needs both. */
+  /** Desktop host with a GitHub project + visible environment panel. */
   enabled: boolean;
   projectPath: string | null;
   sessionId: string | null;
   locale: Locale;
-  /** Short status message for the user (toast). */
-  notify?: (message: string, tone: "info" | "error") => void;
 };
 
 export type UsePrMonitorResult = {
@@ -63,6 +64,8 @@ export type UsePrMonitorResult = {
   watchError: string | null;
   /** PR numbers whose watch/unwatch call is in flight. */
   busy: readonly number[];
+  /** Inline error from the last refused watch/unwatch click, or `null`. */
+  actionError: string | null;
   /** Start or stop watching one PR of this repository. */
   toggleWatch: (prNumber: number) => void;
   /** Re-read the repository's open PRs (once per menu open, and after a project change). */
@@ -82,10 +85,9 @@ export function usePrMonitor(opts: UsePrMonitorOptions): UsePrMonitorResult {
   const [watches, setWatches] = useState<PrMonitorWatchInfo[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<readonly number[]>([]);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Live refs: the event handlers and callbacks must not re-subscribe per render.
-  const optsRef = useRef(opts);
-  optsRef.current = opts;
   const trRef = useRef(tr);
   trRef.current = tr;
   const sessionRef = useRef<string | null>(sessionId);
@@ -164,6 +166,34 @@ export function usePrMonitor(opts: UsePrMonitorOptions): UsePrMonitorResult {
     refresh();
   }, [enabled, projectPath, refresh]);
 
+  // Live PR/CI state while the panel is open: refresh the list on an interval
+  // (hidden documents stay quiet) and when the document becomes visible again.
+  useEffect(() => {
+    if (!enabled || !projectPath) return;
+    const timer = window.setInterval(() => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
+        return;
+      }
+      refreshRef.current();
+    }, PR_LIST_POLL_MS);
+    const onVisible = () => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "visible"
+      ) {
+        refreshRef.current();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [enabled, projectPath]);
+
   // ── This chat's watches: reads that reconcile, then the host's pushes ──────
   const refreshWatches = useCallback(() => {
     const sid = sessionRef.current;
@@ -195,7 +225,9 @@ export function usePrMonitor(opts: UsePrMonitorOptions): UsePrMonitorResult {
     lastRevision.current = 0;
     // Rows belong to one chat: never let the previous chat's rows render here.
     setWatches([]);
-    if (!sessionId) return;
+    setActionError(null);
+    // GitLab / non-panel callers never subscribe to GitHub PR watches.
+    if (!enabled || !sessionId) return;
     let cancelled = false;
     const unlisten: Array<() => void> = [];
     // Subscribe first, then read: a push that lands between the read and the
@@ -216,13 +248,6 @@ export function usePrMonitor(opts: UsePrMonitorOptions): UsePrMonitorResult {
             setWatches(Array.isArray(payload.watches) ? payload.watches : []);
           }),
         );
-        offs.push(
-          await api.onPrMonitorWake((payload) => {
-            if (!payload || payload.sessionId !== sessionRef.current) return;
-            const notice = describeWake(payload, trRef.current);
-            if (notice) optsRef.current.notify?.(notice.text, notice.tone);
-          }),
-        );
       } catch (e) {
         console.warn("[pr-monitor] listener registration failed", e);
       } finally {
@@ -237,14 +262,15 @@ export function usePrMonitor(opts: UsePrMonitorOptions): UsePrMonitorResult {
       }
     })();
     // The push is not replayed: a watch the agent mounted while this webview
-    // could not hear it is picked up when the menu opens or a bell is clicked
-    // (`refreshWatches`). No timer and no window event reads it in the
-    // background.
+    // could not hear it is picked up when the environment panel opens or a
+    // bell is clicked (`refreshWatches`). No timer and no window event reads it
+    // in the background. Wake outcomes stay host-only: no toast or app
+    // notification bothers the user for a CI/comment change.
     return () => {
       cancelled = true;
       for (const off of unlisten) off();
     };
-  }, [sessionId, refreshWatches]);
+  }, [enabled, sessionId, refreshWatches]);
 
   const toggleWatch = useCallback((prNumber: number) => {
     const sid = sessionRef.current;
@@ -253,26 +279,27 @@ export function usePrMonitor(opts: UsePrMonitorOptions): UsePrMonitorResult {
     if (!sid || !project || !Number.isFinite(number) || number <= 0) return;
     if (busyRef.current.includes(number)) return;
     const stop = watchesRef.current.some((w) => Number(w.prNumber) === number);
+    setActionError(null);
     setBusy((prev) => [...prev, number]);
     void (async () => {
       try {
         if (stop) {
           await api.prMonitorUnwatch(sid, number);
-          return;
+        } else {
+          const res = await api.prMonitorWatch({
+            sessionId: sid,
+            projectPath: project,
+            prNumber: number,
+          });
+          if (!res?.ok) throw new Error(res?.error || "watch failed");
         }
-        const res = await api.prMonitorWatch({
-          sessionId: sid,
-          projectPath: project,
-          prNumber: number,
-        });
-        if (!res?.ok) throw new Error(res?.error || "watch failed");
+        setActionError(null);
       } catch (e) {
-        optsRef.current.notify?.(
+        setActionError(
           trRef.current(
             stop ? "prMonitor.unwatchFailed" : "prMonitor.watchFailed",
-            { reason: String(e) },
+            { reason: e instanceof Error ? e.message : String(e) },
           ),
-          "error",
         );
       } finally {
         setBusy((prev) => prev.filter((n) => n !== number));
@@ -296,6 +323,7 @@ export function usePrMonitor(opts: UsePrMonitorOptions): UsePrMonitorResult {
     lastChange: lastChangeOf(watches),
     watchError: watchErrorOf(watches),
     busy,
+    actionError,
     toggleWatch,
     refresh,
     refreshWatches,

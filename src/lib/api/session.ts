@@ -784,6 +784,35 @@ export async function sessionDelete(id: string) {
 }
 
 /**
+ * Read the session-only environment variables for one chat (host memory).
+ * Never persisted; cleared when the app quits.
+ */
+export async function sessionEnvGet(id: string): Promise<
+  import("../sessionEnv").SessionEnvView
+> {
+  const sessionId = id.trim();
+  if (!sessionId) return { sessionId: "", vars: [] };
+  return invoke<import("../sessionEnv").SessionEnvView>("session_env_get", {
+    id: sessionId,
+  });
+}
+
+/**
+ * Replace the session-only environment variables for one chat.
+ * Values are secrets: callers must never log them. Active agent process is
+ * detached for respawn when idle; new terminal shells pick up the new values.
+ */
+export async function sessionEnvSet(
+  id: string,
+  vars: import("../sessionEnv").SessionEnvVar[],
+): Promise<import("../sessionEnv").SessionEnvSetResult> {
+  return invoke<import("../sessionEnv").SessionEnvSetResult>("session_env_set", {
+    id,
+    vars,
+  });
+}
+
+/**
  * Load App journal messages.
  * @param opts.reconcile When true (default), Host merges missing rows from the
  *   linked agent chat_history. Session **switch** should pass `false` and

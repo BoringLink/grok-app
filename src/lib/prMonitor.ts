@@ -1,20 +1,27 @@
 /**
- * PR monitor — the client half: what a watch row shows, and what the host
- * pushed.
+ * PR monitor — the client half: what a watch row shows, and how the
+ * environment panel shapes the host's pushed state.
  *
  * The host owns the watches, the poll, the reading of a change and the
  * follow-up turn (`src-tauri/src/pr_monitor/mod.rs`). It pushes the rows
- * (`pr-monitor://state`) and each wake's outcome (`pr-monitor://wake`), so
- * everything here is pure rendering logic that can be tested on its own.
+ * (`pr-monitor://state`); wake outcomes stay host-only so the agent is informed
+ * without bothering the user. Everything here is pure rendering logic that can
+ * be tested on its own.
  */
 
 import type { createT } from "@/i18n";
-import type { GitPrHubEntry, PrChecksSummary } from "./gitPrHub";
+import type {
+  GitPrCheckEntry,
+  GitPrHubEntry,
+  PrChecksSummary,
+} from "./gitPrHub";
 
 type TFn = ReturnType<typeof createT>;
 
 /** Longest PR title kept in a menu row, in code points. */
 export const PR_ROW_TITLE_MAX = 80;
+/** While the environment panel is open, re-read the repo PR list this often. */
+export const PR_LIST_POLL_MS = 20_000;
 /** Cap on row-summary characters (a change line from the host). */
 const SUMMARY_CAP = 200;
 
@@ -64,35 +71,23 @@ export type PrMonitorStateEvent = {
   revision?: number;
 };
 
-/** queued = waiting for an idle chat, delivered = the chat took the turn,
- * settled = delivered and the PR is done, failed = the chat could not take it. */
-export type PrWakeStatus = "queued" | "delivered" | "settled" | "failed";
-
-/** `pr-monitor://wake` payload. */
-export type PrMonitorWakeEvent = {
-  sessionId: string;
-  prNumber: number;
-  status: PrWakeStatus;
-  /** Localized one-line summary of what woke the chat. */
-  summary: string;
-  /** The PR state this wake was written against. */
-  prState: string;
-  reason?: string | null;
-  pending: boolean;
-  at: string;
-};
-
 // ── Rows ────────────────────────────────────────────────────────────────────
 
-/** One row of the repo-wide PR list in the branch menu. */
+/** One row of the repo-wide PR list in the environment panel. */
 export type PrListRow = {
   number: number;
   title: string;
   state: string | null;
+  isDraft: boolean;
+  /** MERGEABLE | CONFLICTING | UNKNOWN */
+  mergeable: string | null;
+  url: string | null;
   /** Localized checks rollup ("" when unknown). */
   checksLine: string | null;
+  checks: PrChecksSummary | null;
   /** The PR's own head branch — read-only metadata, not a binding. */
   branch: string | null;
+  updatedAt: string | null;
   /** This chat watches it. */
   watching: boolean;
   /** A watch/unwatch call for this row is in flight. */
@@ -152,7 +147,94 @@ export function formatChecksLine(
   if (n(summary.pending) > 0) {
     parts.push(tr("prMonitor.checks.pending", { count: n(summary.pending) }));
   }
+  if (n(summary.cancel) > 0) {
+    parts.push(tr("side.env.prChecks.cancel", { count: n(summary.cancel) }));
+  }
+  if (n(summary.skipping) > 0) {
+    parts.push(tr("side.env.prChecks.skip", { count: n(summary.skipping) }));
+  }
   return parts.join(" · ");
+}
+
+/** CI badge tone for a PR row or its expanded detail. */
+export function checksTone(
+  summary: PrChecksSummary | null | undefined,
+): "pass" | "fail" | "pending" | "none" {
+  if (!summary || summary.total <= 0) return "none";
+  if (summary.fail > 0) return "fail";
+  if (summary.pending > 0 || summary.cancel > 0 || summary.skipping > 0) {
+    return summary.pass > 0 && summary.pending === 0 && summary.cancel === 0
+      ? "pass"
+      : "pending";
+  }
+  return summary.pass > 0 ? "pass" : "pending";
+}
+
+const CHECK_BUCKET_ORDER: Record<string, number> = {
+  fail: 0,
+  pending: 1,
+  cancel: 2,
+  unknown: 3,
+  skipping: 4,
+  pass: 5,
+};
+
+/** Checks worth surfacing first: failing / pending / cancelled rows first. */
+export function prioritizeCheckRows(
+  checks: readonly GitPrCheckEntry[] | null | undefined,
+  max = 4,
+): { rows: GitPrCheckEntry[]; more: number } {
+  const list = Array.isArray(checks) ? checks.filter(Boolean) : [];
+  const sorted = list
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => {
+      const ab = CHECK_BUCKET_ORDER[a.row.bucket] ?? 3;
+      const bb = CHECK_BUCKET_ORDER[b.row.bucket] ?? 3;
+      if (ab !== bb) return ab - bb;
+      return a.index - b.index;
+    })
+    .map((entry) => entry.row);
+  const limit = Math.max(0, Math.trunc(max));
+  return {
+    rows: sorted.slice(0, limit),
+    more: Math.max(0, sorted.length - limit),
+  };
+}
+
+/** Normalize provider state names into the shared OPEN/MERGED/CLOSED set. */
+export function normalizePrState(raw: string | null | undefined): string {
+  const s = (raw ?? "").trim().toLowerCase();
+  if (s === "open" || s === "opened") return "OPEN";
+  if (s === "merged") return "MERGED";
+  if (s === "closed" || s === "locked") return "CLOSED";
+  return s ? s.toUpperCase() : "OPEN";
+}
+
+export type PrListUnavailableKind =
+  | "need_gh"
+  | "need_git"
+  | "not_repo"
+  | "unavailable";
+
+/** Map the host's plain-English soft-fail reason into a localized bucket. */
+export function classifyPrListUnavailable(
+  reason: string | null | undefined,
+): PrListUnavailableKind {
+  const r = (reason ?? "").trim().toLowerCase();
+  if (!r) return "unavailable";
+  if (
+    r.includes("gh not available") ||
+    r.includes("gh not found") ||
+    r.includes("cli not found") ||
+    r.includes("command not found")
+  ) {
+    return "need_gh";
+  }
+  if (r.includes("git not available")) return "need_git";
+  if (r.includes("not a git") || r.includes("not a repository")) {
+    return "not_repo";
+  }
+  return "unavailable";
 }
 
 /**
@@ -175,7 +257,11 @@ export function sortPrsForList(
     });
 }
 
-/** The rows the branch menu renders: the repo's PRs, with this chat's watches. */
+/**
+ * The rows the environment panel renders: the repo's PRs plus any watched PR
+ * the repo list does not currently carry (for example when `gh pr list` was
+ * unavailable but this chat already holds a host watch with a snapshot).
+ */
 export function prListRows(
   prs: readonly GitPrHubEntry[] | null | undefined,
   watches: readonly PrMonitorWatchInfo[] | null | undefined,
@@ -184,23 +270,49 @@ export function prListRows(
   const busy = new Set((opts.busy ?? []).map((n) => Number(n)));
   const byNumber = new Map<number, PrMonitorWatchInfo>();
   for (const watch of Array.isArray(watches) ? watches : []) {
-    if (watch && Number.isFinite(Number(watch.prNumber))) {
-      byNumber.set(Number(watch.prNumber), watch);
-    }
+    const n = Number(watch?.prNumber);
+    if (watch && Number.isFinite(n) && n > 0) byNumber.set(n, watch);
   }
-  return sortPrsForList(prs).map((pr) => {
+  const rows: PrListRow[] = sortPrsForList(prs).map((pr) => {
     const number = Number(pr.number);
     const watch = byNumber.get(number);
+    const checks = pr.checks ?? null;
     return {
       number,
       title: String(pr.title ?? ""),
       state: String(pr.state ?? "").trim() || null,
-      checksLine: formatChecksLine(pr.checks ?? null, opts.tr) || null,
+      isDraft: !!pr.isDraft,
+      mergeable: String(pr.mergeable ?? "").trim() || null,
+      url: String(pr.url ?? "").trim() || null,
+      checksLine: formatChecksLine(checks, opts.tr) || null,
+      checks,
       branch: String(pr.headRefName ?? "").trim() || null,
+      updatedAt: String(pr.updatedAt ?? "").trim() || null,
       watching: !!watch,
       busy: busy.has(number),
     };
   });
+  const seen = new Set(rows.map((row) => row.number));
+  for (const [number, watch] of byNumber) {
+    if (seen.has(number)) continue;
+    const snap = watch.snapshot ?? null;
+    const checks = snap?.checks ?? null;
+    rows.push({
+      number,
+      title: String(snap?.title ?? ""),
+      state: snap?.state ? String(snap.state).trim() || null : null,
+      isDraft: !!snap?.isDraft,
+      mergeable: snap?.mergeable ? String(snap.mergeable).trim() || null : null,
+      url: snap?.url ? String(snap.url).trim() || null : null,
+      checksLine: formatChecksLine(checks, opts.tr) || null,
+      checks,
+      branch: snap?.headRefName ? String(snap.headRefName).trim() || null : null,
+      updatedAt: snap?.updatedAt ? String(snap.updatedAt).trim() || null : null,
+      watching: true,
+      busy: busy.has(number),
+    });
+  }
+  return rows;
 }
 
 /** Wakes waiting for this chat to go idle. */
@@ -235,33 +347,4 @@ export function watchErrorOf(
   );
   const text = String(hit?.lastError ?? "").trim();
   return text ? clampSingleLine(text, SUMMARY_CAP) : null;
-}
-
-/** The toast one wake outcome deserves, or `null` when it needs no notice. */
-export function describeWake(
-  wake: PrMonitorWakeEvent | null | undefined,
-  tr: TFn,
-): { text: string; tone: "info" | "error" } | null {
-  if (!wake) return null;
-  const number = Number(wake.prNumber);
-  switch (wake.status) {
-    case "queued":
-      return { text: tr("prMonitor.wakeQueuedToast", { number }), tone: "info" };
-    case "delivered":
-      return { text: tr("prMonitor.wokeToast", { number }), tone: "info" };
-    case "settled":
-      return {
-        text: tr("prMonitor.terminal", { state: String(wake.prState ?? "") }),
-        tone: "info",
-      };
-    case "failed":
-      return {
-        text: tr("prMonitor.wakeFailed", {
-          reason: String(wake.reason ?? "").trim(),
-        }),
-        tone: "error",
-      };
-    default:
-      return null;
-  }
 }

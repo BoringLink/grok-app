@@ -638,8 +638,8 @@ fn wsl_exec_status(wsl: &Path, distro: Option<&str>, argv: &[&str]) -> Result<()
 /// direct `--version` probe) so we never pass `bash -lc` through wsl.exe.
 ///
 /// Caller appends Grok flags (`--no-auto-update`, `agent`, `stdio`, …) and sets
-/// env vars on the **Windows** process. Call [`apply_wslenv`] after envs so
-/// selected variables reach Linux (`GROK_HOME` as-is, no `/p`).
+/// env vars on the **Windows** process. Call [`apply_wslenv_with_extra`] after
+/// envs so selected variables reach Linux (`GROK_HOME` as-is, no `/p`).
 pub fn start_wsl_tokio_command(
     launch: &WslLaunch,
     linux_cwd: &str,
@@ -714,9 +714,22 @@ const WSLENV_KEYS: &str = concat!(
     "CURL_CA_BUNDLE/p"
 );
 
-pub fn apply_wslenv(cmd: &mut tokio::process::Command) {
-    // Keys we commonly set on the agent process. Unknown keys are ignored by WSL.
-    cmd.env("WSLENV", WSLENV_KEYS);
+/// Append per-session env keys to WSLENV so they reach the Linux agent.
+/// Keys are ASCII identifiers (validated by session_env); skip dupes/invalid.
+pub fn apply_wslenv_with_extra(cmd: &mut tokio::process::Command, extra_keys: &[String]) {
+    let mut joined = WSLENV_KEYS.to_string();
+    for raw in extra_keys {
+        let key = raw.trim();
+        if key.is_empty() || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            continue;
+        }
+        if joined.split(':').any(|entry| entry == key) {
+            continue;
+        }
+        joined.push(':');
+        joined.push_str(key);
+    }
+    cmd.env("WSLENV", joined);
 }
 
 /// Tauri-facing probe result for the Settings WSL card.
@@ -836,6 +849,42 @@ mod tests {
             wsl_display_path(&abs).to_string_lossy(),
             "wsl://Ubuntu-24.04/root/.grok/bin/grok"
         );
+    }
+
+    #[test]
+    fn wslenv_forwards_session_env_keys_and_skips_dupes_invalid() {
+        let mut cmd = tokio::process::Command::new("true");
+        apply_wslenv_with_extra(
+            &mut cmd,
+            &[
+                "TEST_API_KEY".into(),
+                "BASE_URL".into(),
+                "XAI_API_KEY".into(),
+                "BAD-KEY".into(),
+                "BAD KEY".into(),
+            ],
+        );
+        let envs: std::collections::HashMap<String, String> = cmd
+            .as_std()
+            .get_envs()
+            .filter_map(|(k, v)| {
+                Some((
+                    k.to_string_lossy().to_string(),
+                    v?.to_string_lossy().to_string(),
+                ))
+            })
+            .collect();
+        let wslenv = envs.get("WSLENV").expect("WSLENV set");
+        let entries: Vec<&str> = wslenv.split(':').collect();
+        assert!(entries.contains(&"TEST_API_KEY"));
+        assert!(entries.contains(&"BASE_URL"));
+        assert_eq!(
+            entries.iter().filter(|e| **e == "XAI_API_KEY").count(),
+            1,
+            "existing allowlist key must not be duplicated"
+        );
+        assert!(!wslenv.contains("BAD-KEY"));
+        assert!(!wslenv.contains("BAD KEY"));
     }
 
     #[test]

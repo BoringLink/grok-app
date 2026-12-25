@@ -2,7 +2,7 @@
 
 ## 行为
 
-- 标题栏（`main__top-actions`，仅 chat 面板）的子代理入口跟随当前会话：会话有子代理才显示，没有则隐藏；每个会话的子代理各自保留，切走再切回会带着自己的子代理重新出现；徽标只显示**当前运行中**的子代理数（0 运行时不显示徽标）。单击入口打开气泡面板，列出该会话全部子代理：状态点、描述、状态文案、`类型 · 模型 · child session ID` 身份行（只显示 CLI 实际提供的字段，模型若为 `provider__model` 则只显示 `model`，不显示 `agentAddress`）以及运行统计行（CLI 未上报任何计数时不显示）。单击某一行进入右侧“子代理”栏目并选中该子代理，同时关闭气泡；不提供复制按钮。最终输出只在右侧查看器展示，气泡内不显示。
+- 环境面板（右上角 Environment 入口，桌面与手机顶栏均可打开）的“子代理”分块跟随当前会话：会话有子代理才显示，没有则隐藏；每个会话的子代理各自保留，切走再切回会带着自己的子代理重新出现；分块标题只显示**当前运行中**的子代理数（0 运行时不显示计数）。分块列出该会话全部子代理：仅状态点（覆盖 running/completed/failed/cancelled/finished 样式，本地化状态文案只放在圆点的 tooltip 与无障碍名称中，不再显示可见文案）、描述、`类型 · 模型` 身份行（只显示 CLI 实际提供的字段，模型若为 `provider__model` 则只显示 `model`，不显示 `agentAddress` 与内部 child session ID）以及运行统计行（CLI 未上报任何计数时不显示）。单击某一行进入右侧“子代理”栏目并选中该子代理，同时关闭下拉面板（固定停靠时保持打开）；不提供复制按钮。最终输出只在右侧查看器展示，分块内不显示。
 - 右侧栏目只列出当前 App 会话的子代理。首次选择优先运行中的任务，否则选择最新任务；用户选择按 App 会话保留在当前进程内，切换会话后切回会恢复。
 - 输出面板不重复显示任务行标题、状态或身份 metadata，也不显示主 Agent 派发给 child 的提示词；任务行展开区仍可显示 lifecycle 提供的简短 description。输出内容从 thought、assistant、tool 活动及可用 final output 开始。
 - Output viewer 不展示 child ACP session 的 `user_message_chunk` 提示词，只展示思考文本、助手文本和工具调用/更新。思考与助手 chunk 优先按 `messageId` 合并；无 ID 时合并连续同类 chunk，metadata-only 更新不会成为边界，工具调用及后续更新都会切断无 ID 文本聚合。工具更新边界不重复显示。主聊天「思考过程」设为隐藏时，Host 在解码前丢弃 thought chunk，右侧活动也不显示思考条目（保留助手文本与工具调用）。
@@ -34,14 +34,14 @@ Host 在转发 child tool 活动前，最多遍历 6 层、16 个 JSON 项，并
 
 ## 后台终端入口（Agent 后台任务）
 
-- 标题栏（`main__top-actions`，仅 chat 面板）在子代理入口旁提供“运行中的终端”入口，只统计 **Agent 启动并转为后台运行的长生命周期命令**（CLI `task_backgrounded` / `task_completed` 通知）。用户在右侧 Side Workbench 手动打开的终端不计入。
-- 入口在存在运行中任务时显示，徽标为运行中任务数；气泡列出当前进程内所有会话的后台任务（当前会话优先），显示描述/目录、所属会话与命令。单击任务行切到所属会话；每行提供终止按钮，多于一行时提供“全部终止”。
+- 环境面板的“运行中的终端”分块只统计 **Agent 启动并转为后台运行的长生命周期命令**（CLI `task_backgrounded` / `task_completed` 通知）。用户在右侧 Side Workbench 手动打开的终端不计入。
+- 分块在存在运行中任务时显示，标题计数为运行中任务数；列出当前进程内所有会话的后台任务（当前会话优先），显示描述/目录、所属会话与命令。单击任务行切到所属会话并关闭下拉面板（固定停靠时保持打开）；每行提供终止按钮，多于一行时提供“全部终止”。
 - 终止调用 `session_kill_background_task`，Host 从 live / background / parked 会话槽找到 ACP 客户端并发送 `x.ai/task/kill`（`_x.ai/task/kill` 兼容回退），由 CLI 终止对应后台任务进程组。任务完成或被终止后从内存 store 移除；store 仅存在于当前进程，不持久化。
 
 ## 维护与验证
 
-- 后台终端：ACP 解码与 kill 在 `src-tauri/src/acp_client.rs`，会话转发与终止在 `src-tauri/src/session_manager/{events.rs,events_bg.rs,turn.rs}`；前端 store 与入口为 `src/lib/agentBackgroundTaskStore.ts`、`src/components/TerminalsEntry.tsx`、`src/styles/terminals-entry.css`，事件监听见 `src/hooks/useSessionHostEvents.ts`。
+- 后台终端：ACP 解码与 kill 在 `src-tauri/src/acp_client.rs`，会话转发与终止在 `src-tauri/src/session_manager/{events.rs,events_bg.rs,turn.rs}`；前端 store 与入口为 `src/lib/agentBackgroundTaskStore.ts`、`src/components/side-workbench/env/EnvBackgroundTasksBlock.tsx`（样式在 `src/styles/side-workbench.part2.css`），事件监听见 `src/hooks/useSessionHostEvents.ts`。
 - ACP 解码、Host process/session 路由：`src-tauri/src/acp_client.rs`、`src-tauri/src/session_manager/events.rs` 与相邻测试/fixtures。
-- 内存缓冲、订阅及标题栏入口：`src/lib/subagentLiveStore.ts`、`src/hooks/useSubagentLive.ts`、`src/components/SubagentsEntry.tsx`（气泡样式 `src/styles/subagents-entry.css`）。状态文案键由 `subagentStatusLabelKey`（`src/lib/session/subagents.ts`）统一给出。
+- 内存缓冲、订阅及环境面板分块：`src/lib/subagentLiveStore.ts`、`src/hooks/useSubagentLive.ts`、`src/components/side-workbench/env/EnvSubagentsBlock.tsx`（样式在 `src/styles/side-workbench.part2.css`）。状态文案键由 `subagentStatusLabelKey`（`src/lib/session/subagents.ts`）统一给出。
 - 右侧活动视图：`src/components/side-workbench/SubagentActivityTab.tsx`。
 - 新增可见文案必须同步所有 locale 的 `tasks.ts` / `sidebar.ts`。

@@ -299,7 +299,7 @@ impl PendingWake {
         self.ordered().iter().map(|c| c.describe(lang)).collect()
     }
 
-    /// One line for the whole pending change set (watch rows and toasts).
+    /// One line for the whole pending change set (watch rows and wake payload).
     pub(super) fn summary(&self, lang: &str) -> String {
         self.ordered()
             .first()
@@ -367,7 +367,8 @@ pub struct PrMonitorState {
     pub revision: u64,
 }
 
-/// One wake's outcome, pushed to the UI.
+/// One wake's outcome, pushed as a host event (diagnostics/mirroring only —
+/// the client never turns this into a toast or OS notification).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PrMonitorWake {

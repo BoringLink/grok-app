@@ -149,6 +149,8 @@ pub fn app_invoke_handler(
         commands::session_set_max_agent_turns,
         commands::session_set_system_prompt_override,
         commands::session_set_no_ask_user,
+        commands::session_env_get,
+        commands::session_env_set,
         commands::session_set_fork_agent_session,
         commands::session_set_scheduled,
         commands::session_messages,

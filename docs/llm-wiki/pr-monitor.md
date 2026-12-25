@@ -7,33 +7,44 @@ one session, and a session may watch as many as it likes.
 
 The host watches them. On its tick it polls each due PR with a single
 `gh pr view --json …`, reads what actually changed, and delivers the follow-up
-turn **into that session**; the client renders what the host pushes.
+turn **into that session**; the client renders what the host pushes. The
+environment panel (`EnvInfoButton`) is the single authoritative UI surface for
+PR monitoring; the composer branch menu no longer carries a PR section, watch
+bells or a watch count.
 
 ## User-visible behavior
 
-- The branch menu's **Pull request** section lists the repository's open PRs —
-  drafts included, newest update first, up to 30 — one compact row each: the row
-  shows `#1316 Feat title…`, its state, its checks rollup and its head branch,
-  opens the PR hub deep link, and carries its own watch control as a trailing
-  bell. A chat that follows several PRs stays a short list, each bell sits on the
-  PR it controls, and toggling one leaves the menu open for the next.
+- The environment panel's single **Pull request** block
+  (`EnvChangeRequestBlock` + `EnvPrList`) lists the repository's open PRs —
+  drafts included, newest update first, up to 30 — one compact row each with
+  its own trailing watch bell. Clicking a row unfolds/folds it in place (it
+  never navigates to Settings → PR hub): the detail shows state / draft /
+  conflict badges, relative update time, an open-in-browser action and expanded
+  CI detail loaded from `git_pr_checks` (every check, failures/pending first,
+  scrollable; linked rows open the CI job).
+- A bell mounts/unmounts this chat's host watch; watched state, the header
+  `{count} watching` chip, pending wakes, last delivered change and poll/watch
+  errors show inline. Watched PRs missing from a failed `gh pr list` read still
+  show from their host watch snapshot.
 - The head branch a row names is the **PR's own property** (read-only metadata),
   never a filter and never a binding.
-- The branch chip shows how many PRs this chat follows (`2 watching`) and names
-  none of them.
-- The section is shown whenever the repository's PR list is readable, including
-  the honest "No open pull requests". No `gh`, not a git repository, no project,
-  or a read failure → the section stays away and the menu keeps the branch area
-  as it is. The app never invents a PR.
-- The repository's PRs are read once each time the branch menu opens, including
-  after a failed read, and a project change during that read starts the new
-  project's read when the old one finishes.
+- The environment block header shows how many PRs this chat follows
+  (`{count} watching`) and names none of them.
+- The list is shown whenever the repository's PR list is readable, including
+  the honest "No open pull requests". No `gh` / git, not a repository, or a read
+  failure maps the host's soft-fail reason to a localized hint (watched rows
+  still render from snapshots). The app never invents a PR. Watching and the
+  PR list are GitHub-only because they use `gh`.
+- The repository's PRs are read when the environment panel opens and polled
+  every 20 s while the panel is enabled (desktop host, visible document), plus
+  on visibility return and from the block's refresh button; a project change
+  during a read starts the new project's read when the old one finishes.
 - Watches are pushed by the host; nothing polls them on a timer and no window
-  event triggers a read. The reconcile reads of `pr_monitor_state` happen at
-  three moments: when this chat subscribes, when the branch menu opens, and once
-  after a bell click. A push is not replayed, so without them an agent's mount
-  while the webview could not hear it (window hidden or recreated) would leave
-  the chip and the bells stale until the chat was reopened.
+  event triggers a read. The reconcile reads of `pr_monitor_state` happen when
+  this chat subscribes, when the environment panel opens, and once after a bell
+  click. A push is not replayed, so without them an agent's mount while the
+  webview could not hear it (window hidden or recreated) would leave the bells
+  stale until the panel was reopened.
 - Rows are per chat: switching chats clears them first, so a mirror client
   (which never reads them locally) cannot show the previous chat's rows.
 - Every push and every read carries a host revision, and a lower revision never
@@ -44,6 +55,11 @@ turn **into that session**; the client renders what the host pushes.
 - Watching is per session: another chat's watches are neither shown nor
   stoppable here, and the same PR can be watched by two chats (each gets its own
   host poll and its own follow-up).
+- **No user-facing notifications**: the host still emits `pr-monitor://wake` for
+  diagnostics/mirroring, but the client does not subscribe to it and never
+  shows a toast or OS notification for a CI/comment change. The agent is
+  informed by the host's follow-up turn in the chat; the panel shows the latest
+  state passively.
 
 ## What wakes the session
 
@@ -99,16 +115,16 @@ later poll that only clears that error is pushed too.
 - The follow-up text is localized (15 locales, `en` is the key authority) by a
   host-side catalog, since the host writes the turn with no UI involved. Secrets
   a comment may paste (`sk-…`, `xai-…`, `Bearer …`) are redacted first.
-- Copy the client renders (section, bells, chip count, toasts) stays in
-  `src/i18n/`.
+- Copy the client renders (panel block, bells, watch count, inline errors) stays
+  in `src/i18n/`.
 
 ## Watches are session-bound and process-lifetime
 
 - A watch belongs to the session that mounted it. Switching worktree, branch or
   chat does not drop it: the watched PR keeps waking the chat it was mounted for
   until that chat is deleted, the PR is done, or the user stops the watch.
-- Another session's watches are invisible here; stop a watch from any branch
-  menu of the chat that owns it.
+- Another session's watches are invisible here; stop a watch from the
+  environment panel of the chat that owns it.
 - Poll failures are logged (`pr_monitor`) and pushed to the section, including
   when the error text changes or a later poll clears it, so a broken `gh` auth
   never looks like "nothing is happening".
@@ -123,7 +139,8 @@ later poll that only clears that error is pushed too.
 - one tick loop that works with the window hidden to the tray; a mount seeds its
   own baseline, so no client nudge is needed;
 - events `pr-monitor://state` (the session's watch rows, pushed after any change)
-  and `pr-monitor://wake` (queued / delivered / settled / failed);
+  and `pr-monitor://wake` (queued / delivered / settled / failed; diagnostics
+  only — the client does not subscribe and shows no user notification);
 - fingerprint dedup, one `gh pr view --json` call per poll covering PR fields,
   comments, reviews and the CI rows a fix-CI block needs;
 - the semantic diff, the coalesced pending wake and the prompt live here too;
@@ -137,8 +154,8 @@ look empty.
 
 ## The agent's own handle (MCP tools)
 
-The branch menu is the human path to a watch. The agent gets its own path, so a
-PR it just opened is followed without anyone clicking a bell:
+The environment panel is the human path to a watch. The agent gets its own path,
+so a PR it just opened is followed without anyone clicking a bell:
 
 - The host injects a `pr-monitor` MCP server into the session's `mcpServers` at
   connect (and again on a hot MCP swap), scoped to that one chat, including when
@@ -155,9 +172,9 @@ PR it just opened is followed without anyone clicking a bell:
   `GET /v1/pr-monitor/watches?session_id=`, `POST /v1/pr-monitor/watches`
   (`session_id`, `project_path`, `pr_number`, `interval_secs?`),
   `DELETE /v1/pr-monitor/watches` (`session_id`, `pr_number`). They call the
-  same host commands the UI calls, so the menu and the agent cannot disagree
+  same host commands the UI calls, so the panel and the agent cannot disagree
   about what a chat is watching — and a mount from the agent shows up in the
-  menu immediately (the host pushes `pr-monitor://state`).
+  panel immediately (the host pushes `pr-monitor://state`).
 - Wrap-up policy lives with the tools, not in the wake prompt: `pr_watch`'s
   description says to mount right after `gh pr create`; `pr_unwatch`'s names both
   sides — the agent merges its own PR (`gh pr merge`) and cleans the branch when
@@ -183,15 +200,19 @@ PR it just opened is followed without anyone clicking a bell:
 
 ## Related
 
-- Section: `src/components/ComposerPrListSection.tsx` (rows, inline bells)
-  rendered by `ComposerWorktreeMenu`; rows are built by `prListRows`
-  (`src/lib/prMonitor.ts`) from the host's state.
+- UI: `src/components/side-workbench/env/EnvChangeRequestBlock.tsx` (single
+  Pull request block, refresh, watch hints) and `EnvPrList.tsx` (expandable
+  repository rows, inline bells, expanded CI detail), driven by
+  `src/hooks/usePrMonitor.ts`; rows are built by `prListRows`
+  (`src/lib/prMonitor.ts`) from the host's state. The composer's old
+  `ComposerPrListSection` / branch-menu PR section and the old
+  `git_vcs_status` current-branch card are removed.
 - Agent tools: `scripts/pr-monitor-mcp.mjs` (stdio MCP, no dependencies) +
   `src-tauri/src/pr_monitor/mcp.rs` (embed, write, ACP entry) injected by
   `src-tauri/src/extensions.rs`; routes in `src-tauri/src/session_api.rs`.
 - Tracker: [upstream pull requests](https://github.com/RongleCat/grok-app/pulls); ADR 0005 records the session-bound decision.
 - Decision record: ADR 0005 (a watch is session-bound, not branch-bound).
-- Reuse, not replacement: `GitPrHubPanel` stays the detail view; a row opens it
-  through `prHubDeepLink`.
+- `GitPrHubPanel` stays the Settings detail view; environment rows expand in
+  place and never deep-link to it.
 - Prompt reuse: the host composes the same blocks the PR hub's buttons use
   (`src/lib/prReviewWorkbench.ts`: fix-CI, comment).

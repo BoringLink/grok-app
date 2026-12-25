@@ -1,12 +1,10 @@
 /** API domain: PR monitor (a session's PR watches and the host's wakes). */
 
-import type { PrMonitorStateEvent, PrMonitorWakeEvent } from "../prMonitor";
+import type { PrMonitorStateEvent } from "../prMonitor";
 import { invoke, isDesktopHost, listen } from "./host";
 
 /** The host pushes a session's watch rows after any change to them. */
 export const PR_MONITOR_STATE_EVENT = "pr-monitor://state";
-/** The host pushes one wake's outcome (queued / delivered / settled / failed). */
-export const PR_MONITOR_WAKE_EVENT = "pr-monitor://wake";
 
 export interface PrMonitorWatchResultDto {
   ok: boolean;
@@ -61,9 +59,9 @@ export async function prMonitorUnwatch(
  * The watches one session holds, as the host sees them.
  *
  * The host pushes every change, so this is a reconcile read, not a poll: the
- * client asks once when it subscribes, when the branch menu opens, and after a
- * bell click — a push the webview did not hear would otherwise leave the chip
- * and the bells stale.
+ * client asks once when it subscribes, when the environment panel opens, and
+ * after a bell click — a push the webview did not hear would otherwise leave
+ * the bells stale.
  */
 export async function prMonitorState(
   sessionId: string,
@@ -77,11 +75,4 @@ export async function onPrMonitorState(
   handler: (payload: PrMonitorStateEvent) => void,
 ): Promise<() => void> {
   return listen<PrMonitorStateEvent>(PR_MONITOR_STATE_EVENT, handler);
-}
-
-/** Subscribe to wake outcomes. Returns an unlisten function. */
-export async function onPrMonitorWake(
-  handler: (payload: PrMonitorWakeEvent) => void,
-): Promise<() => void> {
-  return listen<PrMonitorWakeEvent>(PR_MONITOR_WAKE_EVENT, handler);
 }

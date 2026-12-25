@@ -11992,6 +11992,7 @@ export function AppWorkbench() {
           onOpenPhoneAccount={() => setPhoneAccountOpen(true)}
           mirrorLinkOk={mirrorLinkOk}
           mirrorHostLabel={mirrorHostLabel}
+          acpServerAddr={acpServerAddr}
           effectiveProjectPath={effectiveProjectPath}
           sideIsGitProject={sideIsGitProject}
           sessionChangesSummary={sessionChangesSummary}

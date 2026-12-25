@@ -7,8 +7,7 @@ import { createPortal } from "react-dom";
 import { Tip } from "@/components/ui/tooltip";
 import { EnvInfoButton } from "@/components/side-workbench/EnvInfoButton";
 import { PaneToggleButton } from "@/components/PaneToggleButton";
-import { SubagentsEntry } from "@/components/SubagentsEntry";
-import { TerminalsEntry } from "@/components/TerminalsEntry";
+import { requestOpenShipFlow } from "@/lib/workbenchEvents";
 import { sessionKillBackgroundTask } from "@/lib/api/session";
 import {
   removeAgentBackgroundTask,
@@ -83,6 +82,8 @@ export type WorkbenchMainProps = {
   onOpenPhoneAccount: () => void;
   mirrorLinkOk: boolean;
   mirrorHostLabel: string | null;
+  /** Non-empty = ACP TCP/API mode (local env vars cannot reach the agent). */
+  acpServerAddr?: string | null;
   effectiveProjectPath: string | null;
   sideIsGitProject: boolean;
   sessionChangesSummary: SessionChangesSummary | null;
@@ -121,6 +122,7 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
     onOpenPhoneAccount,
     mirrorLinkOk,
     mirrorHostLabel,
+    acpServerAddr = null,
     effectiveProjectPath,
     sideIsGitProject,
     sessionChangesSummary,
@@ -164,6 +166,92 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
   const terminateAllAgentTasks = (tasks: AgentBackgroundTask[]) => {
     tasks.forEach(terminateAgentTask);
   };
+
+  const envButton =
+    mainPane === "chat" ? (
+      <EnvInfoButton
+        locale={locale}
+        asideOpen={!layout.asideCollapsed}
+        projectPath={effectiveProjectPath}
+        projectName={
+          activeProject ? projectDisplayName(activeProject, tr) : null
+        }
+        isGitProject={sideIsGitProject}
+        sessionId={session.sessionId}
+        sshAlias={activeProject?.sshAlias ?? null}
+        acpServerAddr={acpServerAddr}
+        sessions={sessions}
+        onOpenBackgroundTask={openAgentTask}
+        onTerminateBackgroundTask={terminateAgentTask}
+        onTerminateAllBackgroundTasks={terminateAllAgentTasks}
+        changeSummary={
+          sessionChangesSummary?.mode === "diff"
+            ? {
+                add: sessionChangesSummary.addedLines ?? 0,
+                del: sessionChangesSummary.removedLines ?? 0,
+                fileCount: sessionChangesSummary.fileCount,
+              }
+            : sessionChangesSummary
+              ? {
+                  add: 0,
+                  del: 0,
+                  fileCount: sessionChangesSummary.fileCount,
+                }
+              : gitDirtySummary
+                ? {
+                    add: 0,
+                    del: 0,
+                    fileCount: gitDirtySummary.count,
+                  }
+                : null
+        }
+        onJump={(jump) => {
+          if (jump.type === "review") {
+            const result = applySideContextOpen(
+              sideWorkbench,
+              { type: "changes" },
+              { isGitProject: sideIsGitProject, scope: terminalScope },
+            );
+            if (result.noticeKey) {
+              showToast(tr(result.noticeKey), 2400);
+            }
+            if (!result.needAsideOpen) return;
+            setSideWorkbench(result.state);
+            openAsidePane();
+            return;
+          }
+          if (jump.type === "local") {
+            const next = openSideTab(
+              sideWorkbench,
+              "file",
+              {
+                path: effectiveProjectPath || undefined,
+                name: activeProject
+                  ? projectDisplayName(activeProject, tr)
+                  : undefined,
+              },
+              undefined,
+              terminalScope,
+            );
+            setSideWorkbench({ ...next, treeVisible: true });
+            openAsidePane();
+            return;
+          }
+          if (jump.type === "branch") {
+            const branch = (jump.branch || "").trim();
+            if (!branch) return;
+            void navigator.clipboard
+              ?.writeText(branch)
+              .then(() => showToast(tr("side.env.branchCopied"), 2200))
+              .catch(() => undefined);
+            return;
+          }
+          if (jump.type === "push") {
+            requestOpenShipFlow();
+          }
+        }}
+      />
+    ) : null;
 
   return (
     <>
@@ -302,21 +390,9 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
           )}
         </div>
         <div className="main__top-actions">
-          {mainPane === "chat" ? (
-            <>
-              <TerminalsEntry
-                locale={locale}
-                currentSessionId={session.sessionId}
-                sessions={sessions}
-                onOpenTask={openAgentTask}
-                onTerminateTask={terminateAgentTask}
-                onTerminateAllTasks={terminateAllAgentTasks}
-              />
-              <SubagentsEntry locale={locale} sessionId={session.sessionId} />
-            </>
-          ) : null}
           {phoneLayout ? (
             <>
+              {envButton}
               <button
                 type="button"
                 className="chrome-btn main__phone-account"
@@ -352,72 +428,7 @@ export function WorkbenchMain(props: WorkbenchMainProps) {
                     </span>
                   );
                 })()}
-              {mainPane === "chat" ? (
-                <EnvInfoButton
-                  locale={locale}
-                  asideOpen={!layout.asideCollapsed}
-                  projectPath={effectiveProjectPath}
-                  projectName={
-                    activeProject
-                      ? projectDisplayName(activeProject, tr)
-                      : null
-                  }
-                  isGitProject={sideIsGitProject}
-                  changeSummary={
-                    sessionChangesSummary?.mode === "diff"
-                      ? {
-                          add: sessionChangesSummary.addedLines ?? 0,
-                          del: sessionChangesSummary.removedLines ?? 0,
-                          fileCount: sessionChangesSummary.fileCount,
-                        }
-                      : sessionChangesSummary
-                        ? {
-                            add: 0,
-                            del: 0,
-                            fileCount: sessionChangesSummary.fileCount,
-                          }
-                        : gitDirtySummary
-                          ? {
-                              add: 0,
-                              del: 0,
-                              fileCount: gitDirtySummary.count,
-                            }
-                          : null
-                  }
-                  onJump={(jump) => {
-                    if (jump.type === "review") {
-                      const result = applySideContextOpen(
-                        sideWorkbench,
-                        { type: "changes" },
-                        { isGitProject: sideIsGitProject, scope: terminalScope },
-                      );
-                      if (result.noticeKey) {
-                        showToast(tr(result.noticeKey), 2400);
-                      }
-                      if (!result.needAsideOpen) return;
-                      setSideWorkbench(result.state);
-                      openAsidePane();
-                      return;
-                    }
-                    if (jump.type === "local") {
-                      const next = openSideTab(
-                        sideWorkbench,
-                        "file",
-                        {
-                          path: effectiveProjectPath || undefined,
-                          name: activeProject
-                            ? projectDisplayName(activeProject, tr)
-                            : undefined,
-                        },
-                        undefined,
-                        terminalScope,
-                      );
-                      setSideWorkbench({ ...next, treeVisible: true });
-                      openAsidePane();
-                    }
-                  }}
-                />
-              ) : null}
+              {envButton}
             </>
           )}
         </div>

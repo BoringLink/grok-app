@@ -1,7 +1,14 @@
 /**
- * Main chrome `env` control — environment info dropdown by default.
+ * Main chrome `env` control — environment info panel entry.
+ *
+ * The panel is composed of independent duty blocks:
+ * - `env/EnvOverviewBlock`   session / git overview rows (changes, local, branch, push)
+ * - `env/EnvChangeRequestBlock` repository PR list, expanded CI checks, watches
+ * - `env/EnvVarsBlock`       agent runtime environment variables (per chat)
+ * - `env/EnvSubagentsBlock`  current chat's subagent runs
+ * - `env/EnvBackgroundTasksBlock` long-running agent commands across chats
+ *
  * A header pin switches to the chat-column dock (park with the right rail).
- * Phase 3: display collected git/session status + jump callbacks; no full git write ops.
  */
 
 import {
@@ -16,14 +23,8 @@ import {
 import { createPortal } from "react-dom";
 import { createT, type Locale } from "@/i18n";
 import {
-  IconBrandGithub,
-  IconChevronDown,
   IconClose,
-  IconDeviceDesktop,
   IconEnv,
-  IconFileDiff,
-  IconGitBranch,
-  IconGitCommit,
   IconPin,
   IconPinOff,
 } from "@/components/icons";
@@ -36,22 +37,18 @@ import {
 import { useFloatingMenu } from "@/lib/floatingMenu";
 import { OPEN_PRESENCE_MS, useOpenPresence } from "@/lib/openPresence";
 import { pathBaseName } from "@/lib/sessionChanges";
-import { envReviewJumpEnabled } from "@/lib/sideWorkbench";
+import { sessionEnvCount } from "@/lib/sessionEnv";
+import type { AgentBackgroundTask } from "@/lib/agentBackgroundTaskStore";
+import { EnvBackgroundTasksBlock } from "./env/EnvBackgroundTasksBlock";
+import { EnvBlock } from "./env/EnvBlock";
+import { EnvChangeRequestBlock } from "./env/EnvChangeRequestBlock";
+import { EnvOverviewBlock } from "./env/EnvOverviewBlock";
+import { EnvSubagentsBlock } from "./env/EnvSubagentsBlock";
+import { EnvVarsBlock } from "./env/EnvVarsBlock";
+import { useGitEnvSnapshot } from "./env/useGitEnvSnapshot";
+import type { EnvChangeSummary, EnvInfoJump } from "./env/types";
 
-export type EnvInfoJump =
-  | { type: "review" }
-  | { type: "local" }
-  | { type: "branch" }
-  | { type: "push" }
-  | { type: "pr" };
-
-/** Optional session/workspace line stats passed from the workbench. */
-export type EnvChangeSummary = {
-  add: number;
-  del: number;
-  /** Distinct files when line stats are unavailable. */
-  fileCount?: number;
-};
+export type { EnvChangeSummary, EnvInfoJump } from "./env/types";
 
 export type EnvInfoButtonProps = {
   locale: Locale | string;
@@ -59,6 +56,12 @@ export type EnvInfoButtonProps = {
   /** Short project label for the Local row (falls back to path basename). */
   projectName?: string | null;
   isGitProject?: boolean;
+  /** Active chat session (agent runtime env vars). */
+  sessionId?: string | null;
+  /** SSH project alias; agent environment vars apply to local agents only. */
+  sshAlias?: string | null;
+  /** ACP TCP/API server address; local env vars cannot reach that agent. */
+  acpServerAddr?: string | null;
   /** Optional +N/−M (or file count) from session/workspace summary. */
   changeSummary?: EnvChangeSummary | null;
   /** Optional branch override; when omitted, loaded from git status on open. */
@@ -67,52 +70,48 @@ export type EnvInfoButtonProps = {
   asideOpen?: boolean;
   className?: string;
   onJump?: (jump: EnvInfoJump) => void;
+  /** Chat rows for background-task owner labels. */
+  sessions?: ReadonlyArray<{ id: string; title?: string | null }>;
+  /** Jump to the chat owning a background task. */
+  onOpenBackgroundTask?: (task: AgentBackgroundTask) => void;
+  onTerminateBackgroundTask?: (task: AgentBackgroundTask) => void;
+  onTerminateAllBackgroundTasks?: (tasks: AgentBackgroundTask[]) => void;
 };
-
-type EnvSnapshot = {
-  branch: string | null;
-  dirtyCount: number;
-  isGit: boolean;
-  prLabel: string | null;
-  prChecking: boolean;
-};
-
-function emptySnapshot(isGit: boolean): EnvSnapshot {
-  return {
-    branch: null,
-    dirtyCount: 0,
-    isGit,
-    prLabel: null,
-    prChecking: false,
-  };
-}
 
 export function EnvInfoButton({
   locale,
   projectPath = null,
   projectName = null,
   isGitProject = false,
+  sessionId = null,
+  sshAlias = null,
+  acpServerAddr = null,
   changeSummary = null,
   branch: branchProp = null,
   asideOpen = false,
   className = "",
   onJump,
+  sessions = [],
+  onOpenBackgroundTask,
+  onTerminateBackgroundTask,
+  onTerminateAllBackgroundTasks,
 }: EnvInfoButtonProps) {
   const tr = useMemo(() => createT(locale as Locale), [locale]);
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(loadEnvInfoPinnedPref);
   const [parked, setParked] = useState(false);
+  const [activeEnvCount, setActiveEnvCount] = useState(0);
+  // SSH and ACP TCP server modes cannot receive local agent env vars.
+  const remoteProject =
+    !!(sshAlias || "").trim() || !!(acpServerAddr || "").trim();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  const loadGen = useRef(0);
   const asideOpenRef = useRef(asideOpen);
+  const openRef = useRef(open);
+  openRef.current = open;
   const pinnedRef = useRef(pinned);
   pinnedRef.current = pinned;
   const [host, setHost] = useState<HTMLElement | null>(null);
-
-  const [snap, setSnap] = useState<EnvSnapshot>(() =>
-    emptySnapshot(isGitProject),
-  );
 
   const presence = useOpenPresence(
     open,
@@ -129,9 +128,10 @@ export function EnvInfoButton({
     placement: "down",
     // Chrome trailing control: hang panel so right edges match the env icon.
     align: "end",
-    fitContent: true,
-    minWidth: 280,
-    estHeight: 320,
+    fitContent: false,
+    width: 380,
+    minWidth: 360,
+    estHeight: 440,
     gap: 6,
   });
   const entered = pinned
@@ -142,7 +142,12 @@ export function EnvInfoButton({
     setPinned(next);
     saveEnvInfoPinnedPref(next);
     if (!next) setParked(false);
-    if (next) setOpen(true);
+    if (next) {
+      // Pinning while the right rail is already open must park immediately:
+      // the dock and the open aside cannot both take the chat column.
+      if (asideOpenRef.current) setParked(true);
+      setOpen(true);
+    }
   }, []);
 
   useLayoutEffect(() => {
@@ -150,25 +155,60 @@ export function EnvInfoButton({
     setHost(el instanceof HTMLElement ? el : null);
   }, []);
 
+  // Active-env indicator: saved agent environment variables show a count badge on the
+  // entry even while the panel is closed. Host-only; remote projects inject
+  // no local env.
+  useEffect(() => {
+    const sid = (sessionId || "").trim();
+    if (!sid || remoteProject || !api.isTauri()) {
+      setActiveEnvCount(0);
+      return;
+    }
+    let cancelled = false;
+    void api
+      .sessionEnvGet(sid)
+      .then((view) => {
+        if (cancelled) return;
+        setActiveEnvCount(sessionEnvCount(view?.vars));
+      })
+      .catch(() => {
+        if (!cancelled) setActiveEnvCount(0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [remoteProject, sessionId]);
+
   useLayoutEffect(() => {
-    const wasOpen = asideOpenRef.current;
+    const wasAsideOpen = asideOpenRef.current;
+    const wasPanelOpen = openRef.current;
     asideOpenRef.current = asideOpen;
+    openRef.current = open;
     if (!open || !pinned) {
       setParked(false);
       return;
     }
-    if (!wasOpen && asideOpen) setParked(true);
-    if (wasOpen && !asideOpen) setParked(false);
+    if (asideOpen && (!wasAsideOpen || !wasPanelOpen)) setParked(true);
+    if (wasAsideOpen && !asideOpen) setParked(false);
   }, [asideOpen, open, pinned]);
 
   useEffect(() => {
     if (!presence.mounted || !pinned) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key !== "Escape") return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest?.("input, textarea, select, [contenteditable='true']")
+      ) {
+        return;
+      }
+      setOpen(false);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [presence.mounted, pinned]);
+
+  const panelActive = presence.mounted && !(pinned && parked);
 
   const localLabel = useMemo(() => {
     const named = (projectName || "").trim();
@@ -178,103 +218,15 @@ export function EnvInfoButton({
     return pathBaseName(path) || path;
   }, [projectName, projectPath]);
 
-  const loadSnapshot = useCallback(async () => {
-    const path = (projectPath || "").trim();
-    const gen = ++loadGen.current;
-    if (!path || !api.isTauri()) {
-      setSnap(emptySnapshot(isGitProject));
-      return;
-    }
+  const snap = useGitEnvSnapshot({
+    active: panelActive,
+    projectPath,
+    isGitProject,
+    branchProp,
+  });
 
-    setSnap((prev) => ({
-      ...prev,
-      isGit: isGitProject,
-      prChecking: isGitProject,
-      prLabel: null,
-      branch: branchProp?.trim() || prev.branch,
-    }));
-
-    let branch: string | null = branchProp?.trim() || null;
-    let dirtyCount = 0;
-    let isGit = isGitProject;
-
-    try {
-      const status = await api.gitStatus(path);
-      if (gen !== loadGen.current) return;
-      isGit = !!status?.available;
-      branch = (status?.branch || "").trim() || branch;
-      dirtyCount = Array.isArray(status?.files) ? status.files.length : 0;
-    } catch {
-      if (gen !== loadGen.current) return;
-      isGit = false;
-    }
-
-    setSnap({
-      branch,
-      dirtyCount,
-      isGit,
-      prLabel: null,
-      prChecking: isGit,
-    });
-
-    if (!isGit) return;
-
-    try {
-      const prs = await api.gitPrList(path, { limit: 30, state: "open" });
-      if (gen !== loadGen.current) return;
-      if (!prs?.available || !prs.ghFound) {
-        setSnap((prev) => ({
-          ...prev,
-          prChecking: false,
-          prLabel: tr("side.env.prUnavailable"),
-        }));
-        return;
-      }
-      const list = Array.isArray(prs.prs) ? prs.prs : [];
-      const head = (branch || "").trim();
-      const match = head
-        ? list.find(
-            (p) => (p.headRefName || "").trim() === head,
-          )
-        : null;
-      const first = match || list[0] || null;
-      if (first) {
-        const n = first.number;
-        const title = (first.title || "").trim();
-        const label = title
-          ? tr("side.env.prOpen", { n: String(n), title })
-          : tr("side.env.prOpenNumber", { n: String(n) });
-        setSnap((prev) => ({
-          ...prev,
-          prChecking: false,
-          prLabel: label,
-        }));
-      } else {
-        setSnap((prev) => ({
-          ...prev,
-          prChecking: false,
-          prLabel: tr("side.env.prNone"),
-        }));
-      }
-    } catch {
-      if (gen !== loadGen.current) return;
-      setSnap((prev) => ({
-        ...prev,
-        prChecking: false,
-        prLabel: tr("side.env.prUnavailable"),
-      }));
-    }
-  }, [branchProp, isGitProject, projectPath, tr]);
-
-  useEffect(() => {
-    if (!open) return;
-    void loadSnapshot();
-  }, [open, loadSnapshot]);
-
-  const branchLabel =
-    (branchProp || "").trim() ||
-    (snap.branch || "").trim() ||
-    tr("side.env.branch");
+  const branchName = (branchProp || "").trim() || (snap.branch || "").trim();
+  const branchLabel = branchName || tr("side.env.branch");
 
   const changesRight = useMemo((): ReactNode => {
     const add = changeSummary?.add;
@@ -307,39 +259,22 @@ export function EnvInfoButton({
   }, [changeSummary, snap.dirtyCount, tr]);
 
   const gitReady = snap.isGit || isGitProject;
-  const chevron = (
-    <IconChevronDown size={14} className="sw-env-menu__chev" aria-hidden />
+
+  const handleJump = useCallback(
+    (jump: EnvInfoJump) => {
+      if (!pinned) setOpen(false);
+      onJump?.(jump);
+    },
+    [onJump, pinned],
   );
 
-  const row = (
-    key: string,
-    icon: ReactNode,
-    label: string,
-    right: ReactNode,
-    jump: EnvInfoJump | null,
-    enabled: boolean,
-  ) => (
-    <button
-      key={key}
-      type="button"
-      className="sw-env-menu__row"
-      disabled={!enabled || !jump}
-      data-testid={`env-row-${key}`}
-      onClick={() => {
-        if (!jump || !enabled) return;
-        if (!pinned) setOpen(false);
-        onJump?.(jump);
-      }}
-    >
-      <span className="sw-env-menu__icon" aria-hidden>
-        {icon}
-      </span>
-      <span className="sw-env-menu__label" title={label}>
-        {label}
-      </span>
-      <span className="sw-env-menu__right">{right}</span>
-    </button>
-  );
+  const openExternal = useCallback((url: string) => {
+    void api.openExternalUrl(url).catch(() => undefined);
+  }, []);
+
+  const handlePanelNavigate = useCallback(() => {
+    if (!pinned) setOpen(false);
+  }, [pinned]);
 
   const panel = (
     <div
@@ -389,59 +324,50 @@ export function EnvInfoButton({
         </div>
       </div>
       <div className="sw-env-menu__body">
-        {row(
-          "changes",
-          <IconFileDiff size={16} />,
-          tr("side.env.changes"),
-          changesRight,
-          envReviewJumpEnabled(gitReady) ? { type: "review" } : null,
-          envReviewJumpEnabled(gitReady),
-        )}
-        {row(
-          "local",
-          <IconDeviceDesktop size={16} />,
-          tr("side.env.local"),
-          <>
-            {localLabel ? (
-              <span
-                className="sw-env-menu__right-text"
-                title={projectPath || localLabel}
-                data-testid="env-local-name"
-              >
-                {localLabel}
-              </span>
-            ) : null}
-            {chevron}
-          </>,
-          { type: "local" },
-          true,
-        )}
-        {row(
-          "branch",
-          <IconGitBranch size={16} />,
-          branchLabel,
-          chevron,
-          gitReady ? { type: "branch" } : null,
-          gitReady,
-        )}
-        {row(
-          "push",
-          <IconGitCommit size={16} />,
-          tr("side.env.push"),
-          null,
-          gitReady ? { type: "push" } : null,
-          gitReady,
-        )}
-        {row(
-          "pr",
-          <IconBrandGithub size={16} />,
-          snap.prChecking
-            ? tr("side.env.prChecking")
-            : snap.prLabel || tr("side.env.prChecking"),
-          null,
-          gitReady ? { type: "pr" } : null,
-          gitReady,
-        )}
+        <EnvBlock
+          title={tr("side.env.sectionWorkspace")}
+          testId="env-block-workspace"
+        >
+          <EnvOverviewBlock
+            tr={tr}
+            localLabel={localLabel}
+            projectPath={projectPath}
+            branchLabel={branchLabel}
+            branchName={branchName}
+            changesRight={changesRight}
+            gitReady={gitReady}
+            onJump={handleJump}
+          />
+        </EnvBlock>
+        <EnvChangeRequestBlock
+          locale={locale}
+          active={panelActive}
+          sessionId={sessionId}
+          projectPath={projectPath}
+          isGitProject={gitReady}
+          onOpenExternal={openExternal}
+        />
+        <EnvVarsBlock
+          locale={locale}
+          active={panelActive}
+          sessionId={sessionId}
+          remote={remoteProject}
+          onCountChange={setActiveEnvCount}
+        />
+        <EnvSubagentsBlock
+          locale={locale}
+          sessionId={sessionId}
+          onNavigate={handlePanelNavigate}
+        />
+        <EnvBackgroundTasksBlock
+          locale={locale}
+          currentSessionId={sessionId}
+          sessions={sessions}
+          onOpenTask={onOpenBackgroundTask}
+          onTerminateTask={onTerminateBackgroundTask}
+          onTerminateAllTasks={onTerminateAllBackgroundTasks}
+          onNavigate={handlePanelNavigate}
+        />
       </div>
     </div>
   );
@@ -450,7 +376,11 @@ export function EnvInfoButton({
     presence.mounted && (pinned ? host : pos)
       ? createPortal(
           pinned ? (
-            <div className="sw-env-dock" aria-hidden={parked || !entered}>
+            <div
+              className="sw-env-dock"
+              aria-hidden={parked || !entered}
+              inert={parked || !entered ? true : undefined}
+            >
               {panel}
             </div>
           ) : (
@@ -460,23 +390,39 @@ export function EnvInfoButton({
         )
       : null;
 
+  const envButtonLabel =
+    activeEnvCount > 0
+      ? tr("side.env.activeVarsTip", { count: String(activeEnvCount) })
+      : tr("side.env");
+
   return (
     <>
-      <Tip label={tr("side.env")}>
+      <Tip label={envButtonLabel}>
         <button
           ref={triggerRef}
           type="button"
           className={
             "chrome-btn main__pane-toggle sw-env-btn" +
+            (activeEnvCount > 0 ? " has-active-env" : "") +
             (open ? " is-on" : "") +
             (className ? ` ${className}` : "")
           }
-          aria-label={tr("side.env")}
+          aria-label={envButtonLabel}
           aria-expanded={open}
           data-testid="env-info-button"
+          data-active-env={activeEnvCount > 0 ? String(activeEnvCount) : undefined}
           onClick={() => setOpen((v) => !v)}
         >
           <IconEnv size={16} />
+          {activeEnvCount > 0 ? (
+            <span
+              className="sw-env-btn__badge"
+              aria-hidden
+              data-testid="env-active-badge"
+            >
+              {activeEnvCount}
+            </span>
+          ) : null}
         </button>
       </Tip>
       {overlay}

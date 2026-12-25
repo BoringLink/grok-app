@@ -1297,6 +1297,40 @@ pub async fn session_set_no_ask_user(
     Ok(meta)
 }
 
+/// In-memory per-session env vars for one chat. Never persisted, never logged.
+#[tauri::command]
+pub async fn session_env_get(id: String) -> Result<crate::session_env::SessionEnvView, String> {
+    let session_id = id.trim().to_string();
+    let vars = crate::session_env::get(&session_id);
+    Ok(crate::session_env::SessionEnvView { session_id, vars })
+}
+
+/// Replace the in-memory per-session env vars injected into one chat's agent
+/// runtime. An empty list clears them. Values are secrets: never persisted,
+/// logged, or echoed in errors. Soft-respawns the live agent so the next spawn
+/// applies them.
+#[tauri::command]
+pub async fn session_env_set(
+    app: tauri::AppHandle,
+    mgr: State<'_, Arc<SessionManager>>,
+    id: String,
+    vars: Vec<crate::session_env::SessionEnvVar>,
+) -> Result<crate::session_env::SessionEnvSetResult, String> {
+    let session_id = id.trim().to_string();
+    let stored = crate::session_env::set(&session_id, vars)?;
+    let agent_restart =
+        if !session_id.is_empty() && mgr.respawn_for_session_env(&app, &session_id).await {
+            "requested"
+        } else {
+            "none"
+        };
+    Ok(crate::session_env::SessionEnvSetResult {
+        session_id,
+        vars: stored,
+        agent_restart: agent_restart.to_string(),
+    })
+}
+
 /// Load the App journal for a session.
 ///
 /// `reconcile` (default **true**): merge missing assistant / tool rows from the
