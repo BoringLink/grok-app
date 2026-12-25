@@ -396,7 +396,7 @@ async fn test_telegram(
             }
             Ok(TestConnectionDto {
                 ok,
-                message,
+                message: sanitize_test_message(&message),
                 mock: false,
             })
         }
@@ -465,10 +465,120 @@ async fn test_qqbot(creds: &HashMap<String, String>) -> Result<TestConnectionDto
         }),
         Err(e) => Ok(TestConnectionDto {
             ok: false,
-            message: e,
+            message: sanitize_test_message(&e),
             mock: false,
         }),
     }
+}
+
+/// Strip bot tokens, secret=... pairs and URLs from external API error strings before UI display.
+fn sanitize_test_message(raw: &str) -> String {
+    // 1. Strip URLs.
+    let mut no_urls = String::with_capacity(raw.len());
+    let mut i = 0usize;
+    while i < raw.len() {
+        let rest = &raw[i..];
+        if rest.starts_with("https://") || rest.starts_with("http://") {
+            let mut j = i;
+            while j < raw.len() {
+                let ch = raw[j..].chars().next().unwrap();
+                if ch.is_whitespace() {
+                    break;
+                }
+                j += ch.len_utf8();
+            }
+            no_urls.push_str("[url]");
+            i = j;
+            continue;
+        }
+        let ch = rest.chars().next().unwrap();
+        no_urls.push(ch);
+        i += ch.len_utf8();
+    }
+
+    // 2. Mask bare bot tokens (`digits:20+tokenchars` or `bot<token>`) token-by-token.
+    let mut masked = String::with_capacity(no_urls.len());
+    for word in no_urls.split_inclusive(char::is_whitespace) {
+        let body = word
+            .trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != ':' && c != '_' && c != '-');
+        let cand = body.strip_prefix("bot").unwrap_or(body);
+        let is_bot_token = cand
+            .split_once(':')
+            .map(|(id, sec)| {
+                id.len() >= 5
+                    && id.chars().all(|c| c.is_ascii_digit())
+                    && sec.len() >= 20
+                    && sec
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            })
+            .unwrap_or(false);
+        if is_bot_token {
+            let pos = word.find(body).unwrap_or(0);
+            masked.push_str(&word[..pos]);
+            masked.push_str("••••");
+        } else {
+            masked.push_str(word);
+        }
+    }
+
+    // 3. Mask `key = value` / `key: value` for secret-like keys in a single pass over byte indices.
+    let keys = [
+        "clientsecret",
+        "client_secret",
+        "app_secret",
+        "token",
+        "secret",
+        "password",
+    ];
+    let lower = masked.to_ascii_lowercase();
+    let mut out = String::with_capacity(masked.len());
+    let mut pos = 0usize;
+    while pos < masked.len() {
+        let rest_l = &lower[pos..];
+        let mut hit: Option<usize> = None; // byte index where secret value begins
+        for k in keys {
+            if rest_l.starts_with(k) {
+                let after_key = pos + k.len();
+                let tail = &masked[after_key..];
+                let trimmed = tail.trim_start();
+                if trimmed.starts_with('=') || trimmed.starts_with(':') {
+                    let after_sep = after_key + (tail.len() - trimmed.len()) + 1;
+                    let tail2 = &masked[after_sep..];
+                    let ws2 = tail2.len() - tail2.trim_start().len();
+                    let val_begin = after_sep + ws2;
+                    // Avoid key-words like "token" inside URLs/words (already stripped URLs).
+                    let prev_ok = pos == 0 || {
+                        let prev_ch = masked[..pos].chars().next_back().unwrap_or(' ');
+                        !prev_ch.is_ascii_alphanumeric() && prev_ch != '_'
+                    };
+                    if prev_ok {
+                        hit = Some(val_begin);
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(val_begin) = hit {
+            out.push_str(&masked[pos..val_begin]);
+            out.push_str("••••");
+            let mut end = val_begin;
+            while end < masked.len() {
+                let ch = masked[end..].chars().next().unwrap();
+                if ch.is_whitespace() || ch == ',' || ch == ';' {
+                    break;
+                }
+                end += ch.len_utf8();
+            }
+            pos = end;
+        } else {
+            let ch = masked[pos..].chars().next().unwrap();
+            out.push(ch);
+            pos += ch.len_utf8();
+        }
+    }
+
+    out.chars().take(240).collect()
 }
 
 /// reqwest Display can embed the request URL; never surface it.
@@ -526,6 +636,26 @@ mod tests {
 
         let opts_ok = serde_json::json!({ "domain": "open.feishu.cn" });
         assert!(feishu_credential_posture(&c, "feishu", &opts_ok).is_none());
+    }
+
+    #[test]
+    fn feishu_missing_secret_only() {
+        let mut c = HashMap::new();
+        c.insert("app_id".into(), "cli_aaa".into());
+        let opts = serde_json::json!({});
+        let r = feishu_credential_posture(&c, "feishu", &opts).unwrap();
+        assert!(!r.ok);
+        assert!(r.message.contains("missing_feishu_fields"));
+        assert!(r.message.contains("app_secret"));
+        assert!(!r.mock);
+    }
+
+    #[test]
+    fn sanitize_test_message_redacts_secrets_and_urls() {
+        let out = sanitize_test_message("token=123456:ABCDEFGH12345678 secret: abcdef https://api.telegram.org/bot123456:ABCDEFGH12345678/getMe");
+        assert!(!out.contains("ABCDEFGH"), "token leaked: {out}");
+        assert!(!out.contains("abcdef"), "secret leaked: {out}");
+        assert!(!out.contains("api.telegram.org"), "url leaked: {out}");
     }
 
     #[tokio::test]

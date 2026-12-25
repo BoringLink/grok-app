@@ -61,17 +61,28 @@ pub async fn run(
     tracing::info!(instance = %inst.id, "telegram long-poll starting");
 
     // Drop pending webhook if any; Telegram only allows getUpdates when no webhook is set.
-    let _ = client
-        .post(format!("https://api.telegram.org/bot{token}/deleteWebhook"))
-        .json(&json!({ "drop_pending_updates": false }))
-        .send()
-        .await;
+    // All startup calls honor `cancel` so Stop is never delayed behind network timeouts.
+    tokio::select! {
+        _ = cancel.changed() => { return Ok(()); }
+        _ = client
+            .post(format!("https://api.telegram.org/bot{token}/deleteWebhook"))
+            .json(&json!({ "drop_pending_updates": false }))
+            .send() => {}
+    }
 
-    let bot_username = fetch_bot_username(&client, &token).await;
+    let bot_username = tokio::select! {
+        _ = cancel.changed() => { return Ok(()); }
+        u = fetch_bot_username(&client, &token) => u,
+    };
 
     // Register Telegram native command menu (/ key) for default + zh.
-    if let Err(e) = register_native_commands_with_client(&client, &token).await {
-        tracing::warn!(instance = %inst.id, "telegram setMyCommands failed: {e}");
+    tokio::select! {
+        _ = cancel.changed() => { return Ok(()); }
+        r = register_native_commands_with_client(&client, &token) => {
+            if let Err(e) = r {
+                tracing::warn!(instance = %inst.id, "telegram setMyCommands failed: {e}");
+            }
+        }
     }
 
     let mut backoff_secs = 2u64;
@@ -83,10 +94,7 @@ pub async fn run(
             format!("https://api.telegram.org/bot{token}/getUpdates?timeout=25&offset={offset}");
         let fut = client.get(&url).send();
         let res = tokio::select! {
-            _ = cancel.changed() => {
-                if *cancel.borrow() { return Ok(()); }
-                continue;
-            }
+            _ = cancel.changed() => { return Ok(()); }
             r = fut => r,
         };
         let res = match res {
@@ -97,7 +105,7 @@ pub async fn run(
                 let safe_error = e.without_url();
                 tracing::warn!(instance = %inst.id, "telegram poll error: {safe_error}");
                 tokio::select! {
-                    _ = cancel.changed() => { if *cancel.borrow() { return Ok(()); } }
+                    _ = cancel.changed() => { return Ok(()); }
                     _ = tokio::time::sleep(Duration::from_secs(3)) => {}
                 }
                 continue;
@@ -121,7 +129,7 @@ pub async fn run(
                 tracing::warn!(instance = %inst.id, "telegram getUpdates conflict (another poller?): {desc}");
             }
             tokio::select! {
-                _ = cancel.changed() => { if *cancel.borrow() { return Ok(()); } }
+                _ = cancel.changed() => { return Ok(()); }
                 _ = tokio::time::sleep(Duration::from_secs(backoff_secs)) => {}
             }
             backoff_secs = (backoff_secs * 2).min(60);
@@ -196,6 +204,7 @@ pub async fn run(
                     content: text,
                     mentioned_bot,
                     thread_id,
+                    interaction_event_id: None,
                 })
                 .await
                 .is_err()
@@ -304,6 +313,7 @@ fn callback_query_to_incoming(
             content: format!("__card_action__:{data}"),
             mentioned_bot: true,
             thread_id: telegram_thread_id(message),
+            interaction_event_id: None,
         },
         message_id,
     ))
@@ -575,15 +585,48 @@ async fn post_with_markdown_fallback(
     mut body: Value,
 ) -> Result<(), String> {
     body["parse_mode"] = json!("Markdown");
-    if post_bot_api(client, token, method, &body).await.is_ok() {
-        return Ok(());
+    match post_bot_api(client, token, method, &body).await {
+        Ok(_) => Ok(()),
+        Err(err) => {
+            let lower = err.to_ascii_lowercase();
+            // Only retry without parse_mode for genuine Markdown entity parse errors
+            // (HTTP 400 can't parse entities) — never double-hit on 401/429/network errors.
+            let is_parse_err = lower.contains("400") && lower.contains("parse");
+            if !is_parse_err {
+                return Err(err);
+            }
+            if let Some(object) = body.as_object_mut() {
+                object.remove("parse_mode");
+            }
+            post_bot_api(client, token, method, &body).await.map(|_| ())
+        }
     }
-    // User/project/session labels may contain Markdown punctuation; preserve buttons
-    // and retry as plain text rather than dropping the whole native selection result.
-    if let Some(object) = body.as_object_mut() {
-        object.remove("parse_mode");
+}
+
+/// Telegram `text` / `caption` limit is 4096 UTF-16 code units. Use 3800 as safe margin
+/// so emoji surrogate pairs and multi-byte scripts never push a chunk over the limit.
+const TELEGRAM_CHUNK_UTF16_UNITS: usize = 3800;
+
+pub fn chunk_telegram_text(text: &str, max_utf16: usize) -> Vec<String> {
+    if text.is_empty() {
+        return vec![String::new()];
     }
-    post_bot_api(client, token, method, &body).await.map(|_| ())
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut units = 0usize;
+    for ch in text.chars() {
+        let w = ch.len_utf16();
+        if units + w > max_utf16 && !cur.is_empty() {
+            out.push(std::mem::take(&mut cur));
+            units = 0;
+        }
+        cur.push(ch);
+        units += w;
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
 }
 
 pub async fn send_text(
@@ -595,19 +638,22 @@ pub async fn send_text(
 ) -> Result<(), String> {
     let token = bot_token(secrets)?;
     let client = telegram_client(secrets, options)?;
-    post_with_markdown_fallback(
-        &client,
-        token,
-        "sendMessage",
-        with_thread_id(
-            json!({
-                "chat_id": chat_id,
-                "text": text,
-            }),
-            thread_id,
-        ),
-    )
-    .await
+    for chunk in chunk_telegram_text(text, TELEGRAM_CHUNK_UTF16_UNITS) {
+        post_with_markdown_fallback(
+            &client,
+            token,
+            "sendMessage",
+            with_thread_id(
+                json!({
+                    "chat_id": chat_id,
+                    "text": chunk,
+                }),
+                thread_id,
+            ),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 pub async fn send_card(
@@ -767,6 +813,16 @@ mod tests {
         assert_eq!(stamped["message_thread_id"], json!(77));
         let skipped = with_thread_id(json!({ "chat_id": 42, "text": "ok" }), None);
         assert!(skipped.get("message_thread_id").is_none());
+    }
+
+    #[test]
+    fn chunk_telegram_text_respects_utf16_limit_for_emoji() {
+        let text = "😀".repeat(2000); // 4000 UTF-16 units, 2000 chars
+        let chunks = chunk_telegram_text(&text, 3800);
+        assert_eq!(chunks.len(), 2);
+        for c in chunks {
+            assert!(c.encode_utf16().count() <= 3800);
+        }
     }
 
     #[test]

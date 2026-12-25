@@ -189,6 +189,7 @@ pub(super) fn parse_im_event(inst: &ChannelInstance, root: &Value) -> Option<Par
             content,
             mentioned_bot: mentioned_bot || chat_type == "p2p",
             thread_id: None,
+            interaction_event_id: None,
         },
         media,
         media_truncated,

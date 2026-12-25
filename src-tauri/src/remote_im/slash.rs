@@ -177,7 +177,7 @@ pub fn help_text(lang: &str) -> String {
         [
             "**Grok Remote IM** — local Grok Build via IM (Rust)",
             "",
-            "Commands (Telegram: type `/` for the native menu):",
+            "Commands:",
             "- `/start` · `/help` — this message",
             "- `/p` · `/project` — list / bind a trusted project",
             "- `/p <name|n>` — bind by name or number",
@@ -198,7 +198,7 @@ pub fn help_text(lang: &str) -> String {
         [
             "**Grok Remote IM** — 本地 Grok Build 远程 IM 桥（Rust 内置）",
             "",
-            "命令（Telegram 输入 `/` 可唤起原生命令菜单）：",
+            "命令：",
             "- `/start` · `/help` — 显示帮助",
             "- `/p` · `/project` — 列出 / 绑定已信任项目",
             "- `/p <名|序号>` — 按名称或序号绑定",

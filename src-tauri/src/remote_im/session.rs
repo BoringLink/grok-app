@@ -221,6 +221,7 @@ mod tests {
             content: "hi".into(),
             mentioned_bot: true,
             thread_id: thread_id.map(str::to_string),
+            interaction_event_id: None,
         }
     }
 

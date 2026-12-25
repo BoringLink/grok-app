@@ -325,21 +325,21 @@ Doctor 折叠区可提供「复制调试命令」给高级用户。
 |----------|------|------|:----:|------|
 | App ID | `app_id` | T | ✅ | — |
 | App Secret | `app_secret` | P（secret） | ✅ | — |
-| Intents | `intents` | T（高级） | | 空 = 默认 `1<<25`（`GROUP_AND_C2C_EVENT`）+ `1<<26`（`INTERACTION`）+ `1<<30`（`PUBLIC_GUILD_MESSAGES`）+ `1<<12`（`DIRECT_MESSAGE`） |
+| Intents | `intents` | T（高级） | | 空 = 默认 `1<<25`（`GROUP_AND_C2C_EVENT`）+ `1<<26`（`INTERACTION`）+ `1<<30`（`PUBLIC_GUILD_MESSAGES`）；不订阅 `DIRECT_MESSAGE`，避免私信误投公开子频道 |
 | 沙箱环境 | `sandbox` | Cb（高级） | | false |
 
 #### 连接与运行时行为（`channels/qqbot.rs`）
 
 - 令牌：POST `https://bots.qq.com/app/getAppAccessToken`（`appId` + `clientSecret`），进程内缓存并按 `expires_in` 提前刷新；401 自动强刷重试一次。
-- 网关：GET `https://api.sgroup.qq.com/gateway`（或勾选沙箱时 `sandbox.api.sgroup.qq.com`）取 `wss://` 地址（拒绝非 `wss://`），`op 10` Hello 后 `op 2` Identify（`token: "QQBot {token}"`），按 `heartbeat_interval` 发送带最新 `s` 序号的 `op 1` 心跳，处理 `op 7` 重连与 `op 9` 失效会话，指数退避重连（上限 60s）。
+- 网关：GET `https://api.sgroup.qq.com/gateway`（或勾选沙箱时 `sandbox.api.sgroup.qq.com`）取 `wss://` 地址（拒绝非 `wss://`），`op 10` Hello 后 `op 2` Identify（`token: "QQBot {token}"`），按 `heartbeat_interval` 发送带最新 `s` 序号的 `op 1` 心跳；`READY` 记录 `session_id` + `s` 序号，重连时先发 `op 6` Resume 断点续传（`op 9` 失效会话时回退重新 Identify），`op 7` 触发重连，指数退避（上限 60s）。
 - 入站事件：
   - `C2C_MESSAGE_CREATE`：私聊（`p2p`）；`chat_id = user:<user_openid>`，`sender_id = author.user_openid`（回退 `author.id`）。
   - `GROUP_AT_MESSAGE_CREATE` / `GROUP_MESSAGE_CREATE`：群聊（`group`）；`chat_id = group:<group_openid>`，`sender_id` 优先 `author.member_openid`，回退 `author.user_openid` / `author.id`。
   - `AT_MESSAGE_CREATE`：频道 @ 消息（路由到 `/channels/{id}/messages`）。
-  - `INTERACTION_CREATE`（`type` 11/12）：内嵌键盘回调按钮，`button_data` 转成 `__card_action__:<data>` 进入卡片动作分支；`PUT /interactions/{id}` 先按 ACL 判定回执（允许 `code:0`，拒绝 `code:4`）。
+  - `INTERACTION_CREATE`（`type` 11/12）：内嵌键盘回调按钮，`button_data` 转成 `__card_action__:<data>` 进入卡片动作分支；`PUT /interactions/{id}` 先按 ACL 判定回执（允许 `code:0`，拒绝 `code:4`）。回复 interaction 产生的消息使用最外层事件 `id` 作为 `event_id` 字段（不使用 `msg_id`，避免 40034024），且不触发 `sender_id` 私聊回退（群回复始终回到原 `group:<group_openid>`）。
 - ACL：与所有渠道一致走 `allow_from` 白名单（fail-closed）、`allow_chat`、`group_only`、`require_mention`（群事件 `GROUP_AT_MESSAGE_CREATE` 默认 `mentioned_bot=true`，全量群消息事件 `GROUP_MESSAGE_CREATE` 按群 @ 规则判定）；在连接器层就拦截未过白名单的交互按钮回调，避免引擎卡片分支绕过 ACL。
-- 选择卡片：`/p`、`/r`、`/account` 默认发送文本 + QQ 内嵌键盘（`msg_type: 0` + `keyboard.content.rows`，每行最多 5 按钮、label ≤ 10 字），失败时回退纯文本编号菜单。
-- 出站：`POST /v2/users/{user_openid}/messages` 与 `POST /v2/groups/{group_openid}/messages`，`msg_type: 0` 纯文本，单条按 1800 字切块，`msg_id` + 递增 `msg_seq` 做被动回复去重。媒体上传首版不支持原生 QQ 富媒体，引擎会发送可见的失败说明。
+- 选择卡片：`/p`、`/r`、`/account` 默认发送 QQ 内嵌键盘（`msg_type: 2` Markdown + `keyboard.content.rows`，每行最多 5 按钮、label ≤ 10 字，`action.permission.type: 2` 允许所有人点击，`unsupport_tips` 兜底）；若无 Markdown 模板权限（HTTP 400/403）自动回退 `msg_type: 0` 纯文本编号菜单。
+- 出站：`POST /v2/users/{user_openid}/messages` 与 `POST /v2/groups/{group_openid}/messages`，`msg_type: 0` 纯文本，单条按 1800 字切块，`msg_id` + 递增 `msg_seq` 做被动回复去重（互动回调回复则用 `event_id`）。媒体上传首版不支持原生 QQ 富媒体 / Telegram 附件上传：引擎仅对飞书 / Lark 提取并上传本地附件，其他渠道直接保留文本回复（不向 agent 注入附件路径约定），避免无效的上传入库链路。
 - 测试连接：校验 `app_id` 形态与必填 `app_secret`，在线 mint `access_token`（`qqbot_access_token_ok`），不宣称 Gateway 已连接。
 - 生命周期与 ACL 保存门控：`remote_im_save_instance` 拒绝保存 `enabled=true` 但 `allowFrom` 为空白的实例；`remote_im_test_connection` 同样拒绝空白 `allowFrom`（返回 `allow_from_required`）。
 
@@ -364,8 +364,9 @@ Doctor 折叠区可提供「复制调试命令」给高级用户。
 
 - 启动时调用 `deleteWebhook`（`drop_pending_updates=false`），并用 `getMe` 获取 bot username 用于群 @ 判定；注册 `setMyCommands`（默认英文 + `zh` 中文菜单，含 `/start` `/help` `/p` `/r` `/new` `/status` `/context` `/compact` `/whoami` `/stop` `/account` `/switch` `/quota`）。
 - 轮询 `getUpdates`：入站 `message` / `edited_message` 提取文本与 caption，`message_thread_id` 写入 `IncomingMessage.thread_id`；`normalize_bot_command_text` 把 `/cmd@BotName` 规范化为 `/cmd`。
+- Markdown 降级仅在 Telegram 返回 HTTP 400 且描述含 `parse`（实体解析错误）时重发一次纯文本，401 / 429 / 网络错误不会盲目重发。
 - 代理：实例 `options.proxy`（`http`/`https`/`socks5`/`socks5h`）覆盖 App 代理，并附加 `proxy_username`/`proxy_password`；所有 reqwest 错误一律 `without_url()`，出站日志/测试连接不回传含 token 的 URL，`channelHealth.sanitizeChannelError` 也会脱敏裸 token。
-- ACL / 群 @：私聊恒视为 @ 机器人；群聊仅在消息包含**本机器人**的 `@bot_username` 或指向本机器人（或未指定 bot 后缀）的 `bot_command` 时 `mentioned_bot=true`（`bot_username` 尚未拿到时，带 `@其他Bot` 的命令仍会被严格判定，不会误放行）。`allow_from`、callback_query 按钮点击同样在连接器与引擎双重校验。
+- ACL / 群 @：私聊恒视为 @ 机器人；群聊仅在消息包含**本机器人**的 `@bot_username` 或指向本机器人（或未指定 bot 后缀）的 `bot_command` 时 `mentioned_bot=true`（`bot_username` 尚未拿到时，带 `@其他Bot` 的命令仍会被严格判定，不会误放行）。`allow_from`、callback_query 按钮点击同样在连接器与引擎双重校验。`group_only`（选项或 ACL `groupOnly` / `group_only`）与 `allow_chat` 由 `outbound::chat_allowed` 统一执行，UI 只在 ACL 区渲染一个「仅群聊」开关。
 - 原生交互：`callback_query` 先 `answerCallbackQuery` 消除转圈（未授权用户弹 `Not allowed.` 提示且不触发引擎），非分页动作后清理键盘防重复点击；`/p`、`/r`、`/account` 发送 inline keyboard（分页 20 项，`callback_data` ≤64 字节），翻页使用 `editMessageText` 原地刷新（失败回退新消息）。
 - 线程隔离：`thread_isolation=true` 时 `SessionStore::scope_key_for` 以 `<chat_id>#t<thread_id>` 作为会话键，同一群不同话题上下文互不污染；出站 `sendMessage` / `editMessageText` 均带 `message_thread_id`。
 - 测试连接：校验 token 形态（`数字:密钥`）与代理 URL，在线 `getMe` 并注册原生命令菜单（提示 `getUpdates_needs_bridge`，不冒充长轮询已在线）。

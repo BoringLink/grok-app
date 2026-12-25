@@ -70,6 +70,7 @@ impl OutboundRouter {
         instance_id: &str,
         chat_id: &str,
         reply_to: Option<&str>,
+        event_id: Option<&str>,
         text: &str,
         thread_id: Option<&str>,
     ) -> Result<(), String> {
@@ -102,6 +103,7 @@ impl OutboundRouter {
                     &cred.options,
                     chat_id,
                     reply_to,
+                    event_id,
                     text,
                 )
                 .await
@@ -147,6 +149,7 @@ impl OutboundRouter {
         instance_id: &str,
         chat_id: &str,
         reply_to: Option<&str>,
+        event_id: Option<&str>,
         card: &serde_json::Value,
         thread_id: Option<&str>,
     ) -> Result<(), String> {
@@ -179,6 +182,7 @@ impl OutboundRouter {
                     &cred.options,
                     chat_id,
                     reply_to,
+                    event_id,
                     card,
                 )
                 .await
@@ -210,7 +214,7 @@ impl OutboundRouter {
                 .await
             }
             _ => {
-                self.reply_card(instance_id, chat_id, None, card, thread_id)
+                self.reply_card(instance_id, chat_id, None, None, card, thread_id)
                     .await
             }
         }
@@ -324,8 +328,22 @@ pub fn require_mention(options: &serde_json::Value, acl: &serde_json::Value) -> 
 
 /// ACL group/chat gate shared by connectors / engine:
 /// `groupOnly` drops private chats; `allowChat` (when non-empty and not `*`) restricts group/chat ids.
-pub fn chat_allowed(acl: &serde_json::Value, chat_id: &str, chat_type: &str) -> bool {
-    if acl.get("groupOnly").and_then(|x| x.as_bool()) == Some(true) && chat_type != "group" {
+pub fn chat_allowed(
+    options: &serde_json::Value,
+    acl: &serde_json::Value,
+    chat_id: &str,
+    chat_type: &str,
+) -> bool {
+    let group_only = acl
+        .get("groupOnly")
+        .or_else(|| acl.get("group_only"))
+        .and_then(|x| x.as_bool())
+        .unwrap_or(false)
+        || options
+            .get("group_only")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(false);
+    if group_only && chat_type != "group" {
         return false;
     }
     if let Some(raw) = acl
@@ -402,19 +420,55 @@ mod tests {
 
     #[test]
     fn chat_allowed_enforces_group_only_and_allow_chat() {
-        assert!(!chat_allowed(&json!({ "groupOnly": true }), "c1", "p2p"));
-        assert!(chat_allowed(&json!({ "groupOnly": true }), "g1", "group"));
+        let empty = json!({});
         assert!(!chat_allowed(
+            &empty,
+            &json!({ "groupOnly": true }),
+            "c1",
+            "p2p"
+        ));
+        assert!(chat_allowed(
+            &empty,
+            &json!({ "groupOnly": true }),
+            "g1",
+            "group"
+        ));
+        assert!(!chat_allowed(
+            &empty,
+            &json!({ "group_only": true }),
+            "c1",
+            "p2p"
+        ));
+        assert!(!chat_allowed(
+            &json!({ "group_only": true }),
+            &empty,
+            "c1",
+            "p2p"
+        ));
+        assert!(chat_allowed(
+            &json!({ "group_only": true }),
+            &empty,
+            "g1",
+            "group"
+        ));
+        assert!(!chat_allowed(
+            &empty,
             &json!({ "allowChat": "g1,g2" }),
             "g3",
             "group"
         ));
         assert!(chat_allowed(
+            &empty,
             &json!({ "allowChat": "g1, g2" }),
             "g2",
             "group"
         ));
-        assert!(chat_allowed(&json!({ "allowChat": "*" }), "any", "group"));
-        assert!(chat_allowed(&json!({}), "any", "p2p"));
+        assert!(chat_allowed(
+            &empty,
+            &json!({ "allowChat": "*" }),
+            "any",
+            "group"
+        ));
+        assert!(chat_allowed(&empty, &empty, "any", "p2p"));
     }
 }

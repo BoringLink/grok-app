@@ -118,14 +118,7 @@ const FEISHU_FIELDS: ChannelSchema["fields"] = [
     defaultValue: true,
     helpKey: "settings.remoteIm.feishu.enableCardHelp",
   },
-  // group_reply_all is inverse of ACL requireMention (§3.2 / §6.1) — not dual-rendered
-  {
-    key: "group_only",
-    labelKey: "settings.remoteIm.field.groupOnly",
-    control: "checkbox",
-    section: "options",
-    defaultValue: false,
-  },
+  // group_reply_all and group_only are ACL controls in the ACL block (§3.2 / §6.1) — not dual-rendered.
   SHARED_SESSION,
   {
     key: "reply_to_trigger",

@@ -17,8 +17,9 @@ const API_BASE: &str = "https://api.sgroup.qq.com";
 const SANDBOX_API_BASE: &str = "https://sandbox.api.sgroup.qq.com";
 const TOKEN_URL: &str = "https://bots.qq.com/app/getAppAccessToken";
 /// Default intents: GROUP_AND_C2C_EVENT (1<<25) | INTERACTION (1<<26) |
-/// PUBLIC_GUILD_MESSAGES (1<<30) | DIRECT_MESSAGE (1<<12).
-const DEFAULT_INTENTS: u64 = (1 << 25) | (1 << 26) | (1 << 30) | (1 << 12);
+/// PUBLIC_GUILD_MESSAGES (1<<30). Guild DMs (`DIRECT_MESSAGE`) are intentionally
+/// excluded so private DM replies never get misrouted to public channels.
+const DEFAULT_INTENTS: u64 = (1 << 25) | (1 << 26) | (1 << 30);
 const MAX_TEXT_CHUNK_CHARS: usize = 1800;
 
 struct CachedToken {
@@ -174,18 +175,39 @@ pub async fn run(
 
     tracing::info!(instance = %inst.id, "qqbot gateway starting");
     let mut backoff = 2u64;
+    let mut session: Option<(String, i64)> = None;
     loop {
         if *cancel.borrow() {
             return Ok(());
         }
-        match run_once(&inst, &app_id, &app_secret, tx.clone(), &mut cancel).await {
+        let started = Instant::now();
+        match run_once(
+            &inst,
+            &app_id,
+            &app_secret,
+            tx.clone(),
+            &mut cancel,
+            &mut session,
+        )
+        .await
+        {
             Ok(()) => {
-                backoff = 2;
+                // If a session disconnects immediately (e.g. stale resume state rejected without
+                // op 9), fall back to a fresh Identify after two short-lived connections.
+                if started.elapsed() < Duration::from_secs(30) {
+                    backoff = (backoff * 2).min(60);
+                } else {
+                    backoff = 2;
+                }
+                if started.elapsed() < Duration::from_secs(5) && session.is_some() {
+                    session = None;
+                }
                 if *cancel.borrow() {
                     return Ok(());
                 }
             }
             Err(e) => {
+                session = None;
                 tracing::error!(instance = %inst.id, "qqbot: {e}");
                 // Invalid credentials do not self-heal; surface to Settings immediately.
                 if e.starts_with("qqbot token HTTP 401")
@@ -200,7 +222,6 @@ pub async fn run(
             _ = cancel.changed() => { if *cancel.borrow() { return Ok(()); } }
             _ = tokio::time::sleep(Duration::from_secs(backoff)) => {}
         }
-        backoff = (backoff * 2).min(60);
     }
 }
 
@@ -210,6 +231,7 @@ async fn run_once(
     app_secret: &str,
     tx: mpsc::Sender<IncomingMessage>,
     cancel: &mut watch::Receiver<bool>,
+    session: &mut Option<(String, i64)>,
 ) -> Result<(), String> {
     let token = access_token(app_id, app_secret, false).await?;
     let client = http_client_for(None, Duration::from_secs(20))?;
@@ -262,6 +284,9 @@ async fn run_once(
                         };
                         if let Some(s) = v.get("s").and_then(|x| x.as_i64()) {
                             last_seq = Some(s);
+                            if let Some((_, seq)) = session.as_mut() {
+                                *seq = s;
+                            }
                         }
                         let op = v.get("op").and_then(|x| x.as_i64()).unwrap_or(-1);
                         match op {
@@ -273,29 +298,41 @@ async fn run_once(
                                     .max(1000);
                                 heartbeat_ms = ms;
                                 heartbeat_timer.as_mut().reset(tokio::time::Instant::now() + Duration::from_millis(ms));
-                                let identify = json!({
-                                    "op": 2,
-                                    "d": {
-                                        "token": format!("QQBot {token}"),
-                                        "intents": intents_from_options(&inst.options),
-                                        "shard": [0, 1]
-                                    }
-                                });
+                                let payload = if let Some((sid, seq)) = session.clone() {
+                                    json!({
+                                        "op": 6,
+                                        "d": {
+                                            "token": format!("QQBot {token}"),
+                                            "session_id": sid,
+                                            "seq": seq
+                                        }
+                                    })
+                                } else {
+                                    json!({
+                                        "op": 2,
+                                        "d": {
+                                            "token": format!("QQBot {token}"),
+                                            "intents": intents_from_options(&inst.options),
+                                            "shard": [0, 1]
+                                        }
+                                    })
+                                };
                                 write
-                                    .send(Message::Text(identify.to_string().into()))
+                                    .send(Message::Text(payload.to_string().into()))
                                     .await
-                                    .map_err(|e| format!("qqbot identify write: {e}"))?;
-                                // Store heartbeat interval for re-arming in a dedicated ticker below.
-                                tracing::info!(instance = %inst.id, heartbeat_ms = ms, "qqbot gateway hello → identify sent");
+                                    .map_err(|e| format!("qqbot identify/resume write: {e}"))?;
                             }
                             0 => {
                                 let t = v.get("t").and_then(|x| x.as_str()).unwrap_or("");
+                                let empty_d = json!({});
+                                let raw_d = v.get("d").unwrap_or(&empty_d);
                                 if t == "READY" {
+                                    if let Some(sid) = non_empty_str(raw_d.get("session_id")) {
+                                        *session = Some((sid, last_seq.unwrap_or(0)));
+                                    }
                                     tracing::info!(instance = %inst.id, "qqbot gateway READY");
                                     continue;
                                 }
-                                let empty_d = json!({});
-                                let raw_d = v.get("d").unwrap_or(&empty_d);
                                 if let Some(inc) = parse_dispatch(inst, t, raw_d, v.get("id").and_then(|x| x.as_str())) {
                                     // ACL gate BEFORE engine card-action handling (which runs pre-ACL).
                                     if !sender_allowed(&inst.acl, &inc.sender_id) {
@@ -323,6 +360,7 @@ async fn run_once(
                                 return Ok(());
                             }
                             9 => {
+                                *session = None;
                                 tracing::warn!(instance = %inst.id, "qqbot invalid session");
                                 let _ = write.close().await;
                                 return Err("qqbot invalid session (check intents / token)".into());
@@ -360,7 +398,6 @@ fn is_message_event(t: &str) -> bool {
             | "GROUP_MESSAGE_CREATE"
             | "AT_MESSAGE_CREATE"
             | "MESSAGE_CREATE"
-            | "DIRECT_MESSAGE_CREATE"
     )
 }
 
@@ -407,7 +444,7 @@ fn dispatch_target(t: &str, d: &Value, sender_id: &str) -> (String, String) {
             return (format!("group:{gid}"), "group".to_string());
         }
     }
-    if t == "AT_MESSAGE_CREATE" || t == "MESSAGE_CREATE" || t == "DIRECT_MESSAGE_CREATE" {
+    if t == "AT_MESSAGE_CREATE" || t == "MESSAGE_CREATE" {
         if let Some(ch) = channel_id {
             return (format!("channel:{ch}"), "group".to_string());
         }
@@ -439,21 +476,26 @@ fn parse_dispatch(
             return None;
         }
         let (chat_id, chat_type) = dispatch_target(t, d, &sender_id);
+        // Never use the interaction `d.id` as msg_id (QQ rejects it with 40034024).
+        // Reply via `interaction_event_id` (outer WS event id) when replying to an interaction.
+        let event_key = event_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| non_empty_str(d.pointer("/data/resolved/message_id")));
         return Some(IncomingMessage {
             staged_attachments: Vec::new(),
             attachment_note: None,
             channel: inst.channel.clone(),
             instance_id: inst.id.clone(),
-            message_id: non_empty_str(d.pointer("/data/resolved/message_id"))
-                .or_else(|| non_empty_str(d.get("id")))
-                .or_else(|| event_id.map(str::to_string))
-                .unwrap_or_default(),
+            message_id: event_key.clone().unwrap_or_default(),
             chat_id,
             chat_type,
             sender_id,
             content: format!("__card_action__:{button_data}"),
             mentioned_bot: true,
             thread_id: None,
+            interaction_event_id: event_key,
         });
     }
 
@@ -494,6 +536,7 @@ fn parse_dispatch(
         content,
         mentioned_bot,
         thread_id: None,
+        interaction_event_id: None,
     })
 }
 
@@ -564,7 +607,12 @@ fn compact_keyboard(card: &Value) -> Option<Value> {
             buttons.push(json!({
                 "id": format!("b{idx}"),
                 "render_data": { "label": label, "visited_label": label, "style": 1 },
-                "action": { "type": 1, "data": data }
+                "action": {
+                    "type": 1,
+                    "permission": { "type": 2, "specify_role_ids": [], "specify_user_ids": [] },
+                    "data": data,
+                    "unsupport_tips": "请升级 QQ 客户端后操作"
+                }
             }));
         }
         if !buttons.is_empty() {
@@ -584,16 +632,22 @@ async fn post_qq_messages(
     target: &str,
     body: &Value,
     reply_to: Option<&str>,
+    event_id: Option<&str>,
 ) -> Result<(), String> {
     let url = target_endpoint(base, target);
     let mut seq_body = body.clone();
-    if target.starts_with("channel:") {
-        if let Some(rid) = reply_to.map(str::trim).filter(|s| !s.is_empty()) {
+    let rid = reply_to.map(str::trim).filter(|s| !s.is_empty());
+    let eid = event_id.map(str::trim).filter(|s| !s.is_empty());
+    if !target.starts_with("channel:") {
+        if let Some(eid) = eid {
+            // Interaction passive reply uses `event_id`, not `msg_id`.
+            seq_body["event_id"] = json!(eid);
+        } else if let Some(rid) = rid {
             seq_body["msg_id"] = json!(rid);
+            seq_body["msg_seq"] = json!(msg_seq_for(&format!("{target}|{rid}")));
         }
-    } else if let Some(rid) = reply_to.map(str::trim).filter(|s| !s.is_empty()) {
+    } else if let Some(rid) = rid {
         seq_body["msg_id"] = json!(rid);
-        seq_body["msg_seq"] = json!(msg_seq_for(&format!("{target}|{rid}")));
     }
     let res = client
         .post(&url)
@@ -628,6 +682,7 @@ async fn send_body_for_target(
     target: &str,
     base_body: Value,
     reply_to: Option<&str>,
+    event_id: Option<&str>,
 ) -> Result<(), String> {
     let app_id = secret_or_opt(secrets, options, "app_id").ok_or("missing app_id")?;
     let app_secret = secret_or_opt(secrets, options, "app_secret")
@@ -647,7 +702,9 @@ async fn send_body_for_target(
     for cand in &candidates {
         let mut retry_auth = true;
         loop {
-            match post_qq_messages(&client, &token, base, cand, &base_body, reply_to).await {
+            match post_qq_messages(&client, &token, base, cand, &base_body, reply_to, event_id)
+                .await
+            {
                 Ok(()) => return Ok(()),
                 Err(e) => {
                     if retry_auth && e.contains("HTTP 401") {
@@ -669,6 +726,7 @@ pub async fn send_text(
     options: &Value,
     chat_id: &str,
     reply_to: Option<&str>,
+    event_id: Option<&str>,
     text: &str,
 ) -> Result<(), String> {
     let chunks = chunk_text(text, MAX_TEXT_CHUNK_CHARS);
@@ -679,6 +737,7 @@ pub async fn send_text(
             chat_id,
             json!({ "msg_type": 0, "content": chunk }),
             reply_to,
+            event_id,
         )
         .await?;
     }
@@ -690,6 +749,7 @@ pub async fn send_card(
     options: &Value,
     chat_id: &str,
     reply_to: Option<&str>,
+    event_id: Option<&str>,
     card: &Value,
 ) -> Result<(), String> {
     let text = card
@@ -698,21 +758,29 @@ pub async fn send_card(
         .unwrap_or("Select:");
     if let Some(keyboard) = compact_keyboard(card) {
         if !chat_id.starts_with("channel:") {
-            return send_body_for_target(
+            // QQ inline keyboards render on Markdown messages (`msg_type: 2`).
+            // If the bot lacks Markdown template permission, fall back to plain text menu.
+            let res = send_body_for_target(
                 secrets,
                 options,
                 chat_id,
                 json!({
-                    "msg_type": 0,
-                    "content": text.chars().take(MAX_TEXT_CHUNK_CHARS).collect::<String>(),
+                    "msg_type": 2,
+                    "markdown": { "content": text.chars().take(MAX_TEXT_CHUNK_CHARS).collect::<String>() },
                     "keyboard": keyboard,
                 }),
                 reply_to,
+                event_id,
             )
             .await;
+            match res {
+                Ok(()) => return Ok(()),
+                Err(err) if err.contains("HTTP 400") || err.contains("HTTP 403") => {}
+                Err(err) => return Err(err),
+            }
         }
     }
-    send_text(secrets, options, chat_id, reply_to, text).await
+    send_text(secrets, options, chat_id, reply_to, event_id, text).await
 }
 
 async fn ack_interaction(access_tok: &str, interaction_id: &str, code: u32) {
@@ -795,11 +863,12 @@ mod tests {
             "group_member_openid": "m-9",
             "data": { "resolved": { "button_data": "project:abc", "message_id": "bot-msg-1" } }
         });
-        let inc = parse_dispatch(&inst(), "INTERACTION_CREATE", &d, None).unwrap();
+        let inc = parse_dispatch(&inst(), "INTERACTION_CREATE", &d, Some("inter-evt-1")).unwrap();
         assert_eq!(inc.content, "__card_action__:project:abc");
         assert_eq!(inc.chat_id, "group:g-9");
         assert_eq!(inc.sender_id, "m-9");
-        assert_eq!(inc.message_id, "bot-msg-1");
+        assert_eq!(inc.message_id, "inter-evt-1");
+        assert_eq!(inc.interaction_event_id.as_deref(), Some("inter-evt-1"));
     }
 
     #[test]

@@ -364,7 +364,7 @@ impl Engine {
             return;
         }
 
-        if !outbound::chat_allowed(&inst.acl, &msg.chat_id, &msg.chat_type) {
+        if !outbound::chat_allowed(&inst.options, &inst.acl, &msg.chat_id, &msg.chat_type) {
             return;
         }
 
@@ -495,7 +495,7 @@ impl Engine {
             &msg.sender_id,
             &msg.sender_id,
         );
-        if !outbound::chat_allowed(&inst.acl, &msg.chat_id, &msg.chat_type) {
+        if !outbound::chat_allowed(&inst.options, &inst.acl, &msg.chat_id, &msg.chat_type) {
             return;
         }
         let default_wd = projects::default_work_dir(&inst.project_scope).unwrap_or_default();
@@ -699,7 +699,14 @@ impl Engine {
         {
             let _ = self
                 .outbound
-                .reply_card(&msg.instance_id, &msg.chat_id, None, &card, msg.thread_id())
+                .reply_card(
+                    &msg.instance_id,
+                    &msg.chat_id,
+                    None,
+                    msg.interaction_event_id(),
+                    &card,
+                    msg.thread_id(),
+                )
                 .await;
         }
     }
@@ -897,6 +904,7 @@ impl Engine {
                     &msg.instance_id,
                     &msg.chat_id,
                     Some(&msg.message_id),
+                    msg.interaction_event_id(),
                     &card,
                     msg.thread_id(),
                 )
@@ -1351,6 +1359,7 @@ impl Engine {
                     &msg.instance_id,
                     &msg.chat_id,
                     Some(&msg.message_id),
+                    msg.interaction_event_id(),
                     &card,
                     msg.thread_id(),
                 )
@@ -1475,6 +1484,7 @@ impl Engine {
                     &msg.instance_id,
                     &msg.chat_id,
                     Some(&msg.message_id),
+                    msg.interaction_event_id(),
                     &card,
                     msg.thread_id(),
                 )
@@ -1829,8 +1839,10 @@ impl Engine {
         } = self
             .prepare_inbound_attachments(msg, user_text, staged, &mut attachment_budget)
             .await;
-        prompt.push_str("\n\n");
-        prompt.push_str(outbound_rule());
+        if matches!(msg.channel.as_str(), "feishu" | "lark") {
+            prompt.push_str("\n\n");
+            prompt.push_str(outbound_rule());
+        }
 
         let (mut active_turn, mut cancel_rx) =
             registered.unwrap_or_else(|| self.register_active_turn(scope));
@@ -1931,7 +1943,10 @@ impl Engine {
         };
 
         let is_error = had_error || text.starts_with("Error:");
-        let candidates = if is_error {
+        // Native outbound file upload is only wired for Feishu / Lark; other channels
+        // keep path lines in the reply text instead of running a doomed upload pipeline.
+        let supports_outbound_media = matches!(msg.channel.as_str(), "feishu" | "lark");
+        let candidates = if is_error || !supports_outbound_media {
             Vec::new()
         } else {
             outbound_media::extract(&text)
@@ -1997,12 +2012,18 @@ impl Engine {
             text_len = text.len(),
             "remote_im: reply attempt"
         );
+        let reply_to = if msg.interaction_event_id.is_some() {
+            None
+        } else {
+            Some(msg.message_id.as_str())
+        };
         match self
             .outbound
             .reply(
                 &msg.instance_id,
                 &msg.chat_id,
-                Some(&msg.message_id),
+                reply_to,
+                msg.interaction_event_id(),
                 text,
                 msg.thread_id(),
             )
@@ -2018,11 +2039,15 @@ impl Engine {
                 Ok(())
             }
             Err(e) => {
-                // Fallback: some card callbacks only have open_id, not chat_id.
-                if !msg.sender_id.is_empty() && msg.sender_id != msg.chat_id {
+                // Fallback for Feishu card callbacks that only carry open_id, not chat_id.
+                // QQ/Telegram chat_id is already an exact deliverable target — never DM a group sender.
+                if matches!(msg.channel.as_str(), "feishu" | "lark")
+                    && !msg.sender_id.is_empty()
+                    && msg.sender_id != msg.chat_id
+                {
                     match self
                         .outbound
-                        .reply(&msg.instance_id, &msg.sender_id, None, text, None)
+                        .reply(&msg.instance_id, &msg.sender_id, None, None, text, None)
                         .await
                     {
                         Ok(()) => {
@@ -2482,6 +2507,7 @@ mod tests {
             content: "/stop".into(),
             mentioned_bot: true,
             thread_id: None,
+            interaction_event_id: None,
         };
         engine
             .handle_slash(BuiltinCommand::Stop, &stop_message, "scope-a", "", None)
@@ -2670,6 +2696,7 @@ mod tests {
             content: "/p".into(),
             mentioned_bot: true,
             thread_id: None,
+            interaction_event_id: None,
         };
         // Pre-fix: nested pending.lock() in or_else deadlocked forever here.
         tokio::time::timeout(Duration::from_secs(3), engine.handle(msg))

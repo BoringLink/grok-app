@@ -18,6 +18,7 @@ import {
   advancedPanelFields,
   channelHasDeepHealth,
   classifyChannelHealth,
+  sanitizeChannelError,
   credentialsRefFor,
   defaultAcl,
   getChannelSchema,
@@ -1144,7 +1145,7 @@ export function RemoteImChannelPanel({
           {testResult.ok
             ? t("settings.remoteIm.test.ok")
             : t("settings.remoteIm.test.fail", {
-                error: testResult.message,
+                error: sanitizeChannelError(testResult.message) ?? testResult.message,
               })}
         </div>
       ) : null}
