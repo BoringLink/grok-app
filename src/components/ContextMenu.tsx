@@ -310,6 +310,7 @@ export function ContextMenu({
   const panelsRef = useRef<Map<number, HTMLDivElement>>(new Map());
   const aimGuardsRef = useRef<Map<number, MenuAimGuard>>(new Map());
   const flyoutSideRef = useRef<Map<number, AimSide>>(new Map());
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
   const focusTimerRef = useRef<number | null>(null);
   const clearFocusTimer = useCallback(() => {
     if (focusTimerRef.current != null) {
@@ -426,9 +427,13 @@ export function ContextMenu({
         guard = new MenuAimGuard();
         aimGuardsRef.current.set(flyoutLevel, guard);
       }
+      if (lastPointerRef.current) {
+        guard.setPointer(lastPointerRef.current);
+      }
       guard.open({
         token: entry.itemId,
         anchor: entry.anchorEl,
+        parentPanel: () => panelsRef.current.get(parentLevel) ?? null,
         submenu: () => panelsRef.current.get(flyoutLevel) ?? null,
         side: flyoutSideRef.current.get(flyoutLevel) ?? "right",
         isExtraProtected: (p) => {
@@ -497,6 +502,7 @@ export function ContextMenu({
       el: HTMLElement,
       point?: { x: number; y: number },
     ) => {
+      if (point) lastPointerRef.current = point;
       if (item.disabled) return;
       const currentChild = subStackRef.current[parentLevel];
       if (currentChild?.itemId === id) {
@@ -531,13 +537,11 @@ export function ContextMenu({
   );
 
   const handlePanelEnter = useCallback(
-    (flyoutLevel: number) => {
-      // 指针进入 flyoutLevel：解除其自身及浅层指向它的三角保护。
-      // 注意：React 的 mouseenter 进入内层行时也会触发祖先面板 onMouseEnter，
-      // 因此绝不能在这里截断更深层 flyout（否则会误关刚打开的孙菜单）。
-      // 收起更深层由行 hover 切换（handleRowMouseEnter）与 MenuAimGuard 离开安全区裁决负责。
+    (panelLevel: number) => {
       for (const [lvl, guard] of aimGuardsRef.current.entries()) {
-        if (lvl <= flyoutLevel) guard.enterSubmenu();
+        if (lvl <= panelLevel) guard.enterSubmenu();
+        // 指针在父面板内（含 padding / separator）：取消直接下一级 flyout 的关闭意图。
+        else if (lvl === panelLevel + 1) guard.keepOpen();
       }
     },
     [],
@@ -749,6 +753,10 @@ export function ContextMenu({
       return Boolean(extra && rootRef.current && rootRef.current.contains(node));
     };
 
+    const onDocMove = (e: MouseEvent) => {
+      lastPointerRef.current = { x: e.clientX, y: e.clientY };
+    };
+    document.addEventListener("mousemove", onDocMove, true);
     const onDoc = (e: MouseEvent) => {
       const t = e.target as Node | null;
       // 只保留点击在自己面板（含全部 flyout）内不关闭；点击另一个 ContextMenu 会关闭本菜单。
@@ -764,6 +772,7 @@ export function ContextMenu({
       removeOpenMenuToken(token);
       window.clearTimeout(timer);
       document.removeEventListener("mousedown", onDoc, true);
+      document.removeEventListener("mousemove", onDocMove, true);
       window.removeEventListener("keydown", handleMenuKeyDown, true);
     };
   }, [open, onClose, handleMenuKeyDown, disposeAimFromFlyoutLevel, extra]);
@@ -897,6 +906,10 @@ export function ContextMenu({
             role="menu"
             tabIndex={-1}
             data-menu-level={0}
+            onMouseEnter={() => handlePanelEnter(0)}
+            onMouseOver={(e) => {
+              lastPointerRef.current = { x: e.clientX, y: e.clientY };
+            }}
             onMouseDown={(e) => e.stopPropagation()}
             onContextMenu={(e) => {
               e.preventDefault();

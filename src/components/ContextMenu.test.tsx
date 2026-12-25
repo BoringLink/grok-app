@@ -5,7 +5,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContextMenu, computeFlyoutStyle, type ContextMenuItem } from "./ContextMenu";
-import { MENU_AIM_INTENT_DELAY_MS } from "@/lib/menuAim";
+import { MENU_AIM_GRACE_MS, MENU_AIM_INTENT_DELAY_MS } from "@/lib/menuAim";
 
 const ITEM_H = 32;
 const PAD = 4;
@@ -463,5 +463,29 @@ describe("ContextMenu — Menu Aim & cascading flyouts", () => {
       vi.advanceTimersByTime(5000);
     });
     expect(document.querySelector(".context-menu--flyout")).toBeNull();
+  });
+
+  it("keeps flyout open when user hovers parent row and holds mouse completely still", () => {
+    render(<Harness items={baseItems()} />);
+    const share = screen.getByRole("menuitem", { name: "Share" });
+    hoverAt(share, 120, 150);
+    expect(document.querySelector(".context-menu--flyout")).not.toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(MENU_AIM_GRACE_MS * 4);
+    });
+    expect(document.querySelector(".context-menu--flyout")).not.toBeNull();
+    expect(share.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("keeps flyout open after keyboard ArrowRight opens it and focus moves into flyout", () => {
+    render(<Harness items={baseItems()} />);
+    const share = screen.getByRole("menuitem", { name: "Share" }) as HTMLButtonElement;
+    share.focus();
+    fireEvent.keyDown(window, { key: "ArrowRight", code: "ArrowRight" });
+    expect(document.querySelector(".context-menu--flyout")).not.toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(MENU_AIM_GRACE_MS * 4);
+    });
+    expect(document.querySelector(".context-menu--flyout")).not.toBeNull();
   });
 });

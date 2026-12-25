@@ -295,3 +295,72 @@ describe("MenuAimGuard lifecycle & timers", () => {
     removeSpy.mockRestore();
   });
 });
+
+describe("MenuAimGuard — stationary pointer & keyboard safety", () => {
+  it("does not auto-close a newly opened flyout when pointer has not moved yet (hover opens then user stops)", () => {
+    vi.useFakeTimers();
+    const onLeaveSafeZone = vi.fn();
+    const anchor = fakeEl(rect(20, 120, 200, 32));
+    const submenu = fakeEl(rect(224, 120, 180, 160));
+    const guard = new MenuAimGuard({}, document);
+    // Guard constructed fresh (no document mousemove seen before open), as happens on first hover.
+    guard.open({
+      token: "item-1",
+      anchor,
+      submenu,
+      onLeaveSafeZone,
+    });
+    vi.advanceTimersByTime(5000);
+    expect(onLeaveSafeZone).not.toHaveBeenCalled();
+    guard.dispose();
+  });
+
+  it("does not auto-close flyout when keyboard focus is inside the submenu and mouse never moves", () => {
+    vi.useFakeTimers();
+    const onLeaveSafeZone = vi.fn();
+    const anchor = fakeEl(rect(20, 120, 200, 32));
+    const subBtn = document.createElement("button");
+    subBtn.textContent = "Child";
+    const subWrap = fakeEl(rect(224, 120, 180, 160));
+    // Wrap fake rect onto real DOM container so contains(activeElement) works.
+    const container = document.createElement("div");
+    container.appendChild(subBtn);
+    container.getBoundingClientRect = subWrap.getBoundingClientRect;
+    document.body.appendChild(container);
+    subBtn.focus();
+
+    const guard = new MenuAimGuard({}, document);
+    guard.open({
+      token: "kb",
+      anchor,
+      submenu: container,
+      onLeaveSafeZone,
+    });
+    guard.leaveSubmenu();
+    vi.advanceTimersByTime(5000);
+    expect(onLeaveSafeZone).not.toHaveBeenCalled();
+    guard.dispose();
+    container.remove();
+  });
+
+  it("keeps submenu open while pointer stays inside parentPanel (including separators/padding)", () => {
+    vi.useFakeTimers();
+    const onLeaveSafeZone = vi.fn();
+    const anchor = fakeEl(rect(20, 120, 200, 32));
+    const parentPanel = fakeEl(rect(16, 100, 208, 400));
+    const submenu = fakeEl(rect(224, 120, 180, 160));
+    const guard = new MenuAimGuard({}, document);
+    guard.open({
+      token: "item-1",
+      anchor,
+      parentPanel,
+      submenu,
+      onLeaveSafeZone,
+    });
+    // Move to parent panel padding/separator outside the specific anchor row (x=50, y=170).
+    movePointer(50, 170);
+    vi.advanceTimersByTime(2000);
+    expect(onLeaveSafeZone).not.toHaveBeenCalled();
+    guard.dispose();
+  });
+});

@@ -189,6 +189,8 @@ export interface MenuAimTarget {
   /** 当前子菜单的标识；相同 token 的重复 open 视为同步参数而非重新开启。 */
   token: unknown;
   anchor: AimRectSource;
+  /** 父菜单整个面板区域（含分隔线/内边距）：指针在父面板内时子菜单保持展开。 */
+  parentPanel?: AimRectSource;
   submenu: AimRectSource;
   /** 期望展开方向；子菜单已定位时优先按实际父子矩形关系判定。 */
   side?: AimSide;
@@ -264,10 +266,10 @@ export class MenuAimGuard {
         this.lastInAnchor = p;
         this.frozenApex = p;
       }
-      if (this.isPointerInSubmenu()) {
-        this.inSubmenu = true;
+      if (this.isPointerInSubmenu() || this.isFocusInSubmenu()) {
+        this.inSubmenu = this.isPointerInSubmenu();
         target.onKeep?.();
-      } else if (this.graceMs > 0) {
+      } else if (this.graceMs > 0 && p !== null) {
         this.startGrace();
       }
       return;
@@ -305,8 +307,10 @@ export class MenuAimGuard {
     this.clearTimers();
     this.pendingRow = null;
     this.frozenApex = this.pointer ? { ...this.pointer } : null;
-    if (this.target) {
+    if (this.target && !this.isFocusInSubmenu()) {
       this.startIntent();
+    } else {
+      this.target?.onKeep?.();
     }
   }
 
@@ -390,8 +394,18 @@ export class MenuAimGuard {
 
   private evaluate(): void {
     const target = this.target;
+    if (!target) return;
+
+    // 键盘打开（ArrowRight / 点击后 focusFirst）时焦点在子菜单内：绝不能因鼠标未移动而自动关闭。
+    if (this.isFocusInSubmenu()) {
+      this.pendingRow = null;
+      this.clearTimers();
+      target.onKeep?.();
+      return;
+    }
+
     const p = this.pointer;
-    if (!target || !p) return;
+    if (!p) return;
 
     // 1. 子菜单面板内 → 解除保护，子菜单靠自身 hover 保持。
     if (this.inSubmenu || this.isPointerInSubmenu()) {
@@ -404,14 +418,19 @@ export class MenuAimGuard {
     }
     this.inSubmenu = false;
 
-    // 2. 父行内 → 更新顶点 A 并维持保护。
+    // 2. 父行或父面板内 → 更新顶点 A 并维持保护。
     const anchorRect = readRect(target.anchor);
-    if (anchorRect && isPointInRect(p, anchorRect)) {
+    const parentPanelRect = readRect(target.parentPanel);
+    if (
+      (anchorRect && isPointInRect(p, anchorRect)) ||
+      (parentPanelRect && isPointInRect(p, parentPanelRect))
+    ) {
       this.pendingRow = null;
-      this.lastInAnchor = p;
-      this.frozenApex = p;
+      if (anchorRect && isPointInRect(p, anchorRect)) {
+        this.lastInAnchor = p;
+        this.frozenApex = p;
+      }
       this.clearIntentTimer();
-      if (this.graceTimer === null && this.graceMs > 0) this.startGrace();
       target.onKeep?.();
       return;
     }
@@ -469,6 +488,20 @@ export class MenuAimGuard {
     return isInMenuAimZone(p, anchorRect, subRect, side, this.frozenApex);
   }
 
+  private submenuElement(): HTMLElement | null {
+    const src = this.target?.submenu;
+    if (!src) return null;
+    const el = typeof src === "function" ? src() : src;
+    return el instanceof HTMLElement ? el : null;
+  }
+
+  /** 键盘导航打开子菜单后焦点落在 flyout 内部时，保护其不被鼠标未动的 grace 定时器误关。 */
+  private isFocusInSubmenu(): boolean {
+    const el = this.submenuElement();
+    const active = this.doc?.activeElement ?? null;
+    return Boolean(el && active && active !== el.ownerDocument.body && el.contains(active));
+  }
+
   private isPointerInSubmenu(): boolean {
     if (!this.pointer || !this.target) return false;
     return isPointInRect(this.pointer, readRect(this.target.submenu));
@@ -476,6 +509,7 @@ export class MenuAimGuard {
 
   private startGrace(): void {
     this.clearGraceTimer();
+    if (this.pointer === null || this.isFocusInSubmenu()) return;
     this.graceTimer = setTimeout(() => {
       this.graceTimer = null;
       this.onGraceEnd();
@@ -487,9 +521,11 @@ export class MenuAimGuard {
     if (!target) return;
     const p = this.pointer;
     if (
+      this.isFocusInSubmenu() ||
       this.inSubmenu ||
       this.isPointerInSubmenu() ||
       (p && target.anchor && isPointInRect(p, readRect(target.anchor))) ||
+      (p && target.parentPanel && isPointInRect(p, readRect(target.parentPanel))) ||
       (p && target.isExtraProtected?.(p))
     ) {
       this.pendingRow = null;
@@ -503,6 +539,12 @@ export class MenuAimGuard {
   private firePendingOrLeave(): void {
     const target = this.target;
     if (!target) return;
+    // 鼠标尚未产生过移动事件，或焦点已在子菜单内（键盘打开）：保持打开，等待真实指针或焦点动作。
+    if (this.pointer === null || this.isFocusInSubmenu()) {
+      this.pendingRow = null;
+      target.onKeep?.();
+      return;
+    }
     const pending = this.pendingRow;
     const p = this.pointer;
     if (
@@ -520,15 +562,18 @@ export class MenuAimGuard {
   private startIntent(): void {
     if (this.intentTimer !== null) return;
     this.clearGraceTimer();
+    if (this.pointer === null || this.isFocusInSubmenu()) return;
     this.intentTimer = setTimeout(() => {
       this.intentTimer = null;
       const target = this.target;
       if (!target) return;
       const p = this.pointer;
       if (
+        this.isFocusInSubmenu() ||
         this.inSubmenu ||
         this.isPointerInSubmenu() ||
         (p && target.anchor && isPointInRect(p, readRect(target.anchor))) ||
+      (p && target.parentPanel && isPointInRect(p, readRect(target.parentPanel))) ||
         (p && target.isExtraProtected?.(p))
       ) {
         this.pendingRow = null;
