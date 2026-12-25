@@ -48,7 +48,7 @@
 
 3. When adding models or permission modes, update `src/lib/grokCatalog.ts` **and** `docs/llm-wiki/catalog.md`.
 
-3b. Default `session_data_mode` is **shared** (`GROK_HOME=~/.grok`, same as terminal Grok Build). **Independent** mode uses `~/.grok-app/agent-home` and is where App rewrites agent `config.toml` (custom providers, privacy, workflows, …). Shared mode refuses rewriting `~/.grok`. Do not leave relay keys only in App secrets.
+3b. Default `session_data_mode` is **shared** (`GROK_HOME` base = `~/.grok`, same as terminal Grok Build, for both official and custom routes). Custom provider sections live only in App `agent-home/config.toml` and are overlaid into a private sealed `agent-proc/<id>` `GROK_HOME` on top of `~/.grok/config.toml` (without `auth.json` for custom routes); shared mode never rewrites `~/.grok`. **Independent** mode uses App `agent-home` and is where App rewrites agent `config.toml` directly. Do not leave relay keys only in App secrets.
 
 4. Prefer real Grok Build CLI behavior (`grok models`, `--always-approve`, `--effort`).
 

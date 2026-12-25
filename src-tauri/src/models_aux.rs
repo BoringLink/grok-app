@@ -7,7 +7,6 @@
 //! `[models].default`, never activates provider routes, never rewrites auth.json.
 
 use crate::agent_home_config::get_table_string;
-use crate::paths::agent_config_toml;
 use crate::providers::{is_official_catalog_model, list_custom_providers};
 
 /// Allowlisted CLI keys under `[models]` for auxiliary tasks.
@@ -51,8 +50,8 @@ fn get_slot(text: &str, key: &str) -> String {
 }
 
 fn read_config_text() -> String {
-    let path = agent_config_toml();
-    std::fs::read_to_string(&path).unwrap_or_default()
+    let mode = crate::store::load_settings().session_data_mode;
+    crate::shared_config::effective_custom_config_text(&mode)
 }
 
 /// Image file extensions that Grok Build may attach as multimodal `image_url`.

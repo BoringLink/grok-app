@@ -164,27 +164,38 @@ fn title_prompt(snippet: &str, locale: Locale) -> String {
 }
 
 /// Provider home for the headless title CLI, following the route this chat
-/// actually uses. Custom relays live only in the App-owned agent home, where
-/// their inline `api_key` is stored, even while settings stay `shared`. Shared
-/// official chats keep `~/.grok`. Read from the wrong home, the child names the
-/// chat with a provider this process has no credentials for and gets a 401.
+/// actually uses. In shared mode every route reads `~/.grok` as its base home
+/// (custom routes seal an overlay config at call time); independent mode uses
+/// App `agent-home`.
 fn title_cli_grok_home(settings: &store::AppSettings, custom_route: bool) -> std::path::PathBuf {
-    crate::paths::resolve_inference_grok_home(&settings.session_data_mode, custom_route)
+    let _ = custom_route;
+    crate::paths::resolve_agent_grok_home(&settings.session_data_mode)
 }
 
 /// `GROK_HOME` to export for one title request, plus the sealed directory to
 /// remove afterwards.
 ///
 /// A custom route must not present OIDC: Grok Build reads `auth.json` from
-/// `GROK_HOME` even when the model targets a relay, and the agent-home may
-/// hold the official mirror. A seal failure is an error rather than a fallback
-/// to that directory, which would send the relay request with official auth.
+/// `GROK_HOME` even when the model targets a relay. Shared mode also overlays
+/// the App custom model sections onto `~/.grok/config.toml` in the sealed copy.
 fn title_cli_home_from(
     canonical_home: &std::path::Path,
     custom_route: bool,
+    session_data_mode: &str,
 ) -> Result<(std::path::PathBuf, Option<std::path::PathBuf>), String> {
     if !custom_route {
         return Ok((canonical_home.to_path_buf(), None));
+    }
+    if session_data_mode.trim().eq_ignore_ascii_case("shared") {
+        let agent_home = crate::paths::agent_home_dir();
+        let sealed = crate::shared_config::create_shared_custom_sealed_home(
+            canonical_home,
+            &agent_home,
+            None,
+            false,
+            true,
+        )?;
+        return Ok((sealed.clone(), Some(sealed)));
     }
     let sealed = crate::agent_proc_home::create(canonical_home, true)?;
     Ok((sealed.clone(), Some(sealed)))
@@ -196,7 +207,7 @@ fn title_cli_home(
     custom_route: bool,
 ) -> Result<(std::path::PathBuf, Option<std::path::PathBuf>), String> {
     let canonical_home = title_cli_grok_home(settings, custom_route);
-    title_cli_home_from(&canonical_home, custom_route)
+    title_cli_home_from(&canonical_home, custom_route, &settings.session_data_mode)
 }
 
 /// Whether this chat's stored provider routes to a custom relay.
@@ -458,9 +469,8 @@ pub fn refine_title_in_background(
 mod tests {
     use super::*;
 
-    /// 标题任务的 GROK_HOME 跟随会话路由：自定义供应商只存在于 App agent-home
-    /// （内联 `api_key`），共享 `~/.grok` 可能配置 `env_key` 型供应商而 GUI
-    /// 进程拿不到 shell 环境变量。官方路由继续用会话数据模式对应的 home。
+    /// 标题任务的 GROK_HOME 跟随会话数据模式：shared 一律以 `~/.grok` 为基准（自定义
+    /// 路由在密封副本里叠加 App 模型段落）；independent 使用 App agent-home。
     #[test]
     fn title_home_follows_the_chat_route() {
         let _home = crate::test_support::TestAppHome::new("session-title");
@@ -474,7 +484,7 @@ mod tests {
         );
         assert_eq!(
             title_cli_grok_home(&shared, true),
-            crate::paths::agent_home_dir()
+            crate::process_util::user_home().join(".grok")
         );
         let independent = store::AppSettings {
             session_data_mode: "independent".into(),
@@ -508,17 +518,45 @@ mod tests {
         std::fs::create_dir_all(&canonical).unwrap();
         std::fs::write(canonical.join("auth.json"), b"official-token").unwrap();
 
-        let (official_home, official_sealed) = title_cli_home_from(&canonical, false).unwrap();
+        let (official_home, official_sealed) =
+            title_cli_home_from(&canonical, false, "independent").unwrap();
         assert_eq!(official_home, canonical);
         assert!(official_sealed.is_none());
 
-        let (sealed_home, sealed) = title_cli_home_from(&canonical, true).unwrap();
+        let (sealed_home, sealed) = title_cli_home_from(&canonical, true, "independent").unwrap();
         assert_eq!(sealed_home, sealed.clone().unwrap());
         assert!(sealed_home.starts_with(crate::agent_proc_home::agent_proc_root()));
         // 中继请求不能携带官方 OIDC。
         assert!(!sealed_home.join("auth.json").exists());
         crate::agent_proc_home::discard(&sealed_home);
         assert!(!sealed_home.exists());
+    }
+
+    #[test]
+    fn shared_title_home_overlays_custom_sections_without_auth() {
+        let home = crate::test_support::TestAppHome::new("session-title-shared");
+        let canonical = home.path().join("shared-grok");
+        std::fs::create_dir_all(&canonical).unwrap();
+        std::fs::write(
+            canonical.join("config.toml"),
+            b"[models]\ndefault = \"shared-model\"\n",
+        )
+        .unwrap();
+        std::fs::write(canonical.join("auth.json"), b"official-token").unwrap();
+        let agent_home = crate::paths::agent_home_dir();
+        std::fs::write(
+            agent_home.join("config.toml"),
+            b"[model.relay]\nmodel = \"m\"\nbase_url = \"https://r.example/v1\"\napi_key = \"k\"\n",
+        )
+        .unwrap();
+
+        let (sealed_home, sealed) =
+            title_cli_home_from(&canonical, true, "shared").expect("shared seal ok");
+        let cfg = std::fs::read_to_string(sealed_home.join("config.toml")).unwrap();
+        assert!(cfg.contains("default = \"shared-model\""));
+        assert!(cfg.contains("[model.relay]"));
+        assert!(!sealed_home.join("auth.json").exists());
+        crate::agent_proc_home::discard(&sealed.unwrap());
     }
 
     /// 密封失败必须放弃起名，不能回退到可能含官方凭据的 agent-home。
@@ -528,7 +566,8 @@ mod tests {
         let not_a_dir = home.path().join("not-a-home");
         std::fs::write(&not_a_dir, b"file").unwrap();
 
-        let error = title_cli_home_from(&not_a_dir, true).expect_err("sealing must fail");
+        let error =
+            title_cli_home_from(&not_a_dir, true, "independent").expect_err("sealing must fail");
         assert!(!error.is_empty());
     }
 

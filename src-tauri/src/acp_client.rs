@@ -848,17 +848,21 @@ impl AcpClient {
             Some(id) => id,
             None => crate::providers::SESSION_PROVIDER_OFFICIAL.to_string(),
         };
+        // 共享模式：官方与自定义会话的基准 GROK_HOME 都是 `~/.grok`（配置读取自
+        // `~/.grok/config.toml`）。自定义会话在私有 agent-proc 密封目录里叠加
+        // App `agent-home/config.toml` 的 `[model.*]` 段落，绝不改写 `~/.grok`。
         let grok_home = if let Some(ref h) = home_override {
             h.clone()
         } else {
-            crate::paths::resolve_inference_grok_home(session_data_mode, custom_route)
+            crate::paths::resolve_agent_grok_home(session_data_mode)
         };
         // Host-side mkdir only for native/SSH homes. WSL GROK_HOME is Linux-native
         // (`~/.grok` in the distro) and is created via `wsl --exec mkdir -p`.
         if wsl_launch.is_none() {
             let _ = std::fs::create_dir_all(&grok_home);
         }
-        // Prep agent-home when independent *or* custom (shared+custom still uses agent-home).
+        // Prep agent-home when independent *or* custom (shared+custom reads custom
+        // provider sections from agent-home to overlay onto ~/.grok at seal time).
         // Side-channel with explicit home: never touch main agent-home auth.
         // WSL agents use a Linux-native GROK_HOME — skip Windows agent-home rewrites
         // and agent-proc snapshots (those would land on /mnt and break sandbox binds).
@@ -866,6 +870,9 @@ impl AcpClient {
             && home_override.is_none()
             && wsl_launch.is_none()
             && crate::paths::needs_agent_home_spawn_prep(session_data_mode, custom_route);
+        let shared_custom_seal = agent_home_prep
+            && custom_route
+            && session_data_mode.trim().eq_ignore_ascii_case("shared");
         // Preference syncs write independent-only; for shared+custom force independent
         // so agent-home receives permission / feature pins the relay process needs.
         let prep_mode = if custom_route {
@@ -1260,20 +1267,28 @@ impl AcpClient {
                 cmd.env("PATH", path);
             }
         }
-        // agent-home is shared by every independent official chat and every
-        // custom chat. Seal a private directory so one spawn cannot replace
-        // the other's auth.json while nested tools are still reading it.
+        // agent-home 由独立模式的所有会话共享；共享 + 自定义则以 ~/.grok 为基准、
+        // 叠加 agent-home 的自定义 provider 段落后密封到 agent-proc 私有目录。
         let proc_home = if agent_home_prep {
             // 复制/密封私有 agent home 是纯同步文件 IO，放到 blocking 语义执行。
             let prepared = crate::journal_lane::run_blocking(|| {
+                if shared_custom_seal {
+                    let agent_home = crate::paths::agent_home_dir();
+                    let text_only = crate::official_aux::provider_is_text_only(&route_provider_id);
+                    let inject =
+                        crate::official_aux::should_inject_mcp_for_main_for_route(custom_route);
+                    return crate::shared_config::create_shared_custom_sealed_home(
+                        &grok_home,
+                        &agent_home,
+                        sandbox.as_ref().map(|sb| sb.profile.as_str()),
+                        inject,
+                        text_only,
+                    );
+                }
                 // Last writer before the sealed copy. Shared ~/.grok is not this path.
                 let _ = crate::providers::ensure_custom_ids_in_allowed_models();
-                let dir = match crate::agent_proc_home::create(&grok_home, custom_route) {
-                    Ok(dir) => dir,
-                    Err(e) => {
-                        return Err(format!("failed to prepare a private agent home: {e}"));
-                    }
-                };
+                let dir = crate::agent_proc_home::create(&grok_home, custom_route)
+                    .map_err(|e| format!("failed to prepare a private agent home: {e}"))?;
                 if let Some(sb) = sandbox.as_ref() {
                     if let Err(e) = crate::agent_proc_home::install_sealed_share_grant(
                         &dir,

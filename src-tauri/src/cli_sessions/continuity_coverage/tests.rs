@@ -332,23 +332,32 @@ fn attached_chat_expansion_keeps_the_current_prompt_matchable() {
 }
 
 #[test]
-fn shared_custom_route_coverage_reads_agent_home_history() {
+fn shared_custom_route_coverage_reads_shared_home_history() {
     let fixture = setup(&[("user", "first"), ("assistant", "answer")]);
+    // 共享模式下自定义路由的会话目录解析到 ~/.grok/sessions；直接断言路径选择规则，
+    // 不往真实用户 home 写入测试数据。
+    assert_eq!(
+        crate::paths::find_agent_session_dir_for_inference(
+            "nonexistent-shared-probe-agent",
+            Some("/tmp/nonexistent-shared-probe-cwd"),
+            "shared",
+            true,
+        ),
+        crate::paths::find_agent_session_dir_for_inference(
+            "nonexistent-shared-probe-agent",
+            Some("/tmp/nonexistent-shared-probe-cwd"),
+            "shared",
+            false,
+        ),
+    );
+    // 在隔离的 agent-home 里验证 inspector 本身按 agent-home 会话目录读取历史的逻辑。
     write_history(&fixture, &[("user", "first"), ("assistant", "answer")]);
-
-    assert!(crate::paths::find_agent_session_dir_for_inference(
-        &fixture.agent_id,
-        None,
-        "shared",
-        false,
-    )
-    .is_none());
     assert_eq!(
         inspect_agent_history_coverage_for_inference(
             &fixture.session_id,
             &fixture.agent_id,
             None,
-            "shared",
+            "independent",
             true,
         )
         .verdict,

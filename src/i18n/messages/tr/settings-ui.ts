@@ -366,7 +366,7 @@ export const trSettingsUi = {
   "settings.sandbox.openGuide.desc": "Adım adım profil rehberi (proje güveninden sonra açılan sihirbazın aynısı).",
   "settings.sessionDataMode.status": "Geçerli: {modeLabel} · ajan dizini {path}",
   "settings.sessionDataMode.independentNote": "Bağımsız mod {path} kullanır. Ajan yapılandırması yazan uygulama ayarları buraya uygulanır; CLI ~/.grok yeniden yazılmaz.",
-  "settings.sessionDataMode.customRequiresIndependent": "Özel sağlayıcılar oturum verilerini uygulamanın ajan dizininde tutar. Paylaşımlı ~/.grok'u kullanmak için yazma kutusunda resmî Grok'a geri dönün.",
+  "settings.sessionDataMode.customRequiresIndependent": "Paylaşımlı modda tüm oturumlar temel olarak ~/.grok kullanır (özel modeller yalnızca özel mühürlü kopyada birleştirilir). agent-home için Bağımsız moda geçin.",
   "settings.sessionDataMode.confirm.intro": "Oturum veri dizini {fromHome} → {toHome} olarak değiştirilsin mi?\nGeçmişler birleştirilmez. Çalışan ajanlar yenilenecek.",
   "settings.sessionDataMode.risk.homesDiffer": "Ajan dizini değişir; yeniden bağlanmalar yalnızca yeni dizini kullanır",
   "settings.sessionDataMode.risk.noSilentMerge": "Sessiz birleştirme yok: bağımsız ve paylaşımlı geçmişler ayrı kalır",
