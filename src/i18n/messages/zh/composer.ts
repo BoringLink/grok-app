@@ -138,6 +138,7 @@ export const zhComposer = {
   "composer.remote.pathTitle": "{alias} 上的目录",
   "composer.remote.pathPlaceholder": "远程路径，例如 /home/you/src",
   "composer.remote.browse": "转到",
+  "composer.remote.loadError": "无法读取文件夹：{reason}",
   "composer.remote.parent": "上级",
   "composer.remote.open": "打开",
   "composer.remote.home": "主目录",

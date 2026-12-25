@@ -30,6 +30,8 @@ export type EnvChangeRequestBlockProps = {
   sessionId?: string | null;
   projectPath: string | null;
   isGitProject: boolean;
+  /** SSH project alias: git_pr_list / gh run on the local machine only. */
+  sshAlias?: string | null;
   onOpenExternal?: (url: string) => void;
 };
 
@@ -39,11 +41,17 @@ export function EnvChangeRequestBlock({
   sessionId = null,
   projectPath,
   isGitProject,
+  sshAlias = null,
   onOpenExternal,
 }: EnvChangeRequestBlockProps) {
   const tr = useMemo(() => createT(locale as Locale), [locale]);
+  const cleanSshAlias = (sshAlias || "").trim();
   const monitorEnabled =
-    active && isGitProject && !!projectPath && api.isDesktopHost();
+    active &&
+    !cleanSshAlias &&
+    isGitProject &&
+    !!projectPath &&
+    api.isDesktopHost();
   const monitor = usePrMonitor({
     enabled: monitorEnabled,
     projectPath,
@@ -90,7 +98,13 @@ export function EnvChangeRequestBlock({
   }, [refresh, refreshWatches]);
 
   let body: ReactNode;
-  if (!projectPath || !isGitProject) {
+  if (cleanSshAlias) {
+    body = (
+      <p className="sw-env-hint" data-testid="env-pr-remote">
+        {tr("side.env.computerRemotePr", { alias: cleanSshAlias })}
+      </p>
+    );
+  } else if (!projectPath || !isGitProject) {
     body = (
       <p className="sw-env-hint" data-testid="env-pr-not-git">
         {tr("prHub.notGit")}
@@ -181,37 +195,41 @@ export function EnvChangeRequestBlock({
       className="sw-env-block--cr"
       icon={<IconBrandGithub size={14} />}
       action={
-        <>
-          {watching > 0 ? (
-            <span
-              className="sw-env-provider"
-              title={tr("prMonitor.chipCountTip", {
-                count: String(watching),
-              })}
-              data-testid="env-watching-count"
-            >
-              {tr("prMonitor.chipCount", { count: String(watching) })}
-            </span>
-          ) : null}
-          <span className="sw-env-provider">GitHub</span>
-          {projectPath && isGitProject ? (
-            <button
-              type="button"
-              className={"sw-env-iconbtn" + (loading ? " is-busy" : "")}
-              aria-label={tr("prHub.refresh")}
-              title={tr("prHub.refresh")}
-              data-testid="env-pr-refresh"
-              onClick={refreshAll}
-            >
-              <IconRefresh size={14} aria-hidden />
-            </button>
-          ) : null}
-        </>
+        cleanSshAlias ? (
+          <span className="sw-env-provider">SSH</span>
+        ) : (
+          <>
+            {watching > 0 ? (
+              <span
+                className="sw-env-provider"
+                title={tr("prMonitor.chipCountTip", {
+                  count: String(watching),
+                })}
+                data-testid="env-watching-count"
+              >
+                {tr("prMonitor.chipCount", { count: String(watching) })}
+              </span>
+            ) : null}
+            <span className="sw-env-provider">GitHub</span>
+            {projectPath && isGitProject ? (
+              <button
+                type="button"
+                className={"sw-env-iconbtn" + (loading ? " is-busy" : "")}
+                aria-label={tr("prHub.refresh")}
+                title={tr("prHub.refresh")}
+                data-testid="env-pr-refresh"
+                onClick={refreshAll}
+              >
+                <IconRefresh size={14} aria-hidden />
+              </button>
+            ) : null}
+          </>
+        )
       }
     >
       {body}
-      {watchNotice}
-      {watchMeta}
+      {cleanSshAlias ? null : watchNotice}
+      {cleanSshAlias ? null : watchMeta}
     </EnvBlock>
   );
 }

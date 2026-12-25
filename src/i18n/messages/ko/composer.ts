@@ -138,6 +138,7 @@ export const koComposer = {
   "composer.remote.pathTitle": "{alias}의 폴더",
   "composer.remote.pathPlaceholder": "원격 경로 (예: /home/you/src)",
   "composer.remote.browse": "Go",
+  "composer.remote.loadError": "폴더 목록을 불러올 수 없습니다: {reason}",
   "composer.remote.parent": "Parent",
   "composer.remote.open": "Open",
   "composer.remote.home": "Home",

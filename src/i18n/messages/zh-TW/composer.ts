@@ -12,6 +12,7 @@ export const zhTWComposer = {
   "composer.remote.pathTitle": "{alias} 上的目錄",
   "composer.remote.pathPlaceholder": "遠端路徑，例如 /home/you/src",
   "composer.remote.browse": "前往",
+  "composer.remote.loadError": "無法讀取資料夾：{reason}",
   "composer.remote.parent": "上層",
   "composer.remote.open": "打開",
   "composer.remote.home": "家目錄",

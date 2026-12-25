@@ -138,6 +138,7 @@ export const deComposer = {
   "composer.remote.pathTitle": "Ordner auf {alias}",
   "composer.remote.pathPlaceholder": "Remote-Pfad, z. B. /home/you/src",
   "composer.remote.browse": "Go",
+  "composer.remote.loadError": "Ordner konnte nicht aufgelistet werden: {reason}",
   "composer.remote.parent": "Parent",
   "composer.remote.open": "Open",
   "composer.remote.home": "Home",

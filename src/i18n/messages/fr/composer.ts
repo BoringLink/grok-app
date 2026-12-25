@@ -138,6 +138,7 @@ export const frComposer = {
   "composer.remote.pathTitle": "Dossier sur {alias}",
   "composer.remote.pathPlaceholder": "Chemin distant, ex. /home/you/src",
   "composer.remote.browse": "Go",
+  "composer.remote.loadError": "Impossible de lister le dossier : {reason}",
   "composer.remote.parent": "Parent",
   "composer.remote.open": "Open",
   "composer.remote.home": "Home",

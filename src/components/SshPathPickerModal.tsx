@@ -1,7 +1,7 @@
 /**
  * Type or browse a remote directory on an OpenSSH host.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { GlassModal } from "@/components/GlassModal";
 import * as api from "@/lib/api";
 import type { Vars } from "@/i18n";
@@ -26,17 +26,32 @@ export function SshPathPickerModal({
   const [path, setPath] = useState(initialPath);
   const [listing, setListing] = useState<api.SshListDirResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [browseError, setBrowseError] = useState<string | null>(null);
+  const genRef = useRef(0);
+  const pathRef = useRef(initialPath);
+  pathRef.current = path;
 
   const browse = useCallback(
     async (next: string) => {
       if (!api.isTauri()) return;
+      const gen = ++genRef.current;
+      const inputAtStart = pathRef.current;
       setLoading(true);
+      setBrowseError(null);
       try {
         const r = await api.sshListDir(alias, next || null);
+        if (gen !== genRef.current) return;
         setListing(r);
-        if (r.ok && r.path) setPath(r.path);
+        // Do not clobber text the user typed while this request was in flight.
+        if (r.ok && r.path && pathRef.current === inputAtStart) {
+          setPath(r.path);
+        }
+      } catch (err) {
+        if (gen !== genRef.current) return;
+        setListing(null);
+        setBrowseError(err instanceof Error ? err.message : String(err));
       } finally {
-        setLoading(false);
+        if (gen === genRef.current) setLoading(false);
       }
     },
     [alias],
@@ -44,12 +59,20 @@ export function SshPathPickerModal({
 
   useEffect(() => {
     if (!open) return;
+    genRef.current += 1;
     setPath(initialPath);
+    setListing(null);
+    setBrowseError(null);
     void browse(initialPath);
-  }, [open, alias, initialPath, browse]);
+    return () => {
+      genRef.current += 1;
+    };
+  }, [open, initialPath, browse]);
 
-  const parent = path.replace(/\/+$/, "").split("/").slice(0, -1).join("/") || "/";
-  const dirs = (listing?.entries ?? []).filter((e) => e.isDir);
+  const parent =
+    path.replace(/\/+$/, "").split("/").slice(0, -1).join("/") || "/";
+  const dirs = listing?.ok ? listing.entries.filter((e) => e.isDir) : [];
+  const listingFailed = !!listing && !listing.ok;
 
   return (
     <GlassModal
@@ -67,7 +90,7 @@ export function SshPathPickerModal({
           <button
             type="button"
             className="btn btn--primary"
-            disabled={!path.trim()}
+            disabled={!path.trim() || loading || !!browseError || listingFailed}
             onClick={() => onOpen(path.trim())}
           >
             {t("composer.remote.open")}
@@ -81,7 +104,10 @@ export function SshPathPickerModal({
           value={path}
           placeholder={t("composer.remote.pathPlaceholder")}
           aria-label={t("composer.remote.pathPlaceholder")}
-          onChange={(e) => setPath(e.target.value)}
+          onChange={(e) => {
+            setPath(e.target.value);
+            setBrowseError(null);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -115,14 +141,23 @@ export function SshPathPickerModal({
             {t("composer.remote.browse")}
           </button>
         </div>
-        {listing && !listing.ok ? (
-          <div className="settings-row__hint is-danger" role="status">
+        {browseError ? (
+          <div
+            className="settings-row__hint is-danger"
+            role="alert"
+            data-testid="ssh-path-browse-error"
+          >
+            {t("composer.remote.loadError", { reason: browseError })}
+          </div>
+        ) : null}
+        {listingFailed ? (
+          <div className="settings-row__hint is-danger" role="alert">
             {listing.error || t("settings.ssh.unknownHost")}
           </div>
         ) : null}
         {loading ? (
           <div className="settings-row__hint">{t("settings.ssh.loading")}</div>
-        ) : (
+        ) : !browseError && !listingFailed ? (
           <ul className="ssh-path-list">
             {dirs.map((d) => {
               const next = `${listing?.path?.replace(/\/+$/, "") || ""}/${d.name}`.replace(
@@ -142,7 +177,7 @@ export function SshPathPickerModal({
               );
             })}
           </ul>
-        )}
+        ) : null}
       </div>
     </GlassModal>
   );

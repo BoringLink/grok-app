@@ -138,6 +138,7 @@ export const esComposer = {
   "composer.remote.pathTitle": "Carpeta en {alias}",
   "composer.remote.pathPlaceholder": "Ruta remota, ej.: /home/you/src",
   "composer.remote.browse": "Go",
+  "composer.remote.loadError": "No se pudo listar la carpeta: {reason}",
   "composer.remote.parent": "Parent",
   "composer.remote.open": "Open",
   "composer.remote.home": "Home",

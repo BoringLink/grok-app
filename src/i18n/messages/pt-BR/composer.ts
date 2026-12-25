@@ -138,6 +138,7 @@ export const ptBRComposer = {
   "composer.remote.pathTitle": "Pasta em {alias}",
   "composer.remote.pathPlaceholder": "Caminho remoto, ex.: /home/you/src",
   "composer.remote.browse": "Go",
+  "composer.remote.loadError": "Não foi possível listar a pasta: {reason}",
   "composer.remote.parent": "Parent",
   "composer.remote.open": "Open",
   "composer.remote.home": "Home",

@@ -138,6 +138,7 @@ export const idComposer = {
   "composer.remote.pathTitle": "Folder di {alias}",
   "composer.remote.pathPlaceholder": "Path jarak jauh, mis. /home/you/src",
   "composer.remote.browse": "Go",
+  "composer.remote.loadError": "Tidak dapat memuat daftar folder: {reason}",
   "composer.remote.parent": "Parent",
   "composer.remote.open": "Open",
   "composer.remote.home": "Home",

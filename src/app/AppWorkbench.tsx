@@ -1104,9 +1104,7 @@ export function AppWorkbench() {
   const liveVoiceSignedInRef = useRef(false);
   const [goalMode, setGoalMode] = useState(false);
   /** Per-session (or draft) JSON Schema for structured output. */
-  const [sessionJsonSchema, setSessionJsonSchema] = useState<string | null>(
-    null,
-  );
+  const [sessionJsonSchema, setSessionJsonSchema] = useState<string | null>(null);
   const sessionJsonSchemaRef = useRef<string | null>(null);
   sessionJsonSchemaRef.current = sessionJsonSchema;
   const [showJsonSchemaModal, setShowJsonSchemaModal] = useState(false);
@@ -1215,9 +1213,7 @@ export function AppWorkbench() {
    * On-disk default cwd for unbound chats (`workspaces/general`).
    * Not a sidebar project — used by connect / resource pane when no folder bound.
    */
-  const [generalWorkspacePath, setGeneralWorkspacePath] = useState<string | null>(
-    null,
-  );
+  const [generalWorkspacePath, setGeneralWorkspacePath] = useState<string | null>(null);
   const newSessionWorktree = useNewSessionWorktree({
     projectId: activeProject?.id ?? null,
   });
@@ -1969,12 +1965,13 @@ export function AppWorkbench() {
     worktreeChrome,
   } = useGitWorktreeChrome({
     hostRef: gitWorktreeHostRef,
-    // 会话绑定了 worktree 时，分支列表 / 切换 / Ship 都落在该 worktree 上。
-    projectPath: activeProject ? effectiveProjectPath : null,
+    // 会话绑定了 worktree 时，分支列表 / 切换 / Ship 都落在该 worktree 上（SSH 远程路径不在本地磁盘）。
+    projectPath: activeProject && !activeProject.sshAlias ? effectiveProjectPath : null,
   });
 
   const { gitDirtySummary } = useGitDirtyStatus({
     projectPath: activeProject ? effectiveProjectPath : null,
+    remote: !!activeProject?.sshAlias,
     busy:
       session.state === "streaming" || session.state === "awaiting_permission",
     busyKey: session.sessionId,
@@ -12006,6 +12003,7 @@ export function AppWorkbench() {
           openAsidePane={openAsidePane}
           showToast={showToast}
           onOpenSession={openSessionByIdHandler}
+          computerBridge={{ sessionId: session.sessionId, activeProject, sessions, setSessions, setActiveProject, setExpandedProjects, setAppDialog, showToast, refreshSessions, refreshProjects, resetLiveAfterMove }}
         >
           {mainPane === "kanban" ? (
             <Suspense fallback={null}>

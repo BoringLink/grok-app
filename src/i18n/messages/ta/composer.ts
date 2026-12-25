@@ -138,6 +138,7 @@ export const taComposer = {
   "composer.remote.pathTitle": "{alias} இல் உள்ள கோப்புறை",
   "composer.remote.pathPlaceholder": "தொலைநிலைப் பாதை, எ.கா. /home/you/src",
   "composer.remote.browse": "Go",
+  "composer.remote.loadError": "கோப்புறையை பட்டியலிட முடியவில்லை: {reason}",
   "composer.remote.parent": "Parent",
   "composer.remote.open": "Open",
   "composer.remote.home": "Home",

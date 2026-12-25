@@ -125,6 +125,10 @@ export function useSideWorkbenchChrome(opts: {
 
   useEffect(() => {
     const path = opts.projectPath?.trim();
+    if (opts.sshAlias?.trim()) {
+      setSideIsGitProject(false);
+      return;
+    }
     if (!path) {
       setSideIsGitProject(false);
       return;
@@ -141,7 +145,7 @@ export function useSideWorkbenchChrome(opts: {
     return () => {
       cancelled = true;
     };
-  }, [opts.projectPath]);
+  }, [opts.projectPath, opts.sshAlias]);
 
   useEffect(() => {
     const target = opts.resourceOpenTarget;
