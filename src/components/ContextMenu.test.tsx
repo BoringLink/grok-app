@@ -383,47 +383,43 @@ describe("ContextMenu — Menu Aim & cascading flyouts", () => {
   });
 
   it("closes an older menu when clicking inside a second ContextMenu, and Escape only affects the top menu", () => {
+    function TwoMenus({
+      onCloseA,
+      onCloseB,
+    }: {
+      onCloseA: () => void;
+      onCloseB: () => void;
+    }) {
+      return (
+        <>
+          <ContextMenu open x={20} y={80} items={baseItems()} onClose={onCloseA} />
+          <ContextMenu
+            open
+            x={400}
+            y={200}
+            items={[{ id: "b1", label: "Second item", onClick: vi.fn() }]}
+            onClose={onCloseB}
+          />
+        </>
+      );
+    }
     const onCloseA = vi.fn();
     const onCloseB = vi.fn();
-    render(
-      <>
-        <ContextMenu open x={20} y={80} items={baseItems()} onClose={onCloseA} />
-        <ContextMenu
-          open
-          x={400}
-          y={200}
-          items={[{ id: "b1", label: "Second item", onClick: vi.fn() }]}
-          onClose={onCloseB}
-        />
-      </>,
-    );
-    // 两个 effect 都已挂载，推进初始 outside-mousedown 延迟挂载定时器
+    render(<TwoMenus onCloseA={onCloseA} onCloseB={onCloseB} />);
     act(() => {
       vi.advanceTimersByTime(20);
     });
-    const menus = document.querySelectorAll<HTMLElement>('.context-menu[data-menu-level="0"]');
-    expect(menus.length).toBe(2);
-    const secondRow = screen.getByRole("menuitem", { name: "Second item" });
+
+    // 两个菜单同时挂载时按 Escape：只由栈顶菜单 B 响应，A 不受影响
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onCloseB).toHaveBeenCalledTimes(1);
+    expect(onCloseA).not.toHaveBeenCalled();
 
     // 点击菜单 B 内部：菜单 A 收到外部 mousedown 关闭，菜单 B 保持打开
+    const secondRow = screen.getByRole("menuitem", { name: "Second item" });
     fireEvent.mouseDown(secondRow);
     expect(onCloseA).toHaveBeenCalledTimes(1);
-    expect(onCloseB).not.toHaveBeenCalled();
-
-    // 模拟父组件响应关闭后卸载 A：只剩 B 时 Escape 只关闭 B
-    cleanup();
-    const onCloseC = vi.fn();
-    render(
-      <ContextMenu
-        open
-        x={400}
-        y={200}
-        items={[{ id: "b1", label: "Second item", onClick: vi.fn() }]}
-        onClose={onCloseC}
-      />,
-    );
-    fireEvent.keyDown(document.body, { key: "Escape" });
-    expect(onCloseC).toHaveBeenCalledTimes(1);
+    expect(onCloseB).toHaveBeenCalledTimes(1);
   });
 
   it("does not steal arrow keys from page inputs outside the menu", () => {
