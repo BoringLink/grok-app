@@ -284,6 +284,7 @@ function SidebarSessionRowInner({
     <div
       className={className}
       data-session-id={session.id}
+      data-archived={session.archived ? "true" : undefined}
       role="button"
       tabIndex={0}
       aria-checked={selectMode ? checked : undefined}

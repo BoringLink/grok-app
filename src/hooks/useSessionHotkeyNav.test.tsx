@@ -6,6 +6,7 @@ import "@testing-library/jest-dom/vitest";
 import "@/test/jsdomStubs";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { SidebarSessionRow, type SidebarSessionRowLabels } from "@/components/SidebarSessionRow";
+import { SidebarTreeReveal } from "@/components/SidebarTreeReveal";
 import { computeSessionHotkeySlots } from "@/hooks/useSessionHotkeyNav";
 import { SessionHotkeyBadges } from "@/components/SessionHotkeyBadges";
 import { setShortcutRecordingActive } from "@/lib/shortcutRemap";
@@ -35,31 +36,48 @@ const labels: SidebarSessionRowLabels = {
   renamePlaceholder: "Chat title",
 };
 
-function Row({ id, title = id, archived = false }: { id: string; title?: string; archived?: boolean }) {
-  return (
-    <SidebarSessionRow
-      session={{ id, title, archived, updatedAt: "2026-12-25T10:00:00Z" }}
-      variant="project"
-      active={false}
-      working={false}
-      unread={false}
-      checked={false}
-      selectMode={false}
-      muted={false}
-      noteTitle={null}
-      worktreeBadge={null}
-      labels={labels}
-      locale="en"
-      showRelativeTime
-      onOpen={vi.fn()}
-      onContextMenu={vi.fn()}
-      onToggleSelect={vi.fn()}
-      onPin={vi.fn()}
-      onArchive={vi.fn()}
-      onMenu={vi.fn()}
-      onRename={vi.fn()}
-    />
-  );
+function Row({
+  id,
+  title = id,
+  archived = false,
+  variant = "project",
+}: {
+  id: string;
+  title?: string;
+  archived?: boolean;
+  variant?: "project" | "orphan";
+}) {
+  return <SidebarSessionRow {...rowProps(id, variant, archived, title)} />;
+}
+
+function rowProps(
+  id: string,
+  variant: "project" | "orphan" = "project",
+  archived = false,
+  title = id,
+) {
+  return {
+    session: { id, title, archived, updatedAt: "2026-12-25T10:00:00Z" },
+    variant,
+    active: false,
+    working: false,
+    unread: false,
+    checked: false,
+    selectMode: false,
+    muted: false,
+    noteTitle: null,
+    worktreeBadge: null,
+    labels,
+    locale: "en" as const,
+    showRelativeTime: true,
+    onOpen: vi.fn(),
+    onContextMenu: vi.fn(),
+    onToggleSelect: vi.fn(),
+    onPin: vi.fn(),
+    onArchive: vi.fn(),
+    onMenu: vi.fn(),
+    onRename: vi.fn(),
+  };
 }
 
 function renderWorkbench(
@@ -245,25 +263,13 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     ).toBe("3");
   });
 
-  it("skips rows being renamed (input shown instead of badge) and rows inside zero-height locked reveals", () => {
+  it("skips rows being renamed so remaining visible badges stay consecutive", () => {
     const { container } = renderWorkbench(["s1", "s2", "s3", "s4"]);
-    // Put s2 into rename mode via double-click.
     const s2Row = container.querySelector<HTMLElement>('[data-session-id="s2"]')!;
     act(() => {
       s2Row.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
     });
     expect(s2Row.classList.contains("tree-l3--renaming")).toBe(true);
-
-    // Append a 0px-locked reveal without aria-hidden yet (height lock during collapse).
-    const lockedWrap = document.createElement("div");
-    lockedWrap.className = "tree-reveal";
-    lockedWrap.style.height = "0px";
-    lockedWrap.style.maxHeight = "0px";
-    const lockedRow = document.createElement("div");
-    lockedRow.className = "tree-l3";
-    lockedRow.setAttribute("data-session-id", "s-locked");
-    lockedWrap.appendChild(lockedRow);
-    container.querySelector(".sidebar")!.appendChild(lockedRow.parentElement!);
 
     key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
     expect(
@@ -276,7 +282,93 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     expect(
       container.querySelector('[data-session-id="s4"] [data-testid="session-order-badge"]')?.getAttribute("data-slot"),
     ).toBe("3");
-    expect(lockedWrap.querySelector('[data-testid="session-order-badge"]')).toBeNull();
+  });
+
+  it("skips archived orphan rows via data-archived so orphan badges never have gaps", () => {
+    const { container } = render(
+      <div className="workbench">
+        <aside className="sidebar">
+          <SidebarSessionRow {...rowProps("o1", "orphan")} />
+          <SidebarSessionRow {...rowProps("o-arch", "orphan", true)} />
+          <SidebarSessionRow {...rowProps("o2", "orphan")} />
+        </aside>
+        <SessionHotkeyBadges />
+      </div>,
+    );
+    act(() => {
+      registerSessionHotkeyBridge({
+        getCurrentId: () => "o-arch",
+        getLiveIds: () => ["o1", "o2"],
+        openById: () => {},
+      });
+    });
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    expect(
+      container.querySelector('[data-session-id="o1"] [data-testid="session-order-badge"]')?.getAttribute("data-slot"),
+    ).toBe("1");
+    expect(
+      container.querySelector('[data-session-id="o-arch"] [data-testid="session-order-badge"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-session-id="o2"] [data-testid="session-order-badge"]')?.getAttribute("data-slot"),
+    ).toBe("2");
+  });
+
+  it("re-syncs badges when a folder expands via SidebarTreeReveal while Meta is held so badge n still matches Cmd+n", async () => {
+    const opened: string[] = [];
+    let current: string | null = "c1";
+    registerSessionHotkeyBridge({
+      getCurrentId: () => current,
+      getLiveIds: () => ["a1", "a2", "c1"],
+      openById: (id) => {
+        opened.push(id);
+        current = id;
+      },
+      isEnabled: () => true,
+    });
+
+    function Host({ folderOpen }: { folderOpen: boolean }) {
+      return (
+        <div className="workbench">
+          <aside className="sidebar">
+            <SidebarTreeReveal open={folderOpen}>
+              <div className="tree-l3-list">
+                <Row id="a1" />
+                <Row id="a2" />
+              </div>
+            </SidebarTreeReveal>
+            <Row id="c1" />
+          </aside>
+          <SessionHotkeyBadges />
+        </div>
+      );
+    }
+
+    const { container, rerender } = render(<Host folderOpen={false} />);
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    // Collapsed folder renders nothing (or inert/aria-hidden); c1 is slot 1.
+    expect(
+      container.querySelector('[data-session-id="c1"] [data-testid="session-order-badge"]')?.getAttribute("data-slot"),
+    ).toBe("1");
+
+    // Expand folder while Meta stays held (SidebarTreeReveal locks height at 0 briefly).
+    rerender(<Host folderOpen={true} />);
+    await awaitMutation();
+
+    const slotsNow = Array.from(container.querySelectorAll(".tree-l3[data-session-id]"))
+      .map((el) => ({
+        id: el.getAttribute("data-session-id"),
+        slot: el.querySelector('[data-testid="session-order-badge"]')?.getAttribute("data-slot"),
+      }));
+    expect(slotsNow).toEqual([
+      { id: "a1", slot: "1" },
+      { id: "a2", slot: "2" },
+      { id: "c1", slot: "3" },
+    ]);
+    expect(computeSessionHotkeySlots()).toEqual(["a1", "a2", "c1"]);
+
+    key("keydown", { key: "1", code: "Digit1", metaKey: true });
+    expect(opened).toEqual(["a1"]);
   });
 
   it("uses current → MRU → catalog order when the sidebar is hidden (no visible badges)", () => {
