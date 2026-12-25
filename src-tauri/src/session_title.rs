@@ -1,7 +1,8 @@
 //! Auto-title sessions from the first user message.
 //! Instant heuristic + optional low-effort CLI refine (background).
 
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Output, Stdio};
 use std::time::Duration;
 
 use tauri::{AppHandle, Emitter};
@@ -49,15 +50,45 @@ pub fn is_placeholder_title(title: &str) -> bool {
     })
 }
 
-/// Offline title: first non-empty line, collapsed whitespace, max ~28 display chars.
+/// Offline title: first non-empty line without list markers, collapsed whitespace,
+/// word-boundary cut at 28 display chars (never slices an English word in half).
 pub fn heuristic_title(message: &str) -> String {
-    let line = message
-        .lines()
-        .map(|l| l.trim())
-        .find(|l| !l.is_empty())
-        .unwrap_or("Chat");
-    let collapsed: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
-    truncate_chars(&collapsed, 28)
+    let cleaned = crate::commands::clean_task_title(message);
+    if cleaned.is_empty() {
+        return "Chat".to_string();
+    }
+    truncate_words(&cleaned, 28)
+}
+
+fn truncate_words(s: &str, max: usize) -> String {
+    if s.chars().count() <= max || max == 0 {
+        return s.to_string();
+    }
+    if max == 1 {
+        return "…".to_string();
+    }
+    let prefix: String = s.chars().take(max - 1).collect();
+    if let Some(space) = prefix.rfind(char::is_whitespace) {
+        let head = prefix[..space].trim_end_matches(|c: char| !c.is_alphanumeric());
+        let head = (0..8).fold(head, |acc, _| {
+            let last_word = acc
+                .rsplit(char::is_whitespace)
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if crate::commands::is_slug_stop_word(&last_word) {
+                acc.rfind(char::is_whitespace)
+                    .map(|last_space| &acc[..last_space])
+                    .unwrap_or("")
+            } else {
+                acc
+            }
+        });
+        if !head.is_empty() {
+            return format!("{head}…");
+        }
+    }
+    format!("{}…", prefix.trim_end())
 }
 
 fn truncate_chars(s: &str, max: usize) -> String {
@@ -218,7 +249,179 @@ fn title_route_is_custom(provider_id: Option<&str>) -> bool {
         .is_some_and(|id| !crate::providers::is_session_provider_official(id))
 }
 
-/// Call Grok CLI headless with low effort.
+/// 从 sealed home 的 `sessions` 链接解析出真正落盘的 `GROK_HOME` 根目录。
+/// sealed `agent-proc/<id>/sessions` 是指向 canonical home `sessions` 的符号链接，
+/// 所以必须对 `sessions` 目录本身 canonicalize（而不是对 sealed 根目录），
+/// 否则会指向已随 discard 删除的 sealed 目录。
+fn resolve_real_grok_home(grok_home: &Path) -> PathBuf {
+    grok_home
+        .join("sessions")
+        .canonicalize()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .unwrap_or_else(|| grok_home.to_path_buf())
+}
+
+/// 删除一次 headless 起名会话在磁盘与索引里的全部痕迹：
+/// - CLI 会话目录 `{GROK_HOME}/sessions/<cwd_enc>/<session_id>`
+/// - `prompt_history.jsonl` 中该 session_id 的行（`grok sessions delete` 不会清它）
+/// - `session_search.sqlite` 中该 session_id 的行（若仍存在）
+///
+/// `cwd` 是本次起名专用的独立临时目录，绝不触碰其它会话；即使 CLI 子进程异常或
+/// 超时被杀也会执行。错误只记日志，不影响起名结果。
+fn cleanup_headless_naming_session(grok_home: &Path, cwd: &Path, session_id: &str) {
+    if crate::cli_sessions::validate_agent_session_id(session_id).is_err() {
+        return;
+    }
+    let real_home = resolve_real_grok_home(grok_home);
+    let sessions_root = real_home.join("sessions");
+    // macOS 下 `temp_dir()` 是 `/var/...`（软链到 `/private/var/...`）；CLI 可能按 canonical
+    // 路径也可能按传入字面路径编码 cwd，因此两种编码都只删严格匹配的该 session 子目录。
+    let raw_key = cwd.to_string_lossy().to_string();
+    let canon_key = cwd
+        .canonicalize()
+        .ok()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|| raw_key.clone());
+    let mut encoded_candidates = vec![crate::paths::percent_encode_path_component(&canon_key)];
+    if canon_key != raw_key {
+        encoded_candidates.push(crate::paths::percent_encode_path_component(&raw_key));
+    }
+
+    for encoded_cwd in &encoded_candidates {
+        let session_dir = sessions_root.join(encoded_cwd).join(session_id);
+        if let Ok(target) = crate::cli_sessions::resolve_deletable_cli_session_dir(
+            session_id,
+            session_dir.to_str(),
+            &sessions_root,
+        ) {
+            if let Err(error) = std::fs::remove_dir_all(&target) {
+                tracing::warn!(target: "session", error = %error, "failed to remove headless naming session dir");
+            }
+        }
+
+        let prompt_history = sessions_root.join(encoded_cwd).join("prompt_history.jsonl");
+        if prompt_history.is_file() {
+            match std::fs::read_to_string(&prompt_history) {
+                Ok(raw) => {
+                    let kept: Vec<&str> = raw
+                        .lines()
+                        .filter(|line| {
+                            serde_json::from_str::<serde_json::Value>(line)
+                                .ok()
+                                .and_then(|v| {
+                                    v.get("session_id")
+                                        .and_then(serde_json::Value::as_str)
+                                        .map(str::to_string)
+                                })
+                                .as_deref()
+                                != Some(session_id)
+                        })
+                        .collect();
+                    if kept.len() != raw.lines().count() {
+                        let write_result = if kept.is_empty() {
+                            std::fs::remove_file(&prompt_history).map_err(|e| e.to_string())
+                        } else {
+                            crate::store_lock::write_bytes_atomic(
+                                &prompt_history,
+                                format!("{}\n", kept.join("\n")).as_bytes(),
+                            )
+                        };
+                        if let Err(error) = write_result {
+                            tracing::warn!(target: "session", error = %error, "failed to prune naming prompt_history");
+                        }
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(target: "session", error = %error, "failed to read naming prompt_history");
+                }
+            }
+        }
+
+        let cwd_sessions_dir = sessions_root.join(encoded_cwd);
+        if cwd_sessions_dir
+            .read_dir()
+            .is_ok_and(|mut it| it.next().is_none())
+        {
+            let _ = std::fs::remove_dir(&cwd_sessions_dir);
+        }
+    }
+
+    let db_path = sessions_root.join("session_search.sqlite");
+    if db_path.is_file() {
+        match rusqlite::Connection::open(&db_path) {
+            Ok(conn) => {
+                if let Err(error) = conn.execute(
+                    "DELETE FROM session_docs WHERE session_id = ?1",
+                    rusqlite::params![session_id],
+                ) {
+                    tracing::debug!(target: "session", error = %error, "failed to prune naming session_search row");
+                }
+            }
+            Err(error) => {
+                tracing::debug!(target: "session", error = %error, "failed to open session_search.sqlite for naming cleanup");
+            }
+        }
+    }
+}
+
+/// 在独立临时 cwd + 指定 `--session-id` 下运行一次 headless 起名 `grok -p`：
+/// - 避免写入 App 进程的 cwd（此前都落在 `%2F`，污染会话列表）；
+/// - 超时直接 kill + reap 子进程（此前 `cmd.output()` 在线程里超时后子进程仍在跑）；
+/// - 无论成功、失败或超时，结束后都删除该 headless 会话与临时 cwd，并丢弃 sealed home。
+fn run_headless_naming_cli(
+    path: &Path,
+    grok_home: &Path,
+    sealed_home: Option<&Path>,
+    build_args: impl FnOnce(&Path, &str) -> Vec<String>,
+    timeout: Duration,
+    label: &str,
+) -> Option<Output> {
+    let cwd = std::env::temp_dir().join(format!("grok-naming-cwd-{}", uuid::Uuid::new_v4()));
+    if let Err(error) = std::fs::create_dir(&cwd) {
+        tracing::warn!(target: "session", error = %error, "failed to create temp cwd for headless naming");
+        if let Some(dir) = sealed_home {
+            crate::agent_proc_home::discard(dir);
+        }
+        return None;
+    }
+    let session_id = uuid::Uuid::new_v4().to_string();
+    let args = build_args(&cwd, &session_id);
+    let mut cmd = crate::process_util::command(path);
+    cmd.args(&args)
+        .current_dir(&cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("GROK_HOME", grok_home);
+    crate::process_util::apply_cli_env_std(&mut cmd);
+    crate::proxy::apply_to_std_command(&mut cmd);
+
+    let result = match cmd.spawn() {
+        Ok(child) => crate::process_util::wait_child_with_timeout(child, timeout, label),
+        Err(error) => Err(format!("spawn failed: {error}")),
+    };
+
+    cleanup_headless_naming_session(grok_home, &cwd, &session_id);
+    if let Err(error) = std::fs::remove_dir_all(&cwd) {
+        tracing::debug!(target: "session", error = %error, "failed to remove headless naming temp cwd");
+    }
+    if let Some(dir) = sealed_home {
+        crate::agent_proc_home::discard(dir);
+    }
+
+    match result {
+        Ok(output) => Some(output),
+        Err(error) => {
+            if !error.is_empty() {
+                tracing::debug!(target: "session", label = %label, error = %error, "headless naming CLI did not finish cleanly");
+            }
+            None
+        }
+    }
+}
+
+/// Call Grok CLI headless with low effort. The throwaway CLI session is deleted afterwards.
 fn llm_title_via_cli(session_id: &str, message: &str) -> Option<String> {
     // Same settings path as other CLI call sites (doctor, session spawn, etc.).
     let settings = store::load_settings();
@@ -254,44 +457,42 @@ fn llm_title_via_cli(session_id: &str, message: &str) -> Option<String> {
             return None;
         }
     };
-
     let snippet: String = message.chars().take(400).collect();
     let prompt = title_prompt(&snippet, tray_i18n::app_locale());
 
     // Grok Build counts reasoning + answer as separate turns for some models;
     // `--max-turns 1` exits with "Max turns reached" and never prints a title.
     // Use 2, disable tools/subagents so the reply is plain text only.
-    let mut cmd = Command::new(&path);
-    cmd.arg("-p").arg(&prompt);
-    if !spawn_model.trim().is_empty() {
-        cmd.arg("--model").arg(&spawn_model);
-    }
-    cmd.arg("--effort")
-        .arg("low")
-        .arg("--max-turns")
-        .arg("2")
-        .arg("--always-approve")
-        .arg("--no-subagents")
-        .arg("--disable-web-search")
-        .arg("--disallowed-tools")
-        .arg(
-            "run_terminal_cmd,run_terminal_command,web_search,web_fetch,search_replace,write,Agent,spawn_subagent,bash,bash_tool",
-        );
-    crate::process_util::apply_no_window_std(&mut cmd);
-    if let Some(path_env) = crate::process_util::enriched_path_env() {
-        cmd.env("PATH", path_env);
-    }
-    cmd.env("GROK_HOME", grok_home);
-    crate::proxy::apply_to_std_command(&mut cmd);
-
-    let ran = std::thread::spawn(move || cmd.output())
-        .join()
-        .ok()
-        .and_then(|result| result.ok());
-    if let Some(dir) = sealed_home.as_deref() {
-        crate::agent_proc_home::discard(dir);
-    }
-    let output = ran?;
+    let output = run_headless_naming_cli(
+        Path::new(&path),
+        &grok_home,
+        sealed_home.as_deref(),
+        move |_, headless_id| {
+            let mut args = vec![
+                "-p".into(),
+                prompt,
+                "--session-id".into(),
+                headless_id.to_string(),
+                "--effort".into(),
+                "low".into(),
+                "--max-turns".into(),
+                "2".into(),
+                "--always-approve".into(),
+                "--no-subagents".into(),
+                "--disable-web-search".into(),
+                "--no-memory".into(),
+                "--disallowed-tools".into(),
+                "run_terminal_cmd,run_terminal_command,web_search,web_fetch,search_replace,write,Agent,spawn_subagent,bash,bash_tool".into(),
+            ];
+            if !spawn_model.trim().is_empty() {
+                args.push("--model".into());
+                args.push(spawn_model.clone());
+            }
+            args
+        },
+        Duration::from_secs(45),
+        "session-title-cli",
+    )?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -333,38 +534,62 @@ pub fn name_work_for_provision(
             .and_then(|s| s.model_id.as_deref())
             .unwrap_or(""),
     );
-    let (home, sealed) = title_cli_home(&settings, custom_route).ok()?;
-    let snippet: String = message.chars().take(2000).collect();
-    let prompt = format!("Name this coding task. Return JSON only: {{\"title\": \"short session title, at most 8 words in the message language\", \"branch\": \"kebab-case branch name, 2-5 words describing the work\"}}.\nUser message:\n{snippet}");
-    let mut cmd = Command::new(path);
-    cmd.arg("-p").arg(prompt);
-    if !model.trim().is_empty() {
-        cmd.arg("--model").arg(model);
-    }
-    cmd.args(["--effort", "low", "--max-turns", "2", "--always-approve", "--no-subagents", "--disable-web-search", "--disallowed-tools", "run_terminal_cmd,run_terminal_command,web_search,web_fetch,search_replace,write,Agent,spawn_subagent,bash,bash_tool"]);
-    crate::process_util::apply_no_window_std(&mut cmd);
-    if let Some(path_env) = crate::process_util::enriched_path_env() {
-        cmd.env("PATH", path_env);
-    }
-    cmd.env("GROK_HOME", home);
-    crate::proxy::apply_to_std_command(&mut cmd);
-    let (tx, rx) = std::sync::mpsc::channel();
-    crate::process_util::spawn_named_catch("worktree-name-cli", move || {
-        let _ = tx.send(cmd.output());
-    });
-    let output = match rx.recv_timeout(Duration::from_secs(30)) {
-        Ok(Ok(output)) => output,
-        _ => {
-            if let Some(dir) = sealed.as_deref() {
-                crate::agent_proc_home::discard(dir);
-            }
+    let (home, sealed) = match title_cli_home(&settings, custom_route) {
+        Ok(home) => home,
+        Err(error) => {
+            tracing::warn!(
+                provider = %provider_id,
+                error = %error,
+                "worktree naming skipped: could not seal a custom home"
+            );
             return None;
         }
     };
-    if let Some(dir) = sealed.as_deref() {
-        crate::agent_proc_home::discard(dir);
-    }
+    let snippet: String = message.chars().take(2000).collect();
+    let prompt = work_name_prompt(&snippet);
+    let output = run_headless_naming_cli(
+        Path::new(&path),
+        &home,
+        sealed.as_deref(),
+        move |_, headless_id| {
+            let mut args = vec![
+                "-p".into(),
+                prompt,
+                "--session-id".into(),
+                headless_id.to_string(),
+                "--effort".into(),
+                "low".into(),
+                "--max-turns".into(),
+                "2".into(),
+                "--always-approve".into(),
+                "--no-subagents".into(),
+                "--disable-web-search".into(),
+                "--no-memory".into(),
+                "--disallowed-tools".into(),
+                "run_terminal_cmd,run_terminal_command,web_search,web_fetch,search_replace,write,Agent,spawn_subagent,bash,bash_tool".into(),
+            ];
+            if !model.trim().is_empty() {
+                args.push("--model".into());
+                args.push(model.clone());
+            }
+            args
+        },
+        Duration::from_secs(30),
+        "worktree-name-cli",
+    )?;
     parse_work_name(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn work_name_prompt(snippet: &str) -> String {
+    format!(
+        "Name this coding task. Return JSON only: {{\"title\": \"short session title, at most 8 words in the message language\", \"branch\": \"concise kebab-case branch name\"}}.\n\
+Branch requirements:\n\
+- 2 to 5 meaningful English words joined by single hyphens; lowercase a-z and digits only\n\
+- describe the core task (for example \"worktree-branch-naming\" or \"login-retry-backoff\")\n\
+- omit articles and filler prepositions (the, a, an, of, to, and, in, for, on, with, when); never end on one\n\
+- no slashes, dots, underscores, list markers, quotes, or trailing hyphens; at most 48 characters total\n\
+\nUser message:\n{snippet}"
+    )
 }
 
 fn parse_work_name(output: &str) -> Option<(Option<String>, Option<String>)> {
@@ -378,31 +603,7 @@ fn parse_work_name(output: &str) -> Option<(Option<String>, Option<String>)> {
     let branch = value
         .get("branch")
         .and_then(serde_json::Value::as_str)
-        .and_then(|raw| {
-            let slug: String = raw
-                .trim()
-                .chars()
-                .map(|c| {
-                    if c.is_ascii_alphanumeric() {
-                        c.to_ascii_lowercase()
-                    } else if c == '-' || c == '_' || c == '.' {
-                        c
-                    } else {
-                        '-'
-                    }
-                })
-                .collect();
-            let slug = slug
-                .split('-')
-                .filter(|part| !part.is_empty())
-                .collect::<Vec<_>>()
-                .join("-");
-            (crate::commands::sanitize_worktree_name(&slug).is_ok()
-                && !slug.contains("..")
-                && !slug.ends_with(".lock")
-                && !slug.ends_with('.'))
-            .then_some(slug)
-        });
+        .and_then(crate::commands::clean_branch_slug);
     (title.is_some() || branch.is_some()).then_some((title, branch))
 }
 
@@ -570,6 +771,187 @@ mod tests {
         assert!(!error.is_empty());
     }
 
+    #[test]
+    fn headless_naming_cleanup_removes_only_its_own_session() {
+        let home = crate::test_support::TestAppHome::new("session-title-cleanup");
+        let grok_home = home.path().join("grok-home");
+        let cwd = home.path().join("naming-cwd");
+        let other_cwd = home.path().join("user-project");
+        std::fs::create_dir_all(&cwd).unwrap();
+        std::fs::create_dir_all(&other_cwd).unwrap();
+        let sessions = grok_home.join("sessions");
+        let enc = crate::paths::percent_encode_path_component(
+            cwd.canonicalize().unwrap().to_string_lossy().as_ref(),
+        );
+        let other_enc = crate::paths::percent_encode_path_component(
+            other_cwd.canonicalize().unwrap().to_string_lossy().as_ref(),
+        );
+        let sid = uuid::Uuid::new_v4().to_string();
+        let other_sid = uuid::Uuid::new_v4().to_string();
+        std::fs::create_dir_all(sessions.join(&enc).join(&sid)).unwrap();
+        std::fs::create_dir_all(sessions.join(&other_enc).join(&other_sid)).unwrap();
+
+        let ph = sessions.join(&enc).join("prompt_history.jsonl");
+        std::fs::write(
+            &ph,
+            format!(
+                "{{\"session_id\":\"{sid}\",\"prompt\":\"Name this\"}}\n\
+                 {{\"session_id\":\"{other_sid}\",\"prompt\":\"keep\"}}\n"
+            ),
+        )
+        .unwrap();
+
+        let db = rusqlite::Connection::open(sessions.join("session_search.sqlite")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE session_docs (session_id TEXT PRIMARY KEY, cwd TEXT, updated_at INTEGER, title TEXT, content TEXT, content_hash TEXT);",
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO session_docs (session_id, title) VALUES (?1, 'temp'), (?2, 'real')",
+            rusqlite::params![sid, other_sid],
+        )
+        .unwrap();
+        drop(db);
+
+        cleanup_headless_naming_session(&grok_home, &cwd, &sid);
+
+        assert!(!sessions.join(&enc).join(&sid).exists());
+        assert!(sessions.join(&other_enc).join(&other_sid).exists());
+        let kept = std::fs::read_to_string(&ph).unwrap();
+        assert!(!kept.contains(&sid));
+        assert!(kept.contains(&other_sid));
+        let db = rusqlite::Connection::open(sessions.join("session_search.sqlite")).unwrap();
+        let remaining: Vec<String> = db
+            .prepare("SELECT session_id FROM session_docs")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(remaining, vec![other_sid]);
+    }
+
+    #[test]
+    fn headless_naming_cleanup_follows_sealed_sessions_symlink() {
+        let home = crate::test_support::TestAppHome::new("session-title-sealed-cleanup");
+        let canonical = home.path().join("canonical-home");
+        let cwd = home.path().join("naming-cwd");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let sid = uuid::Uuid::new_v4().to_string();
+        let enc = crate::paths::percent_encode_path_component(
+            cwd.canonicalize().unwrap().to_string_lossy().as_ref(),
+        );
+        let session_dir = canonical.join("sessions").join(&enc).join(&sid);
+        std::fs::create_dir_all(&session_dir).unwrap();
+
+        let sealed = home.path().join("agent-proc").join("sealed-1");
+        std::fs::create_dir_all(&sealed).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(canonical.join("sessions"), sealed.join("sessions")).unwrap();
+
+        cleanup_headless_naming_session(&sealed, &cwd, &sid);
+        assert!(!session_dir.exists());
+        assert!(canonical.join("sessions").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_headless_naming_cli_cleans_simulated_cli_artifacts() {
+        let home = crate::test_support::TestAppHome::new("session-title-sim-cli");
+        let grok_home = home.path().join("grok-home");
+        std::fs::create_dir_all(grok_home.join("sessions")).unwrap();
+
+        let script = r#"
+set -eu
+session_id=""
+cwd=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "--session-id" ]; then session_id="$a"; fi
+  if [ "$prev" = "--cwd" ]; then cwd="$a"; fi
+  prev="$a"
+done
+cwd="$(pwd -P)"
+enc=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe="-_.~"))' "$cwd")
+d="$GROK_HOME/sessions/$enc/$session_id"
+mkdir -p "$d"
+printf '%s\n' '{"session_id":"'"$session_id"'","prompt":"Name this"}' >> "$GROK_HOME/sessions/$enc/prompt_history.jsonl"
+python3 -c 'import sqlite3, sys; c=sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE IF NOT EXISTS session_docs (session_id TEXT PRIMARY KEY, cwd TEXT, updated_at INTEGER, title TEXT, content TEXT, content_hash TEXT)"); c.execute("INSERT OR REPLACE INTO session_docs (session_id) VALUES (?)", (sys.argv[2],)); c.commit()' "$GROK_HOME/sessions/session_search.sqlite" "$session_id"
+printf '{"title":"Clean Title","branch":"clean-title"}'
+"#;
+        let path = PathBuf::from("/bin/sh");
+        let out = run_headless_naming_cli(
+            &path,
+            &grok_home,
+            None,
+            move |_, session_id| {
+                vec![
+                    "-c".into(),
+                    script.to_string(),
+                    "grok".into(),
+                    "-p".into(),
+                    "Name this".into(),
+                    "--session-id".into(),
+                    session_id.to_string(),
+                ]
+            },
+            Duration::from_secs(20),
+            "sim-naming",
+        )
+        .expect("script succeeds");
+        assert!(out.status.success());
+        let parsed = parse_work_name(&String::from_utf8_lossy(&out.stdout));
+        assert_eq!(
+            parsed,
+            Some((Some("Clean Title".into()), Some("clean-title".into())))
+        );
+        // 临时 cwd 下没有任何残留 session 目录或 prompt_history
+        let remaining_dirs: Vec<_> = std::fs::read_dir(grok_home.join("sessions"))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().is_dir())
+            .map(|e| {
+                let inner: Vec<_> = std::fs::read_dir(e.path())
+                    .unwrap()
+                    .flatten()
+                    .map(|x| x.file_name().to_string_lossy().into_owned())
+                    .collect();
+                format!("{}: {:?}", e.path().display(), inner)
+            })
+            .collect();
+        assert!(
+            remaining_dirs.is_empty(),
+            "leftover dirs: {remaining_dirs:?}"
+        );
+        let db =
+            rusqlite::Connection::open(grok_home.join("sessions").join("session_search.sqlite"))
+                .unwrap();
+        let count: i64 = db
+            .query_row("SELECT count(*) FROM session_docs", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_headless_naming_cli_timeout_kills_child_and_cleans_up() {
+        let home = crate::test_support::TestAppHome::new("session-title-timeout");
+        let grok_home = home.path().join("grok-home");
+        std::fs::create_dir_all(grok_home.join("sessions")).unwrap();
+        let script = "exec sleep 5".to_string();
+        let started = std::time::Instant::now();
+        let out = run_headless_naming_cli(
+            Path::new("/bin/sh"),
+            &grok_home,
+            None,
+            move |_, _| vec!["-c".into(), script.clone(), "grok".into()],
+            Duration::from_millis(300),
+            "timeout-naming",
+        );
+        assert!(out.is_none());
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
     /// 会话的 provider_id 是路由权威；缺失或空值按官方处理。
     #[test]
     fn title_route_is_custom_only_for_relays() {
@@ -650,12 +1032,40 @@ mod tests {
             parsed,
             Some((Some("Fix login".into()), Some("fix-login-flow".into())))
         );
+        // 点、下划线、路径斜杠、虚词尾巴与超长都必须归一成干净 kebab-case 并在词边界截断。
+        let messy =
+            parse_work_name(r#"{"title":"Name worktrees","branch":"feat/fix.the_login_when.of."}"#)
+                .unwrap();
+        assert_eq!(messy.1.as_deref(), Some("feat-fix-login"));
+
+        let long = parse_work_name(
+            r#"{"branch":"internationalization-configuration-management-enterprise-console"}"#,
+        )
+        .unwrap();
+        let slug = long.1.unwrap();
+        assert!(slug.len() <= 48 && !slug.ends_with('-'), "{slug}");
+        assert!(slug
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'));
     }
 
     #[test]
     fn work_name_parser_rejects_unusable_values() {
         assert_eq!(parse_work_name("no json"), None);
         assert_eq!(parse_work_name("{\"title\":\"\",\"branch\":\"..\"}"), None);
+        assert_eq!(
+            parse_work_name("{\"title\":\"\",\"branch\":\"修复\"}"),
+            Some((None, Some("修复".into())))
+        );
+    }
+
+    #[test]
+    fn work_name_prompt_asks_for_kebab_case_without_stop_words() {
+        let prompt = work_name_prompt("Refactor worktree naming");
+        assert!(prompt.contains("kebab-case"));
+        assert!(prompt.contains("2 to 5 meaningful English words"));
+        assert!(prompt.contains("48 characters"));
+        assert!(prompt.contains("Refactor worktree naming"));
     }
 
     #[test]
@@ -663,6 +1073,35 @@ mod tests {
         let t = heuristic_title("  帮我改一下登录页样式\n第二行");
         assert!(t.contains("登录") || t.contains("帮我"));
         assert!(t.chars().count() <= 28);
+    }
+
+    #[test]
+    fn heuristic_strips_list_markers_and_cuts_at_word_boundary() {
+        assert_eq!(
+            heuristic_title("- Refactor the naming of worktree and branch when creating sessions"),
+            "Refactor the naming…"
+        );
+        assert!(!heuristic_title("- Refactor the naming of worktree").contains("wo…"));
+        assert_eq!(
+            heuristic_title("1. [x] Fix login redirect"),
+            "Fix login redirect"
+        );
+        assert_eq!(heuristic_title("   "), "Chat");
+        assert_eq!(heuristic_title("- "), "Chat");
+        assert_eq!(heuristic_title("###"), "Chat");
+        // 非 worktree 会话的标题保留票据上下文；slug 侧单独去掉 `T-n`。
+        assert_eq!(
+            heuristic_title("T-123 login page broken"),
+            "T-123 login page broken"
+        );
+        assert_eq!(
+            heuristic_title("Refactor auth and add role checks for admin users"),
+            "Refactor auth and add role…"
+        );
+        assert_eq!(
+            heuristic_title("Refactor the naming of worktree"),
+            "Refactor the naming…"
+        );
     }
 
     #[test]
