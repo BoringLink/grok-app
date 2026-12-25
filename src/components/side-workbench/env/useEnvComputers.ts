@@ -163,7 +163,6 @@ export function useEnvComputers({
         onConfirm: async () => {
           const cur = bridgeRef.current;
           if (!cur) return;
-          // Re-check the target session still exists before dropping its agent.
           const targetPid = normalizeProjectId(project.id);
           switchingRef.current = true;
           if (mountedRef.current) setSwitching(true);
@@ -246,6 +245,7 @@ export function useEnvComputers({
       const targetPid = normalizeProjectId(project.id);
       if (normalizeProjectId(row.projectId) === targetPid) {
         b.setActiveProject(project);
+        if (mountedRef.current) onSwitchedRef.current?.();
         return;
       }
 

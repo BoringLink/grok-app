@@ -6,18 +6,10 @@
 import type { SshHost, SshListResult } from "@/lib/api/ssh";
 import type { MessageKey } from "@/i18n";
 
-export type EnvComputerTarget =
-  | { kind: "local" }
-  | { kind: "ssh"; alias: string; path: string };
-
 export type EnvComputerHostRow = {
   host: SshHost;
   meta: string;
 };
-
-export function normalizeSshAlias(alias: string | null | undefined): string {
-  return (alias || "").trim();
-}
 
 export function formatSshHostMeta(
   host: Pick<SshHost, "user" | "hostname" | "port">,

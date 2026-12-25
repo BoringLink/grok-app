@@ -90,7 +90,7 @@ export function SshPathPickerModal({
           <button
             type="button"
             className="btn btn--primary"
-            disabled={!path.trim() || loading || !!browseError}
+            disabled={!path.trim() || loading || !!browseError || listingFailed}
             onClick={() => onOpen(path.trim())}
           >
             {t("composer.remote.open")}

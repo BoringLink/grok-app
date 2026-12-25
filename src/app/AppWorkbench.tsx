@@ -1104,9 +1104,7 @@ export function AppWorkbench() {
   const liveVoiceSignedInRef = useRef(false);
   const [goalMode, setGoalMode] = useState(false);
   /** Per-session (or draft) JSON Schema for structured output. */
-  const [sessionJsonSchema, setSessionJsonSchema] = useState<string | null>(
-    null,
-  );
+  const [sessionJsonSchema, setSessionJsonSchema] = useState<string | null>(null);
   const sessionJsonSchemaRef = useRef<string | null>(null);
   sessionJsonSchemaRef.current = sessionJsonSchema;
   const [showJsonSchemaModal, setShowJsonSchemaModal] = useState(false);
@@ -1216,8 +1214,11 @@ export function AppWorkbench() {
    * Not a sidebar project — used by connect / resource pane when no folder bound.
    */
   const [generalWorkspacePath, setGeneralWorkspacePath] = useState<string | null>(null);
-  const newSessionWorktree = useNewSessionWorktree({ projectId: activeProject?.id ?? null });
-  const activeSessionRow = session.sessionId    ? sessions.find((s) => s.id === session.sessionId) ?? null
+  const newSessionWorktree = useNewSessionWorktree({
+    projectId: activeProject?.id ?? null,
+  });
+  const activeSessionRow = session.sessionId
+    ? sessions.find((s) => s.id === session.sessionId) ?? null
     : null;
   /**
    * Effective agent / resource root for the open chat: session worktree,

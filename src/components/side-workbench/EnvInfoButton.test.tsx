@@ -527,6 +527,20 @@ describe("EnvInfoButton Local / SSH computer selector", () => {
     expect(openBtn.disabled).toBe(true);
   });
 
+  it("disables Open when directory listing soft-fails with ok: false", async () => {
+    apiMock.sshListDir.mockResolvedValueOnce({
+      ok: false, alias: "devbox", path: "/home/soren", entries: [], error: "permission denied on remote",
+    });
+    render(<EnvInfoButton locale="en" projectPath="/repo/grok-app" computerBridge={makeBridge().bridge} />);
+    await openComputerMenuInMounted();
+    fireEvent.click(await screen.findByTestId("env-computer-option-ssh-devbox"));
+    await screen.findByText("permission denied on remote");
+    const openBtn = screen
+      .getAllByRole("button", { name: "Open" })
+      .find((b) => b.className.includes("btn--primary")) as HTMLButtonElement;
+    expect(openBtn.disabled).toBe(true);
+  });
+
   it("does not overwrite text typed during the initial directory browse", async () => {
     let resolveBrowse!: (v: unknown) => void;
     apiMock.sshListDir.mockImplementationOnce(
