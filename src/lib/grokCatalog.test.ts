@@ -8,6 +8,7 @@ import {
   effortDisplayLabel,
   effortOptionsFromProvider,
   effortsForModel,
+  highestEffortId,
   isSpawnableReasoningEffort,
   isValidEffort,
   normalizeEffortDefaults,
@@ -16,6 +17,28 @@ import {
   type EffortOption,
   type ModelOption,
 } from "./grokCatalog";
+
+describe("highestEffortId", () => {
+  it("returns the last non-Off option regardless of its id", () => {
+    expect(
+      highestEffortId([{ id: "low" }, { id: "high" }, { id: "deep-think" }]),
+    ).toBe("deep-think");
+    expect(
+      highestEffortId([
+        { id: "low" },
+        { id: "max" },
+        { id: "xhigh" },
+        { id: "balanced" },
+      ]),
+    ).toBe("balanced");
+  });
+
+  it("ignores Off and handles empty or Off-only ladders", () => {
+    expect(highestEffortId([{ id: "none" }, { id: "high" }])).toBe("high");
+    expect(highestEffortId([{ id: "none" }])).toBeNull();
+    expect(highestEffortId([])).toBeNull();
+  });
+});
 
 const modelWithEfforts: ModelOption = {
   id: "grok-4.5",

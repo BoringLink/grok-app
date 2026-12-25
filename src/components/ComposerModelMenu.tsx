@@ -21,6 +21,7 @@ import {
   effortDisplayLabel,
   effortsForModel,
   findModel,
+  highestEffortId,
   type EffortOption,
   type ModelOption,
   type PermissionModeId,
@@ -395,13 +396,6 @@ function effortLabelFor(
   return effortDisplayLabel(option, effortI18n(labels));
 }
 
-/** Neon accent only for a canonical top tier, never merely the last option. */
-function isUltraEffort(id: string): boolean {
-  return ["xhigh", "max", "ultra", "maximum"].includes(
-    id.trim().toLowerCase(),
-  );
-}
-
 /** Claude desktop effort picker: snap-to-stops, Faster ↔ Smarter. */
 function EffortStopPicker({
   options,
@@ -425,6 +419,8 @@ function EffortStopPicker({
   const t = n <= 1 ? 0 : index / (n - 1);
   const selected = options[index];
   const selectedLabel = selected ? effortLabelFor(selected, labels) : "";
+  // 紫色跟随当前阶梯的最高思考档，不写死 max / xhigh。
+  const highestId = highestEffortId(options);
 
   const applyFromClientX = (clientX: number) => {
     const el = railRef.current;
@@ -447,7 +443,7 @@ function EffortStopPicker({
         ref={railRef}
         className={
           "cmm__stops-rail" +
-          (selected && isUltraEffort(selected.id) ? " is-ultra" : "")
+          (selected && selected.id === highestId ? " is-ultra" : "")
         }
         role="slider"
         tabIndex={pending ? -1 : 0}
@@ -495,7 +491,7 @@ function EffortStopPicker({
               className={
                 "cmm__stops-dot" +
                 (i === index ? " is-active" : "") +
-                (isUltraEffort(option.id) ? " is-ultra" : "")
+                (option.id === highestId ? " is-ultra" : "")
               }
             />
           ))}
@@ -503,7 +499,7 @@ function EffortStopPicker({
         <span
           className={
             "cmm__stops-thumb" +
-            (selected && isUltraEffort(selected.id) ? " is-ultra" : "")
+            (selected && selected.id === highestId ? " is-ultra" : "")
           }
           aria-hidden
         />
@@ -713,7 +709,8 @@ export function ComposerModelMenu({
       : activeEffort
         ? stopLabelFor(activeEffort)
         : labels.effort;
-  const activeIsStrongest = !!activeEffort && isUltraEffort(activeEffort.id);
+  const activeIsStrongest =
+    activeEffort != null && activeEffort.id === highestEffortId(effortOptions);
   const triggerText = `${modelLabel} ${eLabel}`;
   const widthCandidates = useMemo(() => {
     const labelsForOptions =
