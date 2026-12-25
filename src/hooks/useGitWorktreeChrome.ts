@@ -31,6 +31,9 @@ import {
   type WorktreeCollectEvent,
 } from "@/lib/gitWorktree";
 import {
+  worktreeCollectStore,
+} from "@/lib/worktreeCollectStatus";
+import {
   PR_HUB_ANCHOR_ID,
   buildPrHubDeepLink,
   parseGithubPrNumber,
@@ -232,13 +235,19 @@ export function useGitWorktreeChrome(opts: {
   );
 
   // Host collects a bound worktree when its last chat is archived or deleted
-  // (`git worktree remove`, never forced). Collection stays silent; only resync.
+  // (`git worktree remove`, never forced). Track `started` immediately for the
+  // global status pill; resync sessions / worktree lists on `finished`.
+  // Feedback (success / failure / timeout) lives in the always-mounted
+  // WorktreeCollectIndicator pill so it never duplicates across hooks.
   useEffect(() => {
     if (!api.isTauri()) return;
     let unlisten: (() => void) | null = null;
     let cancelled = false;
     void api
-      .listen<WorktreeCollectEvent>(WORKTREE_COLLECT_EVENT, () => {
+      .listen<WorktreeCollectEvent>(WORKTREE_COLLECT_EVENT, (ev) => {
+        const isFinished = ev?.phase !== "started";
+        worktreeCollectStore.handleEvent(ev);
+        if (!isFinished) return;
         const h = hostRef.current;
         void h.refreshSessions();
         void refreshGitWorktrees();
@@ -246,6 +255,18 @@ export function useGitWorktreeChrome(opts: {
       .then((off) => {
         if (cancelled) off();
         else unlisten = off;
+      });
+    // Reconcile collections already running when this window mounts/reloads.
+    const requestedAt = Date.now();
+    void api
+      .worktreeCollectActiveList()
+      .then((active) => {
+        if (!cancelled && Array.isArray(active)) {
+          worktreeCollectStore.applyActiveSnapshot(active, Date.now(), requestedAt);
+        }
+      })
+      .catch((err) => {
+        console.warn("[worktree-collect] active list query failed", err);
       });
     return () => {
       cancelled = true;
@@ -286,6 +307,10 @@ export function useGitWorktreeChrome(opts: {
 
   const openShipFlow = useCallback(() => {
     const h = hostRef.current;
+    if (worktreeCollectStore.isPathCollecting(cwdPath)) {
+      h.showToast(h.tr("worktreeCollect.actionBusy"), 3000);
+      return;
+    }
     if (!api.isTauri() || !cwdPath || !h.activeProject) {
       h.showToast(h.tr("composer.worktreeShipNeedProject"), 3500);
       return;
@@ -486,6 +511,10 @@ export function useGitWorktreeChrome(opts: {
   const switchToWorktree = useCallback(
     async (wt: api.GitWorktreeEntry) => {
       const h = hostRef.current;
+      if (worktreeCollectStore.isPathCollecting(wt.path)) {
+        h.showToast(h.tr("worktreeCollect.actionBusy"), 3000);
+        return;
+      }
       if (!api.isTauri()) return;
       const path = wt.path?.trim();
       if (!path) return;
@@ -526,6 +555,10 @@ export function useGitWorktreeChrome(opts: {
     async (wt: api.GitWorktreeEntry, force: boolean) => {
       const h = hostRef.current;
       if (!api.isTauri() || !canRemoveWorktree(wt)) return;
+      if (worktreeCollectStore.isPathCollecting(wt.path)) {
+        h.showToast(h.tr("worktreeCollect.actionBusy"), 3000);
+        return;
+      }
       const mainPath =
         mainWorktreePath(gitWorktrees) || h.activeProject?.path?.trim() || "";
       if (!mainPath) {
@@ -590,6 +623,10 @@ export function useGitWorktreeChrome(opts: {
     (wt: api.GitWorktreeEntry) => {
       const h = hostRef.current;
       if (!canRemoveWorktree(wt)) return;
+      if (worktreeCollectStore.isPathCollecting(wt.path)) {
+        h.showToast(h.tr("worktreeCollect.actionBusy"), 3000);
+        return;
+      }
       const branch = wt.branch?.trim() || h.tr("composer.worktreeDetached");
       const isCurrent = pathsEqual(wt.path, h.activeProject?.path);
       const parts = [
