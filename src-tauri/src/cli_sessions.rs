@@ -1241,10 +1241,168 @@ pub(super) fn parse_chat_history_rows_from_text(
     parse_chat_history_rows_from_text_mode(raw, false)
 }
 
-pub(super) fn parse_chat_history_rows_strict(
-    raw: &str,
-) -> Result<Vec<(String, String, Option<String>)>, String> {
-    parse_chat_history_rows_from_text_mode(raw, true)
+/// Row used by continuity coverage: keeps user query text clean while
+/// preserving native ACP image base64 payloads for exact image verification.
+pub(crate) struct CoverageHistoryRow {
+    pub role: String,
+    pub content: String,
+    pub tool_id: Option<String>,
+    pub image_base64s: Vec<String>,
+    pub dropped_image_notice: bool,
+}
+
+pub(crate) fn image_base64_from_history_item(item: &Value) -> Option<String> {
+    if let Some(data) = item.get("data").and_then(|v| v.as_str()) {
+        let trimmed = data.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    let url = item.get("url").and_then(|v| v.as_str())?.trim();
+    let (_, b64) = url.split_once(";base64,")?;
+    let b64 = b64.trim();
+    if b64.is_empty() {
+        None
+    } else {
+        Some(b64.to_string())
+    }
+}
+
+/// Extract the user's text from a CLI history row (unwraps `<user_query>` and
+/// drops the `<image_files>` block the CLI prepends for native image blocks).
+pub(crate) fn native_user_query_text(raw_content: &str, has_images: bool) -> Option<String> {
+    if let Some(q) = extract_user_query(raw_content) {
+        return Some(q);
+    }
+    if has_images && raw_content.contains("<user_query>") {
+        let start = raw_content.find("<user_query>")? + "<user_query>".len();
+        let rest = &raw_content[start..];
+        let end = rest.find("</user_query>").unwrap_or(rest.len());
+        return Some(rest[..end].trim().to_string());
+    }
+    if has_images {
+        let stripped = strip_image_files_block(raw_content);
+        let t = stripped.trim();
+        if !t.is_empty() {
+            return Some(t.to_string());
+        }
+        return Some(String::new());
+    }
+    None
+}
+
+fn strip_image_files_block(text: &str) -> String {
+    let mut rest = text;
+    let mut out = String::with_capacity(text.len());
+    while let Some(start) = rest.find("<image_files>") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + "<image_files>".len()..];
+        if let Some(end) = after.find("</image_files>") {
+            rest = &after[end + "</image_files>".len()..];
+        } else {
+            return out;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+pub(crate) fn parse_coverage_history_rows(raw: &str) -> Result<Vec<CoverageHistoryRow>, String> {
+    let mut out: Vec<CoverageHistoryRow> = Vec::new();
+    for line in raw.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let v: Value =
+            serde_json::from_str(line).map_err(|e| format!("invalid chat_history row: {e}"))?;
+        let typ = v
+            .get("type")
+            .or_else(|| v.get("role"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("");
+        match typ {
+            "user" | "assistant" => {
+                let raw_text = v.get("content").map(content_to_text).unwrap_or_default();
+                let mut image_base64s: Vec<String> = Vec::new();
+                if let Some(arr) = v.get("content").and_then(|c| c.as_array()) {
+                    for item in arr {
+                        if item.get("type").and_then(|t| t.as_str()) == Some("image") {
+                            if let Some(b64) = image_base64_from_history_item(item) {
+                                image_base64s.push(b64);
+                            }
+                        }
+                    }
+                }
+                let dropped_image_notice = raw_text.contains("<image_dropped_notice>");
+                let has_images = !image_base64s.is_empty() || dropped_image_notice;
+                if typ == "user" {
+                    if chat_history_synthetic_reason(&v)
+                        .is_some_and(is_synthetic_instruction_reason)
+                        && !raw_text.contains("<user_query>")
+                    {
+                        continue;
+                    }
+                    if raw_text.trim().is_empty() && image_base64s.is_empty() {
+                        continue;
+                    }
+                    let content = if has_images {
+                        native_user_query_text(&raw_text, true).unwrap_or_default()
+                    } else {
+                        match imported_user_content(&v, &raw_text) {
+                            Some(c) => c,
+                            None => continue,
+                        }
+                    };
+                    out.push(CoverageHistoryRow {
+                        role: "user".into(),
+                        content,
+                        tool_id: None,
+                        image_base64s,
+                        dropped_image_notice,
+                    });
+                } else {
+                    let content = raw_text.trim().to_string();
+                    if content.is_empty() {
+                        continue;
+                    }
+                    out.push(CoverageHistoryRow {
+                        role: "assistant".into(),
+                        content,
+                        tool_id: None,
+                        image_base64s: Vec::new(),
+                        dropped_image_notice: false,
+                    });
+                }
+            }
+            "tool_result" => {
+                let call_id = v
+                    .get("tool_call_id")
+                    .or_else(|| v.get("toolCallId"))
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let content = v
+                    .get("content")
+                    .map(content_to_text)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+                out.push(CoverageHistoryRow {
+                    role: "tool".into(),
+                    content,
+                    tool_id: Some(call_id),
+                    image_base64s: Vec::new(),
+                    dropped_image_notice: false,
+                });
+            }
+            _ => {}
+        }
+    }
+    if out.is_empty() {
+        return Err("no messages in chat_history.jsonl".into());
+    }
+    Ok(out)
 }
 
 fn parse_chat_history_rows_from_text_mode(
@@ -1271,13 +1429,26 @@ fn parse_chat_history_rows_from_text_mode(
             .unwrap_or("");
         match typ {
             "user" | "assistant" => {
-                let content = v.get("content").map(content_to_text).unwrap_or_default();
-                let content = if typ == "user" {
-                    match imported_user_content(&v, &content) {
+                let raw_text = v.get("content").map(content_to_text).unwrap_or_default();
+                let has_native_images = typ == "user"
+                    && (v
+                        .get("content")
+                        .and_then(|c| c.as_array())
+                        .is_some_and(|arr| {
+                            arr.iter().any(|item| {
+                                item.get("type").and_then(|t| t.as_str()) == Some("image")
+                            })
+                        })
+                        || raw_text.contains("<image_files>"));
+                let content = if typ == "user" && has_native_images {
+                    native_user_query_text(&raw_text, true).unwrap_or_default()
+                } else if typ == "user" {
+                    match imported_user_content(&v, &raw_text) {
                         Some(c) => c,
                         None => continue,
                     }
                 } else {
+                    let content = raw_text;
                     let content = content.trim().to_string();
                     if content.is_empty() {
                         continue;
@@ -2572,6 +2743,36 @@ mod tests {
         let first = read_first_user_prompt(&dir).unwrap();
         assert_eq!(first, "real question");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn coverage_history_rows_unwrap_native_image_prompt_and_extract_base64() {
+        let raw = concat!(
+            r#"{"type":"user","synthetic_reason":"system_reminder","content":[{"type":"text","text":"<system-reminder>skills</system-reminder>"}]}"#,
+            "\n",
+            r#"{"type":"user","prompt_index":0,"content":[{"type":"text","text":"<image_files>\n1. /tmp/a.png\n</image_files>\n\n<user_query>\n中文看图\n\n@/tmp/notes.md\n</user_query>"},{"type":"image","url":"data:image/png;base64,aGVsbG8="}]}"#,
+            "\n"
+        );
+        let rows = parse_coverage_history_rows(raw).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].role, "user");
+        assert_eq!(rows[0].content, "中文看图\n\n@/tmp/notes.md");
+        assert_eq!(rows[0].image_base64s, vec!["aGVsbG8="]);
+        assert!(!rows[0].dropped_image_notice);
+    }
+
+    #[test]
+    fn parse_chat_history_rows_keeps_native_image_turn_query_for_reconcile() {
+        let raw = concat!(
+            r#"{"type":"user","content":[{"type":"text","text":"<image_files>\n1. /tmp/a.png\n</image_files>\n<user_query>\ncompare\n</user_query>"},{"type":"image","url":"data:image/png;base64,aGVsbG8="}]}"#,
+            "\n",
+            r#"{"type":"assistant","content":"It is a chart."}"#,
+            "\n"
+        );
+        let rows = parse_chat_history_rows_from_text(raw).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].1, "compare");
+        assert_eq!(rows[1].1, "It is a chart.");
     }
 
     #[test]

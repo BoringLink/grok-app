@@ -347,6 +347,7 @@ pub fn get_top_level_string(text: &str, key: &str) -> Option<String> {
 }
 
 /// Read `[table].key` string / scalar when present.
+#[allow(dead_code)]
 pub fn get_table_string(text: &str, table: &str, key: &str) -> Option<String> {
     value_for_key_in_scope(text, Some(table), key)
         .map(parse_toml_scalar)

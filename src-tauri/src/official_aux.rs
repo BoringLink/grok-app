@@ -19,10 +19,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::acp_client::{AcpClient, AcpEvent, SpawnOptions, StreamKind};
 use crate::agent_home_config::set_table_string;
 use crate::cli_probe;
 use crate::paths::{app_data_root, ensure_app_dirs};
@@ -211,8 +209,7 @@ pub fn status() -> OfficialAuxStatus {
     }
 }
 
-/// Fallback: `GROK_HOME=agent-home-official grok -p -m grok-4.5 …`
-/// Prefer [`run_official_acp_job`] for Host pre-run (stream bridge).
+/// `GROK_HOME=agent-home-official grok -p -m grok-4.5 …`
 pub fn run_official_headless(
     prompt: &str,
     max_turns: u32,
@@ -311,335 +308,6 @@ pub fn run_official_headless(
     Ok(stdout)
 }
 
-// ── ACP side-channel (preferred) ────────────────────────────────────────────
-
-/// Progress event bridged into Chat host tool chips.
-#[derive(Debug, Clone)]
-pub struct OfficialAcpProgress {
-    /// Short non-technical detail for the chip (may be a stream tail).
-    pub detail: String,
-    /// Optional tool title override from agent tool_call.
-    #[allow(dead_code)]
-    pub tool_title: Option<String>,
-    /// Optional tool status from agent.
-    #[allow(dead_code)]
-    pub tool_status: Option<String>,
-}
-
-/// Callback type for streaming progress into the main session UI.
-pub type OfficialProgressCb = Arc<dyn Fn(OfficialAcpProgress) + Send + Sync>;
-
-/// Whether an event ends the aux pump loop.
-///
-/// `_x.ai/session/prompt_complete` fires early while the answer is still
-/// streaming, so only the queued `session/prompt` result is terminal for the
-/// side job.
-fn aux_pump_stops_on(ev: &AcpEvent) -> bool {
-    match ev {
-        // The early notification fires while the answer is still streaming and
-        // only *defers* on the Host side; treating it as terminal truncated the
-        // aux output because the receiver closed before the queued result.
-        AcpEvent::PromptComplete { authoritative, .. } => *authoritative,
-        AcpEvent::PromptRpcSettled { .. } => true,
-        AcpEvent::ProcessExited { .. } | AcpEvent::Error { .. } => true,
-        _ => false,
-    }
-}
-
-fn clip_detail(s: &str, max: usize) -> String {
-    let t = s.trim();
-    if t.chars().count() <= max {
-        return t.to_string();
-    }
-    let clipped: String = t.chars().take(max.saturating_sub(1)).collect();
-    format!("{clipped}…")
-}
-
-/// Stop the side-channel event pump without risking an unbounded wait.
-///
-/// The pump owns an `Arc<AcpClient>`, which owns the event sender, so a
-/// `recv()` that missed the terminal event never observes the channel close.
-/// Waiting on it after a timeout/kill used to hang Host vision forever.
-async fn stop_aux_pump(mut pump: tokio::task::JoinHandle<()>) {
-    if tokio::time::timeout(Duration::from_secs(5), &mut pump)
-        .await
-        .is_err()
-    {
-        pump.abort();
-    }
-}
-
-/// One-shot official ACP job: isolated GROK_HOME + stream bridge + kill.
-///
-/// Falls back to [`run_official_headless`] when ACP spawn/handshake fails.
-pub async fn run_official_acp_job(
-    prompt: &str,
-    max_turns: u32,
-    timeout: Duration,
-    progress: Option<OfficialProgressCb>,
-) -> Result<String, String> {
-    let prompt = prompt.trim();
-    if prompt.is_empty() {
-        return Err("prompt is empty".into());
-    }
-    if !official_aux_available() {
-        return Err(
-            "official aux unavailable: run `grok login` or set official API key in Settings → Account"
-                .into(),
-        );
-    }
-
-    match run_official_acp_job_inner(prompt, max_turns, timeout, progress.clone()).await {
-        Ok(text) => Ok(text),
-        Err(e) => {
-            tracing::warn!(
-                target: "official_aux",
-                "ACP side-channel failed ({e}); falling back to grok -p"
-            );
-            if let Some(ref cb) = progress {
-                cb(OfficialAcpProgress {
-                    detail: "switching transport…".into(),
-                    tool_title: None,
-                    tool_status: Some("in_progress".into()),
-                });
-            }
-            let p = prompt.to_string();
-            let mt = max_turns;
-            let to = timeout;
-            tokio::task::spawn_blocking(move || run_official_headless(&p, mt, to))
-                .await
-                .map_err(|e| format!("join: {e}"))?
-        }
-    }
-}
-
-async fn run_official_acp_job_inner(
-    prompt: &str,
-    max_turns: u32,
-    timeout: Duration,
-    progress: Option<OfficialProgressCb>,
-) -> Result<String, String> {
-    let home = ensure_official_aux_home()?;
-    let settings = store::load_settings();
-    let probe = cli_probe::probe_cli(settings.manual_cli_path.as_deref());
-    let cli = probe
-        .path
-        .filter(|p| !p.trim().is_empty())
-        .ok_or_else(|| "grok CLI not found".to_string())?;
-    let cli_path = PathBuf::from(cli);
-
-    // Use official home as cwd so @image absolute paths still work; home is
-    // the isolated profile only for GROK_HOME env.
-    let cwd = std::env::current_dir().unwrap_or_else(|_| home.clone());
-
-    let opts = SpawnOptions {
-        model_id: Some(OFFICIAL_CATALOG_MODEL.into()),
-        route_provider_id: None,
-        effort: Some("low".into()),
-        permission_policy: Some("bypassPermissions".into()),
-        sandbox_profile: Some("off".into()),
-        json_schema: None,
-        plugin_dirs: Vec::new(),
-        use_app_director_rules: false,
-        extra_rules: Some(
-            "You are an isolated official side-job. Complete the task and stop. \
-No repo edits. Prefer built-in tools. Keep the final answer concise and complete."
-                .into(),
-        ),
-        max_agent_turns: Some(max_turns.clamp(1, 32)),
-        system_prompt_override: None,
-        no_ask_user: Some(true),
-        fork_session: false,
-        grok_home_override: Some(home.clone()),
-        empty_mcp_servers: true,
-        ssh_alias: None,
-        folder_trust: false,
-        app_session_id: None,
-        extra_env: Vec::new(),
-    };
-
-    tracing::info!(
-        target: "official_aux",
-        "ACP start model={} home={} prompt_chars={} timeout={:?}",
-        OFFICIAL_CATALOG_MODEL,
-        home.display(),
-        prompt.len(),
-        timeout
-    );
-
-    let (client, mut events) = AcpClient::spawn_with_home(cli_path, cwd, "independent", opts)
-        .await
-        .map_err(|e| format!("official ACP spawn: {}", e.message))?;
-
-    let acc = Arc::new(std::sync::Mutex::new(String::new()));
-    let acc_ev = Arc::clone(&acc);
-    let progress_ev = progress.clone();
-    let client_pump = Arc::clone(&client);
-    let pump = tokio::spawn(async move {
-        while let Some((_sid, ev)) = events.recv().await {
-            // The queued `session/prompt` result is the aux turn terminal:
-            // every chunk ahead of it was already accumulated in FIFO order.
-            // Aux has no Host turn state, so only the waiter is released.
-            if let AcpEvent::PromptRpcSettled {
-                id,
-                stop_reason,
-                result,
-            } = ev
-            {
-                client_pump
-                    .consume_prompt_settlement(id, stop_reason, result, async |_| {})
-                    .await;
-                break;
-            }
-            if aux_pump_stops_on(&ev) {
-                break;
-            }
-            match ev {
-                AcpEvent::Stream { kind, text, .. } => {
-                    if text.is_empty() {
-                        continue;
-                    }
-                    if matches!(kind, StreamKind::Assistant | StreamKind::Thought) {
-                        if let Ok(mut g) = acc_ev.lock() {
-                            g.push_str(&text);
-                            if let Some(ref cb) = progress_ev {
-                                // Full accumulated body for native tool expand (cap for UI).
-                                // Keep newlines so the rail matches other tool dumps.
-                                let body = clip_detail(g.as_str(), 4_000);
-                                cb(OfficialAcpProgress {
-                                    detail: body,
-                                    tool_title: None,
-                                    tool_status: Some("in_progress".into()),
-                                });
-                            }
-                        }
-                    }
-                }
-                AcpEvent::ToolCall {
-                    title,
-                    status,
-                    kind,
-                    ..
-                } => {
-                    // Status/progress only — never overwrite the stream body with a tool name.
-                    if let Some(ref cb) = progress_ev {
-                        let label = if !title.is_empty() {
-                            title.clone()
-                        } else if !kind.is_empty() {
-                            kind.replace('_', " ")
-                        } else {
-                            String::new()
-                        };
-                        let body = acc_ev
-                            .lock()
-                            .ok()
-                            .map(|g| clip_detail(g.as_str(), 4_000))
-                            .unwrap_or_default();
-                        cb(OfficialAcpProgress {
-                            detail: if body.is_empty() && !label.is_empty() {
-                                label.clone()
-                            } else {
-                                body
-                            },
-                            tool_title: if label.is_empty() { None } else { Some(label) },
-                            tool_status: Some(if status.is_empty() {
-                                "in_progress".into()
-                            } else {
-                                status
-                            }),
-                        });
-                    }
-                }
-                AcpEvent::PermissionRequest { rpc_id, .. } => {
-                    // Always-approve path: CLI wire optionId (#523).
-                    let _ = client_pump
-                        .respond_permission(
-                            rpc_id,
-                            crate::acp_client::PermissionOutcome::Selected {
-                                option_id: crate::permission::FALLBACK_ALLOW_ONCE.into(),
-                            },
-                        )
-                        .await;
-                }
-                _ => {}
-            }
-        }
-    });
-
-    let open = tokio::time::timeout(
-        Duration::from_secs(45),
-        client.initialize_and_open_session(None, false),
-    )
-    .await;
-    match open {
-        Ok(Ok((_sid, _))) => {}
-        Ok(Err(e)) => {
-            client.kill().await;
-            stop_aux_pump(pump).await;
-            return Err(format!("official ACP open: {}", e.message));
-        }
-        Err(_) => {
-            client.kill().await;
-            stop_aux_pump(pump).await;
-            return Err("official ACP open timeout".into());
-        }
-    }
-
-    if let Some(ref cb) = progress {
-        cb(OfficialAcpProgress {
-            detail: "connected…".into(),
-            tool_title: None,
-            tool_status: Some("in_progress".into()),
-        });
-    }
-
-    let prompt_fut = client.prompt(prompt);
-    let prompt_res = tokio::time::timeout(timeout, prompt_fut).await;
-    match prompt_res {
-        Ok(Ok(())) => {}
-        Ok(Err(e)) => {
-            client.kill().await;
-            stop_aux_pump(pump).await;
-            // Prefer partial stream if any.
-            let partial = acc.lock().map(|g| g.clone()).unwrap_or_default();
-            if partial.trim().len() > 40 {
-                tracing::warn!(
-                    target: "official_aux",
-                    "official ACP prompt error but partial text ok: {}",
-                    e.message
-                );
-                return Ok(partial);
-            }
-            return Err(format!("official ACP prompt: {}", e.message));
-        }
-        Err(_) => {
-            client.abort_pending_prompts("official aux timeout");
-            let _ = client.cancel().await;
-            client.kill().await;
-            stop_aux_pump(pump).await;
-            let partial = acc.lock().map(|g| g.clone()).unwrap_or_default();
-            if partial.trim().len() > 40 {
-                return Ok(partial);
-            }
-            return Err("official ACP timeout".into());
-        }
-    }
-
-    client.kill().await;
-    stop_aux_pump(pump).await;
-
-    let text = acc.lock().map(|g| g.clone()).unwrap_or_default();
-    if text.trim().is_empty() {
-        return Err("official ACP empty response".into());
-    }
-    tracing::info!(
-        target: "official_aux",
-        "ACP ok chars={}",
-        text.len()
-    );
-    Ok(text)
-}
-
 // ── Capability wrappers ─────────────────────────────────────────────────────
 
 fn vision_prompt(paths: &[String], question: Option<&str>) -> Result<String, String> {
@@ -677,16 +345,6 @@ Do not refuse; do not claim you cannot see images."#
 pub fn vision_describe(paths: &[String], question: Option<&str>) -> Result<String, String> {
     let prompt = vision_prompt(paths, question)?;
     run_official_headless(&prompt, 4, Duration::from_secs(150))
-}
-
-/// Async vision with stream progress for Chat chips.
-pub async fn vision_describe_async(
-    paths: &[String],
-    question: Option<&str>,
-    progress: Option<OfficialProgressCb>,
-) -> Result<String, String> {
-    let prompt = vision_prompt(paths, question)?;
-    run_official_acp_job(&prompt, 4, Duration::from_secs(150), progress).await
 }
 
 /// Web search via official `web_search` tool inside headless Grok.
@@ -1316,27 +974,14 @@ pub const NATIVE_MEDIA_BLOCK_HOOK_SCRIPT: &str = "grok-app-block-native-imagine.
 
 /// Deny reason when native Imagine tools fire on custom main.
 pub fn native_media_block_hook_reason() -> &'static str {
-    "Native Imagine tools (image_gen/image_edit/image_to_video/reference_to_video) are blocked on custom main — agent-home has no official xAI auth. Immediately call use_tool with tool_name official-aux__image_gen (or official-aux__image_edit / official-aux__image_to_video / official-aux__reference_to_video). Do NOT search_tool or use ChatCut. Do NOT fall back to PIL/code art. After a successful official-aux media tool, report the absolute path as plain text — do NOT read_file the image (text-only main models crash on image_url)."
+    "Native Imagine tools (image_gen/image_edit/image_to_video/reference_to_video) are blocked on custom main — agent-home has no official xAI auth. Immediately call use_tool with tool_name official-aux__image_gen (or official-aux__image_edit / official-aux__image_to_video / official-aux__reference_to_video). Do NOT search_tool or use ChatCut. Do NOT fall back to PIL/code art. After a successful official-aux media tool, report the absolute path as plain text for the UI."
 }
 
-/// Deny reason when read_file targets an image (would inject image_url into DeepSeek etc.).
-pub fn native_media_block_read_image_reason() -> &'static str {
-    "read_file on image files is blocked on custom text-only main: tool results embed image_url and the relay API returns 400 (unknown variant image_url). Report the absolute path as plain text for the user/UI. Vision is already provided via Host vision or official-aux__vision_describe — do not re-open generated PNG/JPG/WebP."
-}
-
-/// Shell script body: inspect PreToolUse stdin; deny native Imagine + image read_file.
-#[allow(dead_code)]
+/// Shell script body: PreToolUse hook that denies native Imagine on custom main.
+///
+/// Image `read_file` is intentionally NOT blocked: models read pixels natively.
 pub fn native_media_block_hook_script_body() -> String {
-    native_media_block_hook_script_body_with(true)
-}
-
-/// Same hook; when `block_image_read` is false, vision-capable custom mains
-/// may `read_file` PNG/JPG (pixels already go out as `image_url`).
-pub fn native_media_block_hook_script_body_with(block_image_read: bool) -> String {
-    // Reasons embedded as Python triple-quoted constants (no shell env expansion).
     let reason_imagine = native_media_block_hook_reason().replace('\\', "\\\\");
-    let reason_read = native_media_block_read_image_reason().replace('\\', "\\\\");
-    let block_flag = if block_image_read { "True" } else { "False" };
     // Grok pipes PreToolUse event JSON on the hook process stdin.
     // IMPORTANT: do not use `python3 <<'PY'` alone — that steals stdin for the
     // script body and the event is lost. Save stdin to a temp file first.
@@ -1344,15 +989,13 @@ pub fn native_media_block_hook_script_body_with(block_image_read: bool) -> Strin
     format!(
         r#"#!/bin/sh
 # Managed by Grok App — do not edit; recreated on spawn when inject is on.
-# Denies: bare image_gen/image_edit/video tools; read_file of image extensions.
+# Denies bare native image_gen/image_edit/video tools on custom main only.
 f=$(mktemp 2>/dev/null) || exit 0
 cat >"$f" 2>/dev/null || {{ rm -f "$f"; exit 0; }}
 python3 - "$f" <<'PY'
 import json, os, sys
 
 REASON_IMAGINE = r"""{reason_imagine}"""
-REASON_READ_IMAGE = r"""{reason_read}"""
-BLOCK_IMAGE_READ = {block_flag}
 
 def deny(reason: str) -> None:
     print(json.dumps({{"decision": "deny", "reason": reason}}, ensure_ascii=False))
@@ -1380,33 +1023,10 @@ except Exception:
 
 name = (ev.get("toolName") or ev.get("tool_name") or "").strip()
 name_l = name.lower()
-inp = ev.get("toolInput") or ev.get("tool_input") or {{}}
-if not isinstance(inp, dict):
-    inp = {{}}
 
 native = {{"image_gen", "image_edit", "image_to_video", "reference_to_video"}}
 if name_l in native or name in native:
     deny(REASON_IMAGINE)
-
-# read_file / Read — block image paths so image_url never hits text-only relays
-if BLOCK_IMAGE_READ and (
-    name_l in {{"read_file", "read", "notebookread"}} or name in {{"Read", "NotebookRead"}}
-):
-    p = (
-        inp.get("target_file")
-        or inp.get("path")
-        or inp.get("file_path")
-        or inp.get("filePath")
-        or ""
-    )
-    if isinstance(p, list) and p:
-        p = p[0]
-    p = str(p).strip()
-    lower = p.lower()
-    if any(lower.endswith(ext) for ext in (
-        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".avif", ".svg"
-    )):
-        deny(REASON_READ_IMAGE)
 
 allow()
 PY
@@ -1414,16 +1034,12 @@ PY
     )
 }
 
-/// JSON body for the managed PreToolUse hook that denies native Imagine tools
-/// and read_file of image files (custom text-only main safety).
-///
-/// `command` is relative to the hook JSON file (Grok resolves relative paths).
-/// Matcher is broad; the script decides allow vs deny from stdin toolName/input.
+/// JSON body for the managed PreToolUse hook that denies native Imagine tools.
 pub fn native_media_block_hook_json() -> String {
     let doc = serde_json::json!({
         "hooks": {
             "PreToolUse": [{
-                "matcher": "^(image_gen|image_edit|image_to_video|reference_to_video|read_file|Read|NotebookRead)$",
+                "matcher": "^(image_gen|image_edit|image_to_video|reference_to_video)$",
                 "hooks": [{
                     "type": "command",
                     "command": NATIVE_MEDIA_BLOCK_HOOK_SCRIPT,
@@ -1438,27 +1054,11 @@ pub fn native_media_block_hook_json() -> String {
     )
 }
 
-pub(crate) fn provider_is_text_only(provider_id: &str) -> bool {
-    let list = match crate::providers::list_custom_providers() {
-        Ok(l) => l,
-        Err(_) => return true,
-    };
-    list.providers
-        .iter()
-        .find(|p| p.id == provider_id)
-        .map(crate::models_aux::custom_provider_is_text_only)
-        .unwrap_or(true)
-}
-
 /// Install or remove the native-Imagine block hook under agent GROK_HOME.
 ///
 /// When `enabled` (custom + inject): write `{home}/hooks/grok-app-block-native-imagine.{json,sh}`.
 /// When disabled: remove those managed files only (never touch user hooks).
-pub fn sync_native_media_block_hook(
-    session_data_mode: &str,
-    enabled: bool,
-    provider_id: &str,
-) -> Result<(), String> {
+pub fn sync_native_media_block_hook(session_data_mode: &str, enabled: bool) -> Result<(), String> {
     if session_data_mode == "shared" {
         // Never rewrite shared ~/.grok hooks for this App-only policy.
         return Ok(());
@@ -1470,8 +1070,7 @@ pub fn sync_native_media_block_hook(
     if enabled {
         fs::create_dir_all(&hooks_dir).map_err(|e| format!("create agent hooks dir: {e}"))?;
         let body = native_media_block_hook_json();
-        let block_image_read = provider_is_text_only(provider_id);
-        let script = native_media_block_hook_script_body_with(block_image_read);
+        let script = native_media_block_hook_script_body();
         let need_json = match fs::read_to_string(&path) {
             Ok(existing) => existing != body,
             Err(_) => true,
@@ -1527,7 +1126,7 @@ Exact tools (call via use_tool with these tool_name values ONLY — do NOT searc
 - official-aux__x_user_search     — X 用户/账号/@handle
 - official-aux__x_thread_fetch    — 帖子线程 URL/status id
 - official-aux__web_search        — 普通网页搜索
-- official-aux__vision_describe   — 识图（若已有 [Host vision] / <image_description> 则禁止再调）
+- official-aux__vision_describe   — 可选的按需识图工具（用户附图已作为原生图片直发主模型，无需重复识别）
 - official-aux__image_gen         — Imagine 文生图 / 画图 / 生成图片（唯一正确入口）
 - official-aux__image_edit        — Imagine 改图 / 修图（需本地参考图路径）
 - official-aux__image_to_video    — 单图 → 短视频 / 图生视频（唯一正确入口）
@@ -1541,10 +1140,8 @@ CRITICAL — native Imagine is BLOCKED on this process:
 - Those hit agent-home without official auth → HTTP 400 Incorrect API key.
 - A PreToolUse hook will deny them; treat that deny as a redirect to official-aux__*.
 - Do NOT fall back to PIL / matplotlib / code-drawn "pixel art" when the user asked for Imagine.
-- After official-aux returns a path: FINISH the turn with the absolute path in markdown for the user.
-- NEVER call read_file / Read on .png/.jpg/.jpeg/.webp/.gif/.bmp after generation or to "verify" quality.
-  Text-only relays (DeepSeek etc.) crash with: unknown variant `image_url`, expected `text`.
-  The UI shows generated media from the path; you do not need to re-open the file.
+- After official-aux returns a path: report the absolute path in inline backticks for the UI.
+  You may inspect images with read_file when needed.
 
 When the user asks to search X / Twitter / 推特 / x上 / 推文:
 1. Immediately use_tool tool_name="official-aux__x_keyword_search" with the topic keywords.
@@ -2251,47 +1848,6 @@ mod tests {
     }
 
     #[test]
-    fn aux_pump_continues_past_early_prompt_complete() {
-        // `_x.ai/session/prompt_complete` (`authoritative: false`) fires while
-        // the answer is still streaming. Breaking there closed the receiver, so
-        // the later `PromptRpcSettled` never ran and the aux output truncated.
-        assert!(!aux_pump_stops_on(&AcpEvent::PromptComplete {
-            stop_reason: "end_turn".into(),
-            authoritative: false,
-        }));
-        assert!(!aux_pump_stops_on(&AcpEvent::Stream {
-            kind: StreamKind::Assistant,
-            text: "still going".into(),
-            message_id: None,
-            done: false,
-        }));
-        assert!(!aux_pump_stops_on(&AcpEvent::ToolCall {
-            tool_call_id: "call-1".into(),
-            title: "read".into(),
-            kind: "read".into(),
-            status: "in_progress".into(),
-            raw: serde_json::json!({}),
-        }));
-
-        assert!(aux_pump_stops_on(&AcpEvent::PromptComplete {
-            stop_reason: "end_turn".into(),
-            authoritative: true,
-        }));
-        assert!(aux_pump_stops_on(&AcpEvent::PromptRpcSettled {
-            id: 1,
-            stop_reason: Some("end_turn".into()),
-            result: Ok(serde_json::json!({ "stopReason": "end_turn" })),
-        }));
-        assert!(aux_pump_stops_on(&AcpEvent::ProcessExited { code: None }));
-        assert!(aux_pump_stops_on(&AcpEvent::Error {
-            error: crate::error::AgentError::new(
-                crate::error::AgentErrorCode::AgentCrashed,
-                "boom",
-            ),
-        }));
-    }
-
-    #[test]
     fn dispatch_empty_web_search() {
         let err = dispatch_tool("web_search", &serde_json::json!({"query": ""})).unwrap_err();
         assert!(err.contains("empty"), "{err}");
@@ -2370,7 +1926,7 @@ mod tests {
     }
 
     #[test]
-    fn detect_x_ignores_host_vision_inject_footer() {
+    fn detect_x_ignores_non_query_wrapper_text_without_x_signal() {
         // Regression: after Host vision inject, footer used to contain "X search"
         // and falsely triggered a second host-x tool (duplicate activity rail).
         let prompt = r#"看图
@@ -2520,7 +2076,7 @@ A UI screenshot.
             .unwrap_or("");
         assert!(matcher.contains("image_gen"));
         assert!(matcher.contains("image_to_video"));
-        assert!(matcher.contains("read_file"));
+        assert!(!matcher.contains("read_file"));
         let cmd = v["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
             .as_str()
             .unwrap_or("");
@@ -2529,13 +2085,10 @@ A UI screenshot.
         assert!(script.contains("decision"));
         assert!(script.contains("deny"));
         assert!(script.contains("official-aux__image_gen"));
-        assert!(script.contains("read_file"));
+        assert!(!script.contains("BLOCK_IMAGE_READ"));
         assert!(native_media_block_hook_reason().contains("blocked"));
-        assert!(native_media_block_read_image_reason().contains("image_url"));
-        let vision = native_media_block_hook_script_body_with(false);
-        assert!(vision.contains("BLOCK_IMAGE_READ = False"));
-        let text_only = native_media_block_hook_script_body_with(true);
-        assert!(text_only.contains("BLOCK_IMAGE_READ = True"));
+        assert!(official_aux_session_rules_text().contains("read_file"));
+        assert!(!official_aux_session_rules_text().contains("[Host vision]"));
     }
 
     #[test]
@@ -2545,5 +2098,64 @@ A UI screenshot.
         assert!(!out.contains("api_key"));
         assert!(out.contains("model = \"grok-4.5\""));
         assert!(out.contains("name = \"Grok\""));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn native_media_hook_allows_image_read_file_and_denies_imagine() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+
+        let script = native_media_block_hook_script_body();
+        let run_hook = |payload: &str| -> (bool, String) {
+            let dir = std::env::temp_dir().join(format!("t11-hook-{}", uuid::Uuid::new_v4()));
+            fs::create_dir_all(&dir).unwrap();
+            let script_path = dir.join("hook.sh");
+            fs::write(&script_path, &script).unwrap();
+            let mut child = Command::new("sh")
+                .arg(&script_path)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("spawn hook script");
+            child
+                .stdin
+                .as_mut()
+                .unwrap()
+                .write_all(payload.as_bytes())
+                .unwrap();
+            drop(child.stdin.take());
+            let out = child.wait_with_output().unwrap();
+            let _ = fs::remove_dir_all(&dir);
+            (
+                out.status.success(),
+                String::from_utf8_lossy(&out.stdout).into_owned(),
+            )
+        };
+
+        let (ok, stdout) =
+            run_hook(r#"{"toolName":"read_file","toolInput":{"path":"/tmp/screenshot.png"}}"#);
+        assert!(ok, "hook should exit cleanly");
+        assert!(
+            stdout.trim().is_empty(),
+            "read_file on image must be allowed: {stdout}"
+        );
+
+        let has_python3 = Command::new("python3")
+            .arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if has_python3 {
+            let (ok, stdout) = run_hook(r#"{"toolName":"image_gen","toolInput":{"prompt":"cat"}}"#);
+            assert!(ok);
+            assert!(
+                stdout.contains("\"deny\""),
+                "image_gen must be denied: {stdout}"
+            );
+        }
     }
 }

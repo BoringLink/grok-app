@@ -721,17 +721,6 @@ impl AcpClient {
         Self::spawn_with_home_with_settings(cli_path, cwd, &session_data_mode, opts, settings).await
     }
 
-    /// Spawn `grok agent stdio` with GROK_HOME from session_data_mode.
-    pub async fn spawn_with_home(
-        cli_path: PathBuf,
-        cwd: PathBuf,
-        session_data_mode: &str,
-        opts: SpawnOptions,
-    ) -> Result<(Arc<Self>, mpsc::Receiver<(Option<String>, AcpEvent)>), AgentError> {
-        let settings = crate::store::load_settings_async().await;
-        Self::spawn_with_home_with_settings(cli_path, cwd, session_data_mode, opts, settings).await
-    }
-
     async fn spawn_with_home_with_settings(
         cli_path: PathBuf,
         cwd: PathBuf,
@@ -1052,7 +1041,6 @@ impl AcpClient {
                 let _ = crate::official_aux::sync_native_media_block_hook(
                     prep_mode,
                     crate::official_aux::should_inject_mcp_for_main_for_route(custom_route),
-                    &route_provider_id,
                 );
                 let _ = crate::extensions::sync_user_mcp_for_official_aux_inject(
                     prep_mode,
@@ -1285,7 +1273,6 @@ impl AcpClient {
             let prepared = crate::journal_lane::run_blocking(|| {
                 if shared_custom_seal {
                     let agent_home = crate::paths::agent_home_dir();
-                    let text_only = crate::official_aux::provider_is_text_only(&route_provider_id);
                     let inject =
                         crate::official_aux::should_inject_mcp_for_main_for_route(custom_route);
                     return crate::shared_config::create_shared_custom_sealed_home(
@@ -1293,7 +1280,6 @@ impl AcpClient {
                         &agent_home,
                         sandbox.as_ref().map(|sb| sb.profile.as_str()),
                         inject,
-                        text_only,
                     );
                 }
                 // Last writer before the sealed copy. Shared ~/.grok is not this path.
@@ -1374,10 +1360,9 @@ impl AcpClient {
         // Do NOT set GROK_IMAGE_DESCRIPTION_MODEL / GROK_WEB_SEARCH_MODEL on the
         // main agent process: when main is DeepSeek, those envs make CLI send
         // model id `grok-4.5` to the DeepSeek base_url (400). Generic custom
-        // routes use Host prepare_agent_prompt + optional MCP official-aux;
+        // routes get optional MCP official-aux; uploaded images are passed
+        // natively as ACP `image` blocks in `session/prompt`.
         // grok_build_proxy gets search/X through the native catalog env above.
-        // Attachment semantics are unchanged: ACP still sends @path text, not
-        // a native image content block.
         //
         // Always disable Claude/Cursor MCP compat for App agent-home sessions.
         // Grok merges ~/.claude.json / Cursor MCP by default; those hang for ~30s
@@ -3852,25 +3837,18 @@ impl AcpClient {
         }
     }
 
-    /// Prompt the most recently bound agent session (`session/prompt`).
-    pub async fn prompt(&self, text: &str) -> Result<(), AgentError> {
-        let sid = self
-            .agent_session_id
-            .lock()
-            .clone()
-            .ok_or_else(|| AgentError::new(AgentErrorCode::AgentCrashed, "no session"))?;
-        self.prompt_for(&sid, text).await
+    /// Prompt an explicit agent session with ACP content blocks (text + native images).
+    pub async fn prompt_for_blocks(
+        &self,
+        session_id: &str,
+        blocks: Vec<Value>,
+    ) -> Result<(), AgentError> {
+        self.prompt_with_params(wire_session_prompt_blocks_params(session_id, blocks))
+            .await
     }
 
-    /// Prompt an explicit agent session (`session/prompt`).
-    /// Shared-process multi-session: callers MUST pass the session they mean.
-    pub async fn prompt_for(&self, session_id: &str, text: &str) -> Result<(), AgentError> {
-        let sid = session_id.to_string();
-
+    async fn prompt_with_params(&self, this_params: Value) -> Result<(), AgentError> {
         self.stopped.store(false, Ordering::SeqCst);
-
-        // Fire and wait for completion in background via request future
-        let this_params = wire_session_prompt_params(&sid, text);
 
         self.request_prompt(this_params)
             .await
@@ -3907,24 +3885,72 @@ impl AcpClient {
     /// `x.ai/interject` returns -32601). Still fall back to `x.ai/interject`
     /// for hosts that only expose the unprefixed name.
     pub async fn interject_for(&self, session_id: &str, text: &str) -> Result<(), String> {
+        self.interject_for_with_blocks(session_id, text, Vec::new())
+            .await
+    }
+
+    /// Soft-steer with optional native image blocks attached in `content`.
+    ///
+    /// `text` stays populated because Grok CLI's interject params require it.
+    /// If an older CLI rejects `content`, retry with plain text only.
+    pub async fn interject_for_with_blocks(
+        &self,
+        session_id: &str,
+        text: &str,
+        image_blocks: Vec<Value>,
+    ) -> Result<(), String> {
         let text = text.trim();
-        if text.is_empty() {
+        if text.is_empty() && image_blocks.is_empty() {
             return Err("empty interjection".into());
         }
-        let params = wire_session_interject_params(session_id, text);
+        let has_images = !image_blocks.is_empty();
+        let mut params = wire_session_interject_params(session_id, text);
+        if has_images {
+            let mut content = Vec::with_capacity(image_blocks.len() + 1);
+            if !text.is_empty() {
+                content.push(json!({ "type": "text", "text": text }));
+            }
+            content.extend(image_blocks);
+            params["content"] = Value::Array(content);
+        }
         match self.request("_x.ai/interject", params.clone()).await {
             Ok(_) => {
                 info!("acp _x.ai/interject ok session={session_id}");
                 Ok(())
             }
+            Err(e) if has_images && !rpc_looks_like_method_not_found(&e) => {
+                warn!("acp interject with content blocks failed ({e}); retrying text-only");
+                self.interject_for_plain(session_id, text).await
+            }
             Err(e) if rpc_looks_like_method_not_found(&e) => {
-                warn!("acp _x.ai/interject not found ({e}); trying x.ai/interject");
-                self.request("x.ai/interject", params)
+                self.interject_for_plain_fallback_method(session_id, params)
                     .await
-                    .map(|_| {
-                        info!("acp x.ai/interject ok session={session_id}");
-                    })
-                    .map_err(|e2| format!("interject: {e2}"))
+            }
+            Err(e) => Err(format!("interject: {e}")),
+        }
+    }
+
+    async fn interject_for_plain_fallback_method(
+        &self,
+        session_id: &str,
+        params: Value,
+    ) -> Result<(), String> {
+        match self.request("x.ai/interject", params).await {
+            Ok(_) => {
+                info!("acp x.ai/interject ok session={session_id}");
+                Ok(())
+            }
+            Err(e2) => Err(format!("interject: {e2}")),
+        }
+    }
+
+    async fn interject_for_plain(&self, session_id: &str, text: &str) -> Result<(), String> {
+        let params = wire_session_interject_params(session_id, text);
+        match self.request("_x.ai/interject", params.clone()).await {
+            Ok(_) => Ok(()),
+            Err(e) if rpc_looks_like_method_not_found(&e) => {
+                self.interject_for_plain_fallback_method(session_id, params)
+                    .await
             }
             Err(e) => Err(format!("interject: {e}")),
         }
@@ -4293,12 +4319,18 @@ pub fn parse_model_context_tokens(init: &Value) -> HashMap<String, u64> {
     out
 }
 
-/// Host → agent `session/prompt` params.
-pub fn wire_session_prompt_params(session_id: &str, text: &str) -> Value {
+/// Host → agent `session/prompt` params for pre-built content blocks.
+pub fn wire_session_prompt_blocks_params(session_id: &str, blocks: Vec<Value>) -> Value {
     json!({
         "sessionId": session_id,
-        "prompt": [{ "type": "text", "text": text }]
+        "prompt": blocks
     })
+}
+
+/// Host → agent `session/prompt` params (plain text block).
+#[cfg(test)]
+pub fn wire_session_prompt_params(session_id: &str, text: &str) -> Value {
+    wire_session_prompt_blocks_params(session_id, vec![json!({ "type": "text", "text": text })])
 }
 
 /// Host → agent `x.ai/interject` / `_x.ai/interject` params.
@@ -9406,8 +9438,40 @@ mod prompt_settle_tests {
         *client.stdin.lock().await = Some(Box::new(wire));
 
         let prompt_client = Arc::clone(&client);
-        let prompt =
-            tokio::spawn(async move { prompt_client.prompt_for(AGENT_SID, "hello").await });
+        let prompt = tokio::spawn(async move {
+            prompt_client
+                .prompt_for_blocks(
+                    AGENT_SID,
+                    vec![
+                        json!({ "type": "text", "text": "hello" }),
+                        json!({ "type": "image", "data": "aGVsbG8=", "mimeType": "image/png" }),
+                    ],
+                )
+                .await
+        });
+
+        // Verify wire session/prompt carries native image block before replying.
+        let mut peer = _agent_side;
+        let mut buf = [0u8; 512];
+        let n = tokio::time::timeout(
+            Duration::from_secs(2),
+            tokio::io::AsyncReadExt::read(&mut peer, &mut buf),
+        )
+        .await
+        .expect("wire read timeout")
+        .expect("wire read");
+        let line = String::from_utf8_lossy(&buf[..n]).to_string();
+        let sent: Value = serde_json::from_str(line.trim()).expect("session/prompt json");
+        assert_eq!(sent["method"], "session/prompt");
+        assert_eq!(sent["params"]["sessionId"], AGENT_SID);
+        assert_eq!(
+            sent["params"]["prompt"][0],
+            json!({ "type": "text", "text": "hello" })
+        );
+        assert_eq!(
+            sent["params"]["prompt"][1],
+            json!({ "type": "image", "data": "aGVsbG8=", "mimeType": "image/png" })
+        );
 
         let id = loop {
             if let Some(id) = client.pending.lock().keys().next().copied() {

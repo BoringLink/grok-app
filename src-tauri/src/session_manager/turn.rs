@@ -89,9 +89,7 @@ impl SessionManager {
         }
         let journal_prompt_digest =
             crate::continuity::journal_prompt_digest(&journal_content, &journal_attachments);
-        // Note: image @path stripping + Host vision runs on the *final*
-        // agent_prompt after history bootstrap (see below). Do not rewrite
-        // here only — bootstrap can reintroduce @image paths from the journal.
+        // Current-turn images go to the model as native ACP image blocks below.
 
         // Serialize against connect for the whole focus + turn-open window, so
         // the slot cannot move between the target check and `begin_stream`.
@@ -163,6 +161,31 @@ impl SessionManager {
         // Capture this send's `/goal` before attach, history, or the lookup
         // hint are prepended. Those blocks can contain the same line.
         let (goal_cmd, request_text) = detach_current_goal_command(&stripped_text);
+        // Build native image blocks from THIS turn's text + image attachments only.
+        // Bootstrap history keeps its `@image` text refs untouched.
+        let native_images = {
+            let req = request_text.clone();
+            let atts = journal_attachments.clone();
+            tokio::task::spawn_blocking(move || {
+                crate::models_aux::build_native_image_prompt(&req, atts.as_deref())
+            })
+            .await
+            .unwrap_or_else(|e| {
+                tracing::warn!(target: "session", "native image read task failed: {e}");
+                crate::models_aux::build_native_image_prompt(
+                    &request_text,
+                    journal_attachments.as_deref(),
+                )
+            })
+        };
+        if native_images.has_images() {
+            tracing::info!(
+                session = %app_sid,
+                images = native_images.image_blocks.len(),
+                "attaching native image blocks to session/prompt"
+            );
+        }
+        let native_image_blocks = native_images.image_blocks.clone();
         let journal_lock = self.post_turn_journal_lock(&app_sid);
         let journal_guard = journal_lock.lock().await;
         let open = self.with_session_mut(&app_sid, |s| {
@@ -187,7 +210,7 @@ impl SessionManager {
             }
 
             let mut agent_prompt = crate::session_attach::agent_prompt_after_attach(
-                &request_text,
+                &native_images.text,
                 &attached,
                 &s.app_session_id,
                 &crate::session_attach::StoreAttachJournal,
@@ -278,10 +301,6 @@ impl SessionManager {
                 turn_id,
                 user_row,
                 s.meta.clone(),
-                s.meta
-                    .provider_id
-                    .clone()
-                    .unwrap_or_else(|| crate::providers::SESSION_PROVIDER_OFFICIAL.into()),
             ))
         });
         drop(journal_guard);
@@ -295,7 +314,6 @@ impl SessionManager {
             turn_id,
             user_row,
             meta_for_disk,
-            provider_id,
         ) = match open {
             Some(Ok(v)) => v,
             Some(Err(e)) => {
@@ -357,14 +375,6 @@ impl SessionManager {
         // minutes). Keeping the guard here used to block every other chat's
         // connect/send path until that preparation completed.
         drop(_focus_guard);
-        // Host side-channels before main model (vision first, then X). Emit tool
-        // chips immediately so the UI shows waiting state instead of freezing.
-        // Copy is non-technical (no `grok -p` / command lines in chip detail).
-        let locale = crate::store::load_settings_async().await.locale;
-        let zh = locale.starts_with("zh");
-
-        // Push streaming state before long host side-channels so the pill stays
-        // "进行中" (not "就绪") while recognizing.
         self.emit_for_session(&app, &app_sid);
         // Mirror / other windows did not run local optimistic UI — publish the
         // journal user row (+ stream shell id) so every client can paint it (#1001).
@@ -379,125 +389,20 @@ impl SessionManager {
         );
         crate::mirror::notify_sessions_changed(Some(&app), "turn", &app_sid);
 
-        // ── Host vision (custom text-only main + @image only) ──────────────
-        // Official Grok route: never Host-describe (native multimodal).
-        // X/web: tools-first via official-aux MCP — no Host keyword pre-search.
-        let host_vision = crate::models_aux::host_vision_will_run(&agent_prompt, &provider_id);
-        let host_tool_id = if host_vision {
-            let id = format!("host-vision-{}", Uuid::new_v4());
-            let (title, detail_run) = if zh {
-                ("识别图片内容", "正在识别，请耐心等待…")
-            } else {
-                ("Recognizing image", "Working… please wait")
-            };
-            let _ = app.emit(
-                "session://tool",
-                serde_json::json!({
-                    "sessionId": app_sid,
-                    "toolCallId": id,
-                    "title": title,
-                    "kind": "vision",
-                    "status": "in_progress",
-                    "path": null,
-                    "detail": detail_run,
-                }),
-            );
-            self.with_session_mut(&app_sid, |s| {
-                SessionManager::touch_stream_progress_locked(s);
-            });
-            Some((id, title.to_string()))
-        } else {
-            None
+        // Images are passed straight to the main model as native ACP image blocks
+        // (no Host vision pre-run, no pixel stripping). CLI slash commands run
+        // only at byte 0 of the leading text block.
+        let agent_prompt_text = match goal_cmd {
+            Some(cmd) => prefix_goal_command(&cmd, &agent_prompt),
+            None => agent_prompt,
         };
-        // Stream progress from official ACP into the *same* host-vision tool row
-        // (native tool_step upsert by toolCallId — no second chip).
-        let vision_progress: Option<crate::official_aux::OfficialProgressCb> =
-            host_tool_id.as_ref().map(|(id, title)| {
-                let app_p = app.clone();
-                let sid_p = app_sid.clone();
-                let tool_id = id.clone();
-                let title_p = title.clone();
-                let mgr = Arc::clone(self);
-                std::sync::Arc::new(move |p: crate::official_aux::OfficialAcpProgress| {
-                    let detail = if p.detail.trim().is_empty() {
-                        if zh {
-                            "正在识别…".to_string()
-                        } else {
-                            "Working…".to_string()
-                        }
-                    } else {
-                        p.detail
-                    };
-                    // Always keep Host title; stream lives in detail only.
-                    let _ = app_p.emit(
-                        "session://tool",
-                        serde_json::json!({
-                            "sessionId": sid_p,
-                            "toolCallId": tool_id,
-                            "title": title_p,
-                            "kind": "vision",
-                            "status": "in_progress",
-                            "path": null,
-                            "detail": detail,
-                        }),
-                    );
-                    mgr.with_session_mut(&sid_p, |s| {
-                        SessionManager::touch_stream_progress_locked(s);
-                    });
-                }) as crate::official_aux::OfficialProgressCb
-            });
-
-        let prep = crate::models_aux::prepare_agent_prompt_for_main_detailed(
-            &agent_prompt,
-            vision_progress,
-            &provider_id,
-        )
-        .await;
-        // CLI slash commands run only at byte 0. Put this send's `/goal`
-        // back in front of the host wrappers. Do not search those wrappers
-        // for another `/goal` line.
-        let agent_prompt = match goal_cmd {
-            Some(cmd) => prefix_goal_command(&cmd, &prep.prompt),
-            None => prep.prompt,
-        };
-        if let Some((id, title)) = host_tool_id {
-            let status = if prep.ok { "completed" } else { "failed" };
-            // Keep full description in detail for expand / journal (not "识别完成").
-            let detail = if !prep.description.trim().is_empty() {
-                prep.description.clone()
-            } else if prep.ok {
-                if zh {
-                    "识别完成".to_string()
-                } else {
-                    "Done".to_string()
-                }
-            } else if zh {
-                "识别失败".to_string()
-            } else {
-                "Failed".to_string()
-            };
-            let _ = app.emit(
-                "session://tool",
-                serde_json::json!({
-                    "sessionId": app_sid,
-                    "toolCallId": id,
-                    "title": title,
-                    "kind": "vision",
-                    "status": status,
-                    "path": null,
-                    "detail": detail,
-                }),
-            );
-            journal_host_tool_step(&app_sid, &id, status, "vision", &title, &detail);
-            self.with_session_mut(&app_sid, |s| {
-                SessionManager::touch_stream_progress_locked(s);
-            });
-        }
+        let prompt_blocks =
+            crate::models_aux::build_prompt_blocks(&agent_prompt_text, native_image_blocks);
         // Emit runtime for background targets; state for live focus.
         self.emit_for_session(&app, &app_sid);
 
-        // Host vision / prepare can take a long time. If the user hit Stop (or
-        // stall/force-end cleared this turn) while we were away, do **not**
+        // If the user hit Stop (or stall/force-end cleared this turn) before
+        // dispatch, do **not**
         // spawn session/prompt — otherwise the agent runs with streams dropped
         // as load-replay and the next send may see task_already_running.
         let still_this_turn = self
@@ -528,7 +433,7 @@ impl SessionManager {
             &app_sid,
             &pending_prompt_id,
             &journal_prompt_digest,
-            &agent_prompt,
+            &agent_prompt_text,
             has_bootstrap,
         )
         .await;
@@ -539,7 +444,7 @@ impl SessionManager {
             let handle = mock_acp::spawn_fake_stream(
                 app_sid.clone(),
                 message_id,
-                agent_prompt,
+                agent_prompt_text,
                 Duration::from_millis(25),
                 move |chunk: StreamChunk| {
                     let chunk_lens = if chunk.text.is_empty() {
@@ -631,7 +536,7 @@ impl SessionManager {
             // bound” id may belong to another App session — prompts must
             // target this chat's own agent session.
             let outcome = match agent_sid {
-                Some(sid) => acp.prompt_for(&sid, &agent_prompt).await,
+                Some(sid) => acp.prompt_for_blocks(&sid, prompt_blocks).await,
                 None => Err(AgentError::new(
                     AgentErrorCode::AgentCrashed,
                     "chat has no agent session id (reconnect)",
@@ -864,6 +769,16 @@ impl SessionManager {
         if text.is_empty() {
             return Err("empty interjection".into());
         }
+        let attachments = attachments.filter(|items| !items.is_empty());
+        let native_images = {
+            let t = text.clone();
+            let atts = attachments.clone();
+            tokio::task::spawn_blocking(move || {
+                crate::models_aux::build_native_image_prompt(&t, atts.as_deref())
+            })
+            .await
+            .unwrap_or_default()
+        };
         // Same display blank-line policy as send_message (no wholesale trim).
         let mut journal_content = display_text
             .and_then(|s| {
@@ -875,7 +790,6 @@ impl SessionManager {
                 }
             })
             .unwrap_or_else(|| text.clone());
-        let attachments = attachments.filter(|items| !items.is_empty());
         if let Some(ref atts) = attachments {
             grant_journal_attachment_paths(atts);
             journal_content = append_journal_attachment_refs(journal_content, atts);
@@ -966,10 +880,18 @@ impl SessionManager {
                     tracing::info!(
                         "interject: app_session={app_sid} agent_session={sid} turn={turn_id}"
                     );
-                    client.interject_for(&sid, &text).await.map_err(|e| {
-                        tracing::warn!("interject: ACP failed app={app_sid} agent={sid}: {e}");
-                        e
-                    })?;
+                    let steer_text = if native_images.has_images() {
+                        native_images.text.as_str()
+                    } else {
+                        text.as_str()
+                    };
+                    client
+                        .interject_for_with_blocks(&sid, steer_text, native_images.image_blocks)
+                        .await
+                        .map_err(|e| {
+                            tracing::warn!("interject: ACP failed app={app_sid} agent={sid}: {e}");
+                            e
+                        })?;
                 }
                 None => {
                     return Err("interjection: chat has no agent session id (reconnect)".into());
@@ -1269,7 +1191,7 @@ fn closes_fence(line: &str, open: &OpenFence) -> bool {
 
 /// `/goal`, or `/goal` plus one of clear/status/pause/resume.
 /// Any other same-line text is the objective and must stay in the body so
-/// host vision still sees image paths.
+/// image references in the objective still reach native image delivery.
 fn quote_opener(line: &str) -> Option<usize> {
     let trimmed = line.trim();
     if trimmed.chars().count() >= 3 && trimmed.chars().all(|c| c == '"') {
@@ -1381,6 +1303,73 @@ fn prefix_goal_command(cmd: &str, body: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{detach_current_goal_command, prefix_goal_command};
+    use crate::models_aux::build_native_image_prompt;
+    use crate::store::MessageAttachmentStored;
+
+    #[test]
+    fn goal_plus_uploaded_image_builds_text_first_native_blocks_without_host_vision() {
+        let dir = std::env::temp_dir().join(format!("t11-turn-img-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let img = dir.join("shot.png");
+        std::fs::write(&img, b"png-payload").unwrap();
+        let img_path = img.to_string_lossy().into_owned();
+
+        let raw = format!("/goal describe @{img_path}");
+        let (goal_cmd, request_text) = detach_current_goal_command(&raw);
+        let native = build_native_image_prompt(&request_text, None);
+        let final_text = match goal_cmd {
+            Some(cmd) => prefix_goal_command(&cmd, &native.text),
+            None => native.text,
+        };
+        let mut blocks = Vec::new();
+        blocks.push(serde_json::json!({ "type": "text", "text": final_text }));
+        blocks.extend(native.image_blocks);
+
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0]["type"], "text");
+        assert!(blocks[0]["text"].as_str().unwrap().starts_with("/goal\n"));
+        assert!(!blocks[0]["text"].as_str().unwrap().contains("[Host vision"));
+        assert!(!blocks[0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("<image_description"));
+        assert_eq!(blocks[1]["type"], "image");
+        assert_eq!(blocks[1]["mimeType"], "image/png");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn turn_module_never_calls_host_vision_prerun_or_history_image_rewrite() {
+        let src = include_str!("turn.rs");
+        let host_vision_sym = concat!("host_vision", "_will_run");
+        let host_prep_sym = concat!("prepare_agent_prompt", "_for_main");
+        let host_step_sym = concat!("journal_host_tool", "_step(");
+        assert!(!src.contains(host_vision_sym));
+        assert!(!src.contains(host_prep_sym));
+        assert!(!src.contains(host_step_sym));
+        let rewrite_sym = concat!("rewrite_history", "_image_refs");
+        assert!(!include_str!("types.rs").contains(rewrite_sym));
+    }
+
+    #[test]
+    fn uploaded_image_attachment_without_inline_ref_still_reaches_blocks() {
+        let dir = std::env::temp_dir().join(format!("t11-turn-att-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let img = dir.join("card.webp");
+        std::fs::write(&img, b"webp-card").unwrap();
+        let att = MessageAttachmentStored {
+            path: img.to_string_lossy().into_owned(),
+            name: "card.webp".into(),
+            is_dir: false,
+            ..Default::default()
+        };
+        let out =
+            build_native_image_prompt("what is on this card?", Some(std::slice::from_ref(&att)));
+        assert_eq!(out.image_blocks.len(), 1);
+        assert_eq!(out.image_blocks[0]["mimeType"], "image/webp");
+        assert_eq!(out.text, "what is on this card?");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn place(current: &str, wrapped_body: &str) -> String {
         match detach_current_goal_command(current) {
@@ -1511,7 +1500,7 @@ explain";
     }
 
     #[test]
-    fn keeps_a_same_line_objective_for_host_vision() {
+    fn keeps_a_same_line_objective_for_image_delivery() {
         let (cmd, rest) = detach_current_goal_command("/goal describe @/tmp/image.png");
         assert_eq!(cmd.as_deref(), Some("/goal"));
         assert_eq!(rest, "describe @/tmp/image.png");

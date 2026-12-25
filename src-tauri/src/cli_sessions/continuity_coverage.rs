@@ -10,8 +10,8 @@ use crate::continuity::{self, ContinuityCheckpoint, CoverageReport, CoverageVerd
 use crate::store::{self, ChatMessageStored};
 
 use super::{
-    parse_at_path_attachments, parse_chat_history_rows_strict, rewind_fence::RewindFence,
-    user_body_key,
+    parse_at_path_attachments, parse_coverage_history_rows, rewind_fence::RewindFence,
+    user_body_key, CoverageHistoryRow,
 };
 
 /// 超过此大小的历史不解析，发送门改用 journal bootstrap，避免无界读取。
@@ -154,7 +154,7 @@ pub(crate) fn inspect_agent_history_coverage_with_checkpoint(
         Ok(raw) => raw,
         Err(_) => return CoverageReport::new(CoverageVerdict::Corrupt, 0, total as u32),
     };
-    let rows = match parse_chat_history_rows_strict(&raw) {
+    let rows = match parse_coverage_history_rows(&raw) {
         Ok(rows) => rows,
         Err(_) => {
             let verdict = if raw.trim().is_empty() {
@@ -181,7 +181,7 @@ pub(crate) fn inspect_agent_history_coverage_with_checkpoint(
         };
         return CoverageReport::new(verdict, 0, 0);
     }
-    let agent_users = rows.iter().filter(|(role, ..)| role == "user").count();
+    let agent_users = rows.iter().filter(|row| row.role == "user").count();
     if agent_users == 0 {
         return CoverageReport::new(CoverageVerdict::Empty, 0, total as u32);
     }
@@ -216,7 +216,10 @@ pub(crate) fn inspect_agent_history_coverage_with_checkpoint(
     let mut unmatched_agent_rows = false;
     let mut active_turn = None;
     let mut trusted_epoch_start: Option<usize> = None;
-    for (row_index, (role, content, tool_id)) in rows.iter().enumerate().skip(trust_from) {
+    for (row_index, row) in rows.iter().enumerate().skip(trust_from) {
+        let role = row.role.as_str();
+        let content = row.content.as_str();
+        let tool_id = &row.tool_id;
         if content.contains(BOOTSTRAP_MARKER) && trusted_epoch_start.is_none() {
             trusted_epoch_start = Some(row_index);
         }
@@ -241,10 +244,10 @@ pub(crate) fn inspect_agent_history_coverage_with_checkpoint(
                 scope_start = at;
                 next_prompt = at;
                 let appended_prompt_matches = bootstrap_prompt_suffix(content)
-                    .map(agent_prompt_key)
+                    .map(|suffix| agent_prompt_key_for_text(suffix, &[], row.dropped_image_notice))
                     .is_some_and(|agent_key| prompt_matches(&prompt_keys[at], &agent_key));
                 let full_bootstrap_row_matches =
-                    prompt_matches(&prompt_keys[at], &agent_prompt_key(content));
+                    prompt_matches(&prompt_keys[at], &agent_prompt_key(row));
                 if appended_prompt_matches || full_bootstrap_row_matches {
                     covered.push(at);
                     next_prompt = at + 1;
@@ -254,7 +257,7 @@ pub(crate) fn inspect_agent_history_coverage_with_checkpoint(
                 }
                 continue;
             }
-            let agent_key = agent_prompt_key(content);
+            let agent_key = agent_prompt_key(row);
             if let Some(offset) = turns[next_prompt..]
                 .iter()
                 .enumerate()
@@ -272,9 +275,10 @@ pub(crate) fn inspect_agent_history_coverage_with_checkpoint(
                 continue;
             }
             if let Some(turn_index) = prior_turn {
-                let is_interjection = turns[turn_index].context.iter().any(|expected| {
-                    expected.role == "user" && context_row_matches(expected, &rows[row_index])
-                });
+                let is_interjection = turns[turn_index]
+                    .context
+                    .iter()
+                    .any(|expected| expected.role == "user" && context_row_matches(expected, row));
                 if is_interjection {
                     agent_context_by_turn[turn_index].push(row_index);
                     active_turn = Some(turn_index);
@@ -388,13 +392,13 @@ struct BootstrapContext {
 fn validate_bootstrap_context(
     journal: &[ChatMessageStored],
     turns: &[JournalTurn],
-    rows: &[(String, String, Option<String>)],
+    rows: &[CoverageHistoryRow],
     checkpoint: &ContinuityCheckpoint,
 ) -> Result<Option<BootstrapContext>, ()> {
     let bootstrap_rows: Vec<usize> = rows
         .iter()
         .enumerate()
-        .filter(|(_, (role, content, _))| role == "user" && content.contains(BOOTSTRAP_MARKER))
+        .filter(|(_, row)| row.role == "user" && row.content.contains(BOOTSTRAP_MARKER))
         .map(|(index, _)| index)
         .collect();
     let Some(expected_bundle_id) = checkpoint.bootstrap_bundle_id.as_deref() else {
@@ -412,7 +416,7 @@ fn validate_bootstrap_context(
     if row_index != 0 {
         return Err(());
     }
-    let Some(body) = continuity::bootstrap_body_from_prompt(&rows[row_index].1) else {
+    let Some(body) = continuity::bootstrap_body_from_prompt(&rows[row_index].content) else {
         return Err(());
     };
     if continuity::bootstrap_bundle_id(&body) != expected_bundle_id {
@@ -497,17 +501,15 @@ fn validate_bootstrap_context(
     }
 
     let expected_prompt = prompt_match_key(&turns[prompt_index].prompt, Some(checkpoint));
-    let same_row_has_prompt = bootstrap_prompt_suffix(&rows[row_index].1)
-        .map(agent_prompt_key)
+    let same_row_has_prompt = bootstrap_prompt_suffix(&rows[row_index].content)
+        .map(|suffix| agent_prompt_key_for_text(suffix, &[], rows[row_index].dropped_image_notice))
         .is_some_and(|agent_key| prompt_matches(&expected_prompt, &agent_key))
-        || prompt_matches(&expected_prompt, &agent_prompt_key(&rows[row_index].1));
+        || prompt_matches(&expected_prompt, &agent_prompt_key(&rows[row_index]));
     let next_user_has_prompt = rows
         .iter()
         .skip(row_index + 1)
-        .find(|(role, _, _)| role == "user")
-        .is_some_and(|(_, content, _)| {
-            prompt_matches(&expected_prompt, &agent_prompt_key(content))
-        });
+        .find(|row| row.role == "user")
+        .is_some_and(|row| prompt_matches(&expected_prompt, &agent_prompt_key(row)));
     if !same_row_has_prompt && !next_user_has_prompt {
         return Err(());
     }
@@ -530,6 +532,7 @@ struct JournalContextRow {
     content: String,
     tool_call_id: Option<String>,
     attachment_paths: Option<Vec<String>>,
+    native_delivery: (Option<Vec<String>>, usize),
     journal_prompt_digest: Option<String>,
 }
 
@@ -543,22 +546,25 @@ struct PromptMatchKey {
     attachment_paths: Option<Vec<String>>,
     agent_prompt_digest: Option<String>,
     expected_agent_prompt_digest: Option<String>,
+    native_image_count: usize,
+    expected_native_image_count: usize,
+    native_text_paths: Option<Vec<String>>,
+    dropped_image_notice: bool,
 }
 
-/// 仅有附件 ID 时，CLI 文本历史无法提供足够证据。
 fn message_attachment_paths(message: &ChatMessageStored) -> Option<Vec<String>> {
     if let Some(attachments) = message
         .attachments
         .as_deref()
         .filter(|attachments| !attachments.is_empty())
     {
-        return attachments
-            .iter()
-            .map(|attachment| {
-                let path = attachment.path.trim();
-                (!path.is_empty()).then(|| path.to_owned())
-            })
-            .collect();
+        return Some(
+            attachments
+                .iter()
+                .map(|attachment| attachment.path.trim().to_owned())
+                .filter(|path| !path.is_empty())
+                .collect(),
+        );
     }
     let (_, attachments) = parse_at_path_attachments(&message.content);
     Some(
@@ -567,6 +573,56 @@ fn message_attachment_paths(message: &ChatMessageStored) -> Option<Vec<String>> 
             .map(|attachment| attachment.path)
             .collect(),
     )
+}
+
+fn is_native_image_ref(path: &str) -> bool {
+    let lower = path.trim().to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return false;
+    }
+    ["png", "jpg", "jpeg", "gif", "webp", "bmp"]
+        .iter()
+        .any(|ext| lower.ends_with(&format!(".{ext}")))
+}
+
+/// Returns `(non_native_paths, expected_native_image_count)` for a journal prompt.
+fn native_delivery_evidence(message: &ChatMessageStored) -> (Option<Vec<String>>, usize) {
+    let mut text_paths = Vec::new();
+    let mut native_count = 0usize;
+    let mut seen_images = std::collections::HashSet::new();
+    if let Some(attachments) = message.attachments.as_deref() {
+        for attachment in attachments {
+            if attachment.is_dir {
+                continue;
+            }
+            let path = attachment.path.trim();
+            let kind_is_image = attachment
+                .kind
+                .as_deref()
+                .is_some_and(|k| k.eq_ignore_ascii_case("image"));
+            let is_img = (kind_is_image || is_native_image_ref(&attachment.name))
+                && (path.is_empty() || is_native_image_ref(path))
+                && (attachment.id.is_some() || !path.is_empty());
+            if is_img {
+                if path.is_empty() || seen_images.insert(path.to_string()) {
+                    native_count += 1;
+                }
+            } else if !path.is_empty() && !text_paths.iter().any(|p| p == path) {
+                text_paths.push(path.to_string());
+            }
+        }
+    }
+    let (_, inline_atts) = parse_at_path_attachments(&message.content);
+    for att in inline_atts {
+        if is_native_image_ref(&att.path) {
+            if seen_images.insert(att.path) {
+                native_count += 1;
+            }
+        } else if !text_paths.contains(&att.path) {
+            text_paths.push(att.path);
+        }
+    }
+    (Some(text_paths), native_count)
 }
 
 fn prompt_match_key(
@@ -594,18 +650,35 @@ fn prompt_match_key(
         attachment_paths: row.attachment_paths.clone(),
         agent_prompt_digest: None,
         expected_agent_prompt_digest,
+        native_image_count: 0,
+        expected_native_image_count: row.native_delivery.1,
+        native_text_paths: row.native_delivery.0.clone(),
+        dropped_image_notice: false,
     }
 }
 
-fn agent_prompt_key(content: &str) -> PromptMatchKey {
-    let (body, _) = parse_at_path_attachments(content);
+fn agent_prompt_key(row: &CoverageHistoryRow) -> PromptMatchKey {
+    agent_prompt_key_for_text(&row.content, &row.image_base64s, row.dropped_image_notice)
+}
+
+fn agent_prompt_key_for_text(
+    text: &str,
+    image_base64s: &[String],
+    dropped_image_notice: bool,
+) -> PromptMatchKey {
+    let (body, _) = parse_at_path_attachments(text);
     let body = body.trim().to_string();
-    let attachment_paths = Some(agent_attachment_paths(content));
+    let attachment_paths = Some(agent_attachment_paths(text));
+    let agent_prompt_digest = continuity::agent_prompt_digest(&body, &attachment_paths);
     PromptMatchKey {
-        agent_prompt_digest: Some(continuity::agent_prompt_digest(&body, &attachment_paths)),
+        agent_prompt_digest: Some(agent_prompt_digest),
         body,
         attachment_paths,
         expected_agent_prompt_digest: None,
+        native_image_count: image_base64s.len(),
+        expected_native_image_count: 0,
+        native_text_paths: None,
+        dropped_image_notice,
     }
 }
 
@@ -629,7 +702,7 @@ fn agent_attachment_paths(content: &str) -> Vec<String> {
 }
 
 pub(crate) fn agent_prompt_digest_for_content(content: &str) -> String {
-    agent_prompt_key(content)
+    agent_prompt_key_for_text(content, &[], false)
         .agent_prompt_digest
         .expect("Agent prompt key contains its digest")
 }
@@ -637,12 +710,19 @@ pub(crate) fn agent_prompt_digest_for_content(content: &str) -> String {
 fn journal_turns(journal: &[ChatMessageStored]) -> Vec<JournalTurn> {
     let mut turns: Vec<JournalTurn> = Vec::new();
     for message in journal {
+        let attachment_paths = message_attachment_paths(message);
+        let native_delivery = if store::is_user_prompt_message(message) {
+            native_delivery_evidence(message)
+        } else {
+            (Some(Vec::new()), 0)
+        };
         let row = JournalContextRow {
             id: message.id.clone(),
             role: message.role.clone(),
             content: message.content.clone(),
             tool_call_id: message.id.strip_prefix("tool-").map(str::to_string),
-            attachment_paths: message_attachment_paths(message),
+            attachment_paths,
+            native_delivery,
             journal_prompt_digest: store::is_user_prompt_message(message)
                 .then(|| continuity::journal_prompt_digest(&message.content, &message.attachments)),
         };
@@ -669,29 +749,25 @@ fn journal_turns(journal: &[ChatMessageStored]) -> Vec<JournalTurn> {
     turns
 }
 
-fn context_row_matches(
-    expected: &JournalContextRow,
-    actual: &(String, String, Option<String>),
-) -> bool {
+fn context_row_matches(expected: &JournalContextRow, actual: &CoverageHistoryRow) -> bool {
     match expected.role.as_str() {
         "assistant" => {
             let expected_body = expected.content.trim();
-            !expected_body.is_empty() && actual.0 == "assistant" && actual.1.contains(expected_body)
+            !expected_body.is_empty()
+                && actual.role == "assistant"
+                && actual.content.contains(expected_body)
         }
         "tool" => expected
             .tool_call_id
             .as_deref()
-            .zip(actual.2.as_deref())
+            .zip(actual.tool_id.as_deref())
             .is_some_and(|(expected_id, actual_id)| {
                 tool_call_ids_match(expected_id, actual_id)
-                    && tool_result_covers_journal_detail(&expected.content, &actual.1)
+                    && tool_result_covers_journal_detail(&expected.content, &actual.content)
             }),
         "user" => {
-            actual.0 == "user"
-                && prompt_matches(
-                    &prompt_match_key(expected, None),
-                    &agent_prompt_key(&actual.1),
-                )
+            actual.role == "user"
+                && prompt_matches(&prompt_match_key(expected, None), &agent_prompt_key(actual))
         }
         _ => false,
     }
@@ -734,6 +810,31 @@ fn tool_call_ids_match(expected: &str, actual: &str) -> bool {
 
 /// 正文与附件路径都必须覆盖；不能用被截断的 Agent 正文证明完整 prompt。
 fn prompt_matches(journal_key: &PromptMatchKey, agent_key: &PromptMatchKey) -> bool {
+    // Native ACP image delivery branch: agent history row carries native image
+    // blocks (or an explicit CLI drop notice for tiny images).
+    if agent_key.native_image_count > 0 || agent_key.dropped_image_notice {
+        if journal_key.expected_native_image_count == 0 {
+            return false;
+        }
+        let text_paths_match = journal_key
+            .native_text_paths
+            .as_ref()
+            .zip(agent_key.attachment_paths.as_ref())
+            .is_some_and(|(expected, actual)| expected.iter().all(|p| actual.contains(p)));
+        if !text_paths_match {
+            return false;
+        }
+        let jb_clean = crate::models_aux::strip_image_at_paths(&journal_key.body).0;
+        let ab_clean = crate::models_aux::strip_image_at_paths(&agent_key.body).0;
+        let jb = jb_clean.trim();
+        let ab = ab_clean.trim();
+        if jb.is_empty() || ab.is_empty() {
+            return jb.is_empty() && ab.is_empty();
+        }
+        return ab == jb || ab.ends_with(jb);
+    }
+
+    // Legacy / text `@path` rows: original path + body evidence.
     let attachment_path_evidence = journal_key
         .attachment_paths
         .as_ref()

@@ -128,8 +128,8 @@ pub struct CustomProvider {
     /// the agent keeps its built-in prompt. Empty / unset = nothing appended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub append_prompt: Option<String>,
-    /// Explicit: this relay accepts image pixels (`image_url`). Combined with
-    /// name/model heuristics in `models_aux` to decide text-only vs vision.
+    /// Legacy App metadata flag. Kept for settings/TOML compatibility; uploaded
+    /// images always go to the model as native ACP image blocks.
     #[serde(default)]
     pub supports_vision: bool,
     /// Extra HTTP headers written as Grok Build `extra_headers` (verbatim).
@@ -192,6 +192,8 @@ const APP_BASE_URL_FULL_PATH_KEY: &str = "app_base_url_full_path";
 const APP_APPEND_PROMPT_KEY: &str = "app_append_prompt";
 /// TOML field (ignored by Grok Build): relay accepts multimodal image_url.
 const APP_SUPPORTS_VISION_KEY: &str = "app_supports_vision";
+/// Grok Build's native vision toggle on `[model.<id>]` sections.
+const CLI_VISION_KEY: &str = "vision";
 /// TOML field (ignored by Grok Build): relay transport semantics selected in App.
 const APP_PROVIDER_MODE_KEY: &str = "app_provider_mode";
 /// TOML field (ignored by Grok Build): this `[model.*]` section is one catalog
@@ -455,7 +457,10 @@ fn format_toml_field_value(key: &str, value: &str) -> String {
         }
     }
     // App-managed bool flags: write bare `true` / `false` when clearly boolean.
-    if key == APP_BASE_URL_FULL_PATH_KEY || key == SUPPORTS_REASONING_EFFORT_KEY {
+    if key == APP_BASE_URL_FULL_PATH_KEY
+        || key == SUPPORTS_REASONING_EFFORT_KEY
+        || key == CLI_VISION_KEY
+    {
         let raw = unquote(value.trim());
         match raw.to_ascii_lowercase().as_str() {
             "true" | "1" | "yes" | "on" => return "true".into(),
@@ -1291,6 +1296,9 @@ fn generic_child_fields(
             fields.push((CLI_REASONING_EFFORTS_KEY.into(), raw));
         }
     }
+    if cli_vision_enabled_for_row(parent, Some(model)) {
+        fields.push((CLI_VISION_KEY.into(), "true".into()));
+    }
     fields.push((APP_PROVIDER_MODE_KEY.into(), PROVIDER_MODE_GENERIC.into()));
     fields.push((APP_PARENT_PROVIDER_KEY.into(), parent_id.to_string()));
 
@@ -1311,6 +1319,7 @@ fn generic_child_fields(
         APP_APPEND_PROMPT_KEY,
         APP_SUPPORTS_VISION_KEY,
         APP_BASE_URL_FULL_PATH_KEY,
+        CLI_VISION_KEY,
     ];
     let mut rest: Vec<(String, String)> = parent
         .fields
@@ -1335,7 +1344,23 @@ const CHILD_CHANNEL_KEYS: &[&str] = &[
     EXTRA_HEADERS_KEY,
     SUPPORTS_REASONING_EFFORT_KEY,
     crate::relay_stream_proxy::APP_UPSTREAM_BASE_URL_KEY,
+    CLI_VISION_KEY,
 ];
+
+/// Whether App may write `vision = true` on a generic child section. Never
+/// returns `false` — App leaves `vision` unset rather than suppressing pixels.
+fn cli_vision_enabled_for_row(parent: &Section, model: Option<&ProviderModelEntry>) -> bool {
+    if let Some(m) = model {
+        if let Some(flag) = m.supports_vision {
+            return flag;
+        }
+    }
+    parent
+        .fields
+        .get(APP_SUPPORTS_VISION_KEY)
+        .map(|s| parse_app_bool_field(Some(s.as_str())))
+        .unwrap_or(false)
+}
 
 /// Rebuild one existing child's fields: channel route fields follow the parent,
 /// while the section keeps its own `model` / `name` / `context_window` and any
@@ -1397,6 +1422,15 @@ fn refreshed_child_fields(
         }
     } else if let Some(v) = own(CLI_REASONING_EFFORTS_KEY) {
         fields.push((CLI_REASONING_EFFORTS_KEY.into(), v));
+    }
+    if cli_vision_enabled_for_row(parent, model) {
+        fields.push((CLI_VISION_KEY.into(), "true".into()));
+    } else if model.is_none() {
+        if let Some(v) = own(CLI_VISION_KEY) {
+            if v == "true" {
+                fields.push((CLI_VISION_KEY.into(), v));
+            }
+        }
     }
     fields.push((APP_PROVIDER_MODE_KEY.into(), PROVIDER_MODE_GENERIC.into()));
     fields.push((APP_PARENT_PROVIDER_KEY.into(), parent_id.to_string()));
@@ -3253,6 +3287,7 @@ pub fn session_set_model_id_for(provider_id: &str, composer_model: &str) -> Stri
             provider.model_catalog_corrupt || provider.models.is_empty(),
         );
     }
+    let _ = ensure_generic_model_sections();
     let generic_sections = generic_sections_for_provider(id);
     let requested = composer_model.trim();
     if generic_sections
@@ -3701,6 +3736,7 @@ pub fn upsert_custom_provider(input: UpsertProviderInput) -> Result<ProvidersLis
     }
     if supports_vision {
         fields.push((APP_SUPPORTS_VISION_KEY.into(), "true".into()));
+        fields.push((CLI_VISION_KEY.into(), "true".into()));
     }
     if !app_efforts_json.is_empty() && app_efforts_json != "[]" {
         fields.push((APP_EFFORTS_KEY.into(), app_efforts_json));
@@ -3786,6 +3822,10 @@ pub fn upsert_custom_provider(input: UpsertProviderInput) -> Result<ProvidersLis
         if supports_vision_explicit {
             known.insert(APP_SUPPORTS_VISION_KEY.into());
         }
+        // Never copy a stale `vision = false` from a previous App write; App
+        // either writes `vision = true` (above) or leaves `vision` unset so
+        // Grok Build `/models` + native ACP image blocks control delivery.
+        known.insert(CLI_VISION_KEY.into());
         if efforts_explicit {
             known.insert(APP_EFFORTS_KEY.into());
         }
@@ -8243,6 +8283,133 @@ app_models = {}
             Some("[]"),
             "explicit clear writes [] instead of a guessed catalog:\n{after_clear}"
         );
+    }
+
+    #[test]
+    fn upsert_writes_vision_true_only_and_never_vision_false() {
+        let _lock = crate::paths::APP_HOME_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let home =
+            std::env::temp_dir().join(format!("grok-app-provider-vision-{}", uuid::Uuid::new_v4()));
+        let previous_home = std::env::var("GROK_APP_HOME").ok();
+        std::env::set_var("GROK_APP_HOME", &home);
+
+        let outcome = (|| -> Result<(String, String, String), String> {
+            ensure_app_dirs().map_err(|e| e.to_string())?;
+            upsert_custom_provider(UpsertProviderInput {
+                id: "vis-relay".into(),
+                model: "qwen3-max".into(),
+                base_url: "https://relay.example/v1".into(),
+                name: Some("Relay".into()),
+                api_key: Some("sk-test".into()),
+                api_backend: Some("chat_completions".into()),
+                provider_mode: Some(PROVIDER_MODE_GENERIC.into()),
+                create_only: Some(true),
+                models: None,
+                efforts: None,
+                context_window: None,
+                base_url_full_path: None,
+                append_prompt: None,
+                supports_vision: Some(true),
+                extra_headers: None,
+            })?;
+            let path = agent_config_toml();
+            let on = read_text(&path);
+
+            // Explicit false must remove `vision = true` and NEVER write `vision = false`.
+            upsert_custom_provider(UpsertProviderInput {
+                id: "vis-relay".into(),
+                model: "qwen3-max".into(),
+                base_url: "https://relay.example/v1".into(),
+                name: Some("Relay".into()),
+                api_key: None,
+                api_backend: Some("chat_completions".into()),
+                provider_mode: Some(PROVIDER_MODE_GENERIC.into()),
+                create_only: Some(false),
+                models: None,
+                efforts: None,
+                context_window: None,
+                base_url_full_path: None,
+                append_prompt: None,
+                supports_vision: Some(false),
+                extra_headers: None,
+            })?;
+            let off = read_text(&path);
+
+            // Legacy config containing `vision = false` must be cleaned by App upsert.
+            write_text(
+                &path,
+                &off.replace("[model.vis-relay]", "[model.vis-relay]\nvision = false"),
+            )?;
+            upsert_custom_provider(UpsertProviderInput {
+                id: "vis-relay".into(),
+                model: "qwen3-max".into(),
+                base_url: "https://relay.example/v1".into(),
+                name: Some("Relay".into()),
+                api_key: None,
+                api_backend: Some("chat_completions".into()),
+                provider_mode: Some(PROVIDER_MODE_GENERIC.into()),
+                create_only: Some(false),
+                models: None,
+                efforts: None,
+                context_window: None,
+                base_url_full_path: None,
+                append_prompt: None,
+                supports_vision: None,
+                extra_headers: None,
+            })?;
+            let cleaned = read_text(&path);
+            Ok((on, off, cleaned))
+        })();
+
+        match previous_home {
+            Some(value) => std::env::set_var("GROK_APP_HOME", value),
+            None => std::env::remove_var("GROK_APP_HOME"),
+        }
+        let _ = std::fs::remove_dir_all(&home);
+
+        let (on, off, cleaned) = outcome.expect("vision upsert roundtrip");
+        assert!(on.contains("vision = true"), "{on}");
+        assert!(on.contains("app_supports_vision = \"true\""), "{on}");
+        assert!(!off.contains("vision = true"), "{off}");
+        assert!(!off.contains("vision = false"), "{off}");
+        assert!(!cleaned.contains("vision = false"), "{cleaned}");
+        assert!(!cleaned.contains("vision = true"), "{cleaned}");
+    }
+
+    #[test]
+    fn generic_child_sections_carry_vision_true_and_sync_is_idempotent() {
+        let parent = "\
+[model.relay]
+model = \"m1\"
+base_url = \"https://r.example/v1\"
+api_key = \"k\"
+api_backend = \"chat_completions\"
+app_provider_mode = \"generic\"
+app_supports_vision = \"true\"
+app_models = \"[{\\\"id\\\":\\\"m1\\\",\\\"name\\\":\\\"M1\\\",\\\"supportsVision\\\":true},{\\\"id\\\":\\\"m2\\\",\\\"name\\\":\\\"M2\\\",\\\"supportsVision\\\":false}]\"
+";
+        let once = sync_generic_model_sections_in_text(parent);
+        let twice = sync_generic_model_sections_in_text(&once);
+        assert_eq!(once, twice, "child sync must be byte-idempotent");
+        let sections = parse_model_sections(&once);
+        let child1 = sections
+            .iter()
+            .find(|s| s.fields.get("model").map(String::as_str) == Some("m1") && s.id != "relay")
+            .expect("m1 child");
+        let child2 = sections
+            .iter()
+            .find(|s| s.fields.get("model").map(String::as_str) == Some("m2"))
+            .expect("m2 child");
+        assert_eq!(
+            child1.fields.get(CLI_VISION_KEY).map(String::as_str),
+            Some("true")
+        );
+        assert!(!child2.fields.contains_key(CLI_VISION_KEY));
+        assert!(sections
+            .iter()
+            .all(|s| s.fields.get(CLI_VISION_KEY).map(String::as_str) != Some("false")));
     }
 
     #[test]

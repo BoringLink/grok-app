@@ -103,8 +103,9 @@ const TOOLS = [
   {
     name: "vision_describe",
     description:
-      "Describe local image files with official Grok vision. " +
-      "Skip if the prompt already has [Host vision] or <image_description>. " +
+      "Optional on-demand tool to describe local image files with official Grok vision. " +
+      "Only call when you need a second opinion or cannot inspect the image yourself " +
+      "(user-uploaded images are already sent to you natively). " +
       "Keywords: 识图, describe image, vision, 看图.",
     inputSchema: {
       type: "object",
