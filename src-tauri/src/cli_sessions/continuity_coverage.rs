@@ -683,7 +683,8 @@ fn prompt_match_key(
 }
 
 fn agent_prompt_key(row: &CoverageHistoryRow) -> PromptMatchKey {
-    let mut key = agent_prompt_key_for_text(&row.content, &row.image_sha256s, row.dropped_image_count);
+    let mut key =
+        agent_prompt_key_for_text(&row.content, &row.image_sha256s, row.dropped_image_count);
     key.image_reencoded = row.image_reencoded;
     key
 }

@@ -1246,8 +1246,10 @@ fn reencoded_image_with_cli_compression_notice_matches_by_count_and_text() {
     let orig_b64 = base64::engine::general_purpose::STANDARD.encode(&original_bytes);
     let reenc_b64 = base64::engine::general_purpose::STANDARD.encode(&reencoded_bytes);
 
-    let img_blocks = vec![serde_json::json!({"type":"image","mimeType":"image/png","data": orig_b64})];
-    let digest = agent_native_prompt_digest_for_turn("describe this screenshot", &img_blocks).unwrap();
+    let img_blocks =
+        vec![serde_json::json!({"type":"image","mimeType":"image/png","data": orig_b64})];
+    let digest =
+        agent_native_prompt_digest_for_turn("describe this screenshot", &img_blocks).unwrap();
     let j = store::load_messages_strict(&fixture.session_id).unwrap();
     let jd = crate::continuity::journal_prompt_digest(&j[0].content, &j[0].attachments);
     let cp = crate::continuity::ContinuityCheckpoint {
@@ -1277,8 +1279,10 @@ fn mismatched_image_bytes_without_reencode_notice_still_reject() {
     let orig_b64 = base64::engine::general_purpose::STANDARD.encode(b"original-png-bytes");
     let other_b64 = base64::engine::general_purpose::STANDARD.encode(b"different-png-bytes");
 
-    let img_blocks = vec![serde_json::json!({"type":"image","mimeType":"image/png","data": orig_b64})];
-    let digest = agent_native_prompt_digest_for_turn("describe this screenshot", &img_blocks).unwrap();
+    let img_blocks =
+        vec![serde_json::json!({"type":"image","mimeType":"image/png","data": orig_b64})];
+    let digest =
+        agent_native_prompt_digest_for_turn("describe this screenshot", &img_blocks).unwrap();
     let j = store::load_messages_strict(&fixture.session_id).unwrap();
     let jd = crate::continuity::journal_prompt_digest(&j[0].content, &j[0].attachments);
     let cp = crate::continuity::ContinuityCheckpoint {
