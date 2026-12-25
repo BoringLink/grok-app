@@ -460,7 +460,7 @@ mod tests {
         // 与路由是否为自定义无关。
         assert_eq!(
             agent_grok_home_path("shared"),
-            PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".grok")
+            crate::process_util::user_home().join(".grok")
         );
         let fake_home = home.path().join("fake-shared-home");
         let shared_session = fake_home
