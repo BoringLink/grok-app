@@ -588,7 +588,7 @@ Branch requirements:\n\
 - `<slug>` is 2 to 5 meaningful English words joined by single hyphens; lowercase a-z and digits only\n\
 - describe the core task (for example \"feat/worktree-branch-naming\" or \"fix/login-retry-backoff\")\n\
 - omit articles and filler prepositions (the, a, an, of, to, and, in, for, on, with, when); never end on one\n\
-- no dots, underscores, list markers, quotes, spaces, or trailing hyphens; only one `/` after `<type>`; at most 56 characters total\n\
+- no dots, underscores, list markers, quotes, spaces, or trailing hyphens; only one `/` after `<type>`; `<slug>` at most 40 characters total\n\
 \nUser message:\n{snippet}"
     )
 }

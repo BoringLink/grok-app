@@ -241,6 +241,25 @@ fn rollback_error(created: &CreatedWorktree, error: String) -> String {
 ///
 /// shared → `grok worktree create <dir>` + `git switch -c <branch>`；
 /// independent → `git worktree add -b <branch> <sibling dir>`。名字冲突时追加 `-2`…`-5`。
+/// 分支加冲突后缀（`-2`…`-8`）：总字节数超 64 时截短 ASCII slug 尾部并去掉末尾 `-`，
+/// 保证靠近 64 字节上限的种子也能完成重试。slug 无法保留非空前缀时返回 `None`。
+fn branch_with_suffix(branch: &str, suffix: &str) -> Option<String> {
+    if suffix.is_empty() {
+        return Some(branch.to_string());
+    }
+    let (prefix, slug) = branch.split_once('/')?;
+    let slug_budget = 64usize.saturating_sub(prefix.len() + 1 + suffix.len());
+    let mut kept = &slug[..slug.len().min(slug_budget)];
+    while kept.ends_with('-') {
+        kept = &kept[..kept.len() - 1];
+    }
+    if kept.is_empty() {
+        return None;
+    }
+    let candidate = format!("{prefix}/{kept}{suffix}");
+    is_valid_session_branch(&candidate).then_some(candidate)
+}
+
 fn create_worktree_core(
     project_path: &str,
     branch: &str,
@@ -266,10 +285,9 @@ fn create_worktree_core(
         let mut shared_created = None;
         let mut last_error = String::from("grok worktree create failed");
         for suffix in ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8"] {
-            let candidate_branch = format!("{branch}{suffix}");
-            if !is_valid_session_branch(&candidate_branch) {
+            let Some(candidate_branch) = branch_with_suffix(branch, suffix) else {
                 continue;
-            }
+            };
             let candidate_name = flat_worktree_name(&candidate_branch);
             match crate::cli_worktrees::cli_worktree_create_blocking(
                 &candidate_name,
@@ -303,10 +321,9 @@ fn create_worktree_core(
         let mut created = None;
         let mut last_error = String::from("could not create worktree");
         for suffix in ["", "-2", "-3", "-4", "-5"] {
-            let candidate_branch = format!("{branch}{suffix}");
-            if !is_valid_session_branch(&candidate_branch) {
+            let Some(candidate_branch) = branch_with_suffix(branch, suffix) else {
                 continue;
-            }
+            };
             let name = flat_worktree_name(&candidate_branch);
             let target = crate::commands::build_worktree_sibling_path(&main, &name)?;
             if Path::new(&target).exists() {
@@ -1034,7 +1051,7 @@ pub fn session_worktree_seed(
 }
 
 fn valid_provision_name(value: &str) -> bool {
-    // sanitize_worktree_name 的字节上限（64）与字符白名单对齐，但允许 UTF-8 分支名（如中文 slug）。
+    // 扁平 worktree 目录名的约束：≤64 字节、单段路径、无 git ref 禁用字符。
     value.len() <= 64
         && crate::commands::sanitize_worktree_name(value).is_ok()
         && valid_branch_name(value)
@@ -1525,6 +1542,17 @@ mod tests {
         let row = crate::commands::app_worktree_row_for_path(&created.path).unwrap();
         assert_eq!(row.name, "fix-login-retry");
         assert_eq!(row.branch.as_deref(), Some("fix/login-retry"));
+        // 接近 64 字节上限的种子在碰撞重试时仍能生成合法且 ≤64 字节的分支名。
+        let long_seed = format!("feat/{}", "a".repeat(58));
+        assert_eq!(long_seed.len(), 63);
+        assert!(is_valid_session_branch(&long_seed));
+        let retried = create_worktree_from_main(main, &long_seed).unwrap();
+        let retried_2 = create_worktree_from_main(main, &long_seed).unwrap();
+        assert_eq!(retried_2.branch, format!("feat/{}-2", "a".repeat(57)));
+        assert_eq!(retried_2.branch.len(), 64);
+        assert!(is_valid_session_branch(&retried_2.branch));
+        remove_created_worktree(&retried.path).unwrap();
+        remove_created_worktree(&retried_2.path).unwrap();
         remove_created_worktree(&created.path).unwrap();
         assert!(!Path::new(&created.path).exists());
         let _ = std::fs::remove_dir_all(repo);

@@ -28,7 +28,7 @@ pub struct AppWorktreeRow {
     pub path: String,
     /// 主检出路径（`git worktree list --porcelain` 第一条）。
     pub main_path: String,
-    /// 创建时用户输入的名字。
+    /// worktree 目录名（分支的扁平映射，如分支 `feat/login` 对应目录名 `feat-login`）。
     pub name: String,
     /// 当前分支；detached 时为 `None`。
     pub branch: Option<String>,
