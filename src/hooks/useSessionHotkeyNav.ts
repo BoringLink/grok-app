@@ -3,7 +3,8 @@
  * order badges while the modifier is held.
  *
  * - Badges show only while the sidebar is visible; Cmd/Ctrl+1…9 selection
- *   still works with the sidebar hidden (slots then follow MRU + catalog order).
+ *   still works with the sidebar hidden (slots then follow current → MRU →
+ *   catalog order).
  * - Plain modifier hold only sets inline row badges (never opens a modal, so
  *   Cmd+C / Cmd+V stay untouched).
  * - Cmd/Ctrl+0 is never claimed, leaving zoom reset intact; Shift+digit is also
@@ -43,17 +44,6 @@ import {
 const OVERLAY_OR_MENU_SELECTOR = ".overlay:not(.session-mru-overlay), .context-menu";
 const CLOSED_REVEAL_SELECTOR = ".tree-reveal[aria-hidden='true'], [hidden], [inert]";
 
-function inZeroHeightReveal(el: HTMLElement): boolean {
-  for (let node = el.parentElement; node; node = node.parentElement) {
-    if (!node.classList.contains("tree-reveal")) continue;
-    // SidebarTreeReveal applies locked px as height + maxHeight; a collapsed
-    // reveal has 0px and is visually hidden even before aria-hidden flips.
-    const height = node.style.maxHeight || node.style.height;
-    if (height && parseFloat(height) === 0) return true;
-  }
-  return false;
-}
-
 /**
  * Sidebar session ids in DOM visual order that render an inline hotkey badge.
  * Skips collapsed/closing reveals, archived rows, and rows being renamed so
@@ -66,8 +56,8 @@ export function readVisibleSidebarSessionIds(
   if (!sidebar) return [];
   const ids: string[] = [];
   sidebar.querySelectorAll<HTMLElement>(".tree-l3[data-session-id]").forEach((el) => {
-    if (el.closest(CLOSED_REVEAL_SELECTOR) || inZeroHeightReveal(el)) return;
-    if (el.classList.contains("tree-l3--archived")) return;
+    if (el.closest(CLOSED_REVEAL_SELECTOR)) return;
+    if (el.dataset.archived === "true") return;
     if (el.classList.contains("tree-l3--renaming")) return;
     const id = (el.getAttribute("data-session-id") ?? "").trim();
     if (id) ids.push(id);
@@ -349,7 +339,7 @@ export function useSessionHotkeyNav(opts?: { enabled?: boolean }): void {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["class", "aria-hidden", "inert", "data-session-id"],
+      attributeFilter: ["class", "aria-hidden", "inert", "data-session-id", "data-archived"],
     });
 
     window.addEventListener("keydown", onKeyDown, true);
