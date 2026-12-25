@@ -132,29 +132,11 @@ pub fn resolve_agent_grok_home(session_data_mode: &str) -> PathBuf {
     agent_grok_home_path(session_data_mode)
 }
 
-/// Custom providers always live in App `agent-home/config.toml` (never written
-/// into shared `~/.grok`). Spawn must point `GROK_HOME` there even when
-/// `session_data_mode=shared` so third-party keys work without official login (#557).
-fn inference_grok_home_path(session_data_mode: &str, custom_route: bool) -> PathBuf {
-    if custom_route {
-        agent_home_dir()
-    } else {
-        agent_grok_home_path(session_data_mode)
-    }
-}
-
-pub fn resolve_inference_grok_home(session_data_mode: &str, custom_route: bool) -> PathBuf {
-    if custom_route || !session_data_mode.trim().eq_ignore_ascii_case("shared") {
-        let _ = ensure_app_dirs();
-    }
-    inference_grok_home_path(session_data_mode, custom_route)
-}
-
 /// Whether spawn prep must touch App agent-home (auth strip/sync, config heal).
 ///
 /// - Independent mode always uses agent-home.
 /// - Shared + official uses `~/.grok` and skips agent-home rewrites.
-/// - Shared + custom still uses agent-home (relay `config.toml` + api_key).
+/// - Shared + custom still reads custom provider sections from agent-home to overlay onto `~/.grok`.
 pub fn needs_agent_home_spawn_prep(session_data_mode: &str, custom_route: bool) -> bool {
     custom_route || !session_data_mode.trim().eq_ignore_ascii_case("shared")
 }
@@ -345,17 +327,18 @@ pub fn find_agent_session_dir(
     )
 }
 
-/// 按当前 inference route 的 home 选择规则定位 Agent session；shared 模式的自定义 provider 仍使用 App `agent-home`。
+/// 按当前 inference route 的 home 选择规则定位 Agent session；shared 模式统一使用 `~/.grok`。
 pub fn find_agent_session_dir_for_inference(
     agent_session_id: &str,
     cwd_hint: Option<&str>,
     session_data_mode: &str,
     custom_route: bool,
 ) -> Option<PathBuf> {
+    let _ = custom_route;
     find_agent_session_dir_under_home(
         agent_session_id,
         cwd_hint,
-        inference_grok_home_path(session_data_mode, custom_route),
+        agent_grok_home_path(session_data_mode),
     )
 }
 
@@ -469,49 +452,54 @@ mod tests {
     }
 
     #[test]
-    fn custom_route_history_uses_agent_home_in_shared_mode() {
+    fn custom_route_history_uses_shared_home_in_shared_mode() {
         let home = crate::test_support::TestAppHome::new("paths-custom-history");
         let cwd = "/tmp/custom-project";
         let agent_id = "agent-custom-route";
-        let expected = home
-            .path()
-            .join("agent-home/sessions")
+        // 共享模式下 `agent_grok_home_path` 就是基准 home，session 查找也走同一个 home，
+        // 与路由是否为自定义无关。
+        assert_eq!(
+            agent_grok_home_path("shared"),
+            PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".grok")
+        );
+        let fake_home = home.path().join("fake-shared-home");
+        let shared_session = fake_home
+            .join("sessions")
             .join(percent_encode_path_component(cwd))
             .join(agent_id);
-        std::fs::create_dir_all(&expected).unwrap();
-
-        assert!(find_agent_session_dir(agent_id, Some(cwd), "shared").is_none());
+        std::fs::create_dir_all(&shared_session).unwrap();
         assert_eq!(
-            find_agent_session_dir_for_inference(agent_id, Some(cwd), "shared", true),
-            Some(expected)
+            find_agent_session_dir_under_home(agent_id, Some(cwd), fake_home),
+            Some(shared_session)
         );
+        assert!(agent_grok_home_path("shared").ends_with(".grok"));
     }
 
     #[test]
-    fn inference_home_custom_route_uses_agent_home_even_when_shared() {
+    fn inference_home_custom_route_uses_shared_dot_grok_when_shared() {
         let _home = crate::test_support::TestAppHome::new("paths-inference-home");
-        let shared_official = resolve_inference_grok_home("shared", false);
+        let shared_official = resolve_agent_grok_home("shared");
         assert!(
             shared_official.ends_with(".grok"),
             "shared+official → ~/.grok, got {}",
             shared_official.display()
         );
 
-        let shared_custom = resolve_inference_grok_home("shared", true);
+        let shared_custom = resolve_agent_grok_home("shared");
         assert!(
-            shared_custom.ends_with("agent-home"),
-            "shared+custom → agent-home, got {}",
+            shared_custom.ends_with(".grok"),
+            "shared+custom → ~/.grok, got {}",
             shared_custom.display()
         );
 
-        let indep_custom = resolve_inference_grok_home("independent", true);
+        let indep_custom = resolve_agent_grok_home("independent");
         assert!(
             indep_custom.ends_with("agent-home"),
             "independent+custom → agent-home, got {}",
             indep_custom.display()
         );
 
-        let indep_official = resolve_inference_grok_home("independent", false);
+        let indep_official = resolve_agent_grok_home("independent");
         assert!(
             indep_official.ends_with("agent-home"),
             "independent+official → agent-home, got {}",

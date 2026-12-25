@@ -138,15 +138,7 @@ fn strip_default_reasoning_effort(sealed_config: &Path) {
         Ok(text) => text,
         Err(_) => return,
     };
-    let stripped: String = text
-        .lines()
-        .filter(|line| {
-            let trimmed = line.trim_start();
-            !(trimmed.starts_with("default_reasoning_effort") && trimmed.contains('='))
-        })
-        .collect::<Vec<&str>>()
-        .join("\n")
-        + "\n";
+    let stripped = strip_default_reasoning_effort_text(&text);
     if stripped != text {
         if let Err(e) = fs::write(sealed_config, stripped) {
             tracing::warn!(
@@ -156,6 +148,20 @@ fn strip_default_reasoning_effort(sealed_config: &Path) {
             );
         }
     }
+}
+
+/// 剔除 sealed 副本中的 `default_reasoning_effort`，保证 `--reasoning-effort` 生效。
+pub(crate) fn strip_default_reasoning_effort_text(text: &str) -> String {
+    let stripped: String = text
+        .lines()
+        .filter(|line| {
+            let trimmed = line.trim_start();
+            !(trimmed.starts_with("default_reasoning_effort") && trimmed.contains('='))
+        })
+        .collect::<Vec<&str>>()
+        .join("\n")
+        + "\n";
+    stripped
 }
 
 /// APFS clonefile: CoW clone without extra data copy; still a separate inode
@@ -247,7 +253,18 @@ fn share_file(src: &Path, dest: &Path) -> std::io::Result<()> {
 
 fn write_private_auth(src: &Path, dest: &Path) -> Result<(), String> {
     let bytes = fs::read(src).map_err(|e| format!("read official auth: {e}"))?;
-    fs::write(dest, &bytes).map_err(|e| format!("write proc auth: {e}"))?;
+    write_private_file(dest, &bytes)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(dest, fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+/// 写入私有文件（`0o600`），不走 symlink / hardlink。
+pub(crate) fn write_private_file(dest: &Path, bytes: &[u8]) -> Result<(), String> {
+    fs::write(dest, bytes).map_err(|e| format!("write {}: {e}", dest.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

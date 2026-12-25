@@ -1437,7 +1437,7 @@ pub fn native_media_block_hook_json() -> String {
     )
 }
 
-fn provider_is_text_only(provider_id: &str) -> bool {
+pub(crate) fn provider_is_text_only(provider_id: &str) -> bool {
     let list = match crate::providers::list_custom_providers() {
         Ok(l) => l,
         Err(_) => return true,

@@ -205,6 +205,8 @@ mod secrets;
 
 mod serve;
 
+mod shared_config;
+
 mod session_content_search;
 
 mod session_fsm;

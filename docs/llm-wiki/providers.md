@@ -194,11 +194,13 @@ Left / right split (`ProvidersPanel`):
 
 Clicking a card opens detail/edit. There is **no “Use” button and no global active route**: the composer model menu selects a provider for one chat. No long intro copy, agent-home path, or separate “active route” switcher.
 
-### Custom route requires independent data mode (#557)
+### Shared mode reads `~/.grok` config for every route (#557)
 
-Custom providers are written only under App **agent-home** `config.toml`. Default `session_data_mode=shared` uses `GROK_HOME=~/.grok`, where those sections are invisible — so third-party channels would fail without official login.
+Custom providers are written only under App **agent-home** `config.toml` and never into `~/.grok/config.toml`.
 
-Custom chats do **not** require `session_data_mode=independent`. Spawn resolves `GROK_HOME=agent-home` for a custom route and prepares that home as independent, even while the app-wide mode stays `shared`. Official chats keep `~/.grok` in shared mode and agent-home in independent mode. The Settings session-data control therefore no longer locks shared mode when providers exist.
+In **shared** mode (`session_data_mode=shared`), both official and custom chats use `~/.grok` as their base home and read `~/.grok/config.toml` (models defaults, `[mcp_servers.*]`, `[features]`, permissions, etc.) plus `~/.grok/sessions` / `memory` / `skills`. For a **custom** chat, spawn still prepares `agent-home/config.toml` (custom provider sections + App runtime keys), then seals a private `{app_data}/agent-proc/<uuid>/` home whose `config.toml` is the merge of `~/.grok/config.toml` (base) and agent-home's custom `[model.*]` / `[model_providers.*]` sections (and App runtime keys). If `~/.grok` sets `[models].allowed_models`, the custom section ids are unioned in the sealed copy only. Custom sealed homes omit `auth.json` so official OIDC is never sent to a relay; `sessions` / `memory` / `skills` link back to `~/.grok`. `~/.grok/config.toml` itself is never rewritten.
+
+In **independent** mode (`session_data_mode=independent`), chats spawn against App `agent-home`. The Settings session-data control is never locked by custom providers.
 
 API keys stay in agent-home `config.toml`, are never returned by `providers_list`, and never appear in spawn logs.
 
@@ -223,7 +225,7 @@ Verified working combinations:
 | Custom relay | per-model section id, or the catalog id for `grok_build_proxy` | **absent** (api_key only) |
 | Official (no provider preference) | catalog id (`grok-4.7`) | **synced** from `~/.grok` |
 
-A chat's stored `provider_id` is the single route authority. `[models].default` is a legacy CLI key and never decides a session route. Host prepares auth before each ACP spawn from that chat's route (`prepare_route_auth(custom)`); after official login / account switch the canonical agent-home mirror is refreshed, and a custom spawn still seals a private home without `auth.json`. A live ACP process does not read that shared file: spawn seals a private `GROK_HOME` under `agent-proc/` (#1293). Custom ACP processes also **skip** `authenticate(cached_token)` because that RPC reads `~/.grok/auth.json` even when `GROK_HOME` is agent-home.
+A chat's stored `provider_id` is the single route authority. `[models].default` is a legacy CLI key and never decides a session route. Host prepares auth before each ACP spawn from that chat's route (`prepare_route_auth(custom)`); after official login / account switch the canonical agent-home mirror is refreshed, and a custom spawn still seals a private home without `auth.json`. A live ACP process does not read that shared file: spawn seals a private `GROK_HOME` under `agent-proc/` (#1293). In shared mode, that sealed directory's `config.toml` is based on `~/.grok/config.toml` (with App custom `[model.*]` sections overlaid for custom routes), so shared `[mcp_servers]` / `[features]` / model settings apply to both official and custom chats. Custom ACP processes also **skip** `authenticate(cached_token)` because that RPC reads `~/.grok/auth.json` even when `GROK_HOME` is agent-home.
 
 **Auto-generated session titles** follow the same route. The headless title CLI reads the chat's provider home (`agent-home` for a custom relay, the session-mode home for official) and passes the chat's resolved model with `--model`. A shared `~/.grok` may name an `env_key` provider the GUI process cannot resolve; reading that home without a model made naming fail with 401 even though the chat itself was authenticated.
 

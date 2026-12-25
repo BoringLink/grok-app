@@ -15,9 +15,11 @@ See `docs/llm-wiki/release.md`.
 
 ### Fixed
 - Desktop alerts now appear only when Grok App needs your attention.
+- Shared mode now applies `~/.grok/config.toml` to custom provider chats too. App custom model sections are overlaid into a private sealed home so `~/.grok/config.toml` stays untouched.
 
 **中文 · 修复**
 - 桌面通知只在 Grok App 需要关注时才提醒回合完成。
+- 共享模式下自定义模型会话也会读取 `~/.grok/config.toml`，App 自定义模型段落仅在私有密封目录叠加。
 
 ## [0.5.0] - 2026-12-23
 
