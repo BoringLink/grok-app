@@ -1571,4 +1571,25 @@ explain";
             assert_eq!(rest, sample);
         }
     }
+
+    #[test]
+    fn image_only_steer_prompt_keeps_fallback_at_path() {
+        let dir = std::env::temp_dir().join(format!("t11-steer-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let img = dir.join("steer.png");
+        std::fs::write(&img, b"steer-bytes").unwrap();
+        let att = crate::store::MessageAttachmentStored {
+            path: img.to_string_lossy().into_owned(),
+            name: "steer.png".into(),
+            kind: Some("image".into()),
+            ..Default::default()
+        };
+        let content =
+            super::append_journal_attachment_refs(String::new(), std::slice::from_ref(&att));
+        let native = build_native_image_prompt(&content, Some(std::slice::from_ref(&att)));
+        assert!(native.has_images());
+        assert_eq!(native.image_blocks.len(), 1);
+        assert!(content.contains(&format!("@{}", img.to_string_lossy())));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

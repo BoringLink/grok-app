@@ -8384,6 +8384,79 @@ app_models = {}
     }
 
     #[test]
+    fn omitted_supports_vision_preserves_hand_written_vision_true_and_drops_vision_false() {
+        let _lock = crate::paths::APP_HOME_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let home = std::env::temp_dir().join(format!(
+            "grok-app-provider-hand-vision-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let previous_home = std::env::var("GROK_APP_HOME").ok();
+        std::env::set_var("GROK_APP_HOME", &home);
+
+        let outcome = (|| -> Result<String, String> {
+            ensure_app_dirs().map_err(|e| e.to_string())?;
+            let path = agent_config_toml();
+            write_text(
+                &path,
+                "[model.vis-manual]\nmodel = \"m1\"\nbase_url = \"https://r.example/v1\"\napi_key = \"k\"\napp_provider_mode = \"generic\"\nvision = true\n",
+            )?;
+            upsert_custom_provider(UpsertProviderInput {
+                id: "vis-manual".into(),
+                model: "m1".into(),
+                base_url: "https://r.example/v1".into(),
+                name: Some("R".into()),
+                api_key: None,
+                api_backend: Some("chat_completions".into()),
+                provider_mode: Some(PROVIDER_MODE_GENERIC.into()),
+                create_only: Some(false),
+                models: None,
+                efforts: None,
+                context_window: None,
+                base_url_full_path: None,
+                append_prompt: None,
+                supports_vision: None,
+                extra_headers: None,
+            })?;
+            let kept_true = read_text(&path);
+
+            // Non-explicit edit with vision = false on disk must drop it.
+            write_text(&path, &kept_true.replace("vision = true", "vision = false"))?;
+            upsert_custom_provider(UpsertProviderInput {
+                id: "vis-manual".into(),
+                model: "m1".into(),
+                base_url: "https://r.example/v1".into(),
+                name: Some("R".into()),
+                api_key: None,
+                api_backend: Some("chat_completions".into()),
+                provider_mode: Some(PROVIDER_MODE_GENERIC.into()),
+                create_only: Some(false),
+                models: None,
+                efforts: None,
+                context_window: None,
+                base_url_full_path: None,
+                append_prompt: None,
+                supports_vision: None,
+                extra_headers: None,
+            })?;
+            let cleaned_false = read_text(&path);
+            Ok(format!(
+                "---KEPT---\n{kept_true}\n---CLEANED---\n{cleaned_false}"
+            ))
+        })();
+        match previous_home {
+            Some(value) => std::env::set_var("GROK_APP_HOME", value),
+            None => std::env::remove_var("GROK_APP_HOME"),
+        }
+        let _ = std::fs::remove_dir_all(&home);
+        let combined = outcome.expect("hand vision preserved");
+        let (kept_part, cleaned_part) = combined.split_once("---CLEANED---").expect("sections");
+        assert!(kept_part.contains("vision = true"), "{kept_part}");
+        assert!(!cleaned_part.contains("vision = false"), "{cleaned_part}");
+    }
+
+    #[test]
     fn generic_child_sections_carry_vision_true_and_sync_is_idempotent() {
         let parent = "\
 [model.relay]

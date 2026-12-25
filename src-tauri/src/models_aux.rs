@@ -715,4 +715,30 @@ mod tests {
         let out = build_native_image_prompt("check", Some(&[a]));
         assert!(!out.has_images());
     }
+
+    #[test]
+    fn code_spans_and_fences_are_not_stripped_or_attached_as_images() {
+        let (_d, p) = temp_png("code.png", b"code-png");
+        let prompt = format!("look `@{p}` inline\n\n```\n@{p}\n```\n\nplease see @{p}\n");
+        let out = build_native_image_prompt(&prompt, None);
+        assert_eq!(
+            out.image_blocks.len(),
+            1,
+            "only the non-code @ref is delivered"
+        );
+        assert_eq!(
+            out.text.matches(&format!("@{p}")).count(),
+            2,
+            "code-span and fence refs must both stay in text: {}",
+            out.text
+        );
+        assert!(out.text.contains("please see"));
+    }
+
+    #[test]
+    fn strip_all_native_image_refs_keeps_non_native_extensions_like_svg() {
+        let s = strip_all_native_image_refs("see @/tmp/a.png and @/tmp/b.svg");
+        assert!(!s.contains("@/tmp/a.png"), "{s}");
+        assert!(s.contains("@/tmp/b.svg"), "{s}");
+    }
 }

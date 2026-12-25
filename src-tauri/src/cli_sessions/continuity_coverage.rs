@@ -915,10 +915,7 @@ fn prompt_matches(journal_key: &PromptMatchKey, agent_key: &PromptMatchKey) -> b
             if jb.is_empty() || ab.is_empty() {
                 return jb.is_empty() && ab.is_empty();
             }
-            return ab == jb
-                || ab.ends_with(&format!("\n{jb}"))
-                || (delivered_in_agent == journal_key.expected_native_image_count
-                    && ab.ends_with(&jb));
+            return ab == jb || ab.ends_with(&format!("\n{jb}"));
         }
 
         // Partial delivery (some image files unreadable and kept as `@path` text):
@@ -936,10 +933,11 @@ fn prompt_matches(journal_key: &PromptMatchKey, agent_key: &PromptMatchKey) -> b
                     || agent_key.body.contains(&format!("@{p}"))
             })
             .count();
-        let native_needed = journal_key
-            .expected_native_image_count
-            .saturating_sub(kept_as_text)
-            .max(all_journal_imgs.len().saturating_sub(kept_as_text));
+        // Only images with a concrete `@path` in the sent text can still be
+        // accounted for via `@path` text fallback; id-only cards that failed
+        // materialization were never sent at all, so don't demand native
+        // blocks for text-only `@path` bookkeeping beyond the sent image refs.
+        let native_needed = all_journal_imgs.len().saturating_sub(kept_as_text);
         if native_needed > delivered_in_agent {
             return false;
         }
@@ -948,7 +946,7 @@ fn prompt_matches(journal_key: &PromptMatchKey, agent_key: &PromptMatchKey) -> b
         if jb.is_empty() || ab.is_empty() {
             return jb.is_empty() && ab.is_empty();
         }
-        return ab == jb || ab.ends_with(&format!("\n{jb}")) || ab.ends_with(&jb);
+        return ab == jb || ab.ends_with(&format!("\n{jb}"));
     }
 
     // Legacy / text `@path` rows: original path + body evidence.

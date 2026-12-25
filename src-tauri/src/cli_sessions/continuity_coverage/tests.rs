@@ -1139,7 +1139,8 @@ fn native_branch_rejects_wrong_image_bytes_when_body_empty_and_count_equal() {
 
 #[test]
 fn image_only_prompt_rejects_when_expected_image_count_is_greater_than_delivered() {
-    let fixture = setup(&[("user", ""), ("assistant", "OK")]);
+    // Real journal rows from send_message_inner dual-write card paths as sole-line @path refs.
+    let fixture = setup(&[("user", "@/tmp/1.png\n@/tmp/2.png"), ("assistant", "OK")]);
     set_attachments(
         &fixture,
         "m0",
@@ -1204,4 +1205,29 @@ fn missing_image_fallback_at_path_must_still_appear_in_agent_text() {
     )
     .unwrap();
     assert_ne!(inspect(&fixture).verdict, CoverageVerdict::Complete);
+}
+
+#[test]
+fn partial_delivery_with_unmaterialized_id_only_card_does_not_force_recovery() {
+    let fixture = setup(&[("user", "look"), ("assistant", "OK")]);
+    // Journal has one path-backed image card and one id-only card (path empty) whose blob is missing.
+    set_attachments(
+        &fixture,
+        "m0",
+        vec![
+            native_att("/tmp/ok.png"),
+            MessageAttachmentStored {
+                id: Some("019b0000-0000-7000-8000-000000000099".into()),
+                path: String::new(),
+                name: "gone.png".into(),
+                kind: Some("image".into()),
+                ..Default::default()
+            },
+        ],
+    );
+    let b64 = "aGVsbG8=";
+    // Agent history has the one delivered native image and text "look".
+    write_user_rows_with_images(&fixture, &[("look".into(), false, vec![b64.into()])]);
+    let report = inspect(&fixture);
+    assert_eq!(report.verdict, CoverageVerdict::Complete, "{report:?}");
 }
