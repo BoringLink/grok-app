@@ -253,7 +253,8 @@ fn resolve_agent_dir(session_id: &str) -> Option<std::path::PathBuf> {
     crate::paths::find_agent_session_dir(agent_id, cwd_hint.as_deref(), &mode)
 }
 
-/// Journal `turn_cancelled|host_exit` when the last user turn was abandoned.
+/// Journal the `turn_cancelled|host_exit` marker (rendered as the inline error
+/// row with Retry) when the last user turn was abandoned.
 /// Idempotent: skips when an end-of-turn chip already exists.
 /// Returns the new chip message id when a row was written.
 pub fn heal_interrupted_turn(session_id: &str) -> Option<String> {
@@ -334,7 +335,7 @@ pub fn heal_all_active_leases() {
     }
 }
 
-/// Context for the Continue chip (renderer must not read app_data itself).
+/// Context for the error-row Retry after a host restart (renderer must not read app_data itself).
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InterruptContext {

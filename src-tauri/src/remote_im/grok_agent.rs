@@ -61,16 +61,9 @@ async fn wait_for_cancellation(cancel: &mut Option<oneshot::Receiver<()>>) {
 fn configure_process_tree(cmd: &mut Command) {
     #[cfg(unix)]
     {
-        // SAFETY: pre_exec runs in the child before exec. setsid gives every
-        // Grok turn its own process group so `/stop` can terminate descendants.
-        unsafe {
-            cmd.pre_exec(|| {
-                if libc_setsid() == -1 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
+        // Avoid `pre_exec`: it forces fork(), which runs unsafe CEF atfork handlers on macOS.
+        // `process_group` keeps `/stop` able to terminate descendants via killpg.
+        cmd.process_group(0);
     }
     #[cfg(windows)]
     {
@@ -658,14 +651,6 @@ async fn run_turn_simple(
             cancelled: false,
         },
     }
-}
-
-#[cfg(unix)]
-fn libc_setsid() -> i32 {
-    extern "C" {
-        fn setsid() -> i32;
-    }
-    unsafe { setsid() }
 }
 
 #[cfg(unix)]
