@@ -3,7 +3,6 @@
  */
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContextMenu, computeFlyoutStyle, type ContextMenuItem } from "./ContextMenu";
 import { MENU_AIM_INTENT_DELAY_MS } from "@/lib/menuAim";

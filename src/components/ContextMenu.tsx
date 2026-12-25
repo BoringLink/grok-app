@@ -298,19 +298,11 @@ export function ContextMenu({
   const panelsRef = useRef<Map<number, HTMLDivElement>>(new Map());
   const aimGuardsRef = useRef<Map<number, MenuAimGuard>>(new Map());
   const flyoutSideRef = useRef<Map<number, AimSide>>(new Map());
-  const closeSubTimerRef = useRef<number | null>(null);
   const focusTimerRef = useRef<number | null>(null);
   const clearFocusTimer = useCallback(() => {
     if (focusTimerRef.current != null) {
       window.clearTimeout(focusTimerRef.current);
       focusTimerRef.current = null;
-    }
-  }, []);
-
-  const clearCloseSubTimer = useCallback(() => {
-    if (closeSubTimerRef.current != null) {
-      window.clearTimeout(closeSubTimerRef.current);
-      closeSubTimerRef.current = null;
     }
   }, []);
 
@@ -338,7 +330,6 @@ export function ContextMenu({
   /** 关闭 flyout level >= level 的所有子菜单（保留 level 以下层级）。 */
   const closeFlyoutsFromLevel = useCallback(
     (level: number, opts?: { restoreFocus?: boolean }) => {
-      clearCloseSubTimer();
       clearFocusTimer();
       const safeLevel = Math.max(1, level);
       disposeAimFromFlyoutLevel(safeLevel);
@@ -358,15 +349,14 @@ export function ContextMenu({
         }
       }
     },
-    [clearCloseSubTimer, clearFocusTimer, disposeAimFromFlyoutLevel],
+    [clearFocusTimer, disposeAimFromFlyoutLevel],
   );
 
   const closeAllSubmenus = useCallback(() => {
-    clearCloseSubTimer();
     clearFocusTimer();
     disposeAimFromFlyoutLevel(1);
     setSubStack([]);
-  }, [clearCloseSubTimer, clearFocusTimer, disposeAimFromFlyoutLevel]);
+  }, [clearFocusTimer, disposeAimFromFlyoutLevel]);
 
   /** 在父面板 level 中打开行 id 的子菜单（替换该层已有子菜单并截断更深层）。 */
   const openSubmenuAt = useCallback(
@@ -376,7 +366,6 @@ export function ContextMenu({
       anchorEl: HTMLElement,
       opts?: { focusFirst?: boolean; focusLast?: boolean },
     ) => {
-      clearCloseSubTimer();
       clearFocusTimer();
       disposeAimFromFlyoutLevel(parentLevel + 2);
       setSubStack((prev) => [
@@ -392,7 +381,7 @@ export function ContextMenu({
         }, 0);
       }
     },
-    [clearCloseSubTimer, clearFocusTimer, disposeAimFromFlyoutLevel],
+    [clearFocusTimer, disposeAimFromFlyoutLevel],
   );
 
   const onPositioned = useCallback(
@@ -423,7 +412,6 @@ export function ContextMenu({
         anchor: entry.anchorEl,
         submenu: () => panelsRef.current.get(flyoutLevel) ?? null,
         side: flyoutSideRef.current.get(flyoutLevel) ?? "right",
-        onKeep: clearCloseSubTimer,
         isExtraProtected: (p) => {
           // 更深层 flyout 仍在保护中，或指针已位于更深层 flyout 面板内 → 本层保持展开。
           for (const [deeperLevel, deeperGuard] of aimGuardsRef.current) {
@@ -450,16 +438,15 @@ export function ContextMenu({
         aimGuardsRef.current.delete(flyoutLevel);
       }
     }
-  }, [subStack, clearCloseSubTimer, closeFlyoutsFromLevel]);
+  }, [subStack, closeFlyoutsFromLevel]);
 
   // 卸载时释放全部 aim 守卫与定时器。
   useEffect(
     () => () => {
       disposeAimFromFlyoutLevel(1);
-      clearCloseSubTimer();
       clearFocusTimer();
     },
-    [disposeAimFromFlyoutLevel, clearCloseSubTimer, clearFocusTimer],
+    [disposeAimFromFlyoutLevel, clearFocusTimer],
   );
 
   const activateRow = useCallback(
@@ -495,14 +482,12 @@ export function ContextMenu({
       const currentChild = subStackRef.current[parentLevel];
       if (currentChild?.itemId === id) {
         // 重新进入当前已展开的父行：取消关闭意图并收起比它更深但非本行子树的 flyout。
-        clearCloseSubTimer();
         const guard = aimGuardsRef.current.get(parentLevel + 1);
         if (guard) guard.refresh();
         return;
       }
 
       const applySwitch = () => {
-        clearCloseSubTimer();
         if (hasItemChildren(item)) {
           openSubmenuAt(parentLevel, id, el);
         } else {
@@ -523,12 +508,11 @@ export function ContextMenu({
       }
       applySwitch();
     },
-    [clearCloseSubTimer, closeFlyoutsFromLevel, openSubmenuAt],
+    [closeFlyoutsFromLevel, openSubmenuAt],
   );
 
   const handlePanelEnter = useCallback(
     (flyoutLevel: number) => {
-      clearCloseSubTimer();
       // 指针进入 flyoutLevel：解除其自身及浅层指向它的三角保护。
       // 注意：React 的 mouseenter 进入内层行时也会触发祖先面板 onMouseEnter，
       // 因此绝不能在这里截断更深层 flyout（否则会误关刚打开的孙菜单）。
@@ -537,7 +521,7 @@ export function ContextMenu({
         if (lvl <= flyoutLevel) guard.enterSubmenu();
       }
     },
-    [clearCloseSubTimer],
+    [],
   );
 
   const handlePanelLeave = useCallback(
@@ -547,12 +531,9 @@ export function ContextMenu({
         guard.leaveSubmenu();
         return;
       }
-      clearCloseSubTimer();
-      closeSubTimerRef.current = window.setTimeout(() => {
-        setSubStack((prev) => prev.slice(0, flyoutLevel - 1));
-      }, 180);
+      closeFlyoutsFromLevel(flyoutLevel, { restoreFocus: false });
     },
-    [clearCloseSubTimer],
+    [closeFlyoutsFromLevel],
   );
 
   const handlePanelKeyDown = useCallback(
@@ -646,7 +627,6 @@ export function ContextMenu({
     setPos(clampContextMenuPos(x, y, estimatedWidth, estimatedHeight));
     setSubStack([]);
     disposeAimFromFlyoutLevel(1);
-    clearCloseSubTimer();
     clearFocusTimer();
     // 菜单打开后将键盘焦点放到首个可用项，使 ArrowUp/Down/Right/Escape 立即可用。
     focusTimerRef.current = window.setTimeout(() => {
@@ -659,7 +639,7 @@ export function ContextMenu({
       }
     }, 0);
     return () => clearFocusTimer();
-  }, [open, x, y, estimatedWidth, estimatedHeight, clearCloseSubTimer, clearFocusTimer, disposeAimFromFlyoutLevel]);
+  }, [open, x, y, estimatedWidth, estimatedHeight, clearFocusTimer, disposeAimFromFlyoutLevel]);
 
   // After paint, re-clamp using real menu size if available.
   useLayoutEffect(() => {
@@ -679,7 +659,6 @@ export function ContextMenu({
     if (!open) {
       setSubStack([]);
       disposeAimFromFlyoutLevel(1);
-      clearCloseSubTimer();
       return;
     }
     const onDoc = (e: MouseEvent) => {
@@ -712,7 +691,7 @@ export function ContextMenu({
       document.removeEventListener("mousedown", onDoc, true);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [open, onClose, closeFlyoutsFromLevel, clearCloseSubTimer, disposeAimFromFlyoutLevel]);
+  }, [open, onClose, closeFlyoutsFromLevel, disposeAimFromFlyoutLevel]);
 
   const renderPanelItems = useCallback(
     (panelItems: ContextMenuItem[], level: number) => {

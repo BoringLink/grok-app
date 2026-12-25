@@ -431,6 +431,12 @@ html[data-sidebar-density="compact"] .session-row__meta {
   background: var(--bg-hover);
 }
 
+/* 全局 focus-visible 去掉 outline 后，账号菜单行键盘聚焦时沿用 hover 底色。 */
+.user-menu__item:focus-visible {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
 .user-menu__item-label {
   flex: 1;
   min-width: 0;

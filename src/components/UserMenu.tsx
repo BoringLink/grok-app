@@ -29,6 +29,7 @@ import {
   useFloatingMenu,
 } from "@/lib/floatingMenu";
 import { OPEN_PRESENCE_MS, useOpenPresence } from "@/lib/openPresence";
+import { useMenuAim } from "@/lib/menuAim";
 import type { AccountStatus, CustomProvider, SavedAccount } from "@/lib/api";
 import { formatQuotaResetTime } from "@/lib/accountUi";
 import {
@@ -188,7 +189,6 @@ export function UserMenu({
   const themeFlyoutRef = useRef<HTMLDivElement>(null);
   const [themeSubOpen, setThemeSubOpen] = useState(false);
   const [flyoutStyle, setFlyoutStyle] = useState<CSSProperties | null>(null);
-  const closeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!open) setThemeSubOpen(false);
@@ -198,27 +198,39 @@ export function UserMenu({
     if (closeImmediately && open) onClose();
   }, [closeImmediately, onClose, open]);
 
-  const clearCloseTimer = useCallback(() => {
-    if (closeTimerRef.current != null) {
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-  }, []);
+  const themeAim = useMenuAim({
+    open: open && themeSubOpen && !closeImmediately,
+    token: "theme-flyout",
+    anchorRef: themeItemRef,
+    flyoutRef: themeFlyoutRef,
+    onClose: () => setThemeSubOpen(false),
+  });
 
   const scheduleCloseThemeSub = useCallback(() => {
-    clearCloseTimer();
-    closeTimerRef.current = window.setTimeout(() => {
-      setThemeSubOpen(false);
-      closeTimerRef.current = null;
-    }, 160);
-  }, [clearCloseTimer]);
+    themeAim.onAnchorAreaLeave();
+  }, [themeAim]);
 
-  const openThemeSub = useCallback(() => {
-    clearCloseTimer();
+  const openThemeSub = useCallback((point?: { x: number; y: number }) => {
+    if (point && point.x !== 0 && point.y !== 0) themeAim.setPointer(point);
+    themeAim.keepOpen();
     setThemeSubOpen(true);
-  }, [clearCloseTimer]);
+  }, [themeAim]);
 
-  useEffect(() => () => clearCloseTimer(), [clearCloseTimer]);
+  // 主题子菜单打开时，Escape 先收起子菜单并把焦点还给 Theme 行；无子菜单时交给 useFloatingMenu 关闭整单。
+  useEffect(() => {
+    if (!open || !themeSubOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      themeAim.reset();
+      setThemeSubOpen(false);
+      themeItemRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open, themeSubOpen, themeAim]);
 
   const updateFlyoutPos = useCallback(() => {
     const el = themeItemRef.current;
@@ -319,8 +331,8 @@ export function UserMenu({
             role="menu"
             aria-label={labels.theme}
             style={flyoutStyle}
-            onMouseEnter={openThemeSub}
-            onMouseLeave={scheduleCloseThemeSub}
+            onMouseEnter={() => themeAim.onFlyoutEnter()}
+            onMouseLeave={() => themeAim.onFlyoutLeave()}
           >
             {THEME_OPTIONS.map((pref) => {
               const selected = themePreference === pref;
@@ -336,6 +348,7 @@ export function UserMenu({
                   aria-checked={selected}
                   onClick={() => {
                     onTheme(pref);
+                    themeAim.reset();
                     setThemeSubOpen(false);
                     onClose();
                   }}
@@ -358,6 +371,7 @@ export function UserMenu({
                   role="menuitem"
                   onClick={() => {
                     onThemeEditor();
+                    themeAim.reset();
                     setThemeSubOpen(false);
                     onClose();
                   }}
@@ -632,8 +646,8 @@ export function UserMenu({
               role="menuitem"
               aria-haspopup="menu"
               aria-expanded={themeSubOpen}
-              onClick={openThemeSub}
-              onMouseEnter={openThemeSub}
+              onClick={() => openThemeSub()}
+              onMouseEnter={(e) => openThemeSub({ x: e.clientX, y: e.clientY })}
               onMouseLeave={scheduleCloseThemeSub}
             >
               {theme === "dark" ? (

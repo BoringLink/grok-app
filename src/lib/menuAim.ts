@@ -237,6 +237,14 @@ export class MenuAimGuard {
         : typeof document !== "undefined"
           ? document
           : null;
+    // 持久跟踪指针位置：使第一次打开菜单前就有真实坐标，子菜单关闭时短暂空窗也不会丢失指针轨迹。
+    this.attach();
+  }
+
+  /** 由 hover/click 事件直接同步当前指针位置（首次打开时 document 尚未收到过 mousemove）。 */
+  setPointer(point: AimPoint): void {
+    this.pointer = { x: point.x, y: point.y };
+    this.attach();
   }
 
   /** 开启或同步当前保护目标。token 不变时保留冻结的顶点 A 和进行中的定时器。 */
@@ -278,6 +286,43 @@ export class MenuAimGuard {
   /** 立即重新评估当前指针（例如子菜单重定位后）。 */
   refresh(): void {
     if (this.target) this.evaluate();
+  }
+
+  /** 取消待关闭意图并保持当前子菜单打开（如行 onFocus / onClick / 回到父行）。 */
+  keepOpen(): void {
+    this.clearTimers();
+    this.pendingRow = null;
+    this.target?.onKeep?.();
+  }
+
+  /**
+   * 离开父行或宿主面板区域（如 .cmm__stage）：若指针位于安全三角区内则继续保护，
+   * 否则立即进入短意图延迟关闭（替代原先固定 140ms 计时器）。
+   */
+  leaveAnchorArea(): void {
+    if (!this.target) return;
+    if (this.inSubmenu || this.isPointerInSubmenu()) {
+      this.keepOpen();
+      return;
+    }
+    const p = this.pointer;
+    if (p) {
+      const anchorRect = readRect(this.target.anchor);
+      if (anchorRect && isPointInRect(p, anchorRect)) {
+        this.keepOpen();
+        return;
+      }
+      if (!this.frozenApex) {
+        this.frozenApex = this.computeLeaveApex(p, anchorRect, this.target);
+      }
+      if (this.isInsideTriangle(p, this.target)) {
+        this.keepOpen();
+        if (this.graceMs > 0) this.startGrace();
+        return;
+      }
+    }
+    this.clearTimers();
+    this.startIntent();
   }
 
   /** 进入子菜单面板：解除三角区保护，子菜单靠自身 hover 保持。 */
@@ -359,12 +404,13 @@ export class MenuAimGuard {
     this.lastInAnchor = null;
     this.wasInAnchor = false;
     this.inSubmenu = false;
-    this.detach();
+    // 保持 document 监听直到 dispose()，这样下次打开时能拿到最近的真实指针位置。
   }
 
   dispose(): void {
     this.reset();
     this.pointer = null;
+    this.detach();
   }
 
   private pointerOutsidePendingRow(p: AimPoint): boolean {
@@ -606,14 +652,20 @@ export interface UseMenuAimArgs {
 export interface UseMenuAimApi {
   /** 绑定到子菜单容器 onMouseEnter。 */
   onFlyoutEnter: () => void;
-  /** 绑定到子菜单容器 onMouseLeave（调用方原有的延迟关闭逻辑可继续接在后面或由此触发）。 */
+  /** 绑定到子菜单容器 onMouseLeave。 */
   onFlyoutLeave: () => void;
+  /** 绑定到父行或宿主面板的 onMouseLeave：在安全三角内保持，离开安全区走短延迟关闭。 */
+  onAnchorAreaLeave: () => void;
+  /** 保持打开（清理所有待关闭定时器）。 */
+  keepOpen: () => void;
   /** 兄弟行 onMouseEnter 先调用：返回 true 表示已被安全三角区拦截，不要立即切换。 */
   interceptRowEnter: (
     run: () => void,
     rowEl?: HTMLElement | null,
     point?: AimPoint | null,
   ) => boolean;
+  /** 立即同步指针位置（例如行 onMouseEnter 的 clientX/clientY）。 */
+  setPointer: (point: AimPoint) => void;
   /** 立即关闭子菜单 / 键盘导航前调用，清掉全部 aim 状态。 */
   reset: () => void;
   guard: MenuAimGuard;
@@ -623,8 +675,8 @@ export interface UseMenuAimApi {
 export function useMenuAim(args: UseMenuAimArgs): UseMenuAimApi {
   const { open, token, anchorRef, flyoutRef, side = "right", onClose, onKeep, options } =
     args;
-  const cbRef = useRef({ onClose, onKeep });
-  cbRef.current = { onClose, onKeep };
+  const cbRef = useRef({ onClose, onKeep, side });
+  cbRef.current = { onClose, onKeep, side };
   const graceMs = options?.graceMs;
   const intentDelayMs = options?.intentDelayMs;
 
@@ -647,17 +699,13 @@ export function useMenuAim(args: UseMenuAimArgs): UseMenuAimApi {
       token: token ?? open,
       anchor: () => anchorRef.current,
       submenu: () => flyoutRef.current,
-      side,
+      side: cbRef.current.side,
       onKeep: () => cbRef.current.onKeep?.(),
       onLeaveSafeZone: () => cbRef.current.onClose(),
     });
-    return () => guard.reset();
-  }, [open, token, side, anchorRef, flyoutRef, guard]);
-
-  // 每次渲染后同步一次最新 DOM rect（如 flyout 在下一帧才完成定位挂载）。
-  useEffect(() => {
-    if (open) guard.refresh();
   });
+
+  useEffect(() => () => guard.dispose(), [guard]);
 
   // 卸载时彻底 dispose。
   useEffect(() => () => guard.dispose(), [guard]);
@@ -666,6 +714,9 @@ export function useMenuAim(args: UseMenuAimArgs): UseMenuAimApi {
     () => ({
       onFlyoutEnter: () => guard.enterSubmenu(),
       onFlyoutLeave: () => guard.leaveSubmenu(),
+      onAnchorAreaLeave: () => guard.leaveAnchorArea(),
+      keepOpen: () => guard.keepOpen(),
+      setPointer: (point: AimPoint) => guard.setPointer(point),
       interceptRowEnter: (
         run: () => void,
         rowEl?: HTMLElement | null,

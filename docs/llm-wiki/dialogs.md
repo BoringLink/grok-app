@@ -171,6 +171,22 @@ setAppDialog({
 | Toast / 权限条 / 拖放卡 | `.app-toast` · `.perm-bar` · `.drop-overlay__card` |
 | 左栏 | `.sidebar` |
 
+## 级联菜单与二级浮层：Menu Aim 安全三角区
+
+所有「父行 → 侧面 flyout」级联 / 子菜单浮层 **必须复用 Menu Aim**，禁止回到「固定短计时器一离开就关」或「掠过兄弟行立即切换/关闭」的交互：
+
+- **纯几何与守卫模块**：`src/lib/menuAim.ts` — `pointInTriangle`（叉积符号法，含边界 epsilon，零面积退化三角形返回 false）、`isInMenuAimZone` / `menuAimTriangle`（`side="right"` 取子菜单左上角与左下角 `left/top`、`left/bottom`；`side="left"` 向左展开取 `right/top`、`right/bottom`；视口翻转或重叠钳制由 `resolveAimSide` 推断方向）、`MenuAimGuard` 状态机与单层 React 封装 `useMenuAim`。
+- **顶点 A**：父行内最后一次指针位置（离开父行时冻结；竖直向上下离开父行则取当前位置，使正下方兄弟行不被误保护）。
+- **判定规则**：
+  1. 指针在父行、子菜单面板内，或三角形 ABC 内 → 子菜单保持打开（`graceMs` 上限 300ms，期间移动在走廊内持续保持）。
+  2. 指针进入子菜单面板 → **立即解除保护**（`enterSubmenu`），此后由子菜单自身 hover 维持；离开面板时走短意图延迟（`intentDelayMs` 默认 140ms）裁决。
+  3. 指针在三角区内掠过兄弟行（`interceptRowEnter`）→ 暂不立即切换；继续进入子菜单则不打扰，停留在该兄弟行超过短延迟才切换；指针在三角区外进入兄弟行 → 立即切换或关闭。
+  4. 深层子菜单仍被保护时，通过 `isExtraProtected` 保持其祖先层 flyout 一并打开；关闭/卸载必须清理 `MenuAimGuard`（`dispose`）及全部定时器和 `document` 监听。
+- **已接入组件与写法约束**：
+  - `ContextMenu`（`src/components/ContextMenu.tsx`）：支持 **递归多级** `children` 嵌套 flyout。所有层级平级 portal 到 `document.body`，统一使用实心 `menu-panel context-menu context-menu--flyout att-menu`（禁止裸 `.menu-panel`、禁止透明面板）；层级 `z-index` 为根 `13000`、各级 flyout `13000 + level`；`computeFlyoutStyle` 做左右翻转与视口钳制，向左展开时 `data-side="left"` 同步翻转子箭头。键盘：`ArrowRight` 展开并聚焦首项、`ArrowLeft` 收起当前层并交回父行焦点、`ArrowUp`/`ArrowDown`/`Home`/`End` 循环跳过 disabled；`Escape` 在 `window` 捕获阶段先收起最内层子菜单，无子菜单时再关闭整单（防止冒泡触发全局 Esc-stop 误停生成）。注意：React `onMouseEnter` 进入内层行时会冒泡触发祖先面板 `onMouseEnter`，因此**禁止在面板 `onMouseEnter` 中截断更深层 flyout**。
+  - `ComposerModelMenu`（模型选择器）：`modelsRowRef` ↔ 已 portaled 的 `flyoutRef` 之间接 `useMenuAim`（方向取 `placeModelFlyout` 的 `flySide`），保留 `placeModelFlyout` 定位、搜索输入与 type-to-search；Escape 同样先关模型浮层、再关主面板。
+  - `UserMenu`（主题子菜单）：`themeItemRef` ↔ `themeFlyoutRef` 之间接 `useMenuAim`（方向随 `computeThemeFlyoutStyle` 计算位置自动识别左/右）。
+
 ## 禁止清单
 
 | API / 模式 | 状态 |
@@ -201,7 +217,8 @@ setAppDialog({
 
 - `src/components/GlassModal.tsx` — 公共对话框壳  
 - `src/components/Select.tsx` — 自定义下拉（portal + `useFloatingMenu`）  
-- `src/components/ContextMenu.tsx` — 统一右键 / 行菜单  
+- `src/components/ContextMenu.tsx` — 统一右键 / 行菜单（含递归 flyout 与 Menu Aim）
+- `src/lib/menuAim.ts` — Menu Aim 安全三角区几何、`MenuAimGuard` 与 `useMenuAim`  
 - `src/lib/floatingMenu.ts` — 视口定位、防裁切、native webview cover  
 - `src/App.tsx` — `AppDialog` 类型、`setAppDialog`、portal 渲染  
 - `src/styles/tokens.css` — `--menu-*` / `--menu-context-*` / `--modal-*` / 可选 `--glass-*`  
