@@ -310,7 +310,7 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     expect(badgesIn(container)).toHaveLength(0);
   });
 
-  it("suppresses badges and selection during shortcut recording, modals, settings, and hidden sidebar", () => {
+  it("suppresses badges and selection during shortcut recording, modals, and settings, and hides only badges when sidebar is hidden", () => {
     const { container, opened } = renderWorkbench(["s1", "s2"]);
 
     setShortcutRecordingActive(true);
@@ -343,11 +343,13 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     expect(key("keydown", { key: "1", code: "Digit1", metaKey: true }).defaultPrevented).toBe(false);
     settings.remove();
 
-    // Collapsed sidebar
+    // Collapsed sidebar: inline badges are hidden, but Cmd+number still selects sessions.
     const sidebar = screen.getByTestId("sidebar");
     sidebar.classList.add("sidebar--collapsed");
-    expect(key("keydown", { key: "1", code: "Digit1", metaKey: true }).defaultPrevented).toBe(false);
-    expect(opened).toEqual([]);
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    expect(badgesIn(container)).toHaveLength(0);
+    expect(key("keydown", { key: "2", code: "Digit2", metaKey: true }).defaultPrevented).toBe(true);
+    expect(opened.length).toBeGreaterThan(0);
   });
 
   it("yields a number chord to an explicit user remap of a remappable action", () => {

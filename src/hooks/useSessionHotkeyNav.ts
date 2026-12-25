@@ -2,6 +2,8 @@
  * Window-level Cmd (macOS) / Ctrl (Windows & Linux) + 1…9 session selection and
  * order badges while the modifier is held.
  *
+ * - Badges show only while the sidebar is visible; Cmd/Ctrl+1…9 selection
+ *   still works with the sidebar hidden (slots then follow MRU + catalog order).
  * - Plain modifier hold only sets inline row badges (never opens a modal, so
  *   Cmd+C / Cmd+V stay untouched).
  * - Cmd/Ctrl+0 is never claimed, leaving zoom reset intact; Shift+digit is also
@@ -148,7 +150,7 @@ export function useSessionHotkeyNav(opts?: { enabled?: boolean }): void {
     heldCodesRef.current = new Set();
     windowFocusedRef.current = true;
 
-    const suppressed = () => {
+    const suppressed = (opts?: { forBadge?: boolean }) => {
       let bridgeDisabled = false;
       const checkEnabled = getSessionHotkeyBridge()?.isEnabled;
       if (checkEnabled) {
@@ -161,7 +163,10 @@ export function useSessionHotkeyNav(opts?: { enabled?: boolean }): void {
       return (
         bridgeDisabled ||
         isSessionHotkeySuppressed({
-          sidebarHidden: querySidebarEl() === null,
+          // Cmd+1…9 session selection still works while the sidebar is hidden;
+          // only the inline row badges require a visible sidebar.
+          sidebarHidden:
+            opts?.forBadge !== false && querySidebarEl() === null,
           overlayOpen: isSessionOverlayOrMenuOpen(),
           recording: isShortcutRecordingActive(),
           settingsOpen: isSessionSettingsPageOpen(),
@@ -247,7 +252,7 @@ export function useSessionHotkeyNav(opts?: { enabled?: boolean }): void {
       ) {
         // While the Ctrl+Tab MRU panel is open, useSessionMruNav owns Ctrl+digit.
         if (getSessionMruPanelState() !== null && !e.metaKey) return;
-        if (suppressed()) return;
+        if (suppressed({ forBadge: false })) return;
         // A real digit keydown carrying metaKey/ctrlKey is ground truth (covers
         // Cmd+Tab app switch into Grok where Meta keydown is not re-delivered).
         // Passive MutationObserver ticks only use heldCodesRef, so badges never

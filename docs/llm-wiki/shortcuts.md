@@ -65,9 +65,11 @@ is not consumed and no fallback runs.
 
 - Plain modifier hold **never** opens a modal or intercepts letter keys (`Cmd+C`,
   `Cmd+V`, etc. behave normally).
-- Badges and `Cmd/Ctrl+1…9` are suppressed when:
-  - the sidebar is missing or has `.sidebar--hidden` / `.sidebar--collapsed`
-    (`querySidebarEl() === null`);
+- **Badges** are suppressed when the sidebar is hidden/missing, and **both badges and
+  `Cmd/Ctrl+1…9` selection** are suppressed when:
+  - for badges only: the sidebar is missing or has `.sidebar--hidden` / `.sidebar--collapsed`
+    (`querySidebarEl() === null`) — `Cmd/Ctrl+1…9` selection still works with the sidebar
+    hidden (slots then follow MRU + live catalog order);
   - a modal/palette overlay (`.overlay:not(.session-mru-overlay)`) or context
     menu (`.context-menu`) is open, or Settings page is shown (`.settings-page`);
   - Settings → Keyboard shortcut recording is active (`isShortcutRecordingActive()`);
