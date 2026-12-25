@@ -251,13 +251,13 @@ async fn start_creates_worktree_session_claim_and_sends_the_opening_prompt() {
         fake.log(),
         [
             "base",
-            "worktree t-1-add-login",
+            "worktree feat/t-1-add-login",
             "session T-1 Add login",
             "send"
         ]
     );
     assert_eq!(started.session_id, "new-1");
-    assert_eq!(started.branch, "t-1-add-login");
+    assert_eq!(started.branch, "feat/t-1-add-login");
     assert_eq!(started.base_branch, "main");
     assert!(!started.queued);
     let claim = started.task.claim.clone().unwrap();
@@ -276,7 +276,7 @@ async fn start_creates_worktree_session_claim_and_sends_the_opening_prompt() {
     let (to, prompt) = fake.prompts.lock().unwrap()[0].clone();
     assert_eq!(to, "new-1");
     assert!(prompt.starts_with("[Task] T-1 Add login"), "{prompt}");
-    assert!(prompt.contains("branch t-1-add-login, created from main"));
+    assert!(prompt.contains("branch feat/t-1-add-login, created from main"));
     assert!(prompt.contains("task_land"));
     assert_eq!(fake.prefs.lock().unwrap()[0], SessionPrefs::default());
     assert_eq!(*fake.announced.lock().unwrap(), 1);
@@ -293,10 +293,7 @@ async fn start_names_worktree_branch_and_session_title_after_the_task() {
 
     let started = start(&fake, &s.tasks, user_start("T-1")).await.unwrap();
 
-    assert_eq!(
-        started.branch,
-        "t-1-naming-worktree-branch-creating-sessions"
-    );
+    assert_eq!(started.branch, "chore/t-1-naming-worktree-branch-creating");
     let logged = fake.log();
     assert!(
         logged.iter().any(|line| line
@@ -385,7 +382,7 @@ async fn failure_at_each_step_rolls_back_everything_before_it() {
             FailAt::Worktree,
             SendOutcome::Started,
             "start_failed",
-            vec!["base", "worktree t-1-step"],
+            vec!["base", "worktree feat/t-1-step"],
         ),
         (
             FailAt::Session,
@@ -393,7 +390,7 @@ async fn failure_at_each_step_rolls_back_everything_before_it() {
             "start_failed",
             vec![
                 "base",
-                "worktree t-1-step",
+                "worktree feat/t-1-step",
                 "session T-1 Step",
                 "remove worktree",
             ],
@@ -404,7 +401,7 @@ async fn failure_at_each_step_rolls_back_everything_before_it() {
             "retry_later",
             vec![
                 "base",
-                "worktree t-1-step",
+                "worktree feat/t-1-step",
                 "session T-1 Step",
                 "send",
                 "discard session",
@@ -417,7 +414,7 @@ async fn failure_at_each_step_rolls_back_everything_before_it() {
             "start_failed",
             vec![
                 "base",
-                "worktree t-1-step",
+                "worktree feat/t-1-step",
                 "session T-1 Step",
                 "send",
                 "discard session",
@@ -881,7 +878,7 @@ async fn real_start_binds_a_new_worktree_session_with_inherited_settings() {
         row.worktree_path.as_deref(),
         Some(started.worktree_path.as_str())
     );
-    assert_eq!(row.worktree_branch.as_deref(), Some("t-1-add-login"));
+    assert_eq!(row.worktree_branch.as_deref(), Some("feat/t-1-add-login"));
     assert_eq!(row.model_id.as_deref(), Some("grok-code-fast"));
     assert_eq!(row.effort.as_deref(), Some("low"));
     assert_eq!(row.permission_policy.as_deref(), Some("plan"));
@@ -892,7 +889,7 @@ async fn real_start_binds_a_new_worktree_session_with_inherited_settings() {
             Path::new(&started.worktree_path),
             &["branch", "--show-current"]
         ),
-        "t-1-add-login"
+        "feat/t-1-add-login"
     );
 
     crate::commands::remove_created_worktree(&started.worktree_path).unwrap();
@@ -920,7 +917,7 @@ async fn real_start_that_fails_to_send_removes_worktree_branch_and_session() {
     assert_eq!(crate::store::load_sessions_index().len(), sessions_before);
     let worktrees = git(&repo, &["worktree", "list", "--porcelain"]);
     assert_eq!(worktrees.matches("worktree ").count(), 1, "{worktrees}");
-    assert_eq!(git(&repo, &["branch", "--list", "t-1-*"]), "");
+    assert_eq!(git(&repo, &["branch", "--list", "feat/t-1-*"]), "");
     assert!(tasks.resolve(&task.id).unwrap().claim.is_none());
     assert!(tasks.task_worktree(&task.id).unwrap().is_none());
 }

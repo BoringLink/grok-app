@@ -72,12 +72,12 @@ fn old_bodies_still_parse_and_new_fields_are_optional() {
     assert!(!old.create_worktree);
     assert_eq!(old.model, None);
     let new: CreateSessionBody = serde_json::from_str(
-        r#"{"projectPath":"/p","prompt":"hi","createWorktree":true,"worktreeName":"wt",
+        r#"{"projectPath":"/p","prompt":"hi","createWorktree":true,"worktreeName":"feat/wt",
             "model":"grok-4","effort":"high","permissionMode":"plan","providerId":"official"}"#,
     )
     .unwrap();
     assert!(new.create_worktree);
-    assert_eq!(new.worktree_name.as_deref(), Some("wt"));
+    assert_eq!(new.worktree_name.as_deref(), Some("feat/wt"));
     assert_eq!(new.permission_mode.as_deref(), Some("plan"));
 }
 
@@ -175,17 +175,19 @@ async fn create_worktree_makes_a_branch_off_the_main_checkout_and_binds_it() {
     assert_eq!(code, StatusCode::OK, "{:?}", result.message);
     let row = session(&result.session_id);
     let path = row.worktree_path.clone().expect("bound worktree");
-    assert_eq!(row.worktree_branch.as_deref(), Some("fix-login"));
+    assert_eq!(row.worktree_branch.as_deref(), Some("fix/login"));
     assert_eq!(
         git(Path::new(&path), &["branch", "--show-current"]),
-        "fix-login"
+        "fix/login"
     );
     assert!(crate::commands::app_worktree_row_for_path(&path).is_some());
+    let app_row = crate::commands::app_worktree_row_for_path(&path).unwrap();
+    assert_eq!(app_row.name, "fix-login");
 
     let (code, named) = execute_create(
         CreateSessionBody {
             create_worktree: true,
-            worktree_name: Some("custom-wt".into()),
+            worktree_name: Some("feat/custom-wt".into()),
             ..body(&project)
         },
         |sid, _prompt| async move { TurnResult::started(sid) },
@@ -195,10 +197,10 @@ async fn create_worktree_makes_a_branch_off_the_main_checkout_and_binds_it() {
     assert_eq!(code, StatusCode::OK);
     assert_eq!(
         session(&named.session_id).worktree_branch.as_deref(),
-        Some("custom-wt")
+        Some("feat/custom-wt")
     );
 
-    // 省略 worktreeName 与 title 时从 prompt 提炼干净任务 slug（去 `- ` 与虚词，≤48 按词截断）。
+    // 省略 worktreeName 与 title 时从 prompt 提炼干净分支（去 `- ` 与虚词，加 type 前缀）。
     let (code, prompted) = execute_create(
         CreateSessionBody {
             title: None,
@@ -216,14 +218,14 @@ async fn create_worktree_makes_a_branch_off_the_main_checkout_and_binds_it() {
     let prompt_row = session(&prompted.session_id);
     assert_eq!(
         prompt_row.worktree_branch.as_deref(),
-        Some("naming-worktree-branch-create-session")
+        Some("chore/naming-worktree-branch-create-session")
     );
     assert_eq!(prompt_row.title, "Refactor the naming…");
 
     for row in [row, session(&named.session_id), prompt_row] {
         crate::commands::remove_created_worktree(row.worktree_path.as_deref().unwrap()).unwrap();
     }
-    assert_eq!(git(&repo, &["branch", "--list", "fix-login"]), "");
+    assert_eq!(git(&repo, &["branch", "--list", "fix/login"]), "");
 }
 
 #[tokio::test]
@@ -256,7 +258,15 @@ async fn create_worktree_is_refused_without_side_effects() {
                 worktree_name: Some("bad name".into()),
                 ..body(&project)
             },
-            "valid git branch name",
+            "worktreeName must be a valid branch",
+        ),
+        (
+            CreateSessionBody {
+                create_worktree: true,
+                worktree_name: Some("loose-name".into()),
+                ..body(&project)
+            },
+            "worktreeName must be a valid branch",
         ),
         (
             CreateSessionBody {

@@ -73,13 +73,13 @@ App 启动后 Host 绑定 `127.0.0.1:0`，把 `{url, token, pid}` 写到：
 
 只跑 `worktree list --porcelain`。不跑 `worktree add` / `remove`。符号链接如果指到仓库外，canonicalize 之后对不上列表，同样 400。
 
-`createWorktree: true` 新建并绑定一个 worktree。显式给定的合法 `worktreeName` 原样保留（沿用 `valid_worktree_seed` / `valid_provision_name` 契约）；省略 `worktreeName` 时按任务文本提炼干净的小写 kebab-case slug（优先取 `title`，没有 `title` 时取 `prompt` 原文而非先截断的标题）：去掉列表标记（`- `、`* `、`1. `、`- [ ] ` 等）与 `Refactor the` / `Fix the` 等填充开头，过滤虚词，最多 5 个词、总长 ≤ 48 字符，且只在词边界截断（例如 `- Refactor the naming of worktree and branch …` → `naming-worktree-branch`，绝不出现 `…-wo` 这类断词）。派生不出 ASCII slug（如纯中文标题）时回退为 `session-<id 前 8 位字母数字>`。重名自动加 `-2`…`-5`。`createWorktree: true` 且未传 `title` 时，会话行标题直接写成 `heuristic_title(prompt)`（去列表标记、按词边界 ≤28 字符），不再停留在占位名。worktree 在幂等记录占位之后才创建，会话行落盘失败时用安全删除（不带 `--force`，删分支用 `-d`）收回。校验失败一律 400，且什么都不建：
+`createWorktree: true` 新建并绑定一个 worktree。分支名强制遵循会话分支规格 `<type>/<clean-slug>`：`<type>` 只能是 `feat` / `fix` / `chore`，`<slug>` 为小写字母数字与单个连字符（不以 `-` 开头或结尾、无连续 `--`、≤ 40 字符），整体 ≤ 64 字节且必须通过 `git check-ref-format --branch`（`is_valid_session_branch`）。显式给定的 `worktreeName` 只有满足该规格才原样保留（松散名字如 `my-wt`、`feature/x`、带空格或大写字符一律拒绝，绝不静默改写显式参数）；省略 `worktreeName` 时按标题 / prompt 提炼 `<type>/<slug>`：识别显式 `feat/`、`fix:` 前缀，或根据文本信号选型（fix/bug/修复 → `fix`，refactor/docs/test/ci/deps → `chore`，其余 → `feat`），slug 去列表标记、填充词与虚词，最多 5 个词、≤ 40 字符、按词边界截断（例如 `- Refactor the naming of worktree and branch …` → `chore/naming-worktree-branch`；`Fix Login` → `fix/login`）。派生不出 ASCII slug（如纯中文标题）时回退 `<type>/session-<id 前 8 位字母数字>`。worktree 目录名是分支名的扁平映射 `<type>-<slug>`（`flat_worktree_name`，如分支 `feat/login` 对应目录名 `feat-login`），重名自动在目录名与分支名同时加 `-2`…`-5`。`createWorktree: true` 且未传 `title` 时，会话行标题直接写成 `heuristic_title(prompt)`（去列表标记、按词边界 ≤28 字符），不再停留在占位名。worktree 在幂等记录占位之后才创建，会话行落盘失败时用安全删除（不带 `--force`，删分支用 `-d`）收回。校验失败一律 400，且什么都不建：
 
 | 条件 | 失败文案 |
 |------|----------|
 | 不和 `worktreePath` 同时出现 | `createWorktree and worktreePath are mutually exclusive` |
 | `worktreeName` 只在 `createWorktree` 时出现 | `worktreeName needs createWorktree` |
-| `worktreeName` 是合法分支名、无空格 | `worktreeName must be a valid git branch name without spaces` |
+| `worktreeName` 不是符合规格的 `<feat\|fix\|chore>/<slug>` 分支名（`git check-ref-format` 校验失败也包含在内） | `worktreeName must be a valid branch of the form feat/<slug>, fix/<slug> or chore/<slug>` |
 | 不是 SSH 项目 | `createWorktree is not supported for SSH projects` |
 | 项目是 git 仓库 | `createWorktree needs a git repository` |
 

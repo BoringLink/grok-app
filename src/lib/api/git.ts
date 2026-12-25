@@ -303,7 +303,9 @@ export async function appWorktreesRebuild() {
  * The location is decided by the host from `session_data_mode`:
  * shared → `grok worktree create` (CLI-managed), independent → sibling of the
  * main checkout. The host also records the worktree in the App registry and
- * checks out a branch named after the worktree. Used by the fork /
+ * checks out `name` as a branch of the form
+ * `<feat|fix|chore>/<slug>` (validated with `git check-ref-format`) and places
+ * the worktree directory at the flat `<type>-<slug>` name. Used by the fork /
  * resume-restore flows, which bind an existing session afterwards; regular
  * chats provision on their first message via {@link worktreeProvisionForSession}.
  * Throws when not a git repo / git or CLI missing / path exists / invalid name.

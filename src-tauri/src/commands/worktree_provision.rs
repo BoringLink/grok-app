@@ -113,29 +113,19 @@ pub async fn worktree_provision_for_session(
         }
         let (title, named_branch) =
             crate::session_title::name_work_for_provision(&id, &first_message).unwrap_or_default();
-        let seed = named_branch
-            .as_deref()
-            .map(str::trim)
-            .filter(|name| valid_provision_name(name))
-            .map(str::to_string)
-            .or_else(|| title.as_deref().and_then(clean_branch_slug))
-            .or_else(|| clean_branch_slug(&first_message))
-            .unwrap_or_else(|| {
-                format!(
-                    "wt-{}",
-                    id.chars()
-                        .filter(char::is_ascii_alphanumeric)
-                        .take(8)
-                        .collect::<String>()
-                )
-            });
+        let branch = session_branch_seed(
+            named_branch.as_deref(),
+            title.as_deref(),
+            &first_message,
+            &id,
+        );
         // 离线回退用与 sessionAutoTitle 一致的 heuristic_title：之后 refine_title_in_background
         // 仍能用 LLM 标题替换它；已拿到 LLM 标题时保留，不被覆盖。
         let title = title.or_else(|| {
             let fallback = crate::session_title::heuristic_title(&first_message);
             (!fallback.is_empty()).then_some(fallback)
         });
-        let created = create_worktree_core(&project.path, &seed, None)?;
+        let created = create_worktree_core(&project.path, &branch, None)?;
         // 绑定失败时这个 worktree 没有任何会话认领：回滚掉，避免留下既不在
         // 会话里、也不会被归档回收的孤儿目录。
         if let Err(error) = crate::store::set_session_worktree(
@@ -245,15 +235,22 @@ fn rollback_error(created: &CreatedWorktree, error: String) -> String {
 
 /// 按 `session_data_mode` 决定的位置创建 worktree，并登记到 App 登记库。
 ///
-/// shared → `grok worktree create`（CLI 登记库管理）+ `git switch -c`；
-/// independent → 主检出旁边的 `git worktree add -b`。两种模式都检出与
-/// worktree 同名的分支，名字冲突时追加 `-2`…`-5`。
+/// `branch` 必须符合 `<feat|fix|chore>/<clean-slug>` 且通过 `git check-ref-format`。
+/// worktree 目录名把 `/` 映射为 `-`（如分支 `feat/login` 对应目录名 `feat-login`），
+/// 避免 `grok worktree create` 洗掉斜杠导致登记名与目录错位。
+///
+/// shared → `grok worktree create <dir>` + `git switch -c <branch>`；
+/// independent → `git worktree add -b <branch> <sibling dir>`。名字冲突时追加 `-2`…`-5`。
 fn create_worktree_core(
     project_path: &str,
-    seed: &str,
+    branch: &str,
     start_ref: Option<&str>,
 ) -> Result<CreatedWorktree, String> {
-    if !valid_provision_name(seed) {
+    if !is_valid_session_branch(branch) {
+        return Err("invalid session branch name (expected feat/fix/chore slug)".into());
+    }
+    let seed = flat_worktree_name(branch);
+    if !valid_provision_name(&seed) {
         return Err("invalid worktree name".into());
     }
     let start_ref = sanitize_start_ref(start_ref)?;
@@ -265,29 +262,30 @@ fn create_worktree_core(
             return Err("Grok Build CLI is required to create a shared worktree".into());
         }
         // `grok worktree create <name>` 遇到同名 worktree 会直接报错，因此把整个候选名
-        // 的冲突重试放在循环内，保证 worktree 目录名与检出的分支名始终一致。
+        // 的冲突重试放在循环内；目录名与分支名使用同一后缀。
         let mut shared_created = None;
         let mut last_error = String::from("grok worktree create failed");
         for suffix in ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8"] {
-            let candidate = format!("{seed}{suffix}");
-            if !valid_provision_name(&candidate) {
+            let candidate_branch = format!("{branch}{suffix}");
+            if !is_valid_session_branch(&candidate_branch) {
                 continue;
             }
+            let candidate_name = flat_worktree_name(&candidate_branch);
             match crate::cli_worktrees::cli_worktree_create_blocking(
-                &candidate,
+                &candidate_name,
                 start_ref.as_deref(),
                 Path::new(project_path),
             ) {
                 Ok(path) => {
-                    match git(&path, &["switch", "-c", &candidate]) {
+                    match git(&path, &["switch", "-c", &candidate_branch]) {
                         Ok(()) => {
-                            shared_created = Some((path, candidate.clone(), candidate));
+                            shared_created = Some((path, candidate_name, candidate_branch));
                             break;
                         }
                         Err(error) => {
                             let cleanup = CreatedWorktree {
                                 path: path.clone(),
-                                name: candidate.clone(),
+                                name: candidate_name.clone(),
                                 branch: String::new(),
                                 mode: mode.clone(),
                                 main: main.clone(),
@@ -305,14 +303,24 @@ fn create_worktree_core(
         let mut created = None;
         let mut last_error = String::from("could not create worktree");
         for suffix in ["", "-2", "-3", "-4", "-5"] {
-            let name = format!("{seed}{suffix}");
+            let candidate_branch = format!("{branch}{suffix}");
+            if !is_valid_session_branch(&candidate_branch) {
+                continue;
+            }
+            let name = flat_worktree_name(&candidate_branch);
             let target = crate::commands::build_worktree_sibling_path(&main, &name)?;
             if Path::new(&target).exists() {
                 continue;
             }
-            // 参数块单独成域：借用的 name / target 在移动进 created 之前释放。
+            // 参数块单独成域：借用的 candidate_branch / target 在移动进 created 之前释放。
             let result = {
-                let mut args = vec!["worktree", "add", "-b", name.as_str(), target.as_str()];
+                let mut args = vec![
+                    "worktree",
+                    "add",
+                    "-b",
+                    candidate_branch.as_str(),
+                    target.as_str(),
+                ];
                 if let Some(reference) = start_ref.as_deref() {
                     args.push(reference);
                 }
@@ -320,7 +328,7 @@ fn create_worktree_core(
             };
             match result {
                 Ok(()) => {
-                    created = Some((target, name.clone(), name));
+                    created = Some((target, name, candidate_branch));
                     break;
                 }
                 Err(error) => last_error = error,
@@ -373,7 +381,7 @@ pub struct WorktreeCreateNamedResult {
     pub mode: String,
 }
 
-/// 以调用方给定的名字创建 worktree（不绑定会话）。
+/// 以调用方给定的分支名（`<feat|fix|chore>/<slug>`）创建 worktree（不绑定会话）。
 ///
 /// 供分叉 / 恢复代码的分叉流使用：它们先拿到路径，再自行绑定已有会话。
 /// 普通会话只有在用户为该会话开启 worktree 选项后，才在首条消息时走
@@ -397,8 +405,7 @@ pub async fn worktree_create_named(
         }) {
             return Err("project path is not a git repository".into());
         }
-        let safe_name = crate::commands::sanitize_worktree_name(name.trim())?;
-        let created = create_worktree_core(project, &safe_name, start_point.as_deref())?;
+        let created = create_worktree_core(project, name.trim(), start_point.as_deref())?;
         Ok(WorktreeCreateNamedResult {
             path: created.path,
             name: created.name,
@@ -469,23 +476,24 @@ pub fn main_checkout_base(project_path: &str) -> Option<String> {
     main_checkout_snapshot(project_path).map(|base| base.branch)
 }
 
-/// 以 `seed` 为名、按当前 `session_data_mode` 的位置，从主检出当前分支
+/// 以符合分支规格的 `branch_seed` 为名、按当前 `session_data_mode` 的位置，从主检出当前分支
 /// 创建 worktree 并登记（名字冲突追加 `-2`…`-5`）。
-pub fn create_worktree_from_main(project_path: &str, seed: &str) -> Result<BaseWorktree, String> {
+pub fn create_worktree_from_main(project_path: &str, branch_seed: &str) -> Result<BaseWorktree, String> {
     let base = main_checkout_snapshot(project_path)
         .ok_or_else(|| "project is not a git repository with a commit".to_string())?;
-    create_worktree_at(project_path, seed, &base)
+    create_worktree_at(project_path, branch_seed, &base)
 }
 
 /// Creates the worktree from `base.commit`, not from the branch name: a land
 /// that moves the branch after `base` was read does not change the start.
 /// Recorded as based on `base.branch`, which is where it lands.
+/// `branch_seed` must satisfy the `<type>/<slug>` session branch spec.
 pub fn create_worktree_at(
     project_path: &str,
-    seed: &str,
+    branch_seed: &str,
     base: &BaseSnapshot,
 ) -> Result<BaseWorktree, String> {
-    let created = create_worktree_core(project_path, seed, Some(&base.commit))?;
+    let created = create_worktree_core(project_path, branch_seed, Some(&base.commit))?;
     Ok(BaseWorktree {
         path: created.path,
         name: created.name,
@@ -508,9 +516,6 @@ pub fn remove_created_worktree(path: &str) -> Result<(), String> {
         CollectResult::Unmanaged => Err(format!("worktree left at {path}: not App-managed")),
     }
 }
-
-/// 自动生成的分支 / worktree 名最大长度（不含 `-2` 等冲突后缀，后缀另有 64 字符上限兜底）。
-pub(crate) const AUTO_SEED_MAX_CHARS: usize = 48;
 
 const SLUG_MAX_WORDS: usize = 5;
 
@@ -772,19 +777,12 @@ fn trim_edge_stop_words(mut words: Vec<String>) -> Vec<String> {
     words
 }
 
-/// LLM / 标题 / 提示词派生的干净分支名：小写 kebab-case、≤ 48 字符、按词边界截断。
-pub(crate) fn clean_branch_slug(text: &str) -> Option<String> {
-    clean_task_slug(text, AUTO_SEED_MAX_CHARS, SLUG_MAX_WORDS)
-        .filter(|slug| valid_provision_name(slug))
-}
-
-/// 任务会话的 worktree / 分支名：`t-12-add-login`，标题提炼为干净 ASCII
-/// kebab-case 词组，含 `t-<seq>-` 前缀总长不超过 48；标题派生不出时为 `t-12`。
+/// 任务会话的 worktree 分支名：`feat/t-12-add-login`（按标题选 `feat`/`fix`/`chore`，
+/// 含 `t-<seq>-` 的任务 slug 总长不超过 40，完整分支名不超过 48 字符且通过 git ref 校验）。
 pub fn task_worktree_seed(seq: i64, title: &str) -> String {
-    let prefix = format!("t-{seq}");
-    let budget = AUTO_SEED_MAX_CHARS.saturating_sub(prefix.len() + 1);
+    let task_prefix = format!("t-{seq}");
+    let budget = BRANCH_SLUG_MAX_CHARS.saturating_sub(task_prefix.len() + 1);
     let slug = clean_task_slug(title, budget, SLUG_MAX_WORDS).unwrap_or_default();
-    // 按 UTF-8 字节预算截断，保证纯中文标题也能保留任务词而不是只剩 `t-<seq>`。
     let mut slug_bytes = 0usize;
     let fitted: String = slug
         .chars()
@@ -798,39 +796,241 @@ pub fn task_worktree_seed(seq: i64, title: &str) -> String {
         })
         .collect();
     let fitted = fitted.trim_matches('-');
-    if fitted.is_empty() {
-        return prefix;
-    }
-    let seed = format!("{prefix}-{fitted}");
-    if seed.len() <= AUTO_SEED_MAX_CHARS && valid_provision_name(&seed) {
-        seed
+    let branch_type = branch_type_for(&clean_task_title(title));
+    let fitted = fitted
+        .strip_prefix(&format!("{branch_type}-"))
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(fitted);
+    let raw_slug = if fitted.is_empty() {
+        task_prefix.clone()
     } else {
-        prefix
+        format!("{task_prefix}-{fitted}")
+    };
+    let branch = format!("{branch_type}/{raw_slug}");
+    if is_valid_session_branch(&branch) {
+        branch
+    } else {
+        let fallback = format!("{branch_type}/t-{seq}");
+        debug_assert!(is_valid_session_branch(&fallback));
+        fallback
     }
 }
 
-/// 调用方指定的 worktree / 分支名是否可直接使用。
+/// 调用方指定的分支名是否符合会话 worktree 分支规格。
 pub fn valid_worktree_seed(name: &str) -> bool {
-    valid_provision_name(name)
+    is_valid_session_branch(name)
 }
 
-/// 会话 API `createWorktree` 的 worktree 名：显式给定的合法名字原样保留；
-/// 省略时由标题（或提示词）提炼干净的任务 slug；都不可用时为 `session-<短 id>`。
-pub fn session_worktree_seed(name: Option<&str>, title: &str, fallback_id: &str) -> String {
-    name.map(str::trim)
-        .filter(|name| valid_provision_name(name))
-        .map(str::to_string)
-        .or_else(|| clean_branch_slug(title))
+pub(crate) const BRANCH_TYPES: [&str; 3] = ["feat", "fix", "chore"];
+
+const BRANCH_SLUG_MAX_CHARS: usize = 40;
+
+/// 由 `git check-ref-format` 把关的 git 分支名合法性：用 `--branch` 连 HEAD 语义的
+/// 分支规则（拒绝前导 `-`、`@{`、控制字符、空白、`..`、`.lock`、路径组件以 `.` 开头等）
+/// 一起校验，且禁止以 `/` 结尾或包含连续 `/`。
+pub(crate) fn is_git_ref_branch(branch: &str) -> bool {
+    if branch.is_empty()
+        || branch != branch.trim()
+        || branch.starts_with('-')
+        || branch.contains("//")
+        || branch.ends_with('/')
+    {
+        return false;
+    }
+    crate::process_util::command("git")
+        .args(["check-ref-format", "--branch", branch])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// 会话 worktree 分支规格：`<feat|fix|chore>/<clean-slug>`，slug 为小写字母数字与单个连字符，
+/// 非空、不以连字符开头/结尾，整体通过 `git check-ref-format` 且不超过 64 字节。
+pub fn is_valid_session_branch(branch: &str) -> bool {
+    if branch.len() > 64 || branch != branch.trim() {
+        return false;
+    }
+    let Some((prefix, slug)) = branch.split_once('/') else {
+        return false;
+    };
+    if !BRANCH_TYPES.contains(&prefix) || slug.is_empty() || slug.starts_with('-') || slug.ends_with('-')
+    {
+        return false;
+    }
+    if !slug
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        || slug.contains("--")
+    {
+        return false;
+    }
+    is_git_ref_branch(branch)
+}
+/// 把分支名映射为单段目录 / CLI worktree 名：`feat/login` → `feat-login`。
+pub fn flat_worktree_name(branch: &str) -> String {
+    branch.trim().replace('/', "-")
+}
+
+fn branch_type_for(text: &str) -> &'static str {
+    let words: Vec<String> = text
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .flat_map(split_camel_case)
+        .map(|word| word.to_lowercase())
+        .take(8)
+        .collect();
+    let has = |list: &[&str]| words.iter().any(|w| list.contains(&w.as_str()));
+    if has(&[
+        "fix", "bug", "bugfix", "broken", "error", "crash", "crashes", "fail", "fails", "failed",
+        "failure", "hotfix", "patch", "defect", "issue", "修复",
+    ]) {
+        return "fix";
+    }
+    if has(&[
+        "chore", "cleanup", "clean", "refactor", "refactoring", "rename", "docs", "doc",
+        "documentation", "ci", "build", "deps", "dependency", "dependencies", "test", "tests",
+        "testing", "style", "format", "formatting", "lint", "bump", "version", "readme", "typo",
+    ]) {
+        return "chore";
+    }
+    "feat"
+}
+
+fn clean_branch_type_and_slug(text: &str) -> (Option<&'static str>, Option<String>) {
+    let cleaned = clean_task_title(text);
+    let trimmed = cleaned.trim_start();
+    // 只在 `<type>/` 或 `<type>:` 分隔符处识别显式前缀；裸动词（如 "Fix login"）走关键词选型。
+    let explicit = BRANCH_TYPES.iter().find_map(|candidate| {
+        let rest = strip_prefix_ci(trimmed, candidate)?;
+        let rest = rest.strip_prefix('/').or_else(|| rest.strip_prefix(':'))?;
+        let slug_source = rest.trim_start();
+        let branch_type = match *candidate {
+            "fix" => "fix",
+            "chore" => "chore",
+            _ => "feat",
+        };
+        Some((branch_type, slug_source))
+    });
+    if let Some((branch_type, source)) = explicit {
+        let slug = clean_task_slug(source, BRANCH_SLUG_MAX_CHARS, SLUG_MAX_WORDS)
+            .filter(|s| is_ascii_kebab_slug(s));
+        return (Some(branch_type), slug);
+    }
+    let slug = clean_task_slug(text, BRANCH_SLUG_MAX_CHARS, SLUG_MAX_WORDS)
+        .filter(|s| is_ascii_kebab_slug(s));
+    (None, slug)
+}
+
+fn is_ascii_kebab_slug(slug: &str) -> bool {
+    !slug.is_empty()
+        && !slug.starts_with('-')
+        && !slug.ends_with('-')
+        && !slug.contains("--")
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// 把 LLM 或调用方给出的分支提示规范成 `<type>/<slug>`；已有合规的 `<type>/<slug>` 原样保留，
+/// 其余交给 `branch_name_from_text` 清洗，类型缺省结合标题与首条消息判定。
+fn normalize_branch_hint(hint: &str, type_context: &str) -> Option<String> {
+    let hint = hint.trim();
+    if is_valid_session_branch(hint) {
+        return Some(hint.to_string());
+    }
+    let branch = branch_name_from_text(hint)?;
+    if hint.contains('/') || hint.contains(':') {
+        return Some(branch);
+    }
+    // 裸 slug 提示（LLM 没加类型前缀）时结合上下文重新选型，而不是按 slug 里的个别词猜测。
+    let slug = branch.split_once('/').map(|(_, s)| s).unwrap_or(&branch);
+    let context_type = branch_type_for(type_context);
+    let candidate = format!("{context_type}/{slug}");
+    is_valid_session_branch(&candidate).then_some(candidate)
+}
+
+/// 从文本提炼符合规格的 `<type>/<slug>` 分支名；显式给出的 `<type>/<slug>`（或 `type: …`）
+/// 优先保留其类型与 slug。文本里出现 `fix` / `chore` 信号词时据此选型，否则默认 `feat`。
+pub fn branch_name_from_text(text: &str) -> Option<String> {
+    let (explicit_type, mut slug) = clean_branch_type_and_slug(text);
+    if slug.is_none() {
+        // 超长 ASCII 单词或全虚词导致首轮为空时，尝试去掉第一个词再提炼。
+        let rest = clean_task_title(text)
+            .split_whitespace()
+            .skip(1)
+            .collect::<Vec<_>>()
+            .join(" ");
+        slug = clean_task_slug(&rest, BRANCH_SLUG_MAX_CHARS, SLUG_MAX_WORDS)
+            .filter(|s| is_ascii_kebab_slug(s));
+    }
+    let slug = slug?;
+    let branch_type = explicit_type.unwrap_or_else(|| branch_type_for(text));
+    // "Fix login" 这类裸动词开头的文本 slug 会带 `fix-` 头，去掉避免 `fix/fix-login` 重复。
+    let slug = if explicit_type.is_none() {
+        slug.strip_prefix(&format!("{branch_type}-"))
+            .filter(|rest| is_ascii_kebab_slug(rest))
+            .unwrap_or(&slug)
+    } else {
+        slug.as_str()
+    };
+    let branch = format!("{branch_type}/{slug}");
+    is_valid_session_branch(&branch).then_some(branch)
+}
+
+/// 首条消息自动 provisioning 的分支名：优先 LLM 分支提示，其次标题，再其次首条消息，
+/// 都提炼不出合法 ASCII slug 时回退 `<type>/session-<id 前 8 位>`（绝不产生裸名）。
+pub fn session_branch_seed(
+    branch_hint: Option<&str>,
+    title: Option<&str>,
+    prompt: &str,
+    fallback_id: &str,
+) -> String {
+    let type_source = format!("{} {prompt}", title.unwrap_or(""));
+    branch_hint
+        .and_then(|hint| normalize_branch_hint(hint, &type_source))
+        .or_else(|| title.and_then(branch_name_from_text))
+        .or_else(|| branch_name_from_text(prompt))
         .unwrap_or_else(|| {
-            format!(
-                "session-{}",
-                fallback_id
-                    .chars()
-                    .filter(char::is_ascii_alphanumeric)
-                    .take(8)
-                    .collect::<String>()
-            )
+            let branch_type = branch_type_for(&type_source);
+            let frag: String = fallback_id
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .take(8)
+                .collect::<String>()
+                .to_lowercase();
+            let frag = if frag.is_empty() {
+                "worktree".into()
+            } else {
+                frag
+            };
+            format!("{branch_type}/session-{frag}")
         })
+}
+
+/// 会话 API `createWorktree` 的分支名：显式 `worktreeName` 必须通过会话分支规格校验才原样保留，
+/// 否则由标题 / 提示词提炼 `<type>/<slug>`；都不可用时回退 `<type>/session-<id 前 8 位>`。
+pub fn session_worktree_seed(
+    name: Option<&str>,
+    title: &str,
+    prompt: &str,
+    fallback_id: &str,
+) -> String {
+    if let Some(valid) = name
+        .map(str::trim)
+        .filter(|name| is_valid_session_branch(name))
+    {
+        return valid.to_string();
+    }
+    let source = if title.trim().is_empty() {
+        prompt
+    } else {
+        title
+    };
+    branch_name_from_text(source)
+        .or_else(|| branch_name_from_text(prompt))
+        .unwrap_or_else(|| session_branch_seed(None, Some(source), prompt, fallback_id))
 }
 
 fn valid_provision_name(value: &str) -> bool {
@@ -935,53 +1135,42 @@ mod tests {
     }
 
     #[test]
-    fn clean_branch_slug_strips_markers_lead_ins_and_stop_words() {
+    fn clean_task_slug_strips_markers_lead_ins_and_stop_words() {
         assert_eq!(
-            clean_branch_slug(
-                "- Refactor the naming of worktree and branch when create a session with worktree creation in Grok App."
+            clean_task_slug(
+                "- Refactor the naming of worktree and branch when create a session with worktree creation in Grok App.",
+                48,
+                5,
             )
             .as_deref(),
             Some("naming-worktree-branch-create-session")
         );
         assert_eq!(
-            clean_branch_slug("* 1. [ ] Please fix the login redirect loop when token expires")
+            clean_task_slug("* 1. [ ] Please fix the login redirect loop when token expires", 48, 5)
                 .as_deref(),
             Some("login-redirect-loop-token-expires")
         );
         assert_eq!(
-            clean_branch_slug("Improve the session title generator").as_deref(),
-            Some("session-title-generator")
-        );
-        assert_eq!(
-            clean_branch_slug("Add dark mode support to settings").as_deref(),
-            Some("add-dark-mode-support-settings")
-        );
-        assert_eq!(
-            clean_branch_slug("T-12 Fix the ~bug~ in retry").as_deref(),
+            clean_task_slug("T-12 Fix the ~bug~ in retry", 48, 5).as_deref(),
             Some("bug-retry")
         );
         assert_eq!(
-            clean_branch_slug("Refactor `useSessionConnect` to share claim state").as_deref(),
-            Some("refactor-use-session-connect-share")
-        );
-        assert_eq!(
-            clean_branch_slug("End-to-end encrypted sync").as_deref(),
+            clean_task_slug("End-to-end encrypted sync", 48, 5).as_deref(),
             Some("end-to-end-encrypted-sync")
         );
-        assert_eq!(clean_branch_slug("修复 登录").as_deref(), Some("修复-登录"));
-        assert_eq!(clean_branch_slug("the of and when"), None);
-        assert_eq!(clean_branch_slug("a to a"), None);
-        assert_eq!(clean_branch_slug("the to the"), None);
+        assert_eq!(clean_task_slug("the of and when", 48, 5), None);
+        assert_eq!(clean_task_slug("a to a", 48, 5), None);
+        assert_eq!(clean_task_slug("the to the", 48, 5), None);
     }
 
     #[test]
-    fn clean_branch_slug_cuts_at_word_boundaries_and_never_ends_on_stop_word() {
+    fn clean_task_slug_cuts_at_word_boundaries_and_never_ends_on_stop_word() {
         for text in [
             &"supercalifragilistic ".repeat(8),
             "Implement websocket reconnect backoff with exponential delay for remote sessions",
             "Add internationalization pluralization rules for notification messages",
         ] {
-            let slug = clean_branch_slug(text).expect("non-empty slug");
+            let slug = clean_task_slug(text, 48, 5).expect("non-empty slug");
             assert!(slug.len() <= 48, "{slug}");
             assert!(slug.split('-').count() <= 5, "{slug}");
             assert!(!slug.ends_with('-') && !slug.contains("--"), "{slug}");
@@ -991,25 +1180,27 @@ mod tests {
         }
         // 超长首词绝不从单词中间切开：跳过它取后续能整词放下的词；全是超长词则返回 None。
         assert_eq!(
-            clean_branch_slug(&format!("{} retry login flow", "a".repeat(70))).as_deref(),
+            clean_task_slug(&format!("{} retry login flow", "a".repeat(70)), 48, 5).as_deref(),
             Some("retry-login-flow")
         );
-        assert_eq!(clean_branch_slug(&"a".repeat(70)), None);
-        let long = clean_branch_slug(
+        assert_eq!(clean_task_slug(&"a".repeat(70), 48, 5), None);
+        let long = clean_task_slug(
             "Internationalization configuration management for enterprise administration consoles",
+            48,
+            5,
         )
         .unwrap();
         assert!(long.len() <= 48 && !long.ends_with("configur"), "{long}");
         assert_eq!(
-            clean_branch_slug(
-                "Websocket reconnect backoff with exponential delay for remote sessions"
+            clean_task_slug(
+                "Websocket reconnect backoff with exponential delay for remote sessions",
+                48,
+                5,
             )
             .as_deref(),
             Some("websocket-reconnect-backoff-exponential-delay")
         );
-        // 只保留短虚词连接时被截断的尾部虚词要去掉：`end to end` 装到 9 字符内先选 `end-to` 再去尾得 `end`。
         assert_eq!(clean_task_slug("end to end to end", 9, 4).as_deref(), Some("end"));
-        // 裸列表标记剥光后返回空串，而不是回落成 `- ` 本身；票据号在会话标题里保留。
         assert_eq!(clean_task_title("- "), "");
         assert_eq!(clean_task_title("- \n* \n  "), "");
         assert_eq!(clean_task_title("- Fix login\nDetails"), "Fix login");
@@ -1023,6 +1214,8 @@ mod tests {
         }
         for invalid in [
             "",
+            " feat/login",
+            "feat/login ",
             "-feature",
             ".feature",
             "feature-",
@@ -1177,56 +1370,164 @@ mod tests {
     }
 
     #[test]
-    fn task_seeds_carry_the_key_and_a_clean_task_slug() {
-        assert_eq!(task_worktree_seed(12, "Add login"), "t-12-add-login");
-        assert_eq!(task_worktree_seed(3, "修复 登录"), "t-3-修复-登录");
-        assert_eq!(task_worktree_seed(4, "  "), "t-4");
-        assert_eq!(task_worktree_seed(5, "- Add login"), "t-5-add-login");
+    fn task_seeds_follow_branch_spec_and_clean_task_slug() {
+        assert_eq!(task_worktree_seed(12, "Add login"), "feat/t-12-add-login");
+        assert_eq!(task_worktree_seed(3, "修复 登录"), "fix/t-3");
+        assert_eq!(task_worktree_seed(5, "- Add login"), "feat/t-5-add-login");
+        assert_eq!(
+            task_worktree_seed(1, "Fix login redirect loop"),
+            "fix/t-1-login-redirect-loop"
+        );
         assert_eq!(
             task_worktree_seed(
                 7,
                 "Name worktree and branch after task title when creating worktree sessions"
             ),
-            "t-7-name-worktree-branch-task-title"
+            "feat/t-7-name-worktree-branch-task-title"
         );
         assert_eq!(
             task_worktree_seed(
                 12,
                 "Refactor the naming of worktree and branch when creating sessions"
             ),
-            "t-12-naming-worktree-branch-creating-sessions"
+            "chore/t-12-naming-worktree-branch-creating"
         );
         let long = task_worktree_seed(7, &"word ".repeat(30));
-        assert!(
-            long.len() <= 48 && long.starts_with("t-7-word-word"),
-            "{long}"
-        );
-        assert!(!long.trim_start_matches("t-7-").ends_with("wor"), "{long}");
-        assert!(valid_provision_name(&long), "{long}");
-        assert_eq!(task_worktree_seed(9, "Fix: the ~bug~?"), "t-9-fix-bug");
+        assert!(long.len() <= 48, "{long}");
+        assert!(long.starts_with("feat/t-7-word"), "{long}");
+        assert!(!long.trim_start_matches("feat/t-7-").ends_with("wor"), "{long}");
+        assert!(is_valid_session_branch(&long), "{long}");
+        // 任务种子无法提炼 ASCII slug 时回退 `<type>/t-<seq>`（也必须是合法规格分支）。
+        assert_eq!(task_worktree_seed(4, "  "), "feat/t-4");
+        assert_eq!(task_worktree_seed(9, "Fix: the ~bug~?"), "fix/t-9-bug");
     }
 
     #[test]
-    fn session_seeds_prefer_a_valid_name_then_a_clean_task_slug() {
+    fn session_branches_enforce_type_prefix_and_git_ref_format() {
+        for valid in [
+            "feat/login",
+            "fix/login-retry-2",
+            "chore/t-12-add-login",
+            "feat/t-16-enforce-git-branch-spec",
+        ] {
+            assert!(is_valid_session_branch(valid), "{valid}");
+            assert!(valid_worktree_seed(valid), "{valid}");
+        }
+        for invalid in [
+            "",
+            "login",
+            "fix-login",
+            "t-12-add-login",
+            "feature/login",
+            "refactor/login",
+            "feat/",
+            "/login",
+            "feat//login",
+            "feat/-login",
+            "feat/login-",
+            "feat/Login",
+            "feat/login_name",
+            "feat/login.lock",
+            "feat/.login",
+            "feat/login..x",
+            "feat/login name",
+            "feat/login~x",
+            "-feat/login",
+            "feat/修复",
+            "chore/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        ] {
+            assert!(!is_valid_session_branch(invalid), "accepted {invalid}");
+            assert!(!valid_worktree_seed(invalid), "accepted {invalid}");
+        }
+
         assert_eq!(
-            session_worktree_seed(Some("my-wt"), "Title", "abc"),
-            "my-wt"
+            session_worktree_seed(Some("feat/my-wt"), "Title", "Title", "abc"),
+            "feat/my-wt"
         );
         assert_eq!(
-            session_worktree_seed(Some("Release_v2.1"), "Title", "abc"),
-            "Release_v2.1"
+            session_worktree_seed(Some("custom-wt"), "Fix login", "Fix login", "abc"),
+            "fix/login"
         );
-        assert_eq!(session_worktree_seed(None, "Fix Login", "abc"), "fix-login");
+        assert_eq!(
+            session_worktree_seed(Some("Release_v2.1"), "Add thing", "Add thing", "abc"),
+            "feat/add-thing"
+        );
+        assert_eq!(
+            session_worktree_seed(None, "Fix Login", "Fix Login", "abc"),
+            "fix/login"
+        );
         assert_eq!(
             session_worktree_seed(
                 None,
                 "- Refactor the naming of worktree and branch when creating sessions",
+                "fallback",
                 "abc"
             ),
-            "naming-worktree-branch-creating-sessions"
+            "chore/naming-worktree-branch-creating-sessions"
         );
-        assert_eq!(session_worktree_seed(None, "修复", "1234-5678-90"), "修复");
-        assert!(!valid_worktree_seed("bad name"));
+        let cjk = session_worktree_seed(None, "修复", "修复", "1234-5678-90");
+        assert!(is_valid_session_branch(&cjk), "{cjk}");
+        assert_eq!(cjk, "fix/session-12345678");
+    }
+
+    #[test]
+    fn derived_branches_always_pass_git_check_ref_format() {
+        let inputs = [
+            "Fix the login redirect loop when token expires",
+            "Add dark mode support to settings",
+            "Refactor `useSessionConnect` to share claim state",
+            "- [ ] 1. Update dependencies in Cargo.lock",
+            "docs: rewrite branch naming guide",
+            "feat/Add Dark Mode!!",
+            "修复登录问题",
+            "!!! ???",
+            "",
+            &"supercalifragilistic ".repeat(4),
+        ];
+        for text in inputs {
+            let branch = session_branch_seed(None, Some(text), text, "Abcd1234efgh");
+            assert!(is_valid_session_branch(&branch), "{text} -> {branch}");
+            assert!(is_git_ref_branch(&branch), "git rejected {branch}");
+            let (prefix, slug) = branch.split_once('/').unwrap();
+            assert!(BRANCH_TYPES.contains(&prefix));
+            assert!(is_ascii_kebab_slug(slug), "{branch}");
+        }
+        assert_eq!(branch_name_from_text("docs: rewrite guide").as_deref(), Some("chore/docs-rewrite-guide"));
+        assert_eq!(branch_name_from_text("feat/Add Dark Mode!!").as_deref(), Some("feat/add-dark-mode"));
+    }
+
+    #[test]
+    fn create_worktree_core_rejects_loose_branch_names() {
+        let _home = crate::test_support::TestAppHome::new("worktree-spec-reject");
+        let repo = scratch_repo();
+        let main = repo.to_str().unwrap();
+        for loose in ["login", "t-1-login", "fix-login", "feat/Bad Name", "feature/x"] {
+            assert!(create_worktree_core(main, loose, None).is_err(), "accepted {loose}");
+        }
+        let git_out = git_output(&repo, &["worktree", "list", "--porcelain"]);
+        let listed = String::from_utf8_lossy(&git_out.stdout);
+        assert_eq!(listed.matches("worktree ").count(), 1, "{listed}");
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    #[test]
+    fn create_worktree_at_uses_flat_dir_and_conventional_branch() {
+        let _home = crate::test_support::TestAppHome::new("worktree-conventional-branch");
+        let mut settings = crate::store::load_settings();
+        settings.session_data_mode = "independent".into();
+        crate::store::save_settings(&settings).unwrap();
+        let repo = scratch_repo();
+        let main = repo.to_str().unwrap();
+        let created = create_worktree_from_main(main, "fix/login-retry").unwrap();
+        assert_eq!(created.branch, "fix/login-retry");
+        assert_eq!(created.name, "fix-login-retry");
+        assert_eq!(git_output(&repo, &["-C", &created.path, "branch", "--show-current"]).stdout, b"fix/login-retry\n");
+        let row = crate::commands::app_worktree_row_for_path(&created.path).unwrap();
+        assert_eq!(row.name, "fix-login-retry");
+        assert_eq!(row.branch.as_deref(), Some("fix/login-retry"));
+        remove_created_worktree(&created.path).unwrap();
+        assert!(!Path::new(&created.path).exists());
+        let _ = std::fs::remove_dir_all(repo);
     }
 
     #[test]
@@ -1242,10 +1543,10 @@ mod tests {
             .success());
 
         assert_eq!(main_checkout_base(main).as_deref(), Some("develop"));
-        let first = create_worktree_from_main(main, "t-1-login").unwrap();
-        let second = create_worktree_from_main(main, "t-1-login").unwrap();
-        assert_eq!(first.branch, "t-1-login");
-        assert_eq!(second.branch, "t-1-login-2", "collisions get a suffix");
+        let first = create_worktree_from_main(main, "feat/t-1-login").unwrap();
+        let second = create_worktree_from_main(main, "feat/t-1-login").unwrap();
+        assert_eq!(first.branch, "feat/t-1-login");
+        assert_eq!(second.branch, "feat/t-1-login-2", "collisions get a suffix");
         assert_eq!(first.base, "develop");
         assert_eq!(first.mode, "independent");
         // From inside a linked worktree the base is still the main checkout's.
@@ -1276,7 +1577,7 @@ mod tests {
         let path = dir.to_str().unwrap();
         assert!(!is_git_work_tree(path));
         assert_eq!(main_checkout_base(path), None);
-        assert!(create_worktree_from_main(path, "t-1").is_err());
+        assert!(create_worktree_from_main(path, "feat/t-1").is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

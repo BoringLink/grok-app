@@ -582,12 +582,13 @@ pub fn name_work_for_provision(
 
 fn work_name_prompt(snippet: &str) -> String {
     format!(
-        "Name this coding task. Return JSON only: {{\"title\": \"short session title, at most 8 words in the message language\", \"branch\": \"concise kebab-case branch name\"}}.\n\
+        "Name this coding task. Return JSON only: {{\"title\": \"short session title, at most 8 words in the message language\", \"branch\": \"conventional branch name like feat/add-dark-mode or fix/login-retry\"}}.\n\
 Branch requirements:\n\
-- 2 to 5 meaningful English words joined by single hyphens; lowercase a-z and digits only\n\
-- describe the core task (for example \"worktree-branch-naming\" or \"login-retry-backoff\")\n\
+- format `<type>/<slug>` where `<type>` is one of `feat`, `fix`, `chore` (use `fix` for bug fixes, `chore` for refactors/docs/tests/build, `feat` for features)\n\
+- `<slug>` is 2 to 5 meaningful English words joined by single hyphens; lowercase a-z and digits only\n\
+- describe the core task (for example \"feat/worktree-branch-naming\" or \"fix/login-retry-backoff\")\n\
 - omit articles and filler prepositions (the, a, an, of, to, and, in, for, on, with, when); never end on one\n\
-- no slashes, dots, underscores, list markers, quotes, or trailing hyphens; at most 48 characters total\n\
+- no dots, underscores, list markers, quotes, spaces, or trailing hyphens; only one `/` after `<type>`; at most 56 characters total\n\
 \nUser message:\n{snippet}"
     )
 }
@@ -603,7 +604,7 @@ fn parse_work_name(output: &str) -> Option<(Option<String>, Option<String>)> {
     let branch = value
         .get("branch")
         .and_then(serde_json::Value::as_str)
-        .and_then(crate::commands::clean_branch_slug);
+        .and_then(crate::commands::branch_name_from_text);
     (title.is_some() || branch.is_some()).then_some((title, branch))
 }
 
@@ -903,7 +904,7 @@ printf '{"title":"Clean Title","branch":"clean-title"}'
         let parsed = parse_work_name(&String::from_utf8_lossy(&out.stdout));
         assert_eq!(
             parsed,
-            Some((Some("Clean Title".into()), Some("clean-title".into())))
+            Some((Some("Clean Title".into()), Some("chore/clean-title".into())))
         );
         // 临时 cwd 下没有任何残留 session 目录或 prompt_history
         let remaining_dirs: Vec<_> = std::fs::read_dir(grok_home.join("sessions"))
@@ -1030,41 +1031,42 @@ printf '{"title":"Clean Title","branch":"clean-title"}'
         );
         assert_eq!(
             parsed,
-            Some((Some("Fix login".into()), Some("fix-login-flow".into())))
+            Some((Some("Fix login".into()), Some("fix/login-flow".into())))
         );
-        // 点、下划线、路径斜杠、虚词尾巴与超长都必须归一成干净 kebab-case 并在词边界截断。
+        // 已带合法前缀时保留类型；归一化非法字符、虚词尾巴并在词边界截断。
         let messy =
             parse_work_name(r#"{"title":"Name worktrees","branch":"feat/fix.the_login_when.of."}"#)
                 .unwrap();
-        assert_eq!(messy.1.as_deref(), Some("feat-fix-login"));
+        assert_eq!(messy.1.as_deref(), Some("feat/fix-login"));
 
         let long = parse_work_name(
-            r#"{"branch":"internationalization-configuration-management-enterprise-console"}"#,
+            r#"{"branch":"feat/internationalization-configuration-management-enterprise-console"}"#,
         )
         .unwrap();
-        let slug = long.1.unwrap();
-        assert!(slug.len() <= 48 && !slug.ends_with('-'), "{slug}");
-        assert!(slug
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'));
+        let branch = long.1.unwrap();
+        assert!(
+            crate::commands::is_valid_session_branch(&branch),
+            "{branch}"
+        );
     }
 
     #[test]
     fn work_name_parser_rejects_unusable_values() {
         assert_eq!(parse_work_name("no json"), None);
         assert_eq!(parse_work_name("{\"title\":\"\",\"branch\":\"..\"}"), None);
+        // 纯 CJK 归一不出 ASCII slug，parse_work_name 不给分支，由 session_branch_seed 回退带前缀兜底名。
         assert_eq!(
             parse_work_name("{\"title\":\"\",\"branch\":\"修复\"}"),
-            Some((None, Some("修复".into())))
+            None
         );
     }
 
     #[test]
-    fn work_name_prompt_asks_for_kebab_case_without_stop_words() {
+    fn work_name_prompt_asks_for_conventional_branch_prefix_and_clean_slug() {
         let prompt = work_name_prompt("Refactor worktree naming");
-        assert!(prompt.contains("kebab-case"));
+        assert!(prompt.contains("`<type>/<slug>`"));
+        assert!(prompt.contains("`feat`, `fix`, `chore`"));
         assert!(prompt.contains("2 to 5 meaningful English words"));
-        assert!(prompt.contains("48 characters"));
         assert!(prompt.contains("Refactor worktree naming"));
     }
 

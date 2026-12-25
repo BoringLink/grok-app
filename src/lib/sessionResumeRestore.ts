@@ -9,7 +9,6 @@
  * is the workspace isolation path (sibling worktree at HEAD).
  */
 
-import { sanitizeWorktreeName } from "@/lib/gitWorktree";
 import {
   canOfferForkAgentSession,
   canRestoreCodeOnFork,
@@ -65,10 +64,11 @@ export function canOfferResumeWithCodeRestore(
 }
 
 /**
- * Unique-ish worktree / branch name for a resume restore:
- *   `resume-<sessionFrag>-<base36time>[-<attempt>]`
+ * Unique-ish worktree branch name for a resume restore:
+ *   `chore/resume-<sessionFrag>-<base36time>[-<attempt>]`
  *
- * Safe for `git worktree add -b` via {@link sanitizeWorktreeName}.
+ * Passes host branch spec (`chore/<clean-slug>` + git ref check); the host maps
+ * the branch to a flat worktree directory name.
  */
 export function buildResumeWorktreeName(
   sourceSessionId: string | null | undefined,
@@ -77,18 +77,10 @@ export function buildResumeWorktreeName(
   const frag = sanitizeForkNameFragment(sourceSessionId, 8);
   const now = opts?.now ?? Date.now();
   const attempt = Math.max(0, opts?.attempt ?? 0);
-  const time = Math.abs(now).toString(36);
-  let candidate =
-    attempt > 0
-      ? `resume-${frag}-${time}-${attempt}`
-      : `resume-${frag}-${time}`;
-  if (candidate.length > 64) {
-    candidate = candidate.slice(0, 64).replace(/-+$/, "") || `resume-${time}`;
-  }
-  if (candidate.startsWith("-")) {
-    candidate = `resume${candidate}`;
-  }
-  return sanitizeWorktreeName(candidate);
+  const time = Math.abs(Math.floor(now)).toString(36).toLowerCase();
+  const suffix = attempt > 0 ? `-${Math.floor(attempt)}` : "";
+  const slug = `resume-${frag}-${time}${suffix}`.slice(0, 40).replace(/-+$/g, "");
+  return `chore/${slug}`;
 }
 
 /**
