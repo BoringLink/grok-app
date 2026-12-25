@@ -345,7 +345,7 @@ Host persists `{app_data}/sessions/<id>/turn_lease.json` while `prompt_in_flight
 2. **and** the journal has no end-of-turn marker after the last user
 3. Host appends `turn_cancelled|host_exit` and sets the lease to `interrupted`
 
-The transcript must not look idle-complete. **Continue** on that chip (and on `agent_exit`) starts a **new** `session/prompt`: journal is the short i18n continue phrase; the agent text includes the unfinished command when known. The old `session/request_permission` RPC is **not** replayed.
+The transcript must not look idle-complete. `host_exit`, `agent_exit`, `error`, and `permission_denied` markers render as the inline **error row** (never an end-of-turn hint chip). **Retry** on that error row discards the row from UI and journal and starts a **new** `session/prompt` with a hidden `auto_wake` (`retry_continue`) prompt — no visible user bubble; for `host_exit` / `agent_exit` the agent text includes the unfinished command when known. The old `session/request_permission` RPC is **not** replayed.
 
 A previous host that did not mark `logs/host_runtime.json` `shutdown: true` is recorded in `logs/unclean-restart.log`. Windows native exceptions write `logs/last_crash.txt`. These files ship in the session diagnostic zip when present.
 
@@ -589,7 +589,7 @@ Presentation rules (non-intrusive, audited 2026-07; timeline 2026-07-26):
 5. **Context grouping**: ≥3 consecutive read/search tools inside a phase expand as “Gathering context” (`TimelineContextGroup`).
 6. **Standalone tool rows**: only when a tool arrives before any assistant bubble (and is not yet inlined), or a single tool without thought (not phase-worthy).
 7. **Thinking labels**: content gist or duration — **never** 「思考 1 / 思考 2」 numbering.
-8. **End of turn**: stop / stall / agent exit / permission deny / error → one **EndOfTurnChip** family. User Stop arms a **2s latch**.
+8. **End of turn**: stop / stall / recycle reasons → **EndOfTurnChip** hints (only `user_stop` shows Continue). Errors and breakdowns (`host_exit` / `agent_exit` / `error` / `permission_denied`) → the inline **error row** with Retry (hidden auto-wake). User Stop arms a **2s latch**.
 9. Quiet “thinking” only when busy with no running tool and no streaming assistant.
 10. **Hide thinking**: Settings → Appearance → Thinking blocks → Hide omits thought segments (live + history), thinking placeholders, and subagent thought activity. Host mirrors the pref and drops `agent_thought_chunk` updates before decoding; only a payload-free liveness tick reaches the session manager so stall detection keeps working.
 
@@ -598,7 +598,7 @@ Presentation rules (non-intrusive, audited 2026-07; timeline 2026-07-26):
 | Live tools | `session://tool` → `applyToolEvent` upserts `tool_step` **and** assistant `segments` |
 | Timeline UI | `TimelineToolRow` / `TimelineContextGroup` inside assistant |
 | Failed tools | Red mark on timeline row only |
-| Cancel / stop | `turn_end` / `turn_cancelled` → `EndOfTurnChip` |
+| Cancel / stop | `turn_end` / `turn_cancelled` → `EndOfTurnChip` (user Stop / cancel / stall / recycle) or inline error row with Retry (`host_exit` / `agent_exit` / `error` / `permission_denied`) |
 | Multi-session busy | `sessionLiveStore` |
 | Session UUID hint | Host injects narrow search hint when resuming by UUID |
 

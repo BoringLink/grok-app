@@ -3,19 +3,132 @@ import {
   currentTurnHasEndMarker,
   endOfTurnChipShowsContinue,
   endOfTurnMarkerContent,
+  endOfTurnReasonForMessage,
   isEndOfTurnMarker,
+  isEndOfTurnMessageRow,
+  isErrorEndOfTurnMessageRow,
+  isErrorEndOfTurnReason,
+  latestRetryableErrorRowId,
   mapEndOfTurnReason,
   parseEndOfTurnContent,
 } from "./endOfTurn";
 import { applyTurnMarker, type ChatMessage } from "./session";
 
 describe("endOfTurn continue chip", () => {
-  it("shows Continue for host exit, agent exit, and user stop", () => {
-    expect(endOfTurnChipShowsContinue("host_exit")).toBe(true);
-    expect(endOfTurnChipShowsContinue("agent_exit")).toBe(true);
+  it("shows Continue only for user stop", () => {
     expect(endOfTurnChipShowsContinue("user_stop")).toBe(true);
+    expect(endOfTurnChipShowsContinue("host_exit")).toBe(false);
+    expect(endOfTurnChipShowsContinue("agent_exit")).toBe(false);
     expect(endOfTurnChipShowsContinue("stall")).toBe(false);
     expect(endOfTurnChipShowsContinue("error")).toBe(false);
+  });
+});
+
+describe("error end-of-turn rows", () => {
+  it("classifies errors and breakdowns as error rows", () => {
+    for (const reason of [
+      "host_exit",
+      "agent_exit",
+      "error",
+      "permission_denied",
+    ] as const) {
+      expect(isErrorEndOfTurnReason(reason)).toBe(true);
+    }
+    for (const reason of [
+      "user_stop",
+      "cancelled",
+      "stall",
+      "cli_upgrade",
+      "app_update",
+      "account_auth",
+      "provider_route",
+      "session_data_mode",
+      "unknown",
+    ] as const) {
+      expect(isErrorEndOfTurnReason(reason)).toBe(false);
+    }
+  });
+
+  it("recognizes error marker rows from content or toolStatus", () => {
+    const hostExit = {
+      role: "tool",
+      marker: "turn_cancelled",
+      content: "turn_cancelled|host_exit",
+    };
+    expect(isEndOfTurnMessageRow(hostExit)).toBe(true);
+    expect(endOfTurnReasonForMessage(hostExit)).toBe("host_exit");
+    expect(isErrorEndOfTurnMessageRow(hostExit)).toBe(true);
+
+    const agentExit = {
+      role: "tool",
+      marker: "turn_end",
+      toolStatus: "agent_exit",
+    };
+    expect(endOfTurnReasonForMessage(agentExit)).toBe("agent_exit");
+    expect(isErrorEndOfTurnMessageRow(agentExit)).toBe(true);
+
+    expect(
+      isErrorEndOfTurnMessageRow({
+        role: "tool",
+        marker: "turn_end",
+        content: "turn_end|stall",
+      }),
+    ).toBe(false);
+    expect(
+      isErrorEndOfTurnMessageRow({
+        role: "assistant",
+        content: "plain answer",
+      }),
+    ).toBe(false);
+  });
+
+  it("picks the row that owns Retry only inside the last user turn", () => {
+    expect(
+      latestRetryableErrorRowId([
+        { id: "u1", role: "user" },
+        { id: "a1", role: "assistant", content: "partial" },
+        {
+          id: "e1",
+          role: "tool",
+          marker: "turn_cancelled",
+          content: "turn_cancelled|host_exit",
+          isError: true,
+        },
+      ]),
+    ).toBe("e1");
+    expect(
+      latestRetryableErrorRowId([
+        { id: "u1", role: "user" },
+        { id: "err", role: "assistant", content: "boom", isError: true },
+      ]),
+    ).toBe("err");
+    expect(
+      latestRetryableErrorRowId([
+        { id: "u1", role: "user" },
+        {
+          id: "e1",
+          role: "tool",
+          marker: "turn_cancelled",
+          content: "turn_cancelled|host_exit",
+          isError: true,
+        },
+        { id: "a2", role: "assistant", content: "recovered" },
+      ]),
+    ).toBeNull();
+    expect(
+      latestRetryableErrorRowId([
+        { id: "u1", role: "user" },
+        {
+          id: "e1",
+          role: "tool",
+          marker: "turn_cancelled",
+          content: "turn_cancelled|host_exit",
+          isError: true,
+        },
+        { id: "u2", role: "user" },
+        { id: "a2", role: "assistant", content: "next" },
+      ]),
+    ).toBeNull();
   });
 });
 
