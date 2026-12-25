@@ -554,6 +554,8 @@ struct PromptMatchKey {
     native_text_paths: Option<Vec<String>>,
     full_journal_prompt: String,
     full_prompt_for_compare: String,
+    /// True when CLI explicitly reported re-encoding images (`<image_compression_notice>`).
+    image_reencoded: bool,
 }
 
 fn message_attachment_paths(message: &ChatMessageStored) -> Option<Vec<String>> {
@@ -676,11 +678,14 @@ fn prompt_match_key(
         native_text_paths: row.native_delivery.0.clone(),
         full_journal_prompt: crate::session_attach::strip_chat_tokens(&row.content),
         full_prompt_for_compare: String::new(),
+        image_reencoded: false,
     }
 }
 
 fn agent_prompt_key(row: &CoverageHistoryRow) -> PromptMatchKey {
-    agent_prompt_key_for_text(&row.content, &row.image_sha256s, row.dropped_image_count)
+    let mut key = agent_prompt_key_for_text(&row.content, &row.image_sha256s, row.dropped_image_count);
+    key.image_reencoded = row.image_reencoded;
+    key
 }
 
 fn agent_prompt_key_for_text(
@@ -707,6 +712,7 @@ fn agent_prompt_key_for_text(
         native_text_paths: None,
         full_journal_prompt: String::new(),
         full_prompt_for_compare: text.to_string(),
+        image_reencoded: false,
     }
 }
 
@@ -905,7 +911,15 @@ fn prompt_matches(journal_key: &PromptMatchKey, agent_key: &PromptMatchKey) -> b
             .as_deref()
             .filter(|d| d.starts_with(NATIVE_DIGEST_PREFIX))
         {
-            return agent_key.agent_prompt_digest.as_deref() == Some(expected);
+            if agent_key.agent_prompt_digest.as_deref() == Some(expected) {
+                return true;
+            }
+            // Grok Build 会把超过像素阈值或超字节的图片重编码成 JPEG 再写入 chat_history，
+            // 导致字节哈希与 Host 原文件不同。仅当 CLI 行内明确带有 `<image_compression_notice>`
+            // 时才放行到下方的「数量 + 文本 + @path 兜底」校验；其他字节不一致仍判 mismatch。
+            if !agent_key.image_reencoded {
+                return false;
+            }
         }
 
         let delivered_in_agent = agent_key.native_image_count + agent_key.dropped_image_count;

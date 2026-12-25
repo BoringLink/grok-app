@@ -52,6 +52,7 @@ CLI 自身对太小（低于最小像素阈值）或不支持解码的图片会�
 - **不再做 Host 预识图**：移除原 `host_vision` 工具 chip（「识别图片内容」）、`prepare_agent_prompt_for_main_detailed`、`vision_describe` Host 预跑、`describe_image_http` 侧信道，以及把图片 `@path` 改写成 `<image_description>` 的注入。历史 `host-vision` journal 行仍按原样渲染。
 - **历史 bootstrap**：保留历史文本中的原始 `@image` 引用，不再把历史图片替换成 journal 缓存的 `<image_description>` 描述块。当前回合的新图片以原生像素块发送。
 - **journal 对账与覆盖核验**：CLI `chat_history.jsonl` 中图片回合的 user row 形如 `[{type:"text", text:"<image_files>…</image_files>\n\n<user_query>\n…\n</user_query>"}, {type:"image", url:"data:image/…;base64,…"}]`。覆盖检查（`continuity_coverage`）从该行提取干净的 `<user_query>` 文本和 `image` 块（或 `<image_dropped_notice>`）：在原生图片分支下按文本正文匹配，并要求本轮 journal 期望的图片在 Agent 历史中有原生块 / 显式 drop notice 证据；非图片附件仍按 `@path` 路径严格匹配。
+  - **重编码兼容**：Grok Build 会把超过像素阈值（约 2.2 MP，如 2400×1800 PNG）的附件重编码为 JPEG 再写入 `chat_history.jsonl`，导致字节 SHA-256 与 Host 原文件不同。Host 发送时仍记录精确 `native-img:v1:` 摘要作为快速匹配；精确摘要不符且 Agent 历史行内带有 CLI 明确写入的 `<image_compression_notice>` 时，回退到「图片数量 + 文本正文 + `@path` 兜底」校验；未重编码而字节哈希不同的行仍判 `Mismatch`，避免把错图当作同一轮。
 
 ### 自定义 `config.toml` 的 `vision` 键与 `read_file`
 

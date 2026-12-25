@@ -1231,3 +1231,68 @@ fn partial_delivery_with_unmaterialized_id_only_card_does_not_force_recovery() {
     let report = inspect(&fixture);
     assert_eq!(report.verdict, CoverageVerdict::Complete, "{report:?}");
 }
+
+use base64::Engine as _;
+
+#[test]
+fn reencoded_image_with_cli_compression_notice_matches_by_count_and_text() {
+    // Grok Build 会把超过分辨率阈值的 PNG 转码为 JPEG 再写入 chat_history.jsonl。
+    // Host 记录的是原 PNG 字节哈希；只要 CLI 行内带有 <image_compression_notice>，
+    // 覆盖核验应回退到「数量 + 文本正文」匹配而不是误判 Mismatch 触发会话重建。
+    let fixture = setup(&[("user", "describe this screenshot")]);
+    set_attachments(&fixture, "m0", vec![native_att("/tmp/shot.png")]);
+    let original_bytes = vec![0x89u8, b'P', b'N', b'G', 1, 2, 3, 4, 5];
+    let reencoded_bytes = vec![0xFFu8, 0xD8, 0xFF, 0xE0, 9, 8, 7, 6, 5, 4, 3];
+    let orig_b64 = base64::engine::general_purpose::STANDARD.encode(&original_bytes);
+    let reenc_b64 = base64::engine::general_purpose::STANDARD.encode(&reencoded_bytes);
+
+    let img_blocks = vec![serde_json::json!({"type":"image","mimeType":"image/png","data": orig_b64})];
+    let digest = agent_native_prompt_digest_for_turn("describe this screenshot", &img_blocks).unwrap();
+    let j = store::load_messages_strict(&fixture.session_id).unwrap();
+    let jd = crate::continuity::journal_prompt_digest(&j[0].content, &j[0].attachments);
+    let cp = crate::continuity::ContinuityCheckpoint {
+        pending_prompt_id: Some("m0".into()),
+        pending_journal_prompt_digest: Some(jd),
+        pending_agent_prompt_digest: Some(digest),
+        ..Default::default()
+    };
+    crate::continuity::save(&fixture.session_id, &cp).unwrap();
+
+    let row = serde_json::json!({"type":"user","prompt_index":0,"content":[
+        {"type":"text","text":"<image_files>\n1. /tmp/assets/a.jpg\n</image_files>\n\n<user_query>\ndescribe this screenshot\n</user_query>\n\n<system-reminder>\n<image_compression_notice>\nImage 1 was over the max input resolution and was re-encoded from 2400x1800 to 1791x1343.\n</image_compression_notice>\n</system-reminder>"},
+        {"type":"image","url": format!("data:image/jpeg;base64,{reenc_b64}")}
+    ]})
+    .to_string();
+    fs::write(fixture.agent_dir.join("chat_history.jsonl"), row + "\n").unwrap();
+
+    let report = inspect(&fixture);
+    assert_eq!(report.verdict, CoverageVerdict::Complete, "{report:?}");
+}
+
+#[test]
+fn mismatched_image_bytes_without_reencode_notice_still_reject() {
+    // 非重编码情况下字节哈希不一致（例如替换成了另一张图）仍必须判 Mismatch。
+    let fixture = setup(&[("user", "describe this screenshot")]);
+    set_attachments(&fixture, "m0", vec![native_att("/tmp/shot.png")]);
+    let orig_b64 = base64::engine::general_purpose::STANDARD.encode(b"original-png-bytes");
+    let other_b64 = base64::engine::general_purpose::STANDARD.encode(b"different-png-bytes");
+
+    let img_blocks = vec![serde_json::json!({"type":"image","mimeType":"image/png","data": orig_b64})];
+    let digest = agent_native_prompt_digest_for_turn("describe this screenshot", &img_blocks).unwrap();
+    let j = store::load_messages_strict(&fixture.session_id).unwrap();
+    let jd = crate::continuity::journal_prompt_digest(&j[0].content, &j[0].attachments);
+    let cp = crate::continuity::ContinuityCheckpoint {
+        pending_prompt_id: Some("m0".into()),
+        pending_journal_prompt_digest: Some(jd),
+        pending_agent_prompt_digest: Some(digest),
+        ..Default::default()
+    };
+    crate::continuity::save(&fixture.session_id, &cp).unwrap();
+
+    write_user_rows_with_images(
+        &fixture,
+        &[("describe this screenshot".into(), false, vec![other_b64])],
+    );
+    let report = inspect(&fixture);
+    assert_ne!(report.verdict, CoverageVerdict::Complete, "{report:?}");
+}

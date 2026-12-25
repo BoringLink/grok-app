@@ -1250,6 +1250,10 @@ pub(crate) struct CoverageHistoryRow {
     /// SHA-256 hex of decoded image bytes (compact, safe for O(N*M) matching).
     pub image_sha256s: Vec<String>,
     pub dropped_image_count: usize,
+    /// Grok Build re-encoded/transcoded at least one image before writing history
+    /// (`<image_compression_notice>` present in raw row). Byte hashes then differ
+    /// from the Host's original files, so coverage falls back to count + text proof.
+    pub image_reencoded: bool,
 }
 
 pub(crate) fn image_b64_from_history_item(item: &Value) -> Option<&str> {
@@ -1377,6 +1381,7 @@ pub(crate) fn parse_coverage_history_rows(raw: &str) -> Result<Vec<CoverageHisto
                         tool_id: None,
                         image_sha256s,
                         dropped_image_count,
+                        image_reencoded: raw_text.contains("<image_compression_notice"),
                     });
                 } else {
                     let content = raw_text.trim().to_string();
@@ -1389,6 +1394,7 @@ pub(crate) fn parse_coverage_history_rows(raw: &str) -> Result<Vec<CoverageHisto
                         tool_id: None,
                         image_sha256s: Vec::new(),
                         dropped_image_count: 0,
+                        image_reencoded: false,
                     });
                 }
             }
@@ -1411,6 +1417,7 @@ pub(crate) fn parse_coverage_history_rows(raw: &str) -> Result<Vec<CoverageHisto
                     tool_id: Some(call_id),
                     image_sha256s: Vec::new(),
                     dropped_image_count: 0,
+                    image_reencoded: false,
                 });
             }
             _ => {}

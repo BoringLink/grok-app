@@ -25,7 +25,7 @@ const IMAGE_EXTS: &[&str] = &[
 ];
 
 /// Cap a single base64 image block so one oversized file cannot blow up ACP stdin.
-const MAX_IMAGE_BLOCK_BYTES: u64 = 20 * 1024 * 1024;
+const MAX_IMAGE_BLOCK_BYTES: u64 = 40 * 1024 * 1024;
 
 /// Pure MIME lookup from extension (default `image/png` only for png/unknown).
 pub fn image_mime_for_path(path: &str) -> &'static str {
