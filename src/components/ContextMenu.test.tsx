@@ -347,6 +347,28 @@ describe("ContextMenu — Menu Aim & cascading flyouts", () => {
     }
   });
 
+  it("does not steal arrow keys from an input in the extra slot", () => {
+    render(
+      <ContextMenu
+        open
+        x={20}
+        y={100}
+        items={baseItems()}
+        onClose={() => undefined}
+        extra={<input aria-label="Custom filter" type="text" />}
+      />,
+    );
+    act(() => {
+      vi.advanceTimersByTime(10);
+    });
+    const input = screen.getByLabelText("Custom filter");
+    input.focus();
+    expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    // 焦点仍在输入框内，没有被移到菜单项上
+    expect(document.activeElement).toBe(input);
+  });
+
   it("cleans up timers and listeners when closed or unmounted", () => {
     const onClose = vi.fn();
     const onPdf = vi.fn();
