@@ -13,25 +13,57 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
+> **Highlight:** Remote control via Telegram and QQ Bot, SSH environments in the panel, and cleaner worktrees and shortcuts.
+>
+> **中文 · 亮点：** 远程控制新增 Telegram 与 QQ 机器人渠道，环境面板支持切换 SSH 远程主机，worktree 与快捷键体验更顺手。
+
 ### Added
-- Telegram Bot and QQ Bot channels now work in Remote IM settings. They support native command menus and selection buttons.
-- 远程 IM 新增 Telegram Bot 与 QQ 机器人渠道，支持原生命令菜单与按钮选择。
+- Telegram Bot and QQ Bot channels are now available in Remote IM. Both support `/p` and `/r` selection; Telegram adds native command menus and QQ adds inline reply buttons.
+- Environment panel can now switch from Local to an SSH remote host. Choosing a host opens a remote path picker and moves the chat to that remote project.
+- Cmd+number selects sessions in sidebar order. Holding Cmd shows matching `⌘1`–`⌘9` badges on visible session rows.
+- Cascade menus now keep flyouts open along a safe-triangle path. Applies to context, model, theme, and user menus.
+- Worktree collection now shows a loading indicator on archive or delete, and surfaces failures clearly.
+- Side workbench now includes a tabbed bottom terminal dock. It can sit below files, browser, tasks, or review panels in a split view.
+- Environment panel now groups changes, PRs, variables, subagents, and tasks, with PR status refreshed every 30 seconds.
+
+**中文 · 新增**
+- 远程控制新增 Telegram 和 QQ 机器人渠道。两者均支持 `/p`、`/r` 选择项目与历史会话，Telegram 支持原生命令菜单，QQ 支持内联按钮。
+- 环境面板新增「本地 / SSH 主机」选择器。选择 SSH 主机后可浏览远程目录并把当前聊天切到该远程项目。
+- 支持 Cmd + 数字按侧栏顺序切换会话。按住 Cmd 时，可见会话行会显示 `⌘1` 到 `⌘9` 角标。
+- 级联菜单加入安全三角区判定，鼠标移向子菜单时父菜单不会意外关闭。
+- 归档或删除会话回收 worktree 时会显示加载提示，失败原因也会清楚显示。
+- 侧栏工作台新增底部多标签终端面板，可与文件、浏览器、任务或评审面板分屏并排使用。
+- 环境面板按变更、拉取请求、环境变量、子代理和后台任务分区整理，拉取请求每 30 秒自动刷新。
 
 ### Changed
-- The left sidebar remote entry now reads Remote control in every language.
-- 左侧主导航远程入口名称统一为「远程控制」。
+- Left sidebar remote entry now reads "Remote control" ("远程控制" in Chinese). Phone Mirror stays a separate tab inside settings.
+- Auto-named session branches now follow git branch naming rules with `feat/` or similar prefixes. Manually specified valid git branch names are kept unchanged.
+- Uploaded images now go straight to the model as native image input on all API formats, without a separate pre-recognition step.
+- Composer highest thinking effort now highlights in purple by position. Custom tiers above `max` or `xhigh` are also recognized.
+- Worktree creation failures on new sessions now keep the session so retry can reuse it.
+
+**中文 · 变更**
+- 左侧边栏远程入口名称统一为「远程控制」（英文 Remote control），手机镜像保留为设置内独立标签。
+- 自动生成的会话分支遵循 git 分支命名规范并加上 `feat/` 等前缀；手动指定的合法分支名保持原样。
+- 上传的图片现在直接交给模型识别，全面支持三种接口格式，不再额外先做一轮图片描述。
+- 输入框最高思考强度改为按档位位置显示紫色，高于 `max` 或 `xhigh` 的自定义档位也能识别。
+- 新会话创建 worktree 失败时不再删除会话，可直接在原会话重试。
 
 ### Fixed
-- Session worktree branches now use standard git naming with clean prefixes.
+- Session number badges now run in top-to-bottom order (`1,2,3…`) instead of recent-use order.
 - Desktop alerts now appear only when Grok App needs your attention.
-- Shared mode now applies `~/.grok/config.toml` to custom provider chats too. App custom model sections are overlaid into a private sealed home so `~/.grok/config.toml` stays untouched.
-- Session number badges now follow visible sidebar order (1,2,3…).
+- Shared mode now reads `~/.grok/config.toml` for custom provider chats without modifying that file.
+- Retry on an inline error row now clears the failed message and wakes the agent to continue.
+- Starting terminal and agent child processes is more reliable on macOS.
 
 **中文 · 修复**
-- 会话 worktree 分支名现在遵循 git 分支命名规范并使用清晰的 conventional 前缀。
+- 会话数字角标按侧栏从上到下依次显示（1、2、3…），不再按最近使用顺序乱跳。
 - 桌面通知只在 Grok App 需要关注时才提醒回合完成。
-- 共享模式下自定义模型会话也会读取 `~/.grok/config.toml`，App 自定义模型段落仅在私有密封目录叠加。
-- 会话数字角标按侧栏可见顺序依次显示（1、2、3…）。
+- 共享模式下自定义模型会话也会读取 `~/.grok/config.toml`，且不会改动该文件。
+- 内联错误行的重试会清掉失败消息并唤醒智能体继续执行。
+- 提升 macOS 上启动终端与智能体子进程的稳定性。
 
 ## [0.5.0] - 2026-12-23
 
