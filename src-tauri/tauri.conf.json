@@ -35,11 +35,8 @@
         "enable": true,
         "scope": {
           "allow": [
-            "$HOME/**",
-            "$DOCUMENT/**",
-            "$DOWNLOAD/**",
-            "$DESKTOP/**",
             "$APPDATA/**",
+            "$APPCACHE/**",
             "$RESOURCE/**",
             "$TEMP/**",
             "$CACHE/**"

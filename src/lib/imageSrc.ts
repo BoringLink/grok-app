@@ -260,20 +260,15 @@ export function resolveImageSrcSync(pathOrUrl: string): string | null {
     return null;
   }
 
-  // Cold-start fallback: custom media:// until ensureMediaEndpoint() finishes.
+  // Cold-start fallback: custom media:// (path_scope gated) until ensureMediaEndpoint() finishes.
+  // Never fall back to `asset:` — assetProtocol scope is limited to app cache/temp dirs.
   try {
     const url = convertFileSrc(normalized, "media");
     resolveCache.set(input, url);
     return url;
   } catch {
-    try {
-      const url = convertFileSrc(normalized);
-      resolveCache.set(input, url);
-      return url;
-    } catch {
-      resolveCache.set(input, null);
-      return null;
-    }
+    resolveCache.set(input, null);
+    return null;
   }
 }
 

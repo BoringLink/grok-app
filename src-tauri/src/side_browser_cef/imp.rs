@@ -4,8 +4,9 @@
 //! 页面弹窗通过改写 `CefWindowInfo.parent_view` 路由进同一个容器，因此保留
 //! `window.opener`，同时不再开原生弹窗窗口。
 //!
-//! 与 wry 引擎的差异都在引擎原生能力上：下载走 `CefDownloadHandler`（落系统下载目录、
-//! 不弹保存框），权限一律放行，DevTools 用 Chromium 原生窗口，证书错误放行。
+//! 与 wry 引擎的差异都在引擎原生能力上：下载走 `CefDownloadHandler`（系统保存框，
+//! 用户选定路径，macOS 通过 NSSavePanel 授权而不触发 Downloads 文件夹 TCC 提示），
+//! 权限一律放行，DevTools 用 Chromium 原生窗口，证书错误放行。
 //! 页面内运行时（snapshot / act / eval / 拾取）不变，由 helper 进程在
 //! `on_context_created` 注入。
 
@@ -27,10 +28,9 @@ use super::pump::CefExternalPump;
 use super::{app, devtools};
 use crate::side_browser_host::{
     bump_create_epoch, call_with_eval, emit_closed, emit_download_payload, emit_page_load,
-    emit_popup, save_screenshot, system_downloads_dir, unique_download_path, validate_label,
-    validate_side_label, validate_url, SideBrowserClearCookies, SideBrowserClosedPayload,
-    SideBrowserDownloadPayload, SideBrowserInfo, SideBrowserPopupPayload, SideBrowserScreenshot,
-    LABEL_PREFIX, SNAPSHOT_SCRIPT,
+    emit_popup, save_screenshot, validate_label, validate_side_label, validate_url,
+    SideBrowserClearCookies, SideBrowserClosedPayload, SideBrowserDownloadPayload, SideBrowserInfo,
+    SideBrowserPopupPayload, SideBrowserScreenshot, LABEL_PREFIX, SNAPSHOT_SCRIPT,
 };
 
 /// 框架相对可执行文件的路径：`<exe>/../Frameworks/…`（`.app` bundle 布局）。
@@ -652,14 +652,10 @@ wrap_download_handler! {
                 .or(item_name)
                 .unwrap_or_else(|| "download".to_string());
 
-            // 浏览器自然行为：直接落系统下载目录并去重，不弹保存框。
-            let directory = system_downloads_dir();
-            if let Err(error) = std::fs::create_dir_all(&directory) {
-                tracing::warn!(error = %error, "CEF: could not create the downloads directory");
-            }
-            let path = unique_download_path(&directory, &name);
-            tracing::info!(target: "side_browser", %label, %url, path = %path.display(), "CEF download started");
-
+            // macOS TCC 保护 ~/Downloads：后台直接写入会弹出文件夹访问授权。
+            // 交给原生 Save As（NSSavePanel 由系统独立的 openAndSavePanelService 运行并落盘），
+            // 目标文件由用户选定，不触发 ~/Downloads TCC 提示。`None` 表示预填
+            // Chromium 建议的文件名，用户取消对话框即取消下载，绝不静默落盘。
             if let Some(app) = app_handle() {
                 emit_download_payload(
                     &app,
@@ -667,14 +663,14 @@ wrap_download_handler! {
                         phase: "requested".into(),
                         label,
                         url,
-                        path: Some(path.to_string_lossy().into_owned()),
+                        path: None,
                         success: None,
                         file_name: Some(name),
                     },
                 );
             }
 
-            callback.cont(Some(&CefString::from(path.to_string_lossy().as_ref())), 0);
+            callback.cont(None, 1);
             1
         }
 
@@ -711,6 +707,9 @@ wrap_download_handler! {
                 "CEF download finished"
             );
             if let Some(app) = app_handle() {
+                if complete && !canceled && !path.is_empty() {
+                    crate::path_scope::grant_path(std::path::Path::new(&path));
+                }
                 emit_download_payload(
                     &app,
                     SideBrowserDownloadPayload {

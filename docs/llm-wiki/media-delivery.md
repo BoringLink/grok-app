@@ -86,6 +86,15 @@ must not be attached to video elements.
 - Never put filesystem paths in the path segment without token.
 - Embedded browser webviews do **not** receive the token; they cannot read local media via this server.
 - Do not reintroduce `Access-Control-Allow-Origin: *` for media.
+- **macOS TCC privacy**: Tauri `assetProtocol.scope` is restricted to app-owned / temp / resource
+  directories (`$APPDATA`, `$APPCACHE`, `$TEMP`, `$CACHE`, `$RESOURCE`). Never add `$HOME`,
+  `$DOCUMENT`, `$DOWNLOAD`, or `$DESKTOP` back — `asset://` is superseded by `path_scope` + loopback
+  media HTTP, and allowing protected user folders lets `convertFileSrc` read files that macOS
+  guards with consent prompts.
+- **Never walk `$HOME` or macOS TCC folders** (`~/Documents`, `~/Downloads`, `~/Music`, `~/Pictures`,
+  `~/Desktop`, `~/Movies`, `~/Public`) as project trees or as parent containers for sibling search
+  (`project_walk::is_protected_scan_root`). Chat file cards run `fs_resolve_path` on mount; a sibling
+  walk rooted at `$HOME` is what triggers Music / Pictures / Downloads / Documents consent dialogs.
 
 ## Path citation (agent + UI)
 

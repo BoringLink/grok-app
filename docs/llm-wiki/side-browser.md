@@ -338,7 +338,7 @@ webpack-dev-server（`__webpack_dev_server__` / `sockjs-node`）。
 
 | 能力 | wry 引擎（§1–§8） | CEF 引擎（macOS） |
 |---|---|---|
-| 下载 | `on_download` + 意图 / 手势门槛 + staging + 保存框 + 下载桥 + polyfill | `CefDownloadHandler`：一律落系统下载目录并去重，不弹保存框；仍发 `side-browser://download` |
+| 下载 | `on_download` + 意图 / 手势门槛 + staging + 保存框 + 下载桥 + polyfill | `CefDownloadHandler`：`cont(None, 1)` 原生「存储为」对话框（`NSSavePanel` 由系统独立服务运行并落盘，不触发 `~/Downloads` TCC 提示）；完成后对目标文件 `grant_path` 并仍发 `side-browser://download` |
 | 弹窗 | 一律 Deny，前端按 `side-browser://popup-open` 新开标签 | `on_before_popup` 改写 `parent_view` 路由进标签容器并仍然创建（保留 `window.opener`）；只有 http(s) 目标会创建，新标签先隐藏、label 由宿主给（`resource-browser-popup-<id>`），前端建标签时沿用；10 秒没被接管就关掉 |
 | 页面关闭自己 | 不适用（弹窗被 Deny） | `DoClose()` 返回 true，宿主摘视图 + `CloseBrowser(true)`，再发 `side-browser://closed` 让前端摘标签 |
 | 权限 | 平台默认 | `on_show_permission_prompt` / `on_request_media_access_permission` 一律放行（含 Local Network Access） |

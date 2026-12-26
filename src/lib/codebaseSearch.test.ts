@@ -54,6 +54,9 @@ describe("classifyCodebaseSearchSoftFail", () => {
     expect(classifyCodebaseSearchSoftFail("untrusted_project")).toBe(
       "untrusted_project",
     );
+    expect(classifyCodebaseSearchSoftFail("protected_root")).toBe(
+      "untrusted_project",
+    );
     expect(classifyCodebaseSearchSoftFail("path_unreadable:io")).toBe(
       "path_unreadable",
     );

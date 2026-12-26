@@ -609,6 +609,9 @@ pub fn search_project_codebase(
         }
     };
 
+    if crate::project_walk::is_protected_scan_root(&canonical) {
+        return empty_result(raw, q, mode, limit, true, true, Some("protected_root"));
+    }
     if !crate::path_scope::is_allowed(&canonical) {
         return empty_result(raw, q, mode, limit, true, true, Some("untrusted_project"));
     }

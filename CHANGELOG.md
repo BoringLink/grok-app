@@ -15,6 +15,10 @@ See `docs/llm-wiki/release.md`.
 
 ### Fixed
 - Cmd+W now closes the focused terminal tab in the panel instead of the app window.
+- macOS no longer prompts for Music, Pictures, Downloads, or Documents folder access.
+
+**中文 · 修复**
+- macOS 正常使用不再弹出音乐、图片、下载或文稿文件夹权限提示。
 
 ## [0.6.0] - 2026-12-26
 

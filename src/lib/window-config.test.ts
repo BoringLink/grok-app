@@ -32,6 +32,16 @@ describe("window chrome", () => {
     expect(existsSync(WIN_PATH)).toBe(true);
   });
 
+  it("restricts asset protocol scope away from home and macOS protected folders", () => {
+    const conf = JSON.parse(readFileSync(CONF_PATH, "utf8")) as {
+      app: { security: { assetProtocol: { scope: { allow: string[] } } } };
+    };
+    const allow = conf.app.security.assetProtocol.scope.allow.join(" ");
+    for (const forbidden of ["$HOME", "$DOCUMENT", "$DOWNLOAD", "$DESKTOP", "$PICTURE", "$MUSIC"]) {
+      expect(allow).not.toContain(forbidden);
+    }
+  });
+
   it("mac uses Overlay traffic lights without system title text", () => {
     const conf = JSON.parse(readFileSync(MAC_PATH, "utf8")) as {
       app: {

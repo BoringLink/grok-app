@@ -997,3 +997,18 @@ fn project_paths_reject_parent_traversal_and_external_files() {
     assert!(resolve::validate_project_path(project.root(), "../outside.ts").is_err());
     assert!(resolve::validate_project_path(project.root(), "/etc/passwd").is_err());
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn validate_root_rejects_macos_protected_home_folders() {
+    let home = std::env::var("HOME").unwrap_or_default();
+    if home.is_empty() {
+        return;
+    }
+    for folder in ["Documents", "Downloads", "Music", "Pictures"] {
+        let dir = std::path::Path::new(&home).join(folder);
+        if dir.is_dir() {
+            assert!(super::validate_root(&dir.to_string_lossy()).is_err());
+        }
+    }
+}

@@ -42,9 +42,11 @@ Linux 上是 webkit2gtk。引擎本身完整，缺的是**浏览器产品层**�
   `on_request_media_access_permission` 一律放行；**保留 Chromium 渲染进程沙箱**。
 - **共享存储**：所有标签共用同一个 request context（创建浏览器时传 `None` 即全局 context），
   cookie 与存储天然共享。
-- **下载**：只用 `CefDownloadHandler`，一律落系统下载目录并去重，不弹保存框；CEF 引擎不再有下载桥、
-  意图/手势门槛、暂存目录。原 spike 决策（手动保存走 Chromium 保存框 `cont(path, show_dialog=1)`）
-  已在实施中被取代。
+- **下载**：只用 `CefDownloadHandler`；macOS 上调用 `callback.cont(None, 1)` 弹系统「存储为」对话框
+  （`NSSavePanel` 由系统独立的 `openAndSavePanelService` 运行并落盘），避免后台写入 `~/Downloads`
+  触发 TCC Downloads 文件夹权限弹窗。`on_download_updated` 完成后对落盘文件
+  `grant_path`，方便在应用内预览。原 spike 的「落系统下载目录不弹框」在 macOS TCC 下会触发
+  Downloads 授权提示，已改回原生保存框；Windows / Linux 的 wry 下载策略保持不变。
 - **弹窗**：`on_before_popup` 里把 `CefWindowInfo.parent_view` 改写成标签容器并仍然返回「创建」，CEF 保留自己的创建路径（`window.opener` 因此保留），只是把浏览器托管成同窗口的子视图；保留 Chromium 默认的弹窗拦截策略（无手势弹窗在 `on_before_popup` 之前就被拦掉）。
 - **弹窗关闭**：`DoClose()` 必须返回 true。默认的 false 会让 CEF 向浏览器的顶层父窗口发 `performClose:`，也就是宿主窗口，页面一次 `window.close()` 就会退出整个应用。返回 true 之后由宿主完成关闭：把标签视图从容器摘掉，再调用一次 `CloseBrowser(true)`，并按 browser id 去重（只调 `CloseBrowser` 会无限重入 `DoClose`）。
 - **DevTools**：用 Chromium 原生 DevTools（`CefBrowserHost::show_dev_tools`），删除自绘面板。
