@@ -66,7 +66,7 @@ export async function pathToPreviewUrl(
   kind?: string,
 ): Promise<string | null> {
   if (!absolutePath) return null;
-  // HTML is handled by HtmlBrowser (srcDoc); asset URL is only a fetch fallback
+  // HTML is handled by HtmlBrowser (srcDoc); loopback HTTP is the fetch fallback.
   if (!isTauri()) {
     if (kind === "html") return pathToFileUrl(absolutePath);
     return null;

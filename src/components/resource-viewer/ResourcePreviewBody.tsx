@@ -835,7 +835,7 @@ export function ResourcePreviewBody({
       );
     case "html":
       // Do not use file:// in iframe — WKWebView/Tauri blocks it (blank page).
-      // HtmlBrowser uses srcDoc (host text) or asset fetch; scripts work, full-bleed.
+      // HtmlBrowser uses srcDoc (host text) or loopback media fetch; scripts work.
       return findMode ? (
         <FindSourcePreview
           code={preview.text ?? ""}

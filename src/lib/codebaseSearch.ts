@@ -108,6 +108,7 @@ export function classifyCodebaseSearchSoftFail(
   if (s === "path_missing") return "path_missing";
   if (s === "not_a_dir") return "not_a_dir";
   if (s === "untrusted_project") return "untrusted_project";
+  if (s === "protected_root") return "untrusted_project";
   if (s === "empty_query") return "empty_query";
   if (s.startsWith("path_unreadable")) return "path_unreadable";
   return "unknown";

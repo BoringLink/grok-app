@@ -4,12 +4,17 @@
  * Nested Tauri WebViews are possible but heavy (positioning, z-index, lifecycle).
  * WKWebView also blocks `file://` inside the main app iframe → blank page.
  *
- * Reliable approach for local reports (usually self-contained):
- * load HTML text via host/asset and render with `srcDoc` (scripts work, full-bleed).
+ * Reliable approach for local reports:
+ * render host-provided HTML text or fetch via loopback media HTTP (`srcDoc`).
  */
 
 import { useEffect, useState } from "react";
 import { isTauri } from "@/lib/api";
+import {
+  ensureMediaEndpoint,
+  localPathToMediaHttpUrl,
+} from "@/lib/imageSrc";
+import { fetchViaRange } from "@/lib/filePreviewSrc";
 
 export interface HtmlBrowserProps {
   title?: string;
@@ -24,14 +29,17 @@ async function fetchHtmlText(absolutePath: string): Promise<string> {
   if (!isTauri()) {
     throw new Error("Tauri required to load local HTML");
   }
-  const { convertFileSrc } = await import("@tauri-apps/api/core");
-  // asset protocol is allowed to read local files from the app webview
-  const url = convertFileSrc(absolutePath);
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
+  // Loopback media HTTP is token + path_scope gated; Tauri's asset:// protocol
+  // is restricted to app cache/temp/resource dirs so it never probes ~/Documents.
+  await ensureMediaEndpoint();
+  const url = localPathToMediaHttpUrl(absolutePath);
+  if (!url) {
+    throw new Error("media endpoint unavailable");
   }
-  return res.text();
+  // Non-image files over 2 MiB return 206 Partial Content on a plain GET;
+  // assemble bounded ranges so large HTML reports never truncate silently.
+  const buffer = await fetchViaRange(url, { kind: "html" });
+  return new TextDecoder("utf-8").decode(buffer);
 }
 
 export function HtmlBrowser({

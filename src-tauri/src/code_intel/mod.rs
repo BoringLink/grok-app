@@ -288,6 +288,9 @@ fn validate_root(raw: &str) -> Result<PathBuf, String> {
     if !root.is_dir() {
         return Err("project root must be a directory".into());
     }
+    if crate::project_walk::is_protected_scan_root(&root) {
+        return Err("code intelligence is disabled for protected home folders".into());
+    }
     Ok(root)
 }
 

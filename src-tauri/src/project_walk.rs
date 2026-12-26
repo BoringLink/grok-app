@@ -43,6 +43,47 @@ pub(crate) fn is_junk_file_name(name: &str) -> bool {
     matches!(name, ".DS_Store" | "Thumbs.db")
 }
 
+/// Directory names that macOS TCC guards (`Documents`, `Downloads`, `Music`,
+/// `Pictures`, `Desktop`, `Movies`, `Public`).
+const PROTECTED_MACOS_DIR_NAMES: [&str; 7] = [
+    "Desktop",
+    "Documents",
+    "Downloads",
+    "Music",
+    "Pictures",
+    "Movies",
+    "Public",
+];
+
+/// True for a TCC-protected folder name (used to filter sibling iteration).
+pub(crate) fn is_macos_protected_dir_name(name: &str) -> bool {
+    cfg!(target_os = "macos") && PROTECTED_MACOS_DIR_NAMES.contains(&name)
+}
+
+/// Roots that must never be scanned as a project tree:
+/// `$HOME` and (on macOS) TCC-protected user folders (`~/Documents`, `~/Downloads`,
+/// `~/Music`, `~/Pictures`, …).
+///
+/// Walking or `rg --files`-indexing `$HOME` descends into Music, Pictures
+/// (including Photos libraries), Downloads, and Documents, which triggers
+/// macOS privacy consent prompts unrelated to coding work.
+pub(crate) fn is_protected_scan_root(path: &Path) -> bool {
+    let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    if canon.parent().is_none() {
+        return true;
+    }
+    let home_canon = crate::process_util::user_home()
+        .canonicalize()
+        .unwrap_or_else(|_| crate::process_util::user_home());
+    if canon == home_canon {
+        return true;
+    }
+    cfg!(target_os = "macos")
+        && PROTECTED_MACOS_DIR_NAMES
+            .iter()
+            .any(|name| canon == home_canon.join(name))
+}
+
 pub(crate) fn relative_to_root(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .map(|p| p.to_string_lossy().replace('\\', "/"))
@@ -112,7 +153,9 @@ pub(crate) struct ProjectWalk {
 impl ProjectWalk {
     pub(crate) fn new(root: &Path, max_files: Option<usize>) -> Self {
         let mut queue = VecDeque::new();
-        queue.push_back(root.to_path_buf());
+        if !is_protected_scan_root(root) {
+            queue.push_back(root.to_path_buf());
+        }
         Self {
             queue,
             current: None,
@@ -233,6 +276,49 @@ mod tests {
         assert!(!walk.truncated());
 
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn refuses_protected_home_and_macos_tcc_roots() {
+        assert!(is_protected_scan_root(Path::new("/")));
+
+        let home = crate::process_util::user_home();
+        assert!(is_protected_scan_root(&home));
+
+        let fake_home = temp_root("protected-home");
+        let project = fake_home.join("Developer").join("demo");
+        let protected_dir = fake_home.join("Documents");
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(&protected_dir).unwrap();
+        fs::write(project.join("demo.rs"), "fn main() {}").unwrap();
+        assert!(!is_protected_scan_root(&project));
+        assert!(!is_protected_scan_root(&fake_home));
+        assert!(!is_protected_scan_root(&protected_dir));
+        let entries: Vec<_> = ProjectWalk::new(&project, None).collect();
+        assert_eq!(entries.len(), 1);
+        let _ = fs::remove_dir_all(&fake_home);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_home_tcc_subfolders_are_protected_scan_roots() {
+        let home = crate::process_util::user_home();
+        for name in [
+            "Desktop",
+            "Documents",
+            "Downloads",
+            "Music",
+            "Pictures",
+            "Movies",
+            "Public",
+        ] {
+            assert!(
+                is_protected_scan_root(&home.join(name)),
+                "{name} must be a protected scan root"
+            );
+            assert!(ProjectWalk::new(&home.join(name), None).next().is_none());
+        }
+        assert!(ProjectWalk::new(&home, None).next().is_none());
     }
 
     #[test]

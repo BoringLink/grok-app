@@ -10,7 +10,9 @@
 //! 引擎差异。背景与取舍见 `docs/adr/0008-side-browser-cef.md`。
 
 use std::collections::HashMap;
+#[cfg(not(target_os = "macos"))]
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "macos"))]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
@@ -493,7 +495,9 @@ pub fn snapshot(app: &AppHandle, label: String) -> Result<String, String> {
     engine::snapshot(app, label)
 }
 
-/// 系统下载目录（浏览器自然行为：没有保存意图的下载落在这里，不弹保存框）。
+/// 系统下载目录（仅非 macOS wry 引擎与 `sbdl` 桥使用）。
+/// macOS CEF 走原生「存储为」保存框，绝不后台写 `~/Downloads`（TCC 保护）。
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn system_downloads_dir() -> PathBuf {
     if let Some(dirs) = directories::UserDirs::new() {
         if let Some(dl) = dirs.download_dir() {
@@ -503,10 +507,12 @@ pub(crate) fn system_downloads_dir() -> PathBuf {
     crate::process_util::user_home().join("Downloads")
 }
 
+#[cfg(not(target_os = "macos"))]
 static SAVE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// 下载文件名清洗：只取 basename（下载桥会收到带路径的 Content-Disposition），再去掉
 /// 路径分隔符与控制字符。
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn sanitize_filename(raw: &str) -> String {
     let trimmed = raw.trim();
     let base = if trimmed.is_empty() {
@@ -531,6 +537,7 @@ pub(crate) fn sanitize_filename(raw: &str) -> String {
 }
 
 /// 目标目录里不重名的落盘路径：`name.ext` → `name (1).ext` → … → `name-<seq>.ext`。
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn unique_download_path(dir: &Path, suggested: &str) -> PathBuf {
     let name = sanitize_filename(suggested);
     let (stem, ext) = match name.rsplit_once('.') {
@@ -593,6 +600,7 @@ mod tests {
         assert_eq!(completed, Some(Ok(result)));
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn sanitize_and_unique() {
         assert_eq!(sanitize_filename("a/b.mp4"), "b.mp4");

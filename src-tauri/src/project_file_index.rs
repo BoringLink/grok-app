@@ -308,6 +308,9 @@ pub fn search_project_files(
         Ok(canonical) => canonical,
         Err(_) => return empty_result(raw, query, limit, "path_unreadable"),
     };
+    if crate::project_walk::is_protected_scan_root(&canonical) {
+        return empty_result(raw, query, limit, "protected_root");
+    }
     if !crate::path_scope::is_allowed(&canonical) {
         return empty_result(raw, query, limit, "untrusted_project");
     }
