@@ -13,6 +13,9 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+### Fixed
+- Cmd+W now closes the focused terminal tab in the panel instead of the app window.
+
 ## [0.6.0] - 2026-12-26
 
 > **Highlight:** Remote control via Telegram and QQ Bot, SSH environments in the panel, and cleaner worktrees and shortcuts.

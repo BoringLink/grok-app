@@ -9,7 +9,6 @@ import {
   closeTerminalDock,
   closeTerminalDockTab,
   emptyTerminalDockState,
-  isTerminalDockElementFocused,
   loadTerminalDockHeight,
   newTerminalDockTab,
   openTerminalDock,
@@ -254,45 +253,58 @@ describe("terminalDock pure model", () => {
     expect(s.height).toBe(300);
   });
 
-  it("resolves ⌘W target to the active terminal only when dock is open and focused", () => {
+  it("resolves ⌘W target from DOM focus inside the current scope's visible dock", () => {
     let s = openTerminalDock(emptyTerminalDockState(), "session:a", meta, () => "t1");
     s = newTerminalDockTab(s, "session:a", meta, () => "t2");
-    expect(resolveFocusedTerminalDockClose(s, "session:a", true, false)).toEqual({
+    document.body.innerHTML =
+      '<div class="sw-dock-term" data-open="true">' +
+      '<div class="bar"><button id="chrome" type="button">x</button></div>' +
+      '<div data-terminal-dock-scope="session:b"><textarea id="other"></textarea></div>' +
+      '<div data-terminal-dock-scope="session:a"><textarea id="cur"></textarea></div>' +
+      "</div>" +
+      '<input id="outside" />';
+    const focus = (id: string) =>
+      (document.getElementById(id) as HTMLElement).focus();
+
+    focus("cur");
+    expect(resolveFocusedTerminalDockClose(s, "session:a", false)).toEqual({
       tabId: "t2",
       collapseAside: false,
     });
-    // 2 个终端但还有其他侧边标签时，关掉最后一个本作用域终端也不收起 aside（只有 1 个时才收）。
-    expect(resolveFocusedTerminalDockClose(s, "session:a", true, true)?.collapseAside).toBe(false);
-    s = closeTerminalDockTab(s, "session:a", "t2");
-    expect(resolveFocusedTerminalDockClose(s, "session:a", true, true)).toEqual({
-      tabId: "t1",
+    expect(resolveFocusedTerminalDockClose(s, "session:a", true)).toEqual({
+      tabId: "t2",
       collapseAside: false,
     });
-    expect(resolveFocusedTerminalDockClose(s, "session:a", true, false)).toEqual({
+
+    focus("chrome");
+    expect(resolveFocusedTerminalDockClose(s, "session:a", true)).toEqual({
+      tabId: "t2",
+      collapseAside: false,
+    });
+
+    focus("outside");
+    expect(resolveFocusedTerminalDockClose(s, "session:a", false)).toBeNull();
+
+    focus("other");
+    expect(resolveFocusedTerminalDockClose(s, "session:a", false)).toBeNull();
+
+    focus("cur");
+    (document.getElementById("cur")?.closest("[data-terminal-dock-scope]") as HTMLElement)
+      .setAttribute("hidden", "");
+    expect(resolveFocusedTerminalDockClose(s, "session:a", false)).toBeNull();
+
+    s = closeTerminalDockTab(s, "session:a", "t2");
+    (document.getElementById("cur")?.closest("[data-terminal-dock-scope]") as HTMLElement)
+      .removeAttribute("hidden");
+    focus("cur");
+    expect(resolveFocusedTerminalDockClose(s, "session:a", false)).toEqual({
       tabId: "t1",
       collapseAside: true,
     });
-    expect(resolveFocusedTerminalDockClose(s, "session:a", false, false)).toBeNull();
-    expect(resolveFocusedTerminalDockClose(s, "session:b", true, false)).toBeNull();
-    const hidden = closeTerminalDock(s);
-    expect(resolveFocusedTerminalDockClose(hidden, "session:a", true, false)).toBeNull();
-  });
+    expect(resolveFocusedTerminalDockClose(s, "session:a", true)?.collapseAside).toBe(false);
+    expect(resolveFocusedTerminalDockClose(closeTerminalDock(s), "session:a", false)).toBeNull();
 
-  it("ignores focus sitting inside another scope's hidden terminal host", () => {
-    const root = document.createElement("div");
-    root.setAttribute("data-open", "true");
-    root.innerHTML =
-      '<div data-terminal-dock-scope="session:old" hidden><textarea id="old"></textarea></div>' +
-      '<div data-terminal-dock-scope="session:new"><textarea id="cur"></textarea></div>' +
-      '<div class="bar"><button id="chrome" type="button">x</button></div>';
-    expect(
-      isTerminalDockElementFocused(root, root.querySelector("#old"), "session:new"),
-    ).toBe(false);
-    expect(
-      isTerminalDockElementFocused(root, root.querySelector("#cur"), "session:new"),
-    ).toBe(true);
-    expect(
-      isTerminalDockElementFocused(root, root.querySelector("#chrome"), "session:new"),
-    ).toBe(true);
+    (document.querySelector(".sw-dock-term") as HTMLElement).dataset.open = "false";
+    expect(resolveFocusedTerminalDockClose(s, "session:a", false)).toBeNull();
   });
 });

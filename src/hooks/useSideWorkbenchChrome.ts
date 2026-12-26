@@ -36,10 +36,7 @@ import {
   type SidePickerKind,
   type SideWorkbenchState,
 } from "@/lib/sideWorkbench";
-import {
-  isTerminalDockElementFocused,
-  resolveFocusedTerminalDockClose,
-} from "@/lib/terminalDock";
+import { resolveFocusedTerminalDockClose } from "@/lib/terminalDock";
 import { useSideWorkbenchProjectIsolation } from "@/hooks/useSideWorkbenchProjectIsolation";
 import {
   closeTerminalDockTabFor,
@@ -61,7 +58,7 @@ export type SideWorkbenchChromeHost = {
   showToast: (msg: string, ms?: number) => void;
   openAsidePane: () => void;
   /** Collapse the aside without toggling it back open when already collapsed. */
-  closeAsidePane?: () => void;
+  closeAsidePane: () => void;
   setResourceOpenTarget: Dispatch<SetStateAction<ResourceOpenTarget | null>>;
   setPlanFocusKey: Dispatch<SetStateAction<number>>;
   asideCollapsed: () => boolean;
@@ -73,6 +70,7 @@ function emptyHost(): SideWorkbenchChromeHost {
     tr: ((k: string) => k) as TFn,
     showToast: noop,
     openAsidePane: noop,
+    closeAsidePane: noop,
     setResourceOpenTarget: noop,
     setPlanFocusKey: noop,
     asideCollapsed: () => true,
@@ -301,24 +299,16 @@ export function useSideWorkbenchChrome(opts: {
     const scope = terminalScopeRef.current;
     const asideCollapsed = hostRef.current.asideCollapsed();
     // 终端获得焦点时优先关闭当前终端标签；最后一个标签关闭且无其他侧边标签时收起面板。
-    const dockTarget = !asideCollapsed
-      ? resolveFocusedTerminalDockClose(
+    const dockTarget = asideCollapsed
+      ? null
+      : resolveFocusedTerminalDockClose(
           getTerminalDockState(),
           scope,
-          isTerminalDockElementFocused(
-            document.querySelector(".sw-dock-term"),
-            document.activeElement,
-            scope,
-          ),
           visibleSideTabs(s.tabs, scope).length > 0,
-        )
-      : null;
+        );
     if (dockTarget) {
       closeTerminalDockTabFor(scope, dockTarget.tabId);
-      if (dockTarget.collapseAside) {
-        if (hostRef.current.closeAsidePane) hostRef.current.closeAsidePane();
-        else hostRef.current.openAsidePane();
-      }
+      if (dockTarget.collapseAside) hostRef.current.closeAsidePane();
       return;
     }
     const result = applySideStripClose(s, {

@@ -63,10 +63,7 @@ import { SideTabBody } from "./SideTabBody";
 import { SideSplitResizer } from "./SideSplitResizer";
 import { TerminalDock } from "./TerminalDock";
 import { useTerminalDock } from "@/hooks/useTerminalDock";
-import {
-  isTerminalDockElementFocused,
-  resolveFocusedTerminalDockClose,
-} from "@/lib/terminalDock";
+import { resolveFocusedTerminalDockClose } from "@/lib/terminalDock";
 import {
   closeTerminalDockTabFor,
   closeTerminalDockPanel,
@@ -403,12 +400,7 @@ export function SideWorkbench({
       const dockTarget = resolveFocusedTerminalDockClose(
         terminalDock,
         terminalScope,
-        isTerminalDockElementFocused(
-          document.querySelector(".sw-dock-term"),
-          document.activeElement,
-          terminalScope,
-        ),
-        visibleSideTabs(state.tabs, terminalScope).length > 0,
+        visibleTabs.length > 0,
       );
       if (dockTarget) {
         e.preventDefault();
@@ -426,7 +418,15 @@ export function SideWorkbench({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [paneActive, state, requestCloseSideTab, terminalScope, terminalDock, onCloseSide]);
+  }, [
+    paneActive,
+    state,
+    visibleTabs.length,
+    requestCloseSideTab,
+    terminalScope,
+    terminalDock,
+    onCloseSide,
+  ]);
 
   const active = useMemo(
     () => activeSideTab({ ...state, tabs: visibleTabs }),
