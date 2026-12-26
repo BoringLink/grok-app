@@ -91,16 +91,6 @@ fn truncate_words(s: &str, max: usize) -> String {
     format!("{}…", prefix.trim_end())
 }
 
-fn truncate_chars(s: &str, max: usize) -> String {
-    let count = s.chars().count();
-    if count <= max {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
-    out.push('…');
-    out
-}
-
 fn clean_llm_title(raw: &str) -> Option<String> {
     let mut t = raw.trim().to_string();
     // Drop CLI chrome / error lines that sometimes pollute stdout.
@@ -162,7 +152,7 @@ fn clean_llm_title(raw: &str) -> Option<String> {
     if skip_line(&t) {
         return None;
     }
-    Some(truncate_chars(&t, 32))
+    Some(truncate_words(&t, 48))
 }
 
 /// Prompt for the headless title LLM, matching the app UI locale.
@@ -198,8 +188,7 @@ fn title_prompt(snippet: &str, locale: Locale) -> String {
 /// actually uses. In shared mode every route reads `~/.grok` as its base home
 /// (custom routes seal an overlay config at call time); independent mode uses
 /// App `agent-home`.
-fn title_cli_grok_home(settings: &store::AppSettings, custom_route: bool) -> std::path::PathBuf {
-    let _ = custom_route;
+fn title_cli_grok_home(settings: &store::AppSettings) -> std::path::PathBuf {
     crate::paths::resolve_agent_grok_home(&settings.session_data_mode)
 }
 
@@ -229,15 +218,6 @@ fn title_cli_home_from(
     }
     let sealed = crate::agent_proc_home::create(canonical_home, true)?;
     Ok((sealed.clone(), Some(sealed)))
-}
-
-/// [`title_cli_home_from`] for the home the chat's route selects.
-fn title_cli_home(
-    settings: &store::AppSettings,
-    custom_route: bool,
-) -> Result<(std::path::PathBuf, Option<std::path::PathBuf>), String> {
-    let canonical_home = title_cli_grok_home(settings, custom_route);
-    title_cli_home_from(&canonical_home, custom_route, &settings.session_data_mode)
 }
 
 /// Whether this chat's stored provider routes to a custom relay.
@@ -369,10 +349,31 @@ fn cleanup_headless_naming_session(grok_home: &Path, cwd: &Path, session_id: &st
 /// - 避免写入 App 进程的 cwd（此前都落在 `%2F`，污染会话列表）；
 /// - 超时直接 kill + reap 子进程（此前 `cmd.output()` 在线程里超时后子进程仍在跑）；
 /// - 无论成功、失败或超时，结束后都删除该 headless 会话与临时 cwd，并丢弃 sealed home。
+#[cfg(test)]
 fn run_headless_naming_cli(
     path: &Path,
     grok_home: &Path,
     sealed_home: Option<&Path>,
+    build_args: impl FnOnce(&Path, &str) -> Vec<String>,
+    timeout: Duration,
+    label: &str,
+) -> Option<Output> {
+    run_headless_naming_cli_with_env(
+        path,
+        grok_home,
+        sealed_home,
+        &[],
+        build_args,
+        timeout,
+        label,
+    )
+}
+
+fn run_headless_naming_cli_with_env(
+    path: &Path,
+    grok_home: &Path,
+    sealed_home: Option<&Path>,
+    extra_env: &[(String, String)],
     build_args: impl FnOnce(&Path, &str) -> Vec<String>,
     timeout: Duration,
     label: &str,
@@ -395,6 +396,7 @@ fn run_headless_naming_cli(
         .stderr(Stdio::piped())
         .env("GROK_HOME", grok_home);
     crate::process_util::apply_cli_env_std(&mut cmd);
+    apply_route_env(&mut cmd, extra_env);
     crate::proxy::apply_to_std_command(&mut cmd);
 
     let result = match cmd.spawn() {
@@ -421,95 +423,235 @@ fn run_headless_naming_cli(
     }
 }
 
+/// 一次 headless 起名请求的路由配置：与 ACP `spawn` 同一套 provider / model / GROK_HOME 解析。
+/// 候选模型列表按优先级排列；自定义路由从不尝试 `None` 模型（避免命中别的默认 provider 或
+/// 把中继的 `XAI_API_KEY` 发给非本路由端点），官方路由也只尝试官方目录候选模型。
+pub(crate) struct NamingRoute {
+    custom_route: bool,
+    model_candidates: Vec<Option<String>>,
+    proxy_env: Vec<(String, String)>,
+}
+
+fn resolve_naming_route(session: Option<&SessionMeta>) -> NamingRoute {
+    let prefs = store::resolve_composer_prefs(
+        session.and_then(|s| s.project_id.as_deref()),
+        session.map(|s| s.id.as_str()),
+    );
+    let provider = session
+        .and_then(|s| s.provider_id.as_deref())
+        .or(prefs.provider_id.as_deref());
+    let model_explicit = session
+        .and_then(|s| s.model_id.as_deref())
+        .is_some_and(|m| !m.trim().is_empty());
+    resolve_naming_route_for_prefs(provider, &prefs.model_id, model_explicit)
+}
+
+/// 按给定 provider / composer model 解析命名路由（与 ACP connect 的 route/model 解析一致）。
+pub(crate) fn resolve_naming_route_for_prefs(
+    provider: Option<&str>,
+    prefs_model: &str,
+    model_explicit: bool,
+) -> NamingRoute {
+    let requested_route = crate::providers::session_route_provider_id(provider);
+    let route =
+        crate::providers::existing_session_route(&requested_route, prefs_model, model_explicit);
+    let custom_route = title_route_is_custom(Some(&route));
+    let composer_model = crate::providers::session_composer_model_id_for_route(
+        provider,
+        &route,
+        prefs_model,
+        model_explicit,
+    );
+    let agent_model =
+        crate::providers::session_model_id_for_route(provider, &route, &composer_model);
+    let proxy = crate::providers::session_grok_build_proxy_spawn(&route, &agent_model);
+    let mut model_candidates = Vec::new();
+    if custom_route {
+        // 自定义路由必须用该 provider 在 agent-home 里的 per-model section id；
+        // 代理目录模式则与 ACP spawn 一样直接传目录里的 model 名。
+        let m = proxy
+            .as_ref()
+            .map(|p| p.model.clone())
+            .unwrap_or_else(|| crate::providers::spawn_model_for_provider(&route, &agent_model));
+        if !m.trim().is_empty() {
+            model_candidates.push(Some(m));
+        }
+    } else {
+        // 官方路由显式传解析后的官方目录模型，绝不把无模型请求交给可能是自定义中继的
+        // `[models].default`；首选失败时再依次尝试同一路由的其他官方候选模型。
+        let primary = crate::providers::official_model_id_for(&agent_model);
+        if !primary.trim().is_empty() {
+            model_candidates.push(Some(primary));
+        }
+        for candidate in [
+            crate::providers::OFFICIAL_CATALOG_MODEL,
+            crate::providers::OFFICIAL_CATALOG_MODEL_46,
+        ] {
+            let already = model_candidates
+                .iter()
+                .any(|c| c.as_deref() == Some(candidate));
+            if !already {
+                model_candidates.push(Some(candidate.to_string()));
+            }
+        }
+    }
+    let mut proxy_env = Vec::new();
+    if let Some(native) = proxy {
+        proxy_env.push(("GROK_MODELS_BASE_URL".into(), native.base_url.clone()));
+        proxy_env.push(("GROK_MODELS_LIST_URL".into(), native.models_url));
+        proxy_env.push(("GROK_CLI_CHAT_PROXY_BASE_URL".into(), native.base_url));
+        proxy_env.push(("XAI_API_KEY".into(), native.api_key));
+    }
+    NamingRoute {
+        custom_route,
+        model_candidates,
+        proxy_env,
+    }
+}
+
+/// 准备一次起名用的 `GROK_HOME` 与密封目录（自定义路由剥离 `auth.json` 防止 OIDC 泄漏）。
+fn prepare_naming_home(
+    settings: &store::AppSettings,
+    custom_route: bool,
+) -> Result<(std::path::PathBuf, Option<std::path::PathBuf>), String> {
+    let canonical_home = title_cli_grok_home(settings);
+    title_cli_home_from(&canonical_home, custom_route, &settings.session_data_mode)
+}
+
+const WORK_NAMING_SYSTEM_PROMPT: &str = "You name coding tasks. Do not call tools or inspect files; answer only from the user message text using StructuredOutput.";
+const TITLE_NAMING_SYSTEM_PROMPT: &str = "You write short session titles. Do not call tools or inspect files; output only the title text.";
+
+const NAMING_JSON_SCHEMA: &str = "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"},\"branch\":{\"type\":\"string\"}},\"required\":[\"title\",\"branch\"],\"additionalProperties\":false}";
+
+fn headless_naming_base_args(headless_id: &str, prompt: &str, structured: bool) -> Vec<String> {
+    let mut args = vec![
+        "-p".into(),
+        prompt.to_string(),
+        "--system-prompt".into(),
+        if structured {
+            WORK_NAMING_SYSTEM_PROMPT.to_string()
+        } else {
+            TITLE_NAMING_SYSTEM_PROMPT.to_string()
+        },
+        "--session-id".into(),
+        headless_id.to_string(),
+        "--effort".into(),
+        "low".into(),
+        "--max-turns".into(),
+        if structured { "3".into() } else { "2".into() },
+        "--always-approve".into(),
+        "--no-subagents".into(),
+        "--disable-web-search".into(),
+        "--no-memory".into(),
+        "--disallowed-tools".into(),
+        "run_terminal_cmd,run_terminal_command,read_file,web_search,web_fetch,search_replace,write,Agent,spawn_subagent,bash".into(),
+    ];
+    if structured {
+        args.push("--json-schema".into());
+        args.push(NAMING_JSON_SCHEMA.to_string());
+    }
+    args
+}
+
+/// 清除子进程环境里可能劫持路由的中继 / 代理变量，再注入当前路由自己的变量。
+const PROXY_ROUTE_ENV_KEYS: &[&str] = &[
+    "GROK_MODELS_BASE_URL",
+    "GROK_MODELS_LIST_URL",
+    "GROK_CLI_CHAT_PROXY_BASE_URL",
+    "XAI_API_KEY",
+];
+
+fn apply_route_env(cmd: &mut std::process::Command, extra_env: &[(String, String)]) {
+    for key in PROXY_ROUTE_ENV_KEYS {
+        cmd.env_remove(key);
+    }
+    for (key, value) in extra_env {
+        cmd.env(key, value);
+    }
+}
+
+/// 按候选模型列表依次尝试（总尝试上限 2 次，每次 ≤ `timeout` 秒）。
+/// 候选均为本路由内的模型，绝不盲跑无模型请求；`accept` 解析出结果才视为成功。
+fn run_naming_cli<T, F, A>(
+    cli_path: &Path,
+    route: &NamingRoute,
+    timeout: Duration,
+    label: &str,
+    build_args: F,
+    accept: A,
+) -> Option<T>
+where
+    F: Fn(&str) -> Vec<String> + Copy,
+    A: Fn(&str) -> Option<T> + Copy,
+{
+    let settings = store::load_settings();
+    for model in route.model_candidates.iter().take(2).flatten() {
+        let (grok_home, sealed_home) = match prepare_naming_home(&settings, route.custom_route) {
+            Ok(home) => home,
+            Err(error) => {
+                tracing::warn!(
+                    custom_route = route.custom_route,
+                    error = %error,
+                    "naming skipped: could not prepare route GROK_HOME"
+                );
+                return None;
+            }
+        };
+        let proxy_env = route.proxy_env.clone();
+        let model_owned = model.clone();
+        let output = run_headless_naming_cli_with_env(
+            cli_path,
+            &grok_home,
+            sealed_home.as_deref(),
+            &proxy_env,
+            move |_, headless_id| {
+                let mut args = build_args(headless_id);
+                if let Some(m) = Some(model_owned.as_str()).filter(|m| !m.trim().is_empty()) {
+                    args.push("--model".into());
+                    args.push(m.to_string());
+                }
+                args
+            },
+            timeout,
+            label,
+        );
+        if let Some(output) = output {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            if output.status.success() || !route.custom_route {
+                if let Some(parsed) = accept(&stdout) {
+                    return Some(parsed);
+                }
+            }
+            tracing::debug!(
+                label = %label,
+                model = %model,
+                status = %output.status,
+                "headless naming attempt produced no usable result"
+            );
+        }
+    }
+    None
+}
+
 /// Call Grok CLI headless with low effort. The throwaway CLI session is deleted afterwards.
 fn llm_title_via_cli(session_id: &str, message: &str) -> Option<String> {
-    // Same settings path as other CLI call sites (doctor, session spawn, etc.).
     let settings = store::load_settings();
     let probe = cli_probe::probe_cli(settings.manual_cli_path.as_deref());
     let path = probe.path?;
     let session = store::load_sessions_index()
         .into_iter()
         .find(|s| s.id == session_id);
-    let provider_id = crate::providers::session_route_provider_id(
-        session.as_ref().and_then(|s| s.provider_id.as_deref()),
-    );
-    let custom_route = title_route_is_custom(Some(&provider_id));
-    // Name the chat with its own model, exactly like a spawn does. Otherwise a
-    // `[models].default` left in the home decides the request and can point at
-    // a provider this process has no credentials for.
-    let spawn_model = crate::providers::spawn_model_for_provider(
-        &provider_id,
-        session
-            .as_ref()
-            .and_then(|s| s.model_id.as_deref())
-            .unwrap_or(""),
-    );
-    let (grok_home, sealed_home) = match title_cli_home(&settings, custom_route) {
-        Ok(home) => home,
-        Err(error) => {
-            // Without a sealed home the relay would receive the official auth
-            // mirror from agent-home. Keep the placeholder title instead.
-            tracing::warn!(
-                provider = %provider_id,
-                error = %error,
-                "session title skipped: could not seal a custom home"
-            );
-            return None;
-        }
-    };
+    let route = resolve_naming_route(session.as_ref());
     let snippet: String = message.chars().take(400).collect();
     let prompt = title_prompt(&snippet, tray_i18n::app_locale());
-
-    // Grok Build counts reasoning + answer as separate turns for some models;
-    // `--max-turns 1` exits with "Max turns reached" and never prints a title.
-    // Use 2, disable tools/subagents so the reply is plain text only.
-    let output = run_headless_naming_cli(
+    run_naming_cli(
         Path::new(&path),
-        &grok_home,
-        sealed_home.as_deref(),
-        move |_, headless_id| {
-            let mut args = vec![
-                "-p".into(),
-                prompt,
-                "--session-id".into(),
-                headless_id.to_string(),
-                "--effort".into(),
-                "low".into(),
-                "--max-turns".into(),
-                "2".into(),
-                "--always-approve".into(),
-                "--no-subagents".into(),
-                "--disable-web-search".into(),
-                "--no-memory".into(),
-                "--disallowed-tools".into(),
-                "run_terminal_cmd,run_terminal_command,web_search,web_fetch,search_replace,write,Agent,spawn_subagent,bash,bash_tool".into(),
-            ];
-            if !spawn_model.trim().is_empty() {
-                args.push("--model".into());
-                args.push(spawn_model.clone());
-            }
-            args
-        },
-        Duration::from_secs(45),
+        &route,
+        Duration::from_secs(30),
         "session-title-cli",
-    )?;
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    if !output.status.success() {
-        // Prefer stdout when present (CLI sometimes prints the title then errors).
-        if let Some(title) = clean_llm_title(&stdout) {
-            return Some(title);
-        }
-        tracing::debug!(
-            "session title cli failed: status={} stderr={} stdout={}",
-            output.status,
-            stderr.trim(),
-            stdout.trim()
-        );
-        return None;
-    }
-    clean_llm_title(&stdout)
+        |headless_id| headless_naming_base_args(headless_id, &prompt, false),
+        parse_llm_title_output,
+    )
 }
 
 /// Agent-generated work title and branch, or `None` when the headless CLI cannot name it.
@@ -517,86 +659,168 @@ pub fn name_work_for_provision(
     session_id: &str,
     message: &str,
 ) -> Option<(Option<String>, Option<String>)> {
+    let route = store::load_sessions_index()
+        .into_iter()
+        .find(|s| s.id == session_id)
+        .map(|s| resolve_naming_route(Some(&s)))
+        .unwrap_or_else(|| {
+            let prefs = store::resolve_composer_prefs(None, None);
+            resolve_naming_route_for_prefs(prefs.provider_id.as_deref(), &prefs.model_id, false)
+        });
+    name_work_with_route(message, route)
+}
+
+/// 会话尚未落盘（如 Session API 预建 worktree）时，按目标项目解析好的路由做任务命名。
+pub(crate) fn name_work_for_route(
+    message: &str,
+    route: NamingRoute,
+) -> Option<(Option<String>, Option<String>)> {
+    name_work_with_route(message, route)
+}
+
+fn name_work_with_route(
+    message: &str,
+    route: NamingRoute,
+) -> Option<(Option<String>, Option<String>)> {
     let settings = store::load_settings();
     let probe = cli_probe::probe_cli(settings.manual_cli_path.as_deref());
     let path = probe.path?;
-    let session = store::load_sessions_index()
-        .into_iter()
-        .find(|s| s.id == session_id);
-    let provider_id = crate::providers::session_route_provider_id(
-        session.as_ref().and_then(|s| s.provider_id.as_deref()),
-    );
-    let custom_route = title_route_is_custom(Some(&provider_id));
-    let model = crate::providers::spawn_model_for_provider(
-        &provider_id,
-        session
-            .as_ref()
-            .and_then(|s| s.model_id.as_deref())
-            .unwrap_or(""),
-    );
-    let (home, sealed) = match title_cli_home(&settings, custom_route) {
-        Ok(home) => home,
-        Err(error) => {
-            tracing::warn!(
-                provider = %provider_id,
-                error = %error,
-                "worktree naming skipped: could not seal a custom home"
-            );
-            return None;
-        }
-    };
     let snippet: String = message.chars().take(2000).collect();
     let prompt = work_name_prompt(&snippet);
-    let output = run_headless_naming_cli(
+    run_naming_cli(
         Path::new(&path),
-        &home,
-        sealed.as_deref(),
-        move |_, headless_id| {
-            let mut args = vec![
-                "-p".into(),
-                prompt,
-                "--session-id".into(),
-                headless_id.to_string(),
-                "--effort".into(),
-                "low".into(),
-                "--max-turns".into(),
-                "2".into(),
-                "--always-approve".into(),
-                "--no-subagents".into(),
-                "--disable-web-search".into(),
-                "--no-memory".into(),
-                "--disallowed-tools".into(),
-                "run_terminal_cmd,run_terminal_command,web_search,web_fetch,search_replace,write,Agent,spawn_subagent,bash,bash_tool".into(),
-            ];
-            if !model.trim().is_empty() {
-                args.push("--model".into());
-                args.push(model.clone());
-            }
-            args
-        },
+        &route,
         Duration::from_secs(30),
         "worktree-name-cli",
-    )?;
-    parse_work_name(&String::from_utf8_lossy(&output.stdout))
+        |headless_id| headless_naming_base_args(headless_id, &prompt, true),
+        |stdout| {
+            let parsed = parse_work_name(stdout)?;
+            (parsed.0.is_some() || parsed.1.is_some()).then_some(parsed)
+        },
+    )
 }
 
 fn work_name_prompt(snippet: &str) -> String {
     format!(
         "Name this coding task. Return JSON only: {{\"title\": \"short session title, at most 8 words in the message language\", \"branch\": \"conventional branch name like feat/add-dark-mode or fix/login-retry\"}}.\n\
+Title requirements:\n\
+- describe the actual goal or fix of the task (e.g. \"Fix Cmd+W closing focused terminal tabs\"), not a slice of the opening words\n\
+- write the title in the user message language\n\
 Branch requirements:\n\
 - format `<type>/<slug>` following git branch naming conventions (`git check-ref-format`), where `<type>` is one of `feat`, `fix`, `refactor`, `chore` (`fix` for bug fixes, `refactor` for refactoring/rename/cleanup, `chore` for docs/tests/ci/build/deps, `feat` for features)\n\
 - `<slug>` is 2 to 5 meaningful English words joined by single hyphens; lowercase a-z and digits only\n\
-- describe the core task (for example \"feat/worktree-branch-naming\" or \"fix/login-retry-backoff\")\n\
+- name the core outcome or component (for example \"fix/terminal-cmd-w-close\" or \"feat/worktree-branch-naming\"), never raw filler from the start of the prompt like `currently-grok-app` or `opening-terminal-panel-cmd-w`\n\
 - omit articles and filler prepositions (the, a, an, of, to, and, in, for, on, with, when); never end on one\n\
 - no dots, underscores, list markers, quotes, spaces, or trailing hyphens; only one `/` after `<type>`; `<slug>` at most 48 characters total\n\
 \nUser message:\n{snippet}"
     )
 }
 
+/// 从 CLI stdout 提取 JSON 对象：兼容裸 JSON、代码块、`--json-schema` 信封
+/// （`structuredOutput` / `result` / `text` 字段）以及前导含 `{` 的日志噪声。
+fn extract_json_value(output: &str) -> Option<serde_json::Value> {
+    fn from_text(text: &str, depth: u8) -> Option<serde_json::Value> {
+        if depth > 4 {
+            return None;
+        }
+        let trimmed = text.trim();
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) {
+            if value.is_object() {
+                return Some(value);
+            }
+            if let Some(s) = value.as_str() {
+                return from_text(s, depth + 1);
+            }
+            return None;
+        }
+        // 对每个 `{` 偏移只读取第一个完整 JSON 值（允许后跟 markdown / 日志文本），
+        // 优先返回带命名或信封字段的最外层对象，跳过前导日志里无关的 `{"level":...}`。
+        let mut fallback_obj: Option<serde_json::Value> = None;
+        for (idx, _) in trimmed.match_indices('{') {
+            let mut iter = serde_json::Deserializer::from_str(&trimmed[idx..])
+                .into_iter::<serde_json::Value>();
+            let Some(Ok(value)) = iter.next() else {
+                continue;
+            };
+            if !value.is_object() {
+                continue;
+            }
+            let relevant = value.get("title").is_some()
+                || value.get("branch").is_some()
+                || value.get("structuredOutput").is_some()
+                || value.get("structured_output").is_some()
+                || value.get("result").is_some()
+                || value.get("text").is_some();
+            if relevant {
+                return Some(value);
+            }
+            if fallback_obj.is_none() {
+                fallback_obj = Some(value);
+            }
+        }
+        fallback_obj
+    }
+
+    fn has_string_field(value: &serde_json::Value, key: &str) -> bool {
+        value.get(key).and_then(serde_json::Value::as_str).is_some()
+    }
+
+    let root = from_text(output, 0)?;
+    if has_string_field(&root, "title") || has_string_field(&root, "branch") {
+        return Some(root);
+    }
+    for key in ["structuredOutput", "structured_output", "result", "text"] {
+        if let Some(nested) = root.get(key) {
+            let candidate = match nested {
+                serde_json::Value::Object(_) => Some(nested.clone()),
+                serde_json::Value::String(s) => from_text(s, 1),
+                _ => None,
+            };
+            if let Some(value) = candidate {
+                if has_string_field(&value, "title") || has_string_field(&value, "branch") {
+                    return Some(value);
+                }
+            }
+        }
+    }
+    Some(root)
+}
+
+fn parse_llm_title_output(stdout: &str) -> Option<String> {
+    if let Some(value) = extract_json_value(stdout) {
+        if value.get("is_error").and_then(serde_json::Value::as_bool) == Some(true)
+            || value.get("subtype").and_then(serde_json::Value::as_str) == Some("error")
+        {
+            return None;
+        }
+        if let Some(title) = value
+            .get("title")
+            .and_then(serde_json::Value::as_str)
+            .and_then(clean_llm_title)
+        {
+            return Some(title);
+        }
+        for key in ["result", "text"] {
+            if let Some(t) = value
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .filter(|s| !s.trim_start().starts_with('{'))
+            {
+                if let Some(cleaned) = clean_llm_title(t) {
+                    return Some(cleaned);
+                }
+            }
+        }
+        return None;
+    }
+    if stdout.trim_start().starts_with('{') {
+        return None;
+    }
+    clean_llm_title(stdout)
+}
+
 fn parse_work_name(output: &str) -> Option<(Option<String>, Option<String>)> {
-    let start = output.find('{')?;
-    let end = output.rfind('}')?;
-    let value: serde_json::Value = serde_json::from_str(&output[start..=end]).ok()?;
+    let value = extract_json_value(output)?;
     let title = value
         .get("title")
         .and_then(serde_json::Value::as_str)
@@ -618,6 +842,8 @@ pub fn auto_title_session_fast(id: &str, first_message: &str) -> Result<SessionM
         .ok_or_else(|| "session not found".to_string())?;
 
     if !is_placeholder_title(&current.title) {
+        // worktree provisioning 离线兜底已写入 heuristic_title 时不重复落盘；
+        // 调用方仍会继续 spawn `refine_title_in_background`，由它覆盖同一 heuristic 标题。
         return Ok(current);
     }
 
@@ -639,8 +865,8 @@ pub fn refine_title_in_background(
         crate::process_util::spawn_named_catch("session-title-cli", move || {
             let _ = tx.send(llm_title_via_cli(&title_id, &msg));
         });
-        // Headless title often needs ~2 model turns (~10–25s); 20s was racing the CLI.
-        let refined = rx.recv_timeout(Duration::from_secs(45)).ok().flatten();
+        // Two route-model attempts of up to 30s each (60s max) plus cleanup.
+        let refined = rx.recv_timeout(Duration::from_secs(65)).ok().flatten();
         if let Some(title) = refined {
             // Do not clobber a manual rename: only replace placeholder / prior heuristic.
             let list = store::load_sessions_index();
@@ -680,11 +906,7 @@ mod tests {
             ..store::AppSettings::default()
         };
         assert_eq!(
-            title_cli_grok_home(&shared, false),
-            crate::process_util::user_home().join(".grok")
-        );
-        assert_eq!(
-            title_cli_grok_home(&shared, true),
+            title_cli_grok_home(&shared),
             crate::process_util::user_home().join(".grok")
         );
         let independent = store::AppSettings {
@@ -692,11 +914,7 @@ mod tests {
             ..store::AppSettings::default()
         };
         assert_eq!(
-            title_cli_grok_home(&independent, false),
-            crate::paths::agent_home_dir()
-        );
-        assert_eq!(
-            title_cli_grok_home(&independent, true),
+            title_cli_grok_home(&independent),
             crate::paths::agent_home_dir()
         );
         // 未知值按 independent 处理（与 resolve_agent_grok_home 的语义一致）。
@@ -705,7 +923,7 @@ mod tests {
             ..store::AppSettings::default()
         };
         assert_eq!(
-            title_cli_grok_home(&invalid, false),
+            title_cli_grok_home(&invalid),
             crate::paths::agent_home_dir()
         );
     }
@@ -999,7 +1217,12 @@ printf '{"title":"Clean Title","branch":"clean-title"}'
     fn clean_measures_length_in_characters() {
         let long_ja: String = "あ".repeat(64);
         let got = clean_llm_title(&long_ja).expect("accepted");
-        assert_eq!(got.chars().count(), 32, "truncated to the char budget");
+        assert_eq!(got.chars().count(), 48, "truncated to the char budget");
+        assert_eq!(
+            clean_llm_title("Fix Cmd+W closing focused terminal tabs").as_deref(),
+            Some("Fix Cmd+W closing focused terminal tabs"),
+            "short English titles must not be cut mid-word at 32 chars"
+        );
     }
 
     /// The app writes `session.placeholderTitle` in the user's language, so
@@ -1067,7 +1290,288 @@ printf '{"title":"Clean Title","branch":"clean-title"}'
         assert!(prompt.contains("`<type>/<slug>`"));
         assert!(prompt.contains("`feat`, `fix`, `refactor`, `chore`"));
         assert!(prompt.contains("2 to 5 meaningful English words"));
+        assert!(prompt.contains("title requirements") || prompt.contains("Title requirements"));
         assert!(prompt.contains("Refactor worktree naming"));
+    }
+
+    #[test]
+    fn work_name_parser_reads_json_schema_envelope() {
+        let envelope = r#"warning: model notice
+{
+  "text": "{\"title\":\"unused\"}",
+  "thought": "Thinking about {\"branch\":\"feat/wrong\"}...",
+  "structuredOutput": {
+    "title": "Fix Cmd+W closing focused terminal",
+    "branch": "fix/terminal-cmd-w-close"
+  },
+  "result": "{\"title\":\"fallback\",\"branch\":\"feat/fallback\"}"
+}"#;
+        let parsed = parse_work_name(envelope).expect("structuredOutput envelope parsed");
+        assert_eq!(
+            parsed,
+            (
+                Some("Fix Cmd+W closing focused terminal".into()),
+                Some("fix/terminal-cmd-w-close".into()),
+            )
+        );
+
+        let string_envelope =
+            r#"{"result":"{\"title\":\"Fix terminal close\",\"branch\":\"fix/terminal-close\"}"}"#;
+        assert_eq!(
+            parse_work_name(string_envelope),
+            Some((
+                Some("Fix terminal close".into()),
+                Some("fix/terminal-close".into()),
+            ))
+        );
+        assert_eq!(
+            parse_llm_title_output(string_envelope),
+            Some("Fix terminal close".into())
+        );
+
+        // 前导日志含 `{...}` 时不应截断失败；`is_error` 或纯 JSON 碎片绝不作为标题。
+        let noisy = format!("{{\"level\":\"info\"}}\n{string_envelope}");
+        assert_eq!(
+            parse_work_name(&noisy).and_then(|p| p.1),
+            Some("fix/terminal-close".into())
+        );
+        let err_envelope =
+            "{\n  \"is_error\": true,\n  \"structuredOutput\": null,\n  \"result\": \"Error: failed\"\n}";
+        assert_eq!(parse_llm_title_output(err_envelope), None);
+    }
+
+    #[test]
+    fn naming_route_resolves_draft_project_custom_route_to_section_model() {
+        let home = crate::test_support::TestAppHome::new("naming-route-draft-custom");
+        let mut settings = store::load_settings();
+        settings.session_data_mode = "shared".into();
+        settings.provider_id = None;
+        settings.model_id = None;
+        store::save_settings(&settings).unwrap();
+
+        crate::providers::upsert_custom_provider(crate::providers::UpsertProviderInput {
+            id: "relay-draft".into(),
+            model: "upstream-default".into(),
+            base_url: "https://relay.example/v1".into(),
+            name: Some("Draft Relay".into()),
+            api_key: Some("test-relay-key".into()),
+            api_backend: Some("chat_completions".into()),
+            provider_mode: Some(crate::providers::PROVIDER_MODE_GENERIC.into()),
+            create_only: Some(false),
+            models: Some(vec![
+                crate::providers::ProviderModelEntry::named("upstream-default", "Default"),
+                crate::providers::ProviderModelEntry::named("chosen-upstream", "Chosen"),
+            ]),
+            efforts: None,
+            context_window: Some(128_000),
+            base_url_full_path: Some(false),
+            append_prompt: None,
+            supports_vision: Some(false),
+            extra_headers: None,
+        })
+        .expect("upsert custom provider");
+
+        let proj_dir = home.path().join("proj");
+        std::fs::create_dir_all(&proj_dir).unwrap();
+        let mut project = store::add_project(proj_dir.to_string_lossy().to_string(), true).unwrap();
+        project.model_id = Some("chosen-upstream".into());
+        project.provider_id = Some("relay-draft".into());
+        store::save_projects(std::slice::from_ref(&project)).unwrap();
+
+        // 草稿落盘时 SessionMeta.model_id / provider_id 还是 None，路由在项目偏好里。
+        let mut meta = store::create_session(Some(project.id.clone()), None, false).unwrap();
+        assert!(meta.model_id.is_none());
+        meta.provider_id = None;
+
+        let route = resolve_naming_route(Some(&meta));
+        assert!(route.custom_route);
+        let model = route
+            .model_candidates
+            .first()
+            .and_then(|m| m.clone())
+            .expect("custom route resolves per-model section id");
+        assert_ne!(model, "grok-4.7");
+        assert_ne!(model, "chosen-upstream");
+        assert!(
+            model.contains("relay-draft"),
+            "expected generic section id for relay-draft, got {model}"
+        );
+
+        let (home_dir, sealed) = prepare_naming_home(&settings, true).unwrap();
+        let sealed_path = sealed.unwrap();
+        assert!(home_dir.join("config.toml").is_file());
+        let cfg = std::fs::read_to_string(home_dir.join("config.toml")).unwrap();
+        assert!(
+            cfg.contains(&model),
+            "sealed config must contain section {model}"
+        );
+        assert!(!home_dir.join("auth.json").exists());
+        crate::agent_proc_home::discard(&sealed_path);
+    }
+
+    #[test]
+    fn naming_route_official_uses_official_catalog_candidates_never_default_relay() {
+        let _home = crate::test_support::TestAppHome::new("naming-route-official-draft");
+        let mut settings = store::load_settings();
+        settings.session_data_mode = "shared".into();
+        settings.provider_id = None;
+        settings.model_id = None;
+        store::save_settings(&settings).unwrap();
+        let meta = store::create_session(None, None, false).unwrap();
+        let route = resolve_naming_route(Some(&meta));
+        assert!(!route.custom_route);
+        assert!(!route.model_candidates.is_empty());
+        assert!(route.model_candidates.iter().all(|m| m.is_some()));
+        assert!(route.proxy_env.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_naming_cli_tries_next_route_model_without_leaking_sealed_homes() {
+        let home = crate::test_support::TestAppHome::new("naming-retry-script");
+        let mut settings = store::load_settings();
+        settings.session_data_mode = "independent".into();
+        store::save_settings(&settings).unwrap();
+
+        let script_path = home.path().join("fake-grok.sh");
+        std::fs::write(
+            &script_path,
+            r#"#!/bin/sh
+bad_model=0
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "--model" ] && [ "$a" = "bad-model" ]; then bad_model=1; fi
+  prev="$a"
+done
+if [ "$bad_model" = "1" ]; then
+  echo "Error: unknown model id" >&2
+  exit 1
+fi
+printf '{"structuredOutput":{"title":"Fix Cmd+W closing focused terminal","branch":"fix/terminal-cmd-w-close"}}\n'
+"#,
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let proc_root = crate::agent_proc_home::agent_proc_root();
+        let count_before = std::fs::read_dir(&proc_root)
+            .map(|it| it.count())
+            .unwrap_or(0);
+
+        let route = NamingRoute {
+            custom_route: true,
+            model_candidates: vec![Some("bad-model".into()), Some("good-model".into())],
+            proxy_env: Vec::new(),
+        };
+        let prompt = "ignored".to_string();
+        let got = run_naming_cli(
+            &script_path,
+            &route,
+            Duration::from_secs(15),
+            "test-retry",
+            |headless_id| headless_naming_base_args(headless_id, &prompt, true),
+            parse_work_name,
+        )
+        .expect("retry with next route model succeeds");
+        assert_eq!(got.1.as_deref(), Some("fix/terminal-cmd-w-close"),);
+        assert_eq!(got.0.as_deref(), Some("Fix Cmd+W closing focused terminal"),);
+        let count_after = std::fs::read_dir(&proc_root)
+            .map(|it| it.count())
+            .unwrap_or(0);
+        assert_eq!(count_after, count_before, "sealed homes must be discarded");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn custom_route_never_retries_without_model_or_leaks_relay_env() {
+        let home = crate::test_support::TestAppHome::new("naming-no-blind-retry");
+        let mut settings = store::load_settings();
+        settings.session_data_mode = "independent".into();
+        store::save_settings(&settings).unwrap();
+
+        // 记录调用次数与收到的环境变量
+        let log_file = home.path().join("calls.log");
+        let script_path = home.path().join("fake-grok-leak.sh");
+        std::fs::write(
+            &script_path,
+            format!(
+                r#"#!/bin/sh
+echo "CALL XAI_API_KEY=${{XAI_API_KEY-unset}} MODELS_URL=${{GROK_MODELS_BASE_URL-unset}}" >> "{}"
+exit 1
+"#,
+                log_file.display()
+            ),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let route = NamingRoute {
+            custom_route: true,
+            model_candidates: vec![Some("bad-model".into()), Some("good-model".into())],
+            proxy_env: vec![("XAI_API_KEY".into(), "relay-key".into())],
+        };
+        let prompt = "ignored".to_string();
+        let got: Option<(Option<String>, Option<String>)> = run_naming_cli(
+            &script_path,
+            &route,
+            Duration::from_secs(10),
+            "test-no-leak",
+            |headless_id| headless_naming_base_args(headless_id, &prompt, true),
+            parse_work_name,
+        );
+        assert!(got.is_none(), "no retry once both custom candidates fail");
+        let log = std::fs::read_to_string(&log_file).unwrap();
+        let lines: Vec<&str> = log.lines().collect();
+        assert_eq!(
+            lines.len(),
+            2,
+            "only the two explicit candidates run, never a no-model third try"
+        );
+        assert!(lines.iter().all(|l| l.contains("XAI_API_KEY=relay-key")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn name_work_for_provision_uses_manual_cli_and_avoids_raw_prompt_slice() {
+        let home = crate::test_support::TestAppHome::new("naming-manual-cli-e2e");
+        let script_path = home.path().join("fake-grok-bin.sh");
+        std::fs::write(
+            &script_path,
+            r#"#!/bin/sh
+if [ "$1" = "--version" ]; then
+  echo "grok 1.0.116"
+  exit 0
+fi
+printf '{"structuredOutput":{"title":"Fix Cmd+W closing focused terminal tabs","branch":"fix/terminal-cmd-w-close"}}\n'
+"#,
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let mut settings = store::load_settings();
+        settings.session_data_mode = "independent".into();
+        settings.manual_cli_path = Some(script_path.to_string_lossy().into_owned());
+        settings.provider_id = None;
+        settings.model_id = None;
+        store::save_settings(&settings).unwrap();
+
+        let got = name_work_for_provision(
+            "nonexistent-session",
+            "After opening a terminal in the panel, Cmd + W should close the terminal if the terminal is focused.",
+        )
+        .expect("naming succeeds");
+        assert_eq!(
+            got.1.as_deref(),
+            Some("fix/terminal-cmd-w-close"),
+            "LLM branch must be used, not feat/opening-terminal-panel-cmd-w"
+        );
+        assert_eq!(
+            got.0.as_deref(),
+            Some("Fix Cmd+W closing focused terminal tabs")
+        );
     }
 
     #[test]
