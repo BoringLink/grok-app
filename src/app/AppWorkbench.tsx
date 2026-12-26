@@ -9551,6 +9551,7 @@ export function AppWorkbench() {
     h.tr = tr;
     h.showToast = showToast;
     h.openAsidePane = openAsidePane;
+    h.closeAsidePane = closeAsidePane;
     h.setResourceOpenTarget = setResourceOpenTarget;
     h.setPlanFocusKey = setPlanFocusKey;
     h.asideCollapsed = () => layoutRef.current.asideCollapsed;

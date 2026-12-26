@@ -63,6 +63,7 @@ import { SideTabBody } from "./SideTabBody";
 import { SideSplitResizer } from "./SideSplitResizer";
 import { TerminalDock } from "./TerminalDock";
 import { useTerminalDock } from "@/hooks/useTerminalDock";
+import { resolveFocusedTerminalDockClose } from "@/lib/terminalDock";
 import {
   closeTerminalDockTabFor,
   closeTerminalDockPanel,
@@ -384,11 +385,11 @@ export function SideWorkbench({
   );
 
   /**
-   * Browser / non-Tauri preview: ⌘W closes the active side tab first
-   * (same pure target as the desktop menu path). Empty strip is a no-op
-   * here — there is no host window close in web preview.
+   * Browser / non-Tauri preview: ⌘W closes a focused terminal dock tab first,
+   * otherwise the active side tab (same target as the desktop menu path).
+   * Empty target is a no-op here — there is no host window close in web preview.
    * Desktop: File → Close (⌘W) is owned by the native app menu and routed
-   * via `app://close-tab-or-window` (see AppWorkbench).
+   * via `app://close-tab-or-window` (see useSideWorkbenchChrome).
    */
   useEffect(() => {
     if (!paneActive || api.isTauri()) return;
@@ -396,6 +397,18 @@ export function SideWorkbench({
       if (e.isComposing) return;
       if (isShortcutRecordingActive()) return;
       if (!isCloseSideTabChord(e)) return;
+      const dockTarget = resolveFocusedTerminalDockClose(
+        terminalDock,
+        terminalScope,
+        visibleTabs.length > 0,
+      );
+      if (dockTarget) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        closeTerminalDockTabFor(terminalScope, dockTarget.tabId);
+        if (dockTarget.collapseAside) onCloseSide();
+        return;
+      }
       const result = applySideStripClose(state, { scope: terminalScope });
       if (result.closeWindow || result.needsConfirm) return;
       e.preventDefault();
@@ -405,7 +418,15 @@ export function SideWorkbench({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [paneActive, state, requestCloseSideTab, terminalScope]);
+  }, [
+    paneActive,
+    state,
+    visibleTabs.length,
+    requestCloseSideTab,
+    terminalScope,
+    terminalDock,
+    onCloseSide,
+  ]);
 
   const active = useMemo(
     () => activeSideTab({ ...state, tabs: visibleTabs }),

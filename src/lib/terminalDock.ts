@@ -267,6 +267,40 @@ export function closeTerminalDock(state: TerminalDockState): TerminalDockState {
   return { ...state, open: false };
 }
 
+/**
+ * ⌘W / Ctrl+W 关闭目标：仅当终端 dock 打开且焦点位于当前作用域可见 dock 内时，
+ * 返回当前作用域的活动终端标签 id 以及关闭后是否应收起整个 aside。
+ * 焦点在终端宿主内时校验宿主未隐藏且属于当前作用域，避免切会话后的残留焦点误关新终端。
+ */
+export function resolveFocusedTerminalDockClose(
+  state: TerminalDockState,
+  scope: string,
+  hasOtherVisibleSideTabs: boolean,
+): { tabId: string; collapseAside: boolean } | null {
+  const key = scope.trim();
+  const scopeState = state.scopes[key];
+  if (!state.open || !scopeState?.activeTabId) return null;
+  const activeElement = document.activeElement;
+  if (!activeElement) return null;
+  const dockRoot = activeElement.closest(".sw-dock-term");
+  if (!dockRoot || dockRoot.getAttribute("data-open") !== "true") return null;
+  const host = activeElement.closest("[data-terminal-dock-scope]");
+  if (
+    host &&
+    (host.hasAttribute("hidden") ||
+      host.getAttribute("data-terminal-dock-scope") !== key)
+  ) {
+    return null;
+  }
+  const remaining = scopeState.tabs.filter(
+    (tab) => tab.tabId !== scopeState.activeTabId,
+  ).length;
+  return {
+    tabId: scopeState.activeTabId,
+    collapseAside: remaining === 0 && !hasOtherVisibleSideTabs,
+  };
+}
+
 export function setTerminalDockHeight(
   state: TerminalDockState,
   height: number,

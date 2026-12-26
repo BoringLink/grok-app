@@ -387,4 +387,31 @@ describe("SideWorkbench terminal dock", () => {
     expect(screen.getByTestId("mock-files")).toBeTruthy();
     await screen.findByTestId(/mock-dock-term-/);
   });
+
+  it("browser preview ⌘W closes focused terminal tab, then unfocused strip tab", async () => {
+    render(<SideWorkbenchHarness />);
+    fireEvent.click(await screen.findByTestId("side-picker-terminal"));
+    await screen.findByTestId(/mock-dock-term-/);
+    pickTerminalFromPlusMenu();
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
+
+    fireEvent.click(screen.getByTestId("side-plus"));
+    const menu = await screen.findByTestId("side-plus-menu");
+    fireEvent.click(menu.querySelector('[data-testid="side-picker-file"]')!);
+    await screen.findByTestId("mock-files");
+
+    // Focus inside dock (tab button stands in for xterm textarea in mock): closes terminal tab.
+    const dockTabs = () =>
+      screen.getByTestId("terminal-dock-tablist").querySelectorAll('[role="tab"]');
+    (dockTabs()[1] as HTMLElement).focus();
+    fireEvent.keyDown(window, { key: "w", metaKey: true });
+    expect(dockTabs()).toHaveLength(1);
+    expect(screen.getByTestId("mock-files")).toBeTruthy();
+
+    // Focus outside dock (on file tab strip): closes the side strip tab, keeps terminal.
+    (screen.getByTestId("side-tab-file") as HTMLElement).focus();
+    fireEvent.keyDown(window, { key: "w", metaKey: true });
+    expect(screen.queryByTestId("side-tab-file")).toBeNull();
+    expect(dockTabs()).toHaveLength(1);
+  });
 });

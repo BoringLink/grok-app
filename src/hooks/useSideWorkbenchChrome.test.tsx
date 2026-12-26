@@ -1,8 +1,17 @@
 // @vitest-environment jsdom
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { APP_CLOSE_TAB_OR_WINDOW_EVENT } from "@/lib/confirmQuit";
+import {
+  getTerminalDockState,
+  resetTerminalDockStoreForTests,
+} from "@/lib/terminalDockStore";
+import { useTerminalDock } from "@/hooks/useTerminalDock";
 
-const { listeners } = vi.hoisted(() => ({ listeners: new Map<string, (payload: unknown) => void>() }));
+const { listeners, windowClose } = vi.hoisted(() => ({
+  listeners: new Map<string, (payload: unknown) => void>(),
+  windowClose: vi.fn(async () => undefined),
+}));
 vi.mock("@/lib/api", () => ({
   isTauri: () => true,
   gitStatus: vi.fn(async () => ({ available: false })),
@@ -12,10 +21,16 @@ vi.mock("@/lib/api", () => ({
     return () => listeners.delete(event);
   }),
 }));
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({ close: windowClose }),
+}));
 
-import { createSideWorkbenchChromeHost, useSideWorkbenchChrome } from "./useSideWorkbenchChrome";
+import { createSideWorkbenchChromeHost, useSideWorkbenchChrome, type SideWorkbenchChromeHost } from "./useSideWorkbenchChrome";
 
-afterEach(() => listeners.clear());
+afterEach(() => {
+  cleanup();
+  listeners.clear();
+});
 
 describe("side-browser agent bridge", () => {
   it("opens an agent-requested browser tab", async () => {
@@ -76,5 +91,110 @@ describe("side-browser agent bridge", () => {
     await waitFor(() => expect(result.current.sideWorkbench.tabs.some((tab) => tab.id === popupId)).toBe(false));
     act(() => listeners.get("side-browser://closed")?.({ label: "resource-browser-native-popup" }));
     expect(result.current.sideWorkbench.tabs.some((tab) => tab.id === popupId)).toBe(false);
+  });
+});
+
+function ChromeHarness({ hostRef }: { hostRef: { current: SideWorkbenchChromeHost } }) {
+  const host = useSideWorkbenchChrome({
+    hostRef, projectId: "p1", projectPath: "/repo", sessionId: "s1",
+    asideCollapsed: false, phoneLayout: false, resourceOpenTarget: null,
+  });
+  const dock = useTerminalDock();
+  return (
+    <>
+      <div className="sw-dock-term" data-open={dock.open ? "true" : "false"}>
+        {Object.entries(dock.scopes).flatMap(([scope, ds]) =>
+          ds.tabs.map((t) => (
+            <div
+              key={`${scope}:${t.tabId}`}
+              data-terminal-dock-scope={scope}
+              hidden={!(dock.open && t.tabId === ds.activeTabId)}
+            >
+              <input data-testid="term-input" />
+            </div>
+          )),
+        )}
+      </div>
+      <input data-testid="outside-input" />
+      <button type="button" data-testid="open-terminal" onClick={() => host.openPicker("terminal")} />
+      <button type="button" data-testid="open-file" onClick={() => host.openPicker("file")} />
+      <output data-testid="strip-count">{host.sideWorkbench.tabs.length}</output>
+    </>
+  );
+}
+
+describe("⌘W close routing with bottom terminal dock (desktop menu event)", () => {
+  afterEach(() => resetTerminalDockStoreForTests());
+
+  function setup() {
+    const closeAsidePane = vi.fn();
+    const hostRef = {
+      current: {
+        ...createSideWorkbenchChromeHost(),
+        asideCollapsed: () => false,
+        closeAsidePane,
+      },
+    };
+    render(<ChromeHarness hostRef={hostRef} />);
+    return {
+      closeAsidePane,
+      close: () => act(() => listeners.get(APP_CLOSE_TAB_OR_WINDOW_EVENT)?.()),
+      focusVisibleTerm: async () => {
+        await waitFor(() => expect(screen.getAllByTestId("term-input").length).toBeGreaterThan(0));
+        (screen.getAllByTestId("term-input").find((el) => !el.closest("[hidden]")) as HTMLInputElement).focus();
+      },
+      stripCount: () => Number(screen.getByTestId("strip-count").textContent),
+    };
+  }
+
+  it("closes the focused terminal tab instead of the window or file tab", async () => {
+    const ctx = setup();
+    fireEvent.click(screen.getByTestId("open-file"));
+    fireEvent.click(screen.getByTestId("open-terminal"));
+    fireEvent.click(screen.getByTestId("open-terminal"));
+    await ctx.focusVisibleTerm();
+    const activeBefore = getTerminalDockState().scopes["session:s1"]?.activeTabId;
+
+    ctx.close();
+
+    const dock = getTerminalDockState();
+    expect(windowClose).not.toHaveBeenCalled();
+    expect(dock.scopes["session:s1"]?.tabs.map((t) => t.tabId)).not.toContain(activeBefore);
+    expect(dock.scopes["session:s1"]?.tabs).toHaveLength(1);
+    expect(ctx.closeAsidePane).not.toHaveBeenCalled();
+    expect(ctx.stripCount()).toBe(1);
+  });
+
+  it("closes the last terminal and collapses the aside when strip is empty", async () => {
+    const ctx = setup();
+    fireEvent.click(screen.getByTestId("open-terminal"));
+    await ctx.focusVisibleTerm();
+
+    ctx.close();
+
+    expect(getTerminalDockState().open).toBe(false);
+    expect(getTerminalDockState().scopes["session:s1"]).toBeUndefined();
+    expect(ctx.closeAsidePane).toHaveBeenCalledTimes(1);
+    expect(windowClose).not.toHaveBeenCalled();
+  });
+
+  it("keeps the terminal alive when focus is outside and closes the strip tab instead", async () => {
+    const ctx = setup();
+    fireEvent.click(screen.getByTestId("open-terminal"));
+    fireEvent.click(screen.getByTestId("open-file"));
+    await ctx.focusVisibleTerm();
+    (screen.getByTestId("outside-input") as HTMLInputElement).focus();
+
+    ctx.close();
+
+    expect(getTerminalDockState().scopes["session:s1"]?.tabs).toHaveLength(1);
+    expect(ctx.stripCount()).toBe(1);
+    expect(windowClose).not.toHaveBeenCalled();
+  });
+
+  it("closes the window when strip and focused terminal are both absent", async () => {
+    const ctx = setup();
+    ctx.close();
+    await waitFor(() => expect(windowClose).toHaveBeenCalledTimes(1));
   });
 });

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import {
   TERMINAL_DOCK_HEIGHT_DEFAULT,
@@ -12,6 +13,7 @@ import {
   newTerminalDockTab,
   openTerminalDock,
   removeTerminalDockScopes,
+  resolveFocusedTerminalDockClose,
   saveTerminalDockHeight,
   selectTerminalDockTab,
   setTerminalDockHeight,
@@ -249,5 +251,60 @@ describe("terminalDock pure model", () => {
   it("clamps height updates", () => {
     const s = setTerminalDockHeight(emptyTerminalDockState(), 999, 300);
     expect(s.height).toBe(300);
+  });
+
+  it("resolves ⌘W target from DOM focus inside the current scope's visible dock", () => {
+    let s = openTerminalDock(emptyTerminalDockState(), "session:a", meta, () => "t1");
+    s = newTerminalDockTab(s, "session:a", meta, () => "t2");
+    document.body.innerHTML =
+      '<div class="sw-dock-term" data-open="true">' +
+      '<div class="bar"><button id="chrome" type="button">x</button></div>' +
+      '<div data-terminal-dock-scope="session:b"><textarea id="other"></textarea></div>' +
+      '<div data-terminal-dock-scope="session:a"><textarea id="cur"></textarea></div>' +
+      "</div>" +
+      '<input id="outside" />';
+    const focus = (id: string) =>
+      (document.getElementById(id) as HTMLElement).focus();
+
+    focus("cur");
+    expect(resolveFocusedTerminalDockClose(s, "session:a", false)).toEqual({
+      tabId: "t2",
+      collapseAside: false,
+    });
+    expect(resolveFocusedTerminalDockClose(s, "session:a", true)).toEqual({
+      tabId: "t2",
+      collapseAside: false,
+    });
+
+    focus("chrome");
+    expect(resolveFocusedTerminalDockClose(s, "session:a", true)).toEqual({
+      tabId: "t2",
+      collapseAside: false,
+    });
+
+    focus("outside");
+    expect(resolveFocusedTerminalDockClose(s, "session:a", false)).toBeNull();
+
+    focus("other");
+    expect(resolveFocusedTerminalDockClose(s, "session:a", false)).toBeNull();
+
+    focus("cur");
+    (document.getElementById("cur")?.closest("[data-terminal-dock-scope]") as HTMLElement)
+      .setAttribute("hidden", "");
+    expect(resolveFocusedTerminalDockClose(s, "session:a", false)).toBeNull();
+
+    s = closeTerminalDockTab(s, "session:a", "t2");
+    (document.getElementById("cur")?.closest("[data-terminal-dock-scope]") as HTMLElement)
+      .removeAttribute("hidden");
+    focus("cur");
+    expect(resolveFocusedTerminalDockClose(s, "session:a", false)).toEqual({
+      tabId: "t1",
+      collapseAside: true,
+    });
+    expect(resolveFocusedTerminalDockClose(s, "session:a", true)?.collapseAside).toBe(false);
+    expect(resolveFocusedTerminalDockClose(closeTerminalDock(s), "session:a", false)).toBeNull();
+
+    (document.querySelector(".sw-dock-term") as HTMLElement).dataset.open = "false";
+    expect(resolveFocusedTerminalDockClose(s, "session:a", false)).toBeNull();
   });
 });
