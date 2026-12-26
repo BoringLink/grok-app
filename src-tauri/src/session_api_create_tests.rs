@@ -251,6 +251,88 @@ async fn create_worktree_makes_a_branch_off_the_main_checkout_and_binds_it() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
+async fn create_worktree_llm_naming_uses_task_branch_and_title() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TestAppHome::new("session-api-create-llm-naming");
+    let (_repo, project) = repo_project(&home);
+    let script = home.path().join("fake-grok-naming.sh");
+    std::fs::write(
+        &script,
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then
+  echo "grok 1.0.116"
+  exit 0
+fi
+printf '{"structuredOutput":{"title":"Close focused terminal tabs on Cmd+W","branch":"fix/terminal-cmd-w-close"}}\n'
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut settings = store::load_settings();
+    settings.session_data_mode = "independent".into();
+    settings.manual_cli_path = Some(script.to_string_lossy().into_owned());
+    settings.provider_id = None;
+    settings.model_id = None;
+    store::save_settings(&settings).unwrap();
+
+    let (code, result) = execute_create_with_naming(
+        CreateSessionBody {
+            title: None,
+            prompt:
+                "After opening a terminal in the panel, Cmd + W should close the terminal if the terminal is focused."
+                    .into(),
+            create_worktree: true,
+            ..body(&project)
+        },
+        |sid, _prompt| async move { TurnResult::started(sid) },
+        |_| {},
+        true,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{:?}", result.message);
+    let row = session(&result.session_id);
+    assert_eq!(
+        row.worktree_branch.as_deref(),
+        Some("fix/terminal-cmd-w-close"),
+        "session API createWorktree must use LLM task branch"
+    );
+    assert_eq!(row.title, "Close focused terminal tabs on Cmd+W");
+    assert_eq!(
+        git(
+            Path::new(row.worktree_path.as_deref().unwrap()),
+            &["branch", "--show-current"]
+        ),
+        "fix/terminal-cmd-w-close"
+    );
+    crate::commands::remove_created_worktree(row.worktree_path.as_deref().unwrap()).unwrap();
+
+    // 显式 title 与显式 worktreeName 仍然优先，不被 LLM 覆盖。
+    let (code, explicit) = execute_create_with_naming(
+        CreateSessionBody {
+            title: Some("Custom session title".into()),
+            create_worktree: true,
+            worktree_name: Some("feat/keep-explicit".into()),
+            ..body(&project)
+        },
+        |sid, _prompt| async move { TurnResult::started(sid) },
+        |_| {},
+        true,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{:?}", explicit.message);
+    let explicit_row = session(&explicit.session_id);
+    assert_eq!(
+        explicit_row.worktree_branch.as_deref(),
+        Some("feat/keep-explicit")
+    );
+    assert_eq!(explicit_row.title, "Custom session title");
+    crate::commands::remove_created_worktree(explicit_row.worktree_path.as_deref().unwrap())
+        .unwrap();
+}
+
+#[tokio::test]
 async fn create_worktree_is_refused_without_side_effects() {
     let home = TestAppHome::new("session-api-create-worktree-refused");
     let (repo, project) = repo_project(&home);

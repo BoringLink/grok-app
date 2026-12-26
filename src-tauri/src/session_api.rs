@@ -1357,6 +1357,13 @@ fn resolve_trusted_project(
 }
 
 fn parse_create_body(body: &CreateSessionBody) -> Result<ParsedCreate, Box<TurnResult>> {
+    parse_create_body_with_naming(body, false)
+}
+
+fn parse_create_body_with_naming(
+    body: &CreateSessionBody,
+    llm_naming: bool,
+) -> Result<ParsedCreate, Box<TurnResult>> {
     let prompt = body.prompt.trim();
     if prompt.is_empty() {
         return Err(Box::new(fail_create("empty prompt")));
@@ -1404,7 +1411,10 @@ fn parse_create_body(body: &CreateSessionBody) -> Result<ParsedCreate, Box<TurnR
         None => None,
     };
     let title = non_empty(body.title.as_deref()).map(str::to_string);
-    let create_worktree = if body.create_worktree {
+    let fallback_id = uuid::Uuid::new_v4().to_string();
+    let mut create_worktree = None;
+    let mut create_title = title.clone();
+    if body.create_worktree {
         if project.is_ssh_remote() {
             return Err(Box::new(fail_create(
                 "createWorktree is not supported for SSH projects",
@@ -1415,21 +1425,57 @@ fn parse_create_body(body: &CreateSessionBody) -> Result<ParsedCreate, Box<TurnR
                 "createWorktree needs a git repository",
             )));
         }
-        Some(crate::commands::session_worktree_seed(
+        let (llm_title, llm_branch) = if llm_naming && worktree_name.is_none() {
+            // 会话行尚未落盘：用项目偏好 + 请求覆盖构造本次会话真正会用的 provider/model 路由
+            //（SessionPrefs::apply 只写请求里显式给出的字段；未给 providerId 时请求 model 走官方路由，
+            // 除非项目本身绑定了自定义 provider）。
+            let proj_prefs = store::resolve_composer_prefs(Some(&project.id), None);
+            let (route_provider, route_model) =
+                match (prefs.provider_id.as_deref(), prefs.model_id.as_deref()) {
+                    (Some(p), m) => {
+                        let model = m
+                            .map(str::to_string)
+                            .unwrap_or_else(|| proj_prefs.model_id.clone());
+                        (Some(p.to_string()), model)
+                    }
+                    (None, Some(m)) => {
+                        // 只传 model 未传 providerId 时，SessionPrefs::apply 不会写 provider_id，
+                        // 会话后续按 resolve_composer_prefs 决定 provider（session_model 存在则官方）。
+                        let project_provider = if proj_prefs.provider_id.is_some()
+                            && store::load_projects()
+                                .into_iter()
+                                .find(|pr| pr.id == project.id)
+                                .and_then(|pr| pr.provider_id)
+                                .is_some()
+                        {
+                            proj_prefs.provider_id.clone()
+                        } else {
+                            None
+                        };
+                        (project_provider, m.to_string())
+                    }
+                    (None, None) => (proj_prefs.provider_id.clone(), proj_prefs.model_id.clone()),
+                };
+            let route = crate::session_title::resolve_naming_route_for_prefs(
+                route_provider.as_deref(),
+                &route_model,
+                prefs.model_id.is_some(),
+            );
+            crate::session_title::name_work_for_route(prompt, route).unwrap_or_default()
+        } else {
+            (None, None)
+        };
+        let (branch, resolved_title) = crate::commands::session_api_worktree_naming(
             worktree_name,
-            title.as_deref().unwrap_or(""),
+            title.as_deref(),
             prompt,
-            &uuid::Uuid::new_v4().to_string(),
-        ))
-    } else {
-        None
-    };
-    // `createWorktree` 分支创建时就把标题定为干净任务标题，避免省略 title 时会话一直叫 New chat。
-    let create_title = match title {
-        Some(t) => Some(t),
-        None if create_worktree.is_some() => Some(crate::session_title::heuristic_title(prompt)),
-        None => None,
-    };
+            llm_title.as_deref(),
+            llm_branch.as_deref(),
+            &fallback_id,
+        );
+        create_worktree = Some(branch);
+        create_title = resolved_title.or(title);
+    }
     Ok(ParsedCreate {
         project,
         title: create_title,
@@ -1710,7 +1756,54 @@ where
     Fut: Future<Output = TurnResult>,
     N: FnOnce(&str),
 {
-    let mut parsed = match parse_create_body(&body) {
+    execute_create_with_naming(body, dispatch, on_created, !cfg!(test)).await
+}
+
+pub(crate) async fn execute_create_with_naming<D, Fut, N>(
+    body: CreateSessionBody,
+    dispatch: D,
+    on_created: N,
+    llm_naming: bool,
+) -> (StatusCode, TurnResult)
+where
+    D: FnOnce(String, String) -> Fut,
+    Fut: Future<Output = TurnResult>,
+    N: FnOnce(&str),
+{
+    // 幂等命中必须在 LLM 命名之前返回，避免重放请求白白跑一次 headless 模型。
+    if let Some(key) = body
+        .idempotency_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+    {
+        let storage_key = format!("{CREATE_IDEMPOTENCY_PREFIX}{key}");
+        if let Some(prev) = recall_idempotency(&storage_key) {
+            return (status_for(&prev.status), prev);
+        }
+    }
+
+    // `createWorktree` 未显式指定 worktreeName 时，分支命名走一次 headless LLM（最长约 60s），
+    // 放到 blocking 线程避免卡住 async runtime。
+    let parsed = if llm_naming && body.create_worktree {
+        match tokio::task::spawn_blocking(move || parse_create_body_with_naming(&body, true)).await
+        {
+            Ok(parsed) => parsed,
+            Err(err) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    TurnResult::fail(
+                        TurnStatus::Error,
+                        "",
+                        format!("worktree naming worker panicked: {err}"),
+                    ),
+                );
+            }
+        }
+    } else {
+        parse_create_body(&body)
+    };
+    let mut parsed = match parsed {
         Ok(parsed) => parsed,
         Err(result) => return (status_for(&result.status), *result),
     };

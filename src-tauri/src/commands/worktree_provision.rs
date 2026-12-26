@@ -1107,26 +1107,49 @@ pub fn session_branch_seed(
         })
 }
 
-/// 会话 API `createWorktree` 的分支名：显式 `worktreeName` 只要符合严格 git ref 规范即原样保留
-/// （不强制要求类型前缀，例如 `my-branch`、`BoringLink/123-slug` 均可）；省略时按标题 / prompt
-/// 提炼 `<type>/<slug>`，派生不出 ASCII slug 时回退 `<type>/task-<prompt 短哈希>`。
-pub fn session_worktree_seed(
-    name: Option<&str>,
-    title: &str,
+/// 会话 API `createWorktree` 的最终 `(分支种子, 默认会话标题)`：
+/// - 显式 `worktreeName`（合法 git ref）原样保留，不调用 LLM 改名；
+/// - 省略 `worktreeName` 时优先 LLM 给出的任务分支（经 `session_branch_seed` 规范化），
+///   否则回退标题 / prompt 的离线清洗，绝不把首句机械截断当作首选；
+/// - 标题优先显式 `title`，其次 LLM `title`，最后 `heuristic_title`。
+pub fn session_api_worktree_naming(
+    explicit_name: Option<&str>,
+    explicit_title: Option<&str>,
     prompt: &str,
+    llm_title: Option<&str>,
+    llm_branch: Option<&str>,
     fallback_id: &str,
-) -> String {
-    if let Some(valid) = name.map(str::trim).filter(|name| is_valid_session_branch(name)) {
-        return valid.to_string();
-    }
-    let source = if title.trim().is_empty() {
-        prompt
-    } else {
-        title
-    };
-    branch_name_from_text(source)
-        .or_else(|| branch_name_from_text(prompt))
-        .unwrap_or_else(|| session_branch_seed(None, None, prompt, fallback_id))
+) -> (String, Option<String>) {
+    let branch = explicit_name
+        .map(str::trim)
+        .filter(|n| is_valid_session_branch(n))
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            let title_ctx = explicit_title
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .or_else(|| llm_title.map(str::trim).filter(|t| !t.is_empty()));
+            if llm_branch.is_some() {
+                session_branch_seed(llm_branch, title_ctx, prompt, fallback_id)
+            } else {
+                session_branch_seed(None, title_ctx, prompt, fallback_id)
+            }
+        });
+    let title = explicit_title
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            llm_title
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+        })
+        .or_else(|| {
+            let h = crate::session_title::heuristic_title(prompt);
+            (!h.is_empty()).then_some(h)
+        });
+    (branch, title)
 }
 
 fn valid_provision_name(value: &str) -> bool {
@@ -1507,43 +1530,45 @@ mod tests {
         }
 
         assert_eq!(
-            session_worktree_seed(Some("feat/my-wt"), "Title", "Title", "abc"),
+            session_api_worktree_naming(Some("feat/my-wt"), Some("Title"), "Title", None, None, "abc").0,
             "feat/my-wt"
         );
         assert_eq!(
-            session_worktree_seed(Some("custom-wt"), "Fix login", "Fix login", "abc"),
+            session_api_worktree_naming(Some("custom-wt"), Some("Fix login"), "Fix login", None, None, "abc").0,
             "custom-wt",
             "explicit valid worktreeName keeps its name without forced prefix"
         );
         assert_eq!(
-            session_worktree_seed(Some("BoringLink/123-slug"), "Title", "Title", "abc"),
+            session_api_worktree_naming(Some("BoringLink/123-slug"), Some("Title"), "Title", None, None, "abc").0,
             "BoringLink/123-slug"
         );
         assert_eq!(
-            session_worktree_seed(Some("Release_v2.1"), "Add thing", "Add thing", "abc"),
+            session_api_worktree_naming(Some("Release_v2.1"), Some("Add thing"), "Add thing", None, None, "abc").0,
             "Release_v2.1"
         );
         for bad_explicit in ["feat//foo", "feat/a..b", ".hidden", "feat/Bad Name"] {
             assert_eq!(
-                session_worktree_seed(Some(bad_explicit), "Fix login", "Fix login", "abc"),
+                session_api_worktree_naming(Some(bad_explicit), Some("Fix login"), "Fix login", None, None, "abc").0,
                 "fix/login",
                 "invalid explicit {bad_explicit} must not be used verbatim"
             );
         }
         assert_eq!(
-            session_worktree_seed(None, "Fix Login", "Fix Login", "abc"),
+            session_api_worktree_naming(None, Some("Fix Login"), "Fix Login", None, None, "abc").0,
             "fix/login"
         );
         assert_eq!(
-            session_worktree_seed(
+            session_api_worktree_naming(
                 None,
-                "- Refactor the naming of worktree and branch when creating sessions",
+                Some("- Refactor the naming of worktree and branch when creating sessions"),
                 "fallback",
+                None,
+                None,
                 "abc"
-            ),
+            ).0,
             "refactor/naming-worktree-branch-creating-sessions"
         );
-        let cjk = session_worktree_seed(None, "修复登录问题", "修复登录问题", "ignored-id");
+        let cjk = session_api_worktree_naming(None, Some("修复登录问题"), "修复登录问题", None, None, "ignored-id").0;
         assert_eq!(cjk, session_branch_seed(None, Some("修复登录问题"), "修复登录问题", "other"));
         assert!(cjk.starts_with("fix/task-"), "{cjk}");
         assert!(cjk.is_ascii() && is_valid_session_branch(&cjk), "{cjk}");
