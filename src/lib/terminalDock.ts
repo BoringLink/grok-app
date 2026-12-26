@@ -267,6 +267,54 @@ export function closeTerminalDock(state: TerminalDockState): TerminalDockState {
   return { ...state, open: false };
 }
 
+/**
+ * 判断焦点是否落在当前作用域可见的终端 dock 内：
+ * 若焦点在某个终端宿主上，该宿主必须未隐藏且属于当前作用域（避免切会话后旧宿主残留焦点误关新终端）；
+ * 若在 dock 标签栏/工具栏上，则要求 dock 本身处于打开状态。
+ */
+export function isTerminalDockElementFocused(
+  dockRoot: Element | null,
+  activeElement: Element | null,
+  scope: string,
+): boolean {
+  if (
+    !dockRoot ||
+    !activeElement ||
+    dockRoot.getAttribute("data-open") !== "true" ||
+    !dockRoot.contains(activeElement)
+  ) {
+    return false;
+  }
+  const host = activeElement.closest("[data-terminal-dock-scope]");
+  if (!host || !dockRoot.contains(host)) return true;
+  return (
+    !host.hasAttribute("hidden") &&
+    host.getAttribute("data-terminal-dock-scope") === scope
+  );
+}
+
+/**
+ * ⌘W / Ctrl+W 关闭目标：仅当终端 dock 打开且焦点位于当前作用域 dock 内时，
+ * 返回当前作用域的活动终端标签 id 以及关闭后是否应收起整个 aside。
+ */
+export function resolveFocusedTerminalDockClose(
+  state: TerminalDockState,
+  scope: string,
+  isFocusInScope: boolean,
+  hasOtherVisibleSideTabs: boolean,
+): { tabId: string; collapseAside: boolean } | null {
+  if (!state.open || !isFocusInScope) return null;
+  const scopeState = state.scopes[scope.trim()];
+  if (!scopeState?.activeTabId) return null;
+  const remaining = scopeState.tabs.filter(
+    (tab) => tab.tabId !== scopeState.activeTabId,
+  ).length;
+  return {
+    tabId: scopeState.activeTabId,
+    collapseAside: remaining === 0 && !hasOtherVisibleSideTabs,
+  };
+}
+
 export function setTerminalDockHeight(
   state: TerminalDockState,
   height: number,

@@ -31,12 +31,19 @@ import {
   SIDE_TABS_MAX,
   sessionTerminalScopeKey,
   terminalScopeKey,
+  visibleSideTabs,
   type SideTab,
   type SidePickerKind,
   type SideWorkbenchState,
 } from "@/lib/sideWorkbench";
+import {
+  isTerminalDockElementFocused,
+  resolveFocusedTerminalDockClose,
+} from "@/lib/terminalDock";
 import { useSideWorkbenchProjectIsolation } from "@/hooks/useSideWorkbenchProjectIsolation";
 import {
+  closeTerminalDockTabFor,
+  getTerminalDockState,
   newTerminalDockTabFor,
   removeTerminalDockScopesOf,
 } from "@/lib/terminalDockStore";
@@ -53,6 +60,8 @@ export type SideWorkbenchChromeHost = {
   tr: TFn;
   showToast: (msg: string, ms?: number) => void;
   openAsidePane: () => void;
+  /** Collapse the aside without toggling it back open when already collapsed. */
+  closeAsidePane?: () => void;
   setResourceOpenTarget: Dispatch<SetStateAction<ResourceOpenTarget | null>>;
   setPlanFocusKey: Dispatch<SetStateAction<number>>;
   asideCollapsed: () => boolean;
@@ -289,9 +298,32 @@ export function useSideWorkbenchChrome(opts: {
 
   const closeSideTabOrWindow = useCallback(() => {
     const s = sideWorkbenchRef.current;
+    const scope = terminalScopeRef.current;
+    const asideCollapsed = hostRef.current.asideCollapsed();
+    // 终端获得焦点时优先关闭当前终端标签；最后一个标签关闭且无其他侧边标签时收起面板。
+    const dockTarget = !asideCollapsed
+      ? resolveFocusedTerminalDockClose(
+          getTerminalDockState(),
+          scope,
+          isTerminalDockElementFocused(
+            document.querySelector(".sw-dock-term"),
+            document.activeElement,
+            scope,
+          ),
+          visibleSideTabs(s.tabs, scope).length > 0,
+        )
+      : null;
+    if (dockTarget) {
+      closeTerminalDockTabFor(scope, dockTarget.tabId);
+      if (dockTarget.collapseAside) {
+        if (hostRef.current.closeAsidePane) hostRef.current.closeAsidePane();
+        else hostRef.current.openAsidePane();
+      }
+      return;
+    }
     const result = applySideStripClose(s, {
-      asideCollapsed: hostRef.current.asideCollapsed(),
-      scope: terminalScopeRef.current,
+      asideCollapsed,
+      scope,
     });
     if (result.closeWindow) {
       void (async () => {
