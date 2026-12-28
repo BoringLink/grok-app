@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  automaticRetryDelayMs,
   isAutomaticallyRetryableError,
   runWithTransientRetry,
 } from "./errorRecovery";
@@ -12,12 +11,24 @@ describe("session error recovery", () => {
       .mockRejectedValueOnce(new Error("request timed out"))
       .mockResolvedValue("ok");
     const sleep = vi.fn(async () => {});
-    await expect(
-      runWithTransientRetry({ operation, sleep }),
-    ).resolves.toBe("ok");
+    await expect(runWithTransientRetry({ operation, sleep })).resolves.toBe(
+      "ok",
+    );
     expect(operation).toHaveBeenCalledTimes(2);
     expect(sleep).toHaveBeenCalledWith(750);
-    expect(automaticRetryDelayMs(2)).toBeNull();
+  });
+
+  it("stops retrying after the bounded backoff budget is exhausted", async () => {
+    const operation = vi.fn(async () => {
+      throw new Error("request timed out");
+    });
+    const sleep = vi.fn(async () => {});
+    await expect(runWithTransientRetry({ operation, sleep })).rejects.toThrow(
+      "request timed out",
+    );
+    expect(operation).toHaveBeenCalledTimes(3);
+    expect(sleep).toHaveBeenNthCalledWith(1, 750);
+    expect(sleep).toHaveBeenNthCalledWith(2, 2_000);
   });
 
   it("surfaces permanent errors without retrying", async () => {

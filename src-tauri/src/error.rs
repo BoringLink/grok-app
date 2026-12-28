@@ -107,10 +107,6 @@ impl AgentError {
         }
     }
 
-    pub fn recovery_for_turn(&self) -> ErrorRecovery {
-        self.recovery
-    }
-
     fn classify_recovery(code: AgentErrorCode, message: &str) -> ErrorRecovery {
         let lower = message.to_ascii_lowercase();
         if lower.contains("turn_cancelled")
@@ -118,6 +114,9 @@ impl AgentError {
             || lower.contains("user_stop")
             || lower.contains("permission_denied")
             || lower.contains("sandbox_blocked")
+            || lower.contains("allowed_models")
+            || lower.contains("invalid model")
+            || lower.contains("invalid request")
             || (lower.contains("model")
                 && ["404", "not found", "unsupported", "not allowed"]
                     .iter()
@@ -125,48 +124,48 @@ impl AgentError {
         {
             return ErrorRecovery::Terminal;
         }
-        if matches!(
-            code,
-            AgentErrorCode::NetworkProvider | AgentErrorCode::AgentCrashed
-        ) {
-            return ErrorRecovery::Transient;
-        }
-        if code == AgentErrorCode::QuotaExceeded {
-            let terminal = [
-                "free-usage-exhausted",
-                "usage-exhausted",
-                "included free usage",
-                "included usage exhausted",
-                "used all the included",
-                "out of credits",
-                "insufficient credit",
-                "quota exceeded",
-            ];
-            return if terminal.iter().any(|marker| lower.contains(marker)) {
-                ErrorRecovery::Terminal
-            } else {
+        match code {
+            AgentErrorCode::NetworkProvider | AgentErrorCode::AgentCrashed => {
                 ErrorRecovery::Transient
-            };
+            }
+            AgentErrorCode::QuotaExceeded => {
+                if crate::acp_client::is_terminal_quota_reason(message) {
+                    return ErrorRecovery::Terminal;
+                }
+                const RATE_LIMIT_MARKERS: [&str; 6] = [
+                    "rate limit",
+                    "rate_limit",
+                    "too many requests",
+                    "429",
+                    "retry later",
+                    "slow down",
+                ];
+                if RATE_LIMIT_MARKERS.iter().any(|m| lower.contains(m)) {
+                    ErrorRecovery::Transient
+                } else {
+                    ErrorRecovery::Terminal
+                }
+            }
+            AgentErrorCode::ConnectFailed => {
+                const TRANSIENT_CONNECT_MARKERS: [&str; 9] = [
+                    "timed out",
+                    "timeout",
+                    "econnrefused",
+                    "connection refused",
+                    "channel closed",
+                    "transport",
+                    "stream closed",
+                    "broken pipe",
+                    "econnreset",
+                ];
+                if TRANSIENT_CONNECT_MARKERS.iter().any(|m| lower.contains(m)) {
+                    ErrorRecovery::Transient
+                } else {
+                    ErrorRecovery::Terminal
+                }
+            }
+            _ => ErrorRecovery::Terminal,
         }
-        if code == AgentErrorCode::ConnectFailed {
-            let transient = [
-                "timed out",
-                "timeout",
-                "econnrefused",
-                "connection refused",
-                "channel closed",
-                "transport",
-                "stream closed",
-                "broken pipe",
-                "econnreset",
-            ];
-            return if transient.iter().any(|marker| lower.contains(marker)) {
-                ErrorRecovery::Transient
-            } else {
-                ErrorRecovery::Terminal
-            };
-        }
-        ErrorRecovery::Terminal
     }
 }
 
@@ -220,6 +219,7 @@ mod tests {
         let timeout = AgentError::new(AgentErrorCode::NetworkProvider, "rpc timeout");
         let throttle = AgentError::new(AgentErrorCode::QuotaExceeded, "429 too many requests");
         let quota = AgentError::new(AgentErrorCode::QuotaExceeded, "free-usage-exhausted");
+        let quota_generic = AgentError::new(AgentErrorCode::QuotaExceeded, "usage limit reached");
         let auth = AgentError::new(AgentErrorCode::AuthFailed, "401 unauthorized");
         let connect = AgentError::new(AgentErrorCode::ConnectFailed, "connect timed out");
         let cancelled = AgentError::new(AgentErrorCode::NetworkProvider, "turn cancelled");
@@ -227,12 +227,18 @@ mod tests {
             AgentErrorCode::NetworkProvider,
             "model is unsupported (404)",
         );
-        assert_eq!(timeout.recovery_for_turn(), ErrorRecovery::Transient);
-        assert_eq!(throttle.recovery_for_turn(), ErrorRecovery::Transient);
-        assert_eq!(quota.recovery_for_turn(), ErrorRecovery::Terminal);
-        assert_eq!(auth.recovery_for_turn(), ErrorRecovery::Terminal);
-        assert_eq!(connect.recovery_for_turn(), ErrorRecovery::Transient);
-        assert_eq!(cancelled.recovery_for_turn(), ErrorRecovery::Terminal);
-        assert_eq!(model.recovery_for_turn(), ErrorRecovery::Terminal);
+        let allowlist = AgentError::new(
+            AgentErrorCode::NetworkProvider,
+            "model isn't allowed by allowed_models",
+        );
+        assert_eq!(timeout.recovery, ErrorRecovery::Transient);
+        assert_eq!(throttle.recovery, ErrorRecovery::Transient);
+        assert_eq!(quota.recovery, ErrorRecovery::Terminal);
+        assert_eq!(quota_generic.recovery, ErrorRecovery::Terminal);
+        assert_eq!(auth.recovery, ErrorRecovery::Terminal);
+        assert_eq!(connect.recovery, ErrorRecovery::Transient);
+        assert_eq!(cancelled.recovery, ErrorRecovery::Terminal);
+        assert_eq!(model.recovery, ErrorRecovery::Terminal);
+        assert_eq!(allowlist.recovery, ErrorRecovery::Terminal);
     }
 }

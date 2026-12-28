@@ -1420,18 +1420,8 @@ impl SessionManager {
             }
             AcpEvent::Error { error } => {
                 let session_id = self.inner.lock().as_ref().map(|s| s.app_session_id.clone());
-                let turn_id = session_id.as_deref().and_then(|sid| {
-                    self.with_session_mut(sid, |s| {
-                        if s.prompt_in_flight && !s.provider_retry_aborted {
-                            s.active_turn_id.clone()
-                        } else {
-                            None
-                        }
-                    })
-                    .flatten()
-                });
                 if let Some(session_id) = session_id {
-                    self.handle_acp_failure(app.clone(), &session_id, turn_id, &error);
+                    self.handle_acp_error(app.clone(), &session_id, &error);
                 }
             }
             AcpEvent::ProcessExited { code } => {
@@ -1718,12 +1708,14 @@ impl SessionManager {
                             (None, None, String::new(), None)
                         }
                     };
-                    self.handle_acp_failure(
-                        app.clone(),
-                        &session_id,
-                        turn_id,
-                        &provider_retry_abort_error(attempt, cap, &reason),
-                    );
+                    if let Some(turn_id) = turn_id {
+                        self.handle_failed_turn(
+                            app.clone(),
+                            &session_id,
+                            &turn_id,
+                            &provider_retry_abort_error(attempt, cap, &reason),
+                        );
+                    }
                     if let Some(acp) = acp {
                         let abort_msg = provider_retry_abort_rpc_message(&reason);
                         acp.abort_pending_prompts(&abort_msg);

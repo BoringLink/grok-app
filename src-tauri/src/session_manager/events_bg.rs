@@ -688,16 +688,7 @@ impl SessionManager {
                 Self::emit_state(app, &self.snapshot());
             }
             AcpEvent::Error { error } => {
-                let turn_id = self
-                    .with_session_mut(app_session_id, |s| {
-                        if s.prompt_in_flight {
-                            s.active_turn_id.clone()
-                        } else {
-                            None
-                        }
-                    })
-                    .flatten();
-                self.handle_acp_failure(app.clone(), app_session_id, turn_id, &error);
+                self.handle_acp_error(app.clone(), app_session_id, &error);
                 self.promote_background_ready_to_parked(app_session_id);
                 Self::emit_state(app, &self.snapshot());
             }
@@ -936,12 +927,14 @@ impl SessionManager {
                             (None, None, None)
                         }
                     };
-                    self.handle_acp_failure(
-                        app.clone(),
-                        app_session_id,
-                        turn_id,
-                        &provider_retry_abort_error(attempt, cap, &reason),
-                    );
+                    if let Some(turn_id) = turn_id {
+                        self.handle_failed_turn(
+                            app.clone(),
+                            app_session_id,
+                            &turn_id,
+                            &provider_retry_abort_error(attempt, cap, &reason),
+                        );
+                    }
                     if let Some(acp) = acp {
                         let abort_msg = provider_retry_abort_rpc_message(&reason);
                         acp.abort_pending_prompts(&abort_msg);

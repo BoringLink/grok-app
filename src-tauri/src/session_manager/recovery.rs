@@ -12,24 +12,19 @@ use super::*;
 pub(super) const TURN_RECOVERY_DELAYS: [Duration; 2] =
     [Duration::from_millis(750), Duration::from_millis(2_000)];
 
-#[derive(Clone)]
-pub(super) struct RecoveryFence {
-    pub turn_id: String,
-    pub generation: u64,
-    pub error_message_id: String,
-}
-
-pub(crate) struct TurnRecoveryState {
-    pub(crate) failed_turn_id: String,
-    pub(crate) boundary: PendingTurnBoundaryPersist,
-    pub(crate) error_message_id: String,
-    pub(crate) generation: u64,
+#[derive(Default)]
+pub(crate) struct SessionRecovery {
+    /// Monotonic fence bumped on every scheduled recovery, new send, or stop.
+    pub(crate) epoch: u64,
+    /// Number of automatic recovery attempts already scheduled in the current request chain.
+    pub(crate) attempts_used: usize,
+    /// Prepared error boundary held while a recovery task is in flight.
+    pub(crate) pending: Option<Box<PendingTurnBoundaryPersist>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct TurnRecoveryPlan {
     pub attempt: usize,
-    pub generation: u64,
     pub delay: Duration,
 }
 
@@ -39,98 +34,154 @@ pub(super) enum TurnRecoveryDecision {
     Recover(TurnRecoveryPlan),
 }
 
-/// 只有 Host 的临时错误分类可以恢复；已有其它回合时绝不覆盖其状态。
-pub(super) fn plan_turn_recovery(
-    error: &AgentError,
-    active_turn_id: Option<&str>,
-    failed_turn_id: &str,
-    previous_attempt: Option<usize>,
-    previous_generation: Option<u64>,
-) -> TurnRecoveryDecision {
-    if error.recovery_for_turn() != ErrorRecovery::Transient
-        || active_turn_id != Some(failed_turn_id)
-    {
+enum AcpErrorAction {
+    ActiveTurn(String),
+    Surface {
+        boundary: Option<Box<PendingTurnBoundaryPersist>>,
+        pending_emits: Vec<StreamEmitPayload>,
+    },
+}
+
+/// Only Host-classified transient errors are eligible, bounded by `TURN_RECOVERY_DELAYS`.
+pub(super) fn plan_turn_recovery(error: &AgentError, attempts_used: usize) -> TurnRecoveryDecision {
+    if error.recovery != ErrorRecovery::Transient {
         return TurnRecoveryDecision::Surface;
     }
-    let attempt = previous_attempt.map_or(0, |attempt| attempt + 1);
     TURN_RECOVERY_DELAYS
-        .get(attempt)
-        .map_or(TurnRecoveryDecision::Surface, |delay| {
+        .get(attempts_used)
+        .map_or(TurnRecoveryDecision::Surface, |&delay| {
             TurnRecoveryDecision::Recover(TurnRecoveryPlan {
-                attempt,
-                generation: previous_generation.map_or(1, |generation| generation + 1),
-                delay: *delay,
+                attempt: attempts_used,
+                delay,
             })
         })
 }
 
-fn recovery_epoch_is_stale(current_epoch: Option<u64>, recovery_epoch: u64) -> bool {
-    current_epoch.is_some_and(|epoch| epoch > recovery_epoch)
-}
-
-pub(super) fn recovery_epoch_is_current(current: Option<u64>, expected: u64) -> bool {
-    current.unwrap_or(0) == expected
-}
-
 impl SessionManager {
-    /// 新发送接管会话时，仍未恢复的失败必须可见。
-    pub(super) fn cancel_turn_recovery(&self, app: &AppHandle, session_id: &str) {
-        if let Some(state) = self.turn_recoveries.lock().remove(session_id) {
-            Self::commit_session_persists(
-                Some(app),
-                vec![PendingSessionPersist::TurnBoundary(Box::new(
-                    state.boundary,
-                ))],
-            );
+    pub(super) fn recovery_epoch_is_current(&self, session_id: &str, expected_epoch: u64) -> bool {
+        expected_epoch > 0
+            && self
+                .turn_recovery
+                .lock()
+                .get(session_id)
+                .is_some_and(|entry| entry.epoch == expected_epoch)
+    }
+
+    pub(super) fn is_recovery_fence_valid(&self, session_id: &str, expected_epoch: u64) -> bool {
+        self.recovery_epoch_is_current(session_id, expected_epoch)
+            && self
+                .with_session_mut(session_id, |s| {
+                    !s.prompt_in_flight && s.active_turn_id.is_none()
+                })
+                .unwrap_or(false)
+    }
+
+    /// Consumes the held error boundary when an automatic recovery turn opens.
+    pub(super) fn consume_pending_turn_recovery(&self, session_id: &str, expected_epoch: u64) {
+        if let Some(entry) = self.turn_recovery.lock().get_mut(session_id) {
+            if entry.epoch == expected_epoch {
+                entry.pending = None;
+            }
         }
     }
 
-    pub(super) fn bump_turn_recovery_epoch(&self, session_id: &str) {
-        let next = self
-            .turn_recovery_epoch
-            .lock()
-            .get(session_id)
-            .map_or(1, |generation| generation + 1);
-        self.turn_recovery_epoch
-            .lock()
-            .insert(session_id.to_string(), next);
-    }
-
-    /// Stop / 删除会话不发布已被用户丢弃的旧失败。
-    pub(super) fn discard_turn_recovery(&self, session_id: &str) {
-        self.turn_recoveries.lock().remove(session_id);
-    }
-
-    pub(super) fn plan_failed_turn(
+    /// Cancels any scheduled recovery when a non-recovery send opens a turn.
+    /// Returns the held boundary so the caller commits it after releasing locks.
+    pub(super) fn take_cancelled_turn_recovery(
         &self,
         session_id: &str,
-        failed_turn_id: &str,
-        error: &AgentError,
-    ) -> TurnRecoveryDecision {
-        let active_turn_id = if self
-            .with_session_mut(session_id, |session| {
-                session.active_turn_id.as_deref() == Some(failed_turn_id)
-                    && (session.prompt_in_flight
-                        || session.fsm.state() == SessionState::Disconnected)
-            })
-            .unwrap_or(false)
-        {
-            Some(failed_turn_id)
-        } else {
-            None
-        };
-        let count = self.turn_recovery_counts.lock().get(session_id).cloned();
-        let previous_attempt = count.map(|(_, attempt)| attempt);
-        plan_turn_recovery(
-            error,
-            active_turn_id,
-            failed_turn_id,
-            previous_attempt,
-            self.turn_recovery_epoch.lock().get(session_id).copied(),
-        )
+    ) -> Option<Box<PendingTurnBoundaryPersist>> {
+        let mut map = self.turn_recovery.lock();
+        let entry = map.entry(session_id.to_string()).or_default();
+        entry.epoch += 1;
+        entry.attempts_used = 0;
+        entry.pending.take()
     }
 
-    /// 统一的 ACP/turn 失败入口；空 boundary 表示该错误已过期，不产生任何副作用。
+    /// Stop drops any held failure without publishing it and invalidates in-flight tasks.
+    pub(super) fn discard_turn_recovery(&self, session_id: &str) {
+        let mut map = self.turn_recovery.lock();
+        let entry = map.entry(session_id.to_string()).or_default();
+        entry.epoch += 1;
+        entry.attempts_used = 0;
+        entry.pending = None;
+    }
+
+    /// Deleted sessions remove all recovery state; in-flight tasks see epoch mismatch.
+    pub(super) fn forget_turn_recovery(&self, session_id: &str) {
+        self.turn_recovery.lock().remove(session_id);
+    }
+
+    fn take_pending_for_epoch(
+        &self,
+        session_id: &str,
+        expected_epoch: u64,
+    ) -> Option<Box<PendingTurnBoundaryPersist>> {
+        let mut map = self.turn_recovery.lock();
+        let entry = map.get_mut(session_id)?;
+        if entry.epoch != expected_epoch {
+            return None;
+        }
+        entry.pending.take()
+    }
+
+    /// Unified ACP error handler for both live and background sessions.
+    pub(super) fn handle_acp_error(
+        self: &Arc<Self>,
+        app: AppHandle,
+        session_id: &str,
+        error: &AgentError,
+    ) {
+        let action = self.with_session_mut(session_id, |s| {
+            if s.prompt_in_flight && !s.provider_retry_aborted {
+                if let Some(turn_id) = s.active_turn_id.clone() {
+                    return AcpErrorAction::ActiveTurn(turn_id);
+                }
+            }
+            let mut pending_emits = Vec::new();
+            let boundary = if !s.provider_retry_aborted {
+                Some(Box::new(Self::prepare_turn_error(
+                    s,
+                    error,
+                    &mut pending_emits,
+                )))
+            } else {
+                // Retry path already recorded the error; still drop busy
+                // markers so reconnect is not stuck Disconnected+busy.
+                Self::release_failed_turn_markers(s, Some(&mut pending_emits));
+                None
+            };
+            let _ = s.fsm.fail_with(error.clone());
+            AcpErrorAction::Surface {
+                boundary,
+                pending_emits,
+            }
+        });
+        let Some(action) = action else {
+            return;
+        };
+        match action {
+            AcpErrorAction::ActiveTurn(turn_id) => {
+                self.handle_failed_turn(app, session_id, &turn_id, error);
+            }
+            AcpErrorAction::Surface {
+                boundary,
+                pending_emits,
+            } => {
+                Self::emit_stream_payloads(&app, pending_emits);
+                if let Some(boundary) = boundary {
+                    Self::commit_session_persists(
+                        Some(&app),
+                        vec![PendingSessionPersist::TurnBoundary(boundary)],
+                    );
+                }
+                self.emit_for_session(&app, session_id);
+            }
+        }
+    }
+
+    /// Unified failed-turn entry point. Ignores stale turn ids; schedules silent
+    /// recovery for transient errors within budget or surfaces immediately.
     pub(super) fn handle_failed_turn(
         self: &Arc<Self>,
         app: AppHandle,
@@ -138,200 +189,147 @@ impl SessionManager {
         failed_turn_id: &str,
         error: &AgentError,
     ) {
-        let plan = self.plan_failed_turn(session_id, failed_turn_id, error);
-        let Some((boundary, plan)) =
-            self.prepare_failed_turn(session_id, failed_turn_id, error, plan)
+        let Some((boundary, pending_emits)) =
+            self.prepare_failed_turn(session_id, failed_turn_id, error)
         else {
             return;
         };
-        if let Some(boundary) = self.schedule_turn_recovery(
-            app.clone(),
-            session_id.to_string(),
-            failed_turn_id.to_string(),
-            error,
-            boundary,
-            plan,
-        ) {
-            self.with_session_mut(session_id, |session| {
-                let _ = session.fsm.fail_with(error.clone());
-            });
-            Self::commit_session_persists(
-                Some(&app),
-                vec![PendingSessionPersist::TurnBoundary(Box::new(boundary))],
-            );
+        Self::emit_stream_payloads(&app, pending_emits);
+        match self.reserve_turn_recovery(session_id, error, Box::new(boundary)) {
+            ReserveRecovery::Scheduled {
+                attempt,
+                epoch,
+                delay,
+                superseded,
+            } => {
+                if let Some(previous) = superseded {
+                    Self::commit_session_persists(
+                        Some(&app),
+                        vec![PendingSessionPersist::TurnBoundary(previous)],
+                    );
+                }
+                tracing::info!(
+                    session = %session_id,
+                    turn = %failed_turn_id,
+                    attempt,
+                    epoch,
+                    "transient turn failure scheduled for silent recovery"
+                );
+                self.emit_for_session(&app, session_id);
+                self.spawn_turn_recovery(
+                    app,
+                    session_id.to_string(),
+                    failed_turn_id.to_string(),
+                    epoch,
+                    delay,
+                );
+            }
+            ReserveRecovery::Surface(boundary) => {
+                Self::commit_session_persists(
+                    Some(&app),
+                    vec![PendingSessionPersist::TurnBoundary(boundary)],
+                );
+                self.emit_for_session(&app, session_id);
+            }
         }
-        self.emit_for_session(&app, session_id);
     }
 
-    pub(super) fn handle_acp_failure(
-        self: &Arc<Self>,
-        app: AppHandle,
-        session_id: &str,
-        failed_turn_id: Option<String>,
-        error: &AgentError,
-    ) {
-        let Some(turn_id) = failed_turn_id else {
-            return;
-        };
-        self.handle_failed_turn(app, session_id, &turn_id, error);
-    }
-
-    /// 在 session 锁内核验失败归属、准备 error boundary 并保留恢复所有权。
+    /// Validates turn ownership, prepares the error boundary, flushes buffered
+    /// stream tokens, and transitions FSM under one session lock.
     pub(super) fn prepare_failed_turn(
         &self,
         session_id: &str,
         failed_turn_id: &str,
         error: &AgentError,
-        plan: TurnRecoveryDecision,
-    ) -> Option<(PendingTurnBoundaryPersist, TurnRecoveryDecision)> {
+    ) -> Option<(PendingTurnBoundaryPersist, Vec<StreamEmitPayload>)> {
         self.with_session_mut(session_id, |session| {
             if session.active_turn_id.as_deref() != Some(failed_turn_id)
                 || !session.prompt_in_flight
             {
                 return None;
             }
-            let boundary = Self::prepare_turn_error(session, error, &mut Vec::new());
-            if matches!(plan, TurnRecoveryDecision::Surface) {
-                let _ = session.fsm.fail_with(error.clone());
-            }
-            Some((boundary, plan))
+            let mut pending_emits = Vec::new();
+            let boundary = Self::prepare_turn_error(session, error, &mut pending_emits);
+            let _ = session.fsm.fail_with(error.clone());
+            Some((boundary, pending_emits))
         })
         .flatten()
     }
 
-    /// 返回 Some 表示恢复未接管，调用方必须发布原错误；None 表示已排程。
-    pub(super) fn schedule_turn_recovery(
-        self: &Arc<Self>,
-        app: AppHandle,
-        session_id: String,
-        failed_turn_id: String,
+    fn reserve_turn_recovery(
+        &self,
+        session_id: &str,
         error: &AgentError,
-        boundary: PendingTurnBoundaryPersist,
-        plan: TurnRecoveryDecision,
-    ) -> Option<PendingTurnBoundaryPersist> {
-        let TurnRecoveryDecision::Recover(plan) = plan else {
-            return Some(boundary);
+        boundary: Box<PendingTurnBoundaryPersist>,
+    ) -> ReserveRecovery {
+        let mut map = self.turn_recovery.lock();
+        let entry = map.entry(session_id.to_string()).or_default();
+        let TurnRecoveryDecision::Recover(plan) = plan_turn_recovery(error, entry.attempts_used)
+        else {
+            return ReserveRecovery::Surface(boundary);
         };
-        let error_message_id = boundary.message.id.clone();
-        let state = TurnRecoveryState {
-            failed_turn_id: failed_turn_id.clone(),
-            boundary,
-            error_message_id,
-            generation: plan.generation,
-        };
-        // 新排程若替代旧排程，旧失败不得悄然消失。
-        if let Some(previous) = self
-            .turn_recoveries
-            .lock()
-            .insert(session_id.clone(), state)
-        {
-            Self::commit_session_persists(
-                None,
-                vec![PendingSessionPersist::TurnBoundary(Box::new(
-                    previous.boundary,
-                ))],
-            );
+        entry.epoch += 1;
+        let epoch = entry.epoch;
+        entry.attempts_used += 1;
+        let superseded = entry.pending.replace(boundary);
+        ReserveRecovery::Scheduled {
+            attempt: plan.attempt,
+            epoch,
+            delay: plan.delay,
+            superseded,
         }
-        tracing::info!(
-            session = %session_id,
-            turn = %failed_turn_id,
-            attempt = plan.attempt,
-            "transient turn failure scheduled for silent recovery"
-        );
-        self.turn_recovery_counts.lock().insert(
-            session_id.clone(),
-            (failed_turn_id.clone(), plan.attempt + 1),
-        );
-        self.with_session_mut(&session_id, |session| {
-            session.prompt_in_flight = false;
-            let _ = session.fsm.fail_with(error.clone());
-        });
-        self.spawn_turn_recovery(app, session_id, plan.delay);
-        None
-    }
-
-    fn recovery_fence_current(&self, session_id: &str, fence: &RecoveryFence) -> bool {
-        recovery_epoch_is_current(
-            self.turn_recovery_epoch.lock().get(session_id).copied(),
-            fence.generation,
-        ) && self
-            .with_session_mut(session_id, |session| {
-                session.active_turn_id.as_deref() == Some(fence.turn_id.as_str())
-                    && !session.prompt_in_flight
-            })
-            .unwrap_or(false)
     }
 
     fn finish_recovery_with_error(
         &self,
         app: &AppHandle,
         session_id: &str,
-        fence: &RecoveryFence,
+        expected_epoch: u64,
         error: AgentError,
     ) {
-        let Some(state) = self.turn_recoveries.lock().remove(session_id) else {
+        let Some(boundary) = self.take_pending_for_epoch(session_id, expected_epoch) else {
             return;
         };
-        if !self.recovery_fence_current(session_id, fence) {
-            Self::commit_session_persists(
-                Some(app),
-                vec![PendingSessionPersist::TurnBoundary(Box::new(
-                    state.boundary,
-                ))],
-            );
-            return;
-        }
         self.with_session_mut(session_id, |session| {
             let _ = session.fsm.fail_with(error);
         });
         Self::commit_session_persists(
             Some(app),
-            vec![PendingSessionPersist::TurnBoundary(Box::new(
-                state.boundary,
-            ))],
+            vec![PendingSessionPersist::TurnBoundary(boundary)],
         );
         self.emit_for_session(app, session_id);
     }
 
-    fn spawn_turn_recovery(self: &Arc<Self>, app: AppHandle, session_id: String, delay: Duration) {
-        let manager = Arc::clone(self);
+    fn spawn_turn_recovery(
+        self: &Arc<Self>,
+        app: AppHandle,
+        session_id: String,
+        failed_turn_id: String,
+        epoch: u64,
+        delay: Duration,
+    ) {
+        let mgr = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
-            let mgr = manager;
             tokio::time::sleep(delay).await;
-            let Some(fence) =
-                mgr.turn_recoveries
-                    .lock()
-                    .get(&session_id)
-                    .map(|state| RecoveryFence {
-                        turn_id: state.failed_turn_id.clone(),
-                        generation: state.generation,
-                        error_message_id: state.error_message_id.clone(),
-                    })
-            else {
-                return;
-            };
-            // RPC 超时不代表模型没有执行。先收齐 Agent 历史，再重连恢复上下文。
-            tokio::time::sleep(Duration::from_millis(500)).await;
-            let changed =
-                post_turn_reconcile::reconcile_linked_session(&mgr, &session_id, &fence.turn_id)
-                    .await;
-            if recovery_epoch_is_stale(
-                mgr.turn_recovery_epoch.lock().get(&session_id).copied(),
-                fence.generation,
-            ) {
+            if !mgr.recovery_epoch_is_current(&session_id, epoch) {
                 return;
             }
-            mgr.with_session_mut(&session_id, |session| {
-                session.active_turn_id = Some(fence.turn_id.clone());
-            });
+            // RPC timeouts do not prove the model stopped working; reconcile the
+            // linked agent journal first before tearing down and reconnecting.
+            let changed =
+                post_turn_reconcile::reconcile_linked_session(&mgr, &session_id, &failed_turn_id)
+                    .await;
+            if !mgr.recovery_epoch_is_current(&session_id, epoch) {
+                return;
+            }
             if changed > 0 {
                 let _ = app.emit(
                     "session://journal_reconciled",
                     serde_json::json!({ "sessionId": session_id, "changed": changed }),
                 );
             }
-            // 超时的旧 prompt 可能已经执行：先结束并回收原进程，避免重连复用
-            // 仍在工作的 ACP 后再发出第二个请求。
+            // Cancel and reap the original agent process so reconnect does not
+            // dispatch a second prompt into a still-running ACP child.
             let original = mgr.with_session_mut(&session_id, |session| {
                 (session.acp.clone(), session.meta.agent_session_id.clone())
             });
@@ -342,8 +340,13 @@ impl SessionManager {
                     let _ = acp.cancel().await;
                 }
             }
+            if !mgr.recovery_epoch_is_current(&session_id, epoch) {
+                return;
+            }
             mgr.drop_session_agent(&app, &session_id).await;
-            // 重连期间保留已取出的错误；失败时由同一持有者发布。
+            if !mgr.recovery_epoch_is_current(&session_id, epoch) {
+                return;
+            }
             let snapshot = match mgr
                 .connect(app.clone(), None, Some(session_id.clone()), None, None)
                 .await
@@ -351,67 +354,54 @@ impl SessionManager {
                 Ok(snapshot) => snapshot,
                 Err(error) => {
                     tracing::warn!(session = %session_id, error = %error, "turn recovery reconnect failed");
-                    if !recovery_epoch_is_stale(
-                        mgr.turn_recovery_epoch.lock().get(&session_id).copied(),
-                        fence.generation,
-                    ) {
-                        mgr.finish_recovery_with_error(
-                            &app,
-                            &session_id,
-                            &fence,
-                            crate::acp_client::classify_agent_error(&error),
-                        );
-                    }
+                    mgr.finish_recovery_with_error(
+                        &app,
+                        &session_id,
+                        epoch,
+                        crate::acp_client::classify_agent_error(&error),
+                    );
                     return;
                 }
             };
-            if recovery_epoch_is_stale(
-                mgr.turn_recovery_epoch.lock().get(&session_id).copied(),
-                fence.generation,
-            ) {
+            if !mgr.recovery_epoch_is_current(&session_id, epoch) {
                 return;
             }
             if snapshot.last_error.is_some() || snapshot.state != SessionState::Ready {
                 let error = snapshot.last_error.clone().unwrap_or_else(|| {
                     AgentError::new(AgentErrorCode::ConnectFailed, "reconnect failed")
                 });
-                mgr.finish_recovery_with_error(&app, &session_id, &fence, error);
+                mgr.finish_recovery_with_error(&app, &session_id, epoch, error);
                 return;
             }
-            match mgr
+            if let Err(error) = mgr
                 .send_message_recovery(
                     app.clone(),
                     session_id.clone(),
                     automatic_recovery_prompt().to_string(),
-                    fence.turn_id.clone(),
-                    fence.generation,
+                    epoch,
                 )
                 .await
             {
-                Ok(_) => {
-                    let _ = app.emit(
-                        "session://turn_recovery",
-                        serde_json::json!({
-                            "sessionId": session_id,
-                            "messageId": fence.error_message_id,
-                            "status": "accepted",
-                        }),
-                    );
-                }
-                Err(error) => {
-                    tracing::warn!(session = %session_id, error = %error, "automatic turn continuation failed");
-                    if !error.starts_with("TURN_CANCELLED:") {
-                        mgr.finish_recovery_with_error(
-                            &app,
-                            &session_id,
-                            &fence,
-                            crate::acp_client::classify_agent_error(&error),
-                        );
-                    }
-                }
+                tracing::warn!(session = %session_id, error = %error, "automatic turn continuation failed");
+                mgr.finish_recovery_with_error(
+                    &app,
+                    &session_id,
+                    epoch,
+                    crate::acp_client::classify_agent_error(&error),
+                );
             }
         });
     }
+}
+
+enum ReserveRecovery {
+    Scheduled {
+        attempt: usize,
+        epoch: u64,
+        delay: Duration,
+        superseded: Option<Box<PendingTurnBoundaryPersist>>,
+    },
+    Surface(Box<PendingTurnBoundaryPersist>),
 }
 
 pub(super) fn automatic_recovery_prompt() -> &'static str {
@@ -430,113 +420,154 @@ mod tests {
     #[test]
     fn transient_failures_get_two_bounded_attempts() {
         let error = AgentError::new(AgentErrorCode::NetworkProvider, "rpc timeout");
-        let TurnRecoveryDecision::Recover(first) =
-            plan_turn_recovery(&error, Some("turn-1"), "turn-1", None, None)
-        else {
+        let TurnRecoveryDecision::Recover(first) = plan_turn_recovery(&error, 0) else {
             panic!("first timeout must recover");
         };
+        assert_eq!(first.attempt, 0);
         assert_eq!(first.delay, Duration::from_millis(750));
-        let TurnRecoveryDecision::Recover(second) = plan_turn_recovery(
-            &error,
-            Some("turn-1"),
-            "turn-1",
-            Some(first.attempt),
-            Some(first.generation),
-        ) else {
+
+        let TurnRecoveryDecision::Recover(second) = plan_turn_recovery(&error, 1) else {
             panic!("second timeout must recover");
         };
         assert_eq!(second.attempt, 1);
-        assert_eq!(
-            plan_turn_recovery(
-                &error,
-                Some("turn-1"),
-                "turn-1",
-                Some(second.attempt),
-                Some(second.generation),
-            ),
-            TurnRecoveryDecision::Surface
-        );
+        assert_eq!(second.delay, Duration::from_millis(2_000));
+
+        assert_eq!(plan_turn_recovery(&error, 2), TurnRecoveryDecision::Surface);
     }
 
     #[test]
-    fn permanent_errors_and_superseded_turns_surface() {
+    fn permanent_and_cancelled_errors_surface_immediately() {
         let auth = AgentError::new(AgentErrorCode::AuthFailed, "401");
-        let transient = AgentError::new(AgentErrorCode::NetworkProvider, "timeout");
+        let cancelled = AgentError::new(AgentErrorCode::NetworkProvider, "turn cancelled");
+        assert_eq!(plan_turn_recovery(&auth, 0), TurnRecoveryDecision::Surface);
         assert_eq!(
-            plan_turn_recovery(&auth, Some("turn-1"), "turn-1", None, None),
-            TurnRecoveryDecision::Surface
-        );
-        assert_eq!(
-            plan_turn_recovery(&transient, Some("turn-2"), "turn-1", None, None),
-            TurnRecoveryDecision::Surface
-        );
-        assert_eq!(
-            plan_turn_recovery(&transient, None, "turn-1", None, None),
+            plan_turn_recovery(&cancelled, 0),
             TurnRecoveryDecision::Surface
         );
     }
 
     #[test]
-    fn a_new_turn_id_in_the_same_chain_uses_the_remaining_budget() {
-        let error = AgentError::new(AgentErrorCode::NetworkProvider, "timeout");
-        let plan = plan_turn_recovery(&error, Some("turn-2"), "turn-2", Some(0), Some(3));
-        assert!(matches!(plan, TurnRecoveryDecision::Recover(_)));
-        let exhausted = plan_turn_recovery(&error, Some("turn-3"), "turn-3", Some(2), Some(3));
-        assert_eq!(exhausted, TurnRecoveryDecision::Surface);
+    fn reserve_tracks_two_attempts_current_epoch_and_stale_protection() {
+        let _home = crate::test_support::TestAppHome::new("recovery-reserve-two-attempts");
+        let manager = SessionManager::new();
+        let error = AgentError::new(AgentErrorCode::NetworkProvider, "rpc timeout");
+
+        let make_boundary = |session_id: &str, turn_id: &str| {
+            let mut session = crate::session_manager::control::recycle_tests::ready_session(
+                session_id,
+                "proc-recover",
+                "agent-recover",
+                "official",
+            );
+            session.active_turn_id = Some(turn_id.into());
+            session.prompt_in_flight = true;
+            let _ = session.fsm.begin_stream();
+            *manager.inner.lock() = Some(session);
+            let (boundary, _) = manager
+                .prepare_failed_turn(session_id, turn_id, &error)
+                .expect("active turn must prepare boundary");
+            Box::new(boundary)
+        };
+
+        let first = manager.reserve_turn_recovery("s1", &error, make_boundary("s1", "turn-1"));
+        let ReserveRecovery::Scheduled {
+            attempt: attempt1,
+            epoch: epoch1,
+            delay: delay1,
+            superseded: sup1,
+        } = first
+        else {
+            panic!("attempt 1 must schedule");
+        };
+        assert_eq!(attempt1, 0);
+        assert_eq!(delay1, Duration::from_millis(750));
+        assert!(sup1.is_none());
+        assert!(manager.recovery_epoch_is_current("s1", epoch1));
+
+        // Second failure in the same chain gets the second attempt (2s) and supersedes epoch1.
+        let second = manager.reserve_turn_recovery("s1", &error, make_boundary("s1", "turn-2"));
+        let ReserveRecovery::Scheduled {
+            attempt: attempt2,
+            epoch: epoch2,
+            delay: delay2,
+            superseded: sup2,
+        } = second
+        else {
+            panic!("attempt 2 must schedule");
+        };
+        assert_eq!(attempt2, 1);
+        assert_eq!(delay2, Duration::from_millis(2_000));
+        assert!(sup2.is_some());
+        assert!(!manager.recovery_epoch_is_current("s1", epoch1));
+        assert!(manager.recovery_epoch_is_current("s1", epoch2));
+
+        // Stale epoch1 cannot steal epoch2's held boundary.
+        assert!(manager.take_pending_for_epoch("s1", epoch1).is_none());
+
+        // Third failure exhausts the budget and surfaces.
+        let third = manager.reserve_turn_recovery("s1", &error, make_boundary("s1", "turn-3"));
+        assert!(matches!(third, ReserveRecovery::Surface(_)));
+
+        // Non-recovery user send returns the held boundary, invalidates epoch2, and resets budget.
+        assert!(manager.take_cancelled_turn_recovery("s1").is_some());
+        assert!(!manager.recovery_epoch_is_current("s1", epoch2));
+        let fresh = manager.reserve_turn_recovery("s1", &error, make_boundary("s1", "turn-4"));
+        assert!(matches!(
+            fresh,
+            ReserveRecovery::Scheduled { attempt: 0, .. }
+        ));
     }
 
     #[test]
-    fn only_a_newer_session_epoch_cancels_recovery() {
-        assert!(!recovery_epoch_is_stale(None, 0));
-        assert!(!recovery_epoch_is_stale(Some(1), 1));
-        assert!(recovery_epoch_is_stale(Some(2), 1));
-        assert!(!recovery_epoch_is_stale(Some(2), 3));
-    }
-
-    #[test]
-    fn cancellation_does_not_start_a_new_turn() {
-        let error = AgentError::new(AgentErrorCode::NetworkProvider, "turn cancelled");
-        assert_eq!(
-            plan_turn_recovery(&error, Some("turn-1"), "turn-1", None, None),
-            TurnRecoveryDecision::Surface
-        );
-    }
-
-    #[test]
-    fn production_preparation_keeps_the_failed_turn_retryable() {
-        let _home = crate::test_support::TestAppHome::new("recovery-prepare-order");
+    fn recovery_fence_accepts_reconnected_idle_session_and_rejects_stale_or_busy() {
+        let _home = crate::test_support::TestAppHome::new("recovery-fence-reconnected");
         let manager = SessionManager::new();
         let mut session = crate::session_manager::control::recycle_tests::ready_session(
-            "recover-me",
-            "proc-recover",
-            "agent-recover",
-            "official",
+            "s-fence", "proc-1", "agent-1", "official",
         );
         session.active_turn_id = Some("turn-1".into());
         session.prompt_in_flight = true;
         let _ = session.fsm.begin_stream();
         *manager.inner.lock() = Some(session);
+
         let error = AgentError::new(AgentErrorCode::NetworkProvider, "rpc timeout");
-        let plan = manager.plan_failed_turn("recover-me", "turn-1", &error);
-        let (boundary, plan) = manager
-            .prepare_failed_turn("recover-me", "turn-1", &error, plan)
-            .expect("active transient failure must prepare an error");
-        assert!(matches!(plan, TurnRecoveryDecision::Recover(_)));
-        assert_eq!(boundary.emit_event, "session://turn_error");
+        let (boundary, _) = manager
+            .prepare_failed_turn("s-fence", "turn-1", &error)
+            .expect("prepare");
+        let ReserveRecovery::Scheduled { epoch, .. } =
+            manager.reserve_turn_recovery("s-fence", &error, Box::new(boundary))
+        else {
+            panic!("must schedule");
+        };
+
+        // Simulates a freshly reconnected Ready session (active_turn_id=None, prompt_in_flight=false).
+        *manager.inner.lock() = Some(
+            crate::session_manager::control::recycle_tests::ready_session(
+                "s-fence", "proc-2", "agent-2", "official",
+            ),
+        );
+        assert!(manager.is_recovery_fence_valid("s-fence", epoch));
+
+        // Busy session is rejected even with matching epoch.
+        manager.with_session_mut("s-fence", |s| {
+            s.prompt_in_flight = true;
+        });
+        assert!(!manager.is_recovery_fence_valid("s-fence", epoch));
+
+        // Stop invalidates the epoch and drops the pending boundary.
+        manager.with_session_mut("s-fence", |s| {
+            s.prompt_in_flight = false;
+        });
+        manager.discard_turn_recovery("s-fence");
+        assert!(!manager.is_recovery_fence_valid("s-fence", epoch));
+        assert!(manager.take_pending_for_epoch("s-fence", epoch).is_none());
     }
 
     #[test]
-    fn recovery_send_rejects_a_stale_epoch_before_turn_open() {
-        assert!(!recovery_epoch_is_current(Some(2), 1));
-        assert!(recovery_epoch_is_current(Some(1), 1));
-        assert!(!recovery_epoch_is_current(None, 1));
-    }
-
-    #[test]
-    fn a_stopped_turn_cannot_prepare_a_new_failure() {
+    fn prepare_failed_turn_rejects_idle_or_mismatched_turn_and_flushes_fsm() {
         let _home = crate::test_support::TestAppHome::new("recovery-stopped-turn");
         let manager = SessionManager::new();
-        let session = crate::session_manager::control::recycle_tests::ready_session(
+        let mut session = crate::session_manager::control::recycle_tests::ready_session(
             "stopped",
             "proc-stopped",
             "agent-stopped",
@@ -544,9 +575,64 @@ mod tests {
         );
         *manager.inner.lock() = Some(session);
         let error = AgentError::new(AgentErrorCode::NetworkProvider, "late timeout");
-        let plan = manager.plan_failed_turn("stopped", "turn-1", &error);
         assert!(manager
-            .prepare_failed_turn("stopped", "turn-1", &error, plan)
+            .prepare_failed_turn("stopped", "turn-1", &error)
             .is_none());
+
+        session = crate::session_manager::control::recycle_tests::ready_session(
+            "stopped",
+            "proc-stopped",
+            "agent-stopped",
+            "official",
+        );
+        session.active_turn_id = Some("turn-2".into());
+        session.prompt_in_flight = true;
+        let _ = session.fsm.begin_stream();
+        *manager.inner.lock() = Some(session);
+
+        assert!(manager
+            .prepare_failed_turn("stopped", "turn-1", &error)
+            .is_none());
+        let (boundary, _) = manager
+            .prepare_failed_turn("stopped", "turn-2", &error)
+            .expect("matching active turn prepares boundary");
+        assert_eq!(boundary.emit_event, "session://turn_error");
+        let (in_flight, active_turn, state) = manager
+            .with_session_mut("stopped", |s| {
+                (s.prompt_in_flight, s.active_turn_id.clone(), s.fsm.state())
+            })
+            .expect("session exists");
+        assert!(!in_flight);
+        assert!(active_turn.is_none());
+        assert_eq!(state, SessionState::Disconnected);
+    }
+
+    #[test]
+    fn forget_turn_recovery_invalidates_in_flight_epoch() {
+        let _home = crate::test_support::TestAppHome::new("recovery-forget");
+        let manager = SessionManager::new();
+        let mut session = crate::session_manager::control::recycle_tests::ready_session(
+            "gone",
+            "proc-gone",
+            "agent-gone",
+            "official",
+        );
+        session.active_turn_id = Some("turn-1".into());
+        session.prompt_in_flight = true;
+        let _ = session.fsm.begin_stream();
+        *manager.inner.lock() = Some(session);
+        let error = AgentError::new(AgentErrorCode::NetworkProvider, "rpc timeout");
+        let (boundary, _) = manager
+            .prepare_failed_turn("gone", "turn-1", &error)
+            .expect("prepare");
+        let ReserveRecovery::Scheduled { epoch, .. } =
+            manager.reserve_turn_recovery("gone", &error, Box::new(boundary))
+        else {
+            panic!("must schedule");
+        };
+        assert!(manager.recovery_epoch_is_current("gone", epoch));
+        manager.forget_turn_recovery("gone");
+        assert!(!manager.recovery_epoch_is_current("gone", epoch));
+        assert!(manager.take_pending_for_epoch("gone", epoch).is_none());
     }
 }

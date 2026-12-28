@@ -1504,11 +1504,7 @@ impl SessionManager {
                 "message": detail,
                 "content": content,
                 "upstream": upstream,
-                "recovery": if err.recovery_for_turn() == crate::error::ErrorRecovery::Transient {
-                    "transient"
-                } else {
-                    "terminal"
-                },
+                "recovery": err.recovery,
             }),
         }
     }

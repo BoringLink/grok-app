@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useRef } from "react";
 import type { MessageKey } from "@/i18n";
 import type { ChatMessage } from "@/lib/session";
 import {
@@ -10,12 +10,12 @@ import {
   isErrorEndOfTurnMessageRow,
 } from "@/lib/endOfTurn";
 import type { ExecuteSendOpts } from "@/hooks/useComposerSend";
-import {
-  retryTurnContinuation,
-  type TurnRecoveryOperation,
-} from "./turnContinuationRecovery";
 
-/** Manual and automatic recovery share the same continuation transaction. */
+/**
+ * Retry after a turn error or error/breakdown end-of-turn row: send the hidden
+ * wake-up prompt and remove the inline error row only after the Host accepts
+ * the send so a pre-dispatch failure keeps the error and Retry button visible.
+ */
 export function useTurnErrorRetry(opts: {
   canRetry: boolean;
   tr: (key: MessageKey) => string;
@@ -35,45 +35,6 @@ export function useTurnErrorRetry(opts: {
 }) {
   const optsRef = useRef(opts);
   optsRef.current = opts;
-  const recover = useMemo(
-    () => async (operation: TurnRecoveryOperation) =>
-      retryTurnContinuation(
-        {
-          removeErrorRow: (sessionId, messageId) => {
-            optsRef.current.patchSessionMessages(sessionId, (rows) =>
-              rows.filter((row) => row.id !== messageId),
-            );
-          },
-          clearError: () => optsRef.current.clearError(),
-          dismissErrorRow: (sessionId, messageId) =>
-            optsRef.current.dismissErrorRow(sessionId, messageId),
-          sendContinue: async ({ sessionId, storedDisplay, message }) => {
-            const reason = endOfTurnReasonForMessage(message);
-            const loadContext = optsRef.current.loadInterruptContext;
-            const interruptContext =
-              (reason === "host_exit" || reason === "agent_exit") && loadContext
-                ? await loadContext(sessionId).catch(() => null)
-                : null;
-            return !!(await optsRef.current.sendContinue({
-              storedDisplay,
-              att: [],
-              goalMode: false,
-              targetSessionId: sessionId,
-              agentTextOverride: buildRetryAfterErrorPrompt({
-                reason,
-                interruptContext,
-              }),
-              hidden: true,
-              injectedOrigin: "retry_continue",
-            }));
-          },
-        },
-        operation,
-      ),
-    [],
-  );
-  const recoverRef = useRef(recover);
-  recoverRef.current = recover;
   return useCallback(async (message: ChatMessage) => {
     if (!message.isError && !isErrorEndOfTurnMessageRow(message)) return;
     const o = optsRef.current;
@@ -83,10 +44,33 @@ export function useTurnErrorRetry(opts: {
     }
     const sessionId = o.sessionId;
     if (!sessionId) return;
-    await recoverRef.current({
-      sessionId,
-      message,
-      storedDisplay: o.tr("endOfTurn.continuePrompt"),
+    const reason = endOfTurnReasonForMessage(message);
+    const interruptContext =
+      (reason === "host_exit" || reason === "agent_exit") &&
+      o.loadInterruptContext
+        ? await o.loadInterruptContext(sessionId).catch(() => null)
+        : null;
+    const accepted = Boolean(
+      await o.sendContinue({
+        storedDisplay: o.tr("endOfTurn.continuePrompt"),
+        att: [],
+        goalMode: false,
+        targetSessionId: sessionId,
+        agentTextOverride: buildRetryAfterErrorPrompt({
+          reason,
+          interruptContext,
+        }),
+        hidden: true,
+        injectedOrigin: "retry_continue",
+      }),
+    );
+    if (!accepted) return;
+    o.clearError();
+    o.patchSessionMessages(sessionId, (rows) =>
+      rows.filter((row) => row.id !== message.id),
+    );
+    void o.dismissErrorRow(sessionId, message.id).catch((error) => {
+      console.warn("[session] failed to dismiss recovered turn error", error);
     });
   }, []);
 }
