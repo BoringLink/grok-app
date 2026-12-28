@@ -2,7 +2,6 @@ import { useCallback, useRef } from "react";
 import type { MessageKey } from "@/i18n";
 import type { ChatMessage } from "@/lib/session";
 import {
-  buildContinueAfterErrorPrompt,
   buildRetryAfterErrorPrompt,
   type ContinueInterruptContext,
 } from "@/lib/continueInterruptedTurn";
@@ -13,9 +12,9 @@ import {
 import type { ExecuteSendOpts } from "@/hooks/useComposerSend";
 
 /**
- * Retry after a turn error or error/breakdown end-of-turn row: discard the
- * inline error row and send the assistant a hidden wake-up prompt to continue
- * the user's last request.
+ * Retry after a turn error or error/breakdown end-of-turn row: send the hidden
+ * wake-up prompt and remove the inline error row only after the Host accepts
+ * the send so a pre-dispatch failure keeps the error and Retry button visible.
  */
 export function useTurnErrorRetry(opts: {
   canRetry: boolean;
@@ -43,33 +42,35 @@ export function useTurnErrorRetry(opts: {
       o.showToast(o.tr("message.regenerateBusy"));
       return;
     }
-    const sid = o.sessionId;
-    if (!sid) return;
+    const sessionId = o.sessionId;
+    if (!sessionId) return;
     const reason = endOfTurnReasonForMessage(message);
-    const promptPromise =
-      reason === "host_exit" || reason === "agent_exit"
-        ? (o.loadInterruptContext
-            ? Promise.resolve()
-                .then(() => o.loadInterruptContext!(sid))
-                .catch(() => null)
-            : Promise.resolve(null)
-          ).then((ctx) =>
-            buildRetryAfterErrorPrompt({ reason, interruptContext: ctx }),
-          )
-        : Promise.resolve(buildContinueAfterErrorPrompt());
-    o.patchSessionMessages(sid, (m) =>
-      m.filter((row) => row.id !== message.id),
+    const interruptContext =
+      (reason === "host_exit" || reason === "agent_exit") &&
+      o.loadInterruptContext
+        ? await o.loadInterruptContext(sessionId).catch(() => null)
+        : null;
+    const accepted = Boolean(
+      await o.sendContinue({
+        storedDisplay: o.tr("endOfTurn.continuePrompt"),
+        att: [],
+        goalMode: false,
+        targetSessionId: sessionId,
+        agentTextOverride: buildRetryAfterErrorPrompt({
+          reason,
+          interruptContext,
+        }),
+        hidden: true,
+        injectedOrigin: "retry_continue",
+      }),
     );
+    if (!accepted) return;
     o.clearError();
-    void o.dismissErrorRow(sid, message.id).catch(() => {});
-    await o.sendContinue({
-      storedDisplay: o.tr("endOfTurn.continuePrompt"),
-      att: [],
-      goalMode: false,
-      targetSessionId: sid,
-      agentTextOverride: await promptPromise,
-      hidden: true,
-      injectedOrigin: "retry_continue",
+    o.patchSessionMessages(sessionId, (rows) =>
+      rows.filter((row) => row.id !== message.id),
+    );
+    void o.dismissErrorRow(sessionId, message.id).catch((error) => {
+      console.warn("[session] failed to dismiss recovered turn error", error);
     });
   }, []);
 }

@@ -75,17 +75,96 @@ pub fn looks_like_linux_sandbox_block(msg: &str) -> bool {
     false
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorRecovery {
+    /// 临时故障，Host 可以有界恢复；是否已发送 prompt 决定恢复路径。
+    Transient,
+    /// 需要用户操作，Host 不应自动重试。
+    Terminal,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AgentError {
     pub code: AgentErrorCode,
     pub message: String,
+    #[serde(default = "default_recovery")]
+    pub recovery: ErrorRecovery,
+}
+
+fn default_recovery() -> ErrorRecovery {
+    ErrorRecovery::Terminal
 }
 
 impl AgentError {
     pub fn new(code: AgentErrorCode, message: impl Into<String>) -> Self {
+        let message = message.into();
+        let recovery = Self::classify_recovery(code, &message);
         Self {
             code,
-            message: message.into(),
+            message,
+            recovery,
+        }
+    }
+
+    fn classify_recovery(code: AgentErrorCode, message: &str) -> ErrorRecovery {
+        let lower = message.to_ascii_lowercase();
+        if lower.contains("turn_cancelled")
+            || lower.contains("turn cancelled")
+            || lower.contains("user_stop")
+            || lower.contains("permission_denied")
+            || lower.contains("sandbox_blocked")
+            || lower.contains("allowed_models")
+            || lower.contains("invalid model")
+            || lower.contains("invalid request")
+            || (lower.contains("model")
+                && ["404", "not found", "unsupported", "not allowed"]
+                    .iter()
+                    .any(|reason| lower.contains(reason)))
+        {
+            return ErrorRecovery::Terminal;
+        }
+        match code {
+            AgentErrorCode::NetworkProvider | AgentErrorCode::AgentCrashed => {
+                ErrorRecovery::Transient
+            }
+            AgentErrorCode::QuotaExceeded => {
+                if crate::acp_client::is_terminal_quota_reason(message) {
+                    return ErrorRecovery::Terminal;
+                }
+                const RATE_LIMIT_MARKERS: [&str; 6] = [
+                    "rate limit",
+                    "rate_limit",
+                    "too many requests",
+                    "429",
+                    "retry later",
+                    "slow down",
+                ];
+                if RATE_LIMIT_MARKERS.iter().any(|m| lower.contains(m)) {
+                    ErrorRecovery::Transient
+                } else {
+                    ErrorRecovery::Terminal
+                }
+            }
+            AgentErrorCode::ConnectFailed => {
+                const TRANSIENT_CONNECT_MARKERS: [&str; 9] = [
+                    "timed out",
+                    "timeout",
+                    "econnrefused",
+                    "connection refused",
+                    "channel closed",
+                    "transport",
+                    "stream closed",
+                    "broken pipe",
+                    "econnreset",
+                ];
+                if TRANSIENT_CONNECT_MARKERS.iter().any(|m| lower.contains(m)) {
+                    ErrorRecovery::Transient
+                } else {
+                    ErrorRecovery::Terminal
+                }
+            }
+            _ => ErrorRecovery::Terminal,
         }
     }
 }
@@ -133,5 +212,33 @@ mod tests {
         assert!(!looks_like_linux_sandbox_block(
             "permission denied writing /tmp/foo"
         ));
+    }
+
+    #[test]
+    fn retry_policy_separates_transient_failures_from_user_recovery() {
+        let timeout = AgentError::new(AgentErrorCode::NetworkProvider, "rpc timeout");
+        let throttle = AgentError::new(AgentErrorCode::QuotaExceeded, "429 too many requests");
+        let quota = AgentError::new(AgentErrorCode::QuotaExceeded, "free-usage-exhausted");
+        let quota_generic = AgentError::new(AgentErrorCode::QuotaExceeded, "usage limit reached");
+        let auth = AgentError::new(AgentErrorCode::AuthFailed, "401 unauthorized");
+        let connect = AgentError::new(AgentErrorCode::ConnectFailed, "connect timed out");
+        let cancelled = AgentError::new(AgentErrorCode::NetworkProvider, "turn cancelled");
+        let model = AgentError::new(
+            AgentErrorCode::NetworkProvider,
+            "model is unsupported (404)",
+        );
+        let allowlist = AgentError::new(
+            AgentErrorCode::NetworkProvider,
+            "model isn't allowed by allowed_models",
+        );
+        assert_eq!(timeout.recovery, ErrorRecovery::Transient);
+        assert_eq!(throttle.recovery, ErrorRecovery::Transient);
+        assert_eq!(quota.recovery, ErrorRecovery::Terminal);
+        assert_eq!(quota_generic.recovery, ErrorRecovery::Terminal);
+        assert_eq!(auth.recovery, ErrorRecovery::Terminal);
+        assert_eq!(connect.recovery, ErrorRecovery::Transient);
+        assert_eq!(cancelled.recovery, ErrorRecovery::Terminal);
+        assert_eq!(model.recovery, ErrorRecovery::Terminal);
+        assert_eq!(allowlist.recovery, ErrorRecovery::Terminal);
     }
 }

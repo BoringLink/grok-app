@@ -15,6 +15,16 @@ use crate::store::{self, ChatMessageStored, MessageAttachmentStored};
 use super::continuity_gate;
 use super::*;
 
+/// 内部发送请求把隐藏续跑与恢复代数栅栏绑定，避免两者被错误地拆分传递。
+struct SendMessageRequest<'a> {
+    text: String,
+    display_text: Option<String>,
+    attachments: Option<Vec<MessageAttachmentStored>>,
+    session_id: Option<String>,
+    injected_origin: Option<&'a str>,
+    recovery_epoch: Option<u64>,
+}
+
 impl SessionManager {
     pub async fn send_message(
         self: &Arc<Self>,
@@ -24,8 +34,18 @@ impl SessionManager {
         attachments: Option<Vec<MessageAttachmentStored>>,
         session_id: Option<String>,
     ) -> Result<SessionSnapshot, String> {
-        self.send_message_inner(app, text, display_text, attachments, session_id, None)
-            .await
+        self.send_message_inner(
+            app,
+            SendMessageRequest {
+                text,
+                display_text,
+                attachments,
+                session_id,
+                injected_origin: None,
+                recovery_epoch: None,
+            },
+        )
+        .await
     }
 
     /// Send a Host-injected turn (retry after error): the journal row is marked
@@ -41,11 +61,35 @@ impl SessionManager {
     ) -> Result<SessionSnapshot, String> {
         self.send_message_inner(
             app,
-            text,
-            display_text,
-            attachments,
-            session_id,
-            Some(origin),
+            SendMessageRequest {
+                text,
+                display_text,
+                attachments,
+                session_id,
+                injected_origin: Some(origin),
+                recovery_epoch: None,
+            },
+        )
+        .await
+    }
+
+    pub(super) async fn send_message_recovery(
+        self: &Arc<Self>,
+        app: AppHandle,
+        session_id: String,
+        text: String,
+        expected_epoch: u64,
+    ) -> Result<SessionSnapshot, String> {
+        self.send_message_inner(
+            app,
+            SendMessageRequest {
+                text,
+                display_text: Some("Continue from the interrupted turn.".into()),
+                attachments: None,
+                session_id: Some(session_id),
+                injected_origin: Some("retry_continue"),
+                recovery_epoch: Some(expected_epoch),
+            },
         )
         .await
     }
@@ -53,12 +97,16 @@ impl SessionManager {
     async fn send_message_inner(
         self: &Arc<Self>,
         app: AppHandle,
-        text: String,
-        display_text: Option<String>,
-        attachments: Option<Vec<MessageAttachmentStored>>,
-        session_id: Option<String>,
-        injected_origin: Option<&str>,
+        request: SendMessageRequest<'_>,
     ) -> Result<SessionSnapshot, String> {
+        let SendMessageRequest {
+            text,
+            display_text,
+            attachments,
+            session_id,
+            injected_origin,
+            recovery_epoch,
+        } = request;
         let text = text.trim().to_string();
         // Journal stores UI form when provided (skill / attached-chat tokens).
         // Do not wholesale-trim display: that drops leading/trailing blank lines the user
@@ -103,16 +151,22 @@ impl SessionManager {
                 connect_gave_up_reason(false)
             ));
         };
+        let target_sid = session_id
+            .clone()
+            .or_else(|| self.inner.lock().as_ref().map(|s| s.app_session_id.clone()));
+        if let Some(expected_epoch) = recovery_epoch {
+            let target = target_sid.as_deref().unwrap_or("");
+            if !self.is_recovery_fence_valid(target, expected_epoch) {
+                return Err("TURN_CANCELLED: automatic recovery is stale".into());
+            }
+        }
         // Consume a respawn queued by an idle-state effort/policy switch
         // BEFORE the prompt lands on the stale ACP. Hot-switch is async by
         // design (never interrupts a running turn), but once the chat is
         // idle the queued respawn must take effect: flush detaches the old
         // process only when idle, and this send then cold-spawns with the
         // new flags (connect lock already held here).
-        let flush_target = session_id
-            .clone()
-            .or_else(|| self.inner.lock().as_ref().map(|s| s.app_session_id.clone()));
-        if let Some(target) = flush_target.as_deref() {
+        if let Some(target) = target_sid.as_deref() {
             self.flush_pending_soft_respawn_during_connect(&app, target)
                 .await;
         }
@@ -132,9 +186,6 @@ impl SessionManager {
         // Open the turn on the target wherever it sits (live **or** background).
         // Multi-window: a secondary send must not require stealing the live focus
         // from a main-window mid-turn when the target already has a warm agent.
-        let target_sid = session_id
-            .clone()
-            .or_else(|| self.inner.lock().as_ref().map(|s| s.app_session_id.clone()));
         let Some(app_sid) = target_sid else {
             return Err("no active session".into());
         };
@@ -189,6 +240,14 @@ impl SessionManager {
         let journal_lock = self.post_turn_journal_lock(&app_sid);
         let journal_guard = journal_lock.lock().await;
         let open = self.with_session_mut(&app_sid, |s| {
+            if let Some(expected_epoch) = recovery_epoch {
+                if !self.recovery_epoch_is_current(&s.app_session_id, expected_epoch)
+                    || s.prompt_in_flight
+                    || s.active_turn_id.is_some()
+                {
+                    return Err("TURN_CANCELLED: automatic recovery is stale".to_string());
+                }
+            }
             if let Some(target) = session_id.as_deref() {
                 if s.app_session_id != target {
                     return Err(format!(
@@ -226,6 +285,12 @@ impl SessionManager {
             }
 
             s.fsm.begin_stream().map_err(|e| e.to_string())?;
+            let cancelled_recovery = if let Some(expected_epoch) = recovery_epoch {
+                self.consume_pending_turn_recovery(&s.app_session_id, expected_epoch);
+                None
+            } else {
+                self.take_cancelled_turn_recovery(&s.app_session_id)
+            };
             s.prompt_in_flight = true;
             s.sent_prompt_this_visit = true;
             // This send owns the turn. A late workflow `turn_completed` must
@@ -301,6 +366,7 @@ impl SessionManager {
                 turn_id,
                 user_row,
                 s.meta.clone(),
+                cancelled_recovery,
             ))
         });
         drop(journal_guard);
@@ -314,6 +380,7 @@ impl SessionManager {
             turn_id,
             user_row,
             meta_for_disk,
+            cancelled_recovery,
         ) = match open {
             Some(Ok(v)) => v,
             Some(Err(e)) => {
@@ -327,6 +394,12 @@ impl SessionManager {
                 ));
             }
         };
+        if let Some(boundary) = cancelled_recovery {
+            Self::commit_session_persists(
+                Some(&app),
+                vec![PendingSessionPersist::TurnBoundary(boundary)],
+            );
+        }
         // Persist the user-facing turn before dispatching the prompt, off the
         // session lock and off the async worker. A failed journal write must
         // not leave the runtime in Streaming with an unreconstructable prompt.
@@ -551,40 +624,29 @@ impl SessionManager {
             };
             match outcome {
                 Err(e) => {
-                    // Route by session id: this chat may have been demoted to
-                    // background while the prompt ran, and the live slot now holds
-                    // someone else's turn — recording the error there would blame
-                    // the wrong chat.
-                    let mut record_error = false;
-                    let mut pending_emits = Vec::new();
-                    let mut pending_persists = Vec::new();
-                    mgr.with_session_mut(&turn_sid, |s| {
-                        // The RPC failed, so no authoritative PromptComplete will
-                        // arrive. Release the turn or the chat stays un-parkable
-                        // and refuses further sends.
-                        s.prompt_in_flight = false;
-                        // Stall heal / user stop already force-ended (Ready) with
-                        // journal kept — do not clobber with fail_with when
-                        // cancel/abort unblocks this waiter.
-                        if !matches!(
-                            s.fsm.state(),
-                            SessionState::Streaming | SessionState::AwaitingPermission
-                        ) {
-                            return;
-                        }
-                        // Skip if host already recorded a retry-exhausted error this turn.
-                        if !s.provider_retry_aborted {
-                            pending_persists.push(PendingSessionPersist::TurnBoundary(Box::new(
-                                SessionManager::prepare_turn_error(s, &e, &mut pending_emits),
-                            )));
-                            let _ = s.fsm.fail_with(e);
-                            record_error = true;
-                        }
-                    });
-                    SessionManager::emit_stream_payloads(&app2, pending_emits);
-                    SessionManager::commit_session_persists(Some(&app2), pending_persists);
-                    if record_error {
-                        mgr.emit_for_session(&app2, &turn_sid);
+                    let should_handle = mgr
+                        .with_session_mut(&turn_sid, |s| {
+                            if s.active_turn_id.as_deref() != Some(turn_id.as_str()) {
+                                return false;
+                            }
+                            if !s.provider_retry_aborted
+                                && matches!(
+                                    s.fsm.state(),
+                                    SessionState::Streaming | SessionState::AwaitingPermission
+                                )
+                            {
+                                true
+                            } else {
+                                // Release the turn gate when stall heal / stop / early finish
+                                // already transitioned FSM out of Streaming, so the chat is
+                                // not stuck un-parkable.
+                                s.prompt_in_flight = false;
+                                false
+                            }
+                        })
+                        .unwrap_or(false);
+                    if should_handle {
+                        mgr.handle_failed_turn(app2.clone(), &turn_sid, &turn_id, &e);
                     }
                     // A policy/effort change queued during this turn must be
                     // applied once the prompt RPC is terminal; otherwise the
@@ -1012,6 +1074,7 @@ impl SessionManager {
                 .map(|s| s.app_session_id.clone())
                 .ok_or("no active session")?,
         };
+        self.discard_turn_recovery(&target);
         // Handshake is not a turn. Stop / Retry must tear it down so the
         // user is not stuck on 连接中 until restart.
         let abort_handshake = self.with_session_mut(&target, |s| {

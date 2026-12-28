@@ -1504,6 +1504,7 @@ impl SessionManager {
                 "message": detail,
                 "content": content,
                 "upstream": upstream,
+                "recovery": err.recovery,
             }),
         }
     }
