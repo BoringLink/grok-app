@@ -129,9 +129,6 @@ describe("SidebarSessionRow", () => {
     expect(html).toContain('aria-label="Worktree session · feat"');
     expect(html).toContain('class="tree-l3__wt"');
     expect(html).toContain("<svg");
-    expect(html).not.toContain(">WT</span>");
-    expect(html).not.toContain("tree-l3__wt--cli");
-    expect(html).not.toContain(">CLI</span>");
   });
 
   it("renders orphan variant class", () => {

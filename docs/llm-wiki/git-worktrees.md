@@ -178,7 +178,7 @@ grok worktree db rebuild   # filesystem scan → rebuild index
 
 ## Implementation
 
-- Host: `git_worktrees_list` (includes `cliGrokHome`), `git_branches_list`, `git_switch_branch` (in-place `git switch`, `--track` for remote-only; checkout fallback on old git), `git_worktree_remove`, `git_worktree_gc`, `git_push_branch`, `gh_pr_create`, `session_set_worktree` (`src-tauri/src/commands.rs`) — argv only, no shell
+- Host: `git_worktrees_list`, `git_branches_list`, `git_switch_branch` (in-place `git switch`, `--track` for remote-only; checkout fallback on old git), `git_worktree_remove`, `git_worktree_gc`, `git_push_branch`, `gh_pr_create`, `session_set_worktree` (`src-tauri/src/commands.rs`) — argv only, no shell
 - Host: provisioning + named creation — `src-tauri/src/commands/worktree_provision.rs` (`worktree_provision_for_session(session_id, first_message, create_worktree)`, `worktree_create_named`, `create_worktree`, event `worktree://provisioned`)
 - Host: session cwd resolution — `src-tauri/src/session_manager/connect.rs` (`resolve_session_cwd`: session worktree → explicit path → project path)
 - Host: `cli_worktrees_list` (`src-tauri/src/cli_worktrees.rs`) — `grok worktree list [--json]` soft-fail envelope
