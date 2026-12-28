@@ -287,7 +287,6 @@ export function ComposerWorktreeMenu({
   const tip = current?.path
     ? `${labels.worktreeTip}\n${current.path}`
     : labels.worktreeTip;
-  // 主检出显示分支图标，链接 worktree 与侧栏 worktree 徽标保持一致。
   const TriggerIcon =
     current && !current.isMain ? IconWorktree : IconGitBranch;
   return (

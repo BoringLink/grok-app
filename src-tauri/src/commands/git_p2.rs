@@ -178,9 +178,6 @@ pub struct GitWorktreesResult {
     pub available: bool,
     pub worktrees: Vec<GitWorktreeEntry>,
     pub reason: Option<String>,
-    /// Absolute `~/.grok` used for CLI-aligned worktree placement / detection.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cli_grok_home: Option<String>,
 }
 
 /// Parse `git worktree list --porcelain` (pure; unit-tested).
@@ -260,17 +257,12 @@ pub fn parse_worktree_porcelain(raw: &str) -> Vec<GitWorktreeEntry> {
 /// List linked git worktrees for a project folder. Soft-fails without git / non-repo.
 #[tauri::command]
 pub async fn git_worktrees_list(project_path: String) -> Result<GitWorktreesResult, String> {
-    let cli_home = shared_cli_grok_home()
-        .to_string_lossy()
-        .replace('\\', "/");
-    let cli_grok_home = Some(normalize_fs_path(&cli_home));
     let project = normalize_fs_path(&project_path);
     if project.is_empty() {
         return Ok(GitWorktreesResult {
             available: false,
             worktrees: vec![],
             reason: Some("empty path".into()),
-            cli_grok_home,
         });
     }
     let proj = std::path::PathBuf::from(&project);
@@ -279,7 +271,6 @@ pub async fn git_worktrees_list(project_path: String) -> Result<GitWorktreesResu
             available: false,
             worktrees: vec![],
             reason: Some("project not a directory".into()),
-            cli_grok_home,
         });
     }
     if let Err(reason) = git_probe_work_tree(&project) {
@@ -287,20 +278,16 @@ pub async fn git_worktrees_list(project_path: String) -> Result<GitWorktreesResu
             available: false,
             worktrees: vec![],
             reason: Some(reason),
-            cli_grok_home,
         });
     }
 
     // Porcelain list touches every registered worktree on disk — blocking pool.
-    tauri::async_runtime::spawn_blocking(move || git_worktrees_list_blocking(project, cli_grok_home))
+    tauri::async_runtime::spawn_blocking(move || git_worktrees_list_blocking(project))
         .await
         .map_err(|e| format!("git worktrees list worker panicked: {e}"))?
 }
 
-fn git_worktrees_list_blocking(
-    project: String,
-    cli_grok_home: Option<String>,
-) -> Result<GitWorktreesResult, String> {
+fn git_worktrees_list_blocking(project: String) -> Result<GitWorktreesResult, String> {
     let out = crate::process_util::command("git")
         .args(["-C", &project, "worktree", "list", "--porcelain"])
         .output()
@@ -316,7 +303,6 @@ fn git_worktrees_list_blocking(
             } else {
                 err.chars().take(200).collect()
             }),
-            cli_grok_home,
         });
     }
 
@@ -326,7 +312,6 @@ fn git_worktrees_list_blocking(
         available: true,
         worktrees,
         reason: None,
-        cli_grok_home,
     })
 }
 

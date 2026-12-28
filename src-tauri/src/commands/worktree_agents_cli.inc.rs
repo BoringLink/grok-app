@@ -50,11 +50,6 @@ pub fn build_worktree_gc_args(
     Ok(args)
 }
 
-/// Shared CLI GROK_HOME used to identify CLI-owned worktrees.
-pub fn shared_cli_grok_home() -> std::path::PathBuf {
-    crate::process_util::user_home().join(".grok")
-}
-
 /// Build sibling worktree path: `<parent>/<main_basename>-<name>`.
 ///
 /// Example: main `/Users/me/repo` + name `feat` → `/Users/me/repo-feat`.
