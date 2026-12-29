@@ -106,6 +106,7 @@ fn sample_live_for_empty_run(body: &str, thought: &str, tools: u32) -> LiveSessi
             updated_at: chrono::Utc::now(),
             model_id: None,
             archived: false,
+            archived_at: None,
             pinned: false,
             effort: None,
             permission_policy: None,

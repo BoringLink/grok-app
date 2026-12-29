@@ -111,6 +111,8 @@ export const ukSession = {
   "session.deleteConfirm": "Видалити «{name}» остаточно? Скасувати це неможливо.",
   "session.deleteManyTitle": "Видалити чати",
   "session.deleteManyConfirm": "Видалити {n} чатів остаточно? Скасувати це неможливо.",
+  "session.archivedPurgedOne": "Видалено 1 архівований чат старший за 30 днів.",
+  "session.archivedPurgedMany": "Видалено архівованих чатів старших за 30 днів: {n}.",
   "session.menu": "Меню сесії",
   "session.menuSettings": "Налаштування сесії",
   "session.menuConversation": "Розмова",

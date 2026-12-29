@@ -18,12 +18,17 @@ export const ARCHIVED_ENTRIES: readonly SettingsEntry[] = [
     keywords: [
       "archive",
       "archived chats",
+      "auto delete",
+      "30 days",
+      "retention",
       "归档",
       "歸檔",
       "已归档会话",
       "已歸檔會話",
       "存档",
       "存檔",
+      "自动删除",
+      "自動刪除",
     ],
   },
   {

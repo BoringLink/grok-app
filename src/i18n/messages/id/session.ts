@@ -111,6 +111,8 @@ export const idSession = {
   "session.deleteConfirm": "Hapus “{name}” secara permanen? Tindakan ini tidak dapat dibatalkan.",
   "session.deleteManyTitle": "Hapus obrolan",
   "session.deleteManyConfirm": "Hapus {n} obrolan secara permanen? Tindakan ini tidak dapat dibatalkan.",
+  "session.archivedPurgedOne": "1 obrolan terarsip yang lebih dari 30 hari telah dihapus.",
+  "session.archivedPurgedMany": "{n} obrolan terarsip yang lebih dari 30 hari telah dihapus.",
   "session.menu": "Menu sesi",
   "session.menuSettings": "Pengaturan sesi",
   "session.menuConversation": "Percakapan",

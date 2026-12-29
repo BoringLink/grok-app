@@ -15,9 +15,11 @@ See `docs/llm-wiki/release.md`.
 
 ### Added
 - Sidebar chats can be pinned, archived, forked, or deleted from the keyboard.
+- Archived chats older than 30 days are removed automatically.
 
 **中文 · 新增**
 - 侧栏会话可以用快捷键置顶、归档、分叉或删除。
+- 归档超过 30 天的会话会自动删除。
 
 ### Changed
 - Chat shows Retrying while a turn recovers, then Failed when the turn stops.

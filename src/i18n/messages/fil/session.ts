@@ -111,6 +111,8 @@ export const filSession = {
   "session.deleteConfirm": "Permanenteng burahin ang “{name}”? Hindi ito mababawi.",
   "session.deleteManyTitle": "Burahin ang mga chat",
   "session.deleteManyConfirm": "Burahin nang permanente ang {n} chat? Hindi ito mababawi.",
+  "session.archivedPurgedOne": "Inalis ang 1 naka-archive na chat na lampas sa 30 araw.",
+  "session.archivedPurgedMany": "Inalis ang {n} naka-archive na chat na lampas sa 30 araw.",
   "session.menu": "Menu ng session",
   "session.menuSettings": "Mga setting ng session",
   "session.menuConversation": "Usapan",

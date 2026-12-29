@@ -111,6 +111,8 @@ export const frSession = {
   "session.deleteConfirm": "Supprimer définitivement « {name} » ? Irréversible.",
   "session.deleteManyTitle": "Supprimer les conversations",
   "session.deleteManyConfirm": "Supprimer définitivement {n} conversations ? Irréversible.",
+  "session.archivedPurgedOne": "1 conversation archivée depuis plus de 30 jours a été supprimée.",
+  "session.archivedPurgedMany": "{n} conversations archivées depuis plus de 30 jours ont été supprimées.",
   "session.menu": "Menu de session",
   "session.menuSettings": "Réglages de session",
   "session.menuConversation": "Conversation",

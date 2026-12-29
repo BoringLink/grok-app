@@ -111,6 +111,8 @@ export const enSession = {
   "session.deleteConfirm": 'Delete “{name}” permanently? This cannot be undone.',
   "session.deleteManyTitle": "Delete chats",
   "session.deleteManyConfirm": "Delete {n} chats permanently? This cannot be undone.",
+  "session.archivedPurgedOne": "Removed 1 archived chat older than 30 days.",
+  "session.archivedPurgedMany": "Removed {n} archived chats older than 30 days.",
   "session.menu": "Session menu",
   "session.menuSettings": "Session settings",
   "session.menuConversation": "Conversation",

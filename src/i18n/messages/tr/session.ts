@@ -111,6 +111,8 @@ export const trSession = {
   "session.deleteConfirm": "“{name}” kalıcı olarak silinsin mi? Bu işlem geri alınamaz.",
   "session.deleteManyTitle": "Sohbetleri sil",
   "session.deleteManyConfirm": "{n} sohbet kalıcı olarak silinsin mi? Bu işlem geri alınamaz.",
+  "session.archivedPurgedOne": "30 günden eski 1 arşivlenmiş sohbet kaldırıldı.",
+  "session.archivedPurgedMany": "30 günden eski {n} arşivlenmiş sohbet kaldırıldı.",
   "session.menu": "Oturum menüsü",
   "session.menuSettings": "Oturum ayarları",
   "session.menuConversation": "Sohbet",

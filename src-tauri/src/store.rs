@@ -218,6 +218,10 @@ pub struct SessionMeta {
     /// Archived chats stay on disk but hide from the default tree.
     #[serde(default)]
     pub archived: bool,
+    /// When this chat was archived. Missing on legacy rows until the host
+    /// stamps `updatedAt`; cleared on restore. Retention uses this clock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<DateTime<Utc>>,
     /// Pinned chats float to the top of the sidebar (within their group).
     #[serde(default)]
     pub pinned: bool,
@@ -2095,6 +2099,7 @@ pub fn create_session(
         updated_at: now,
         model_id: None,
         archived: false,
+        archived_at: None,
         pinned: false,
         effort: None,
         permission_policy: None,
@@ -2258,9 +2263,38 @@ pub fn set_session_scheduled(id: &str, scheduled: bool) -> Result<SessionMeta, S
 
 pub fn set_session_archived(id: &str, archived: bool) -> Result<SessionMeta, String> {
     update_session_row(id, move |s| {
-        s.archived = archived;
-        s.updated_at = Utc::now();
+        let now = Utc::now();
+        if archived {
+            // Keep the original archive clock if the chat is already archived.
+            if !s.archived || s.archived_at.is_none() {
+                s.archived_at = Some(now);
+            }
+            s.archived = true;
+        } else {
+            s.archived = false;
+            s.archived_at = None;
+        }
+        s.updated_at = now;
         Ok(s.clone())
+    })
+}
+
+/// Give legacy archived rows a stable clock (`archivedAt` ← `updatedAt`) and
+/// drop a leftover clock on restored rows. Does not bump `updatedAt`.
+pub fn stamp_missing_archive_clocks() -> Result<usize, String> {
+    update_sessions_index(|list| {
+        let mut n = 0usize;
+        for s in list.iter_mut() {
+            if s.archived {
+                if s.archived_at.is_none() {
+                    s.archived_at = Some(s.updated_at);
+                    n += 1;
+                }
+            } else if s.archived_at.take().is_some() {
+                n += 1;
+            }
+        }
+        Ok(n)
     })
 }
 
@@ -2617,8 +2651,10 @@ pub fn archive_project_sessions(project_id: &str) -> Result<usize, String> {
         let mut n = 0usize;
         for s in list.iter_mut() {
             if s.project_id.as_deref() == Some(project_id.as_str()) && !s.archived {
+                let now = Utc::now();
                 s.archived = true;
-                s.updated_at = Utc::now();
+                s.archived_at = Some(now);
+                s.updated_at = now;
                 n += 1;
             }
         }
@@ -4640,6 +4676,7 @@ mod tests {
             updated_at: updated,
             model_id: None,
             archived: false,
+            archived_at: None,
             pinned,
             effort: None,
             permission_policy: None,
@@ -5027,6 +5064,7 @@ mod tests {
                 updated_at: Utc::now(),
                 model_id: None,
                 archived: false,
+                archived_at: None,
                 pinned: false,
                 effort: None,
                 permission_policy: None,
@@ -5182,6 +5220,50 @@ mod tests {
         let m: SessionMeta = serde_json::from_str(raw).expect("deserialize legacy session");
         assert!(!m.pinned);
         assert!(!m.archived);
+        assert!(m.archived_at.is_none());
+    }
+
+    #[test]
+    fn archive_stamps_archived_at_and_restore_clears_it() {
+        let _home = crate::test_support::TestAppHome::new("archive-clock");
+        let session = create_session(None, Some("clock".into()), false).expect("create");
+        assert!(session.archived_at.is_none());
+
+        let archived = set_session_archived(&session.id, true).expect("archive");
+        assert!(archived.archived);
+        let first = archived.archived_at.expect("archivedAt");
+
+        let again = set_session_archived(&session.id, true).expect("rearchive");
+        assert_eq!(again.archived_at, Some(first));
+
+        let restored = set_session_archived(&session.id, false).expect("restore");
+        assert!(!restored.archived);
+        assert!(restored.archived_at.is_none());
+    }
+
+    #[test]
+    fn stamp_missing_archive_clocks_uses_updated_at_for_legacy_rows() {
+        let _home = crate::test_support::TestAppHome::new("archive-clock-stamp");
+        let session = create_session(None, Some("legacy archive".into()), false).expect("create");
+        let archived = set_session_archived(&session.id, true).expect("archive");
+        let stamped_from = archived.updated_at;
+        update_sessions_index(|list| {
+            let row = list
+                .iter_mut()
+                .find(|row| row.id == session.id)
+                .expect("row");
+            row.archived_at = None;
+            Ok(())
+        })
+        .expect("clear clock");
+
+        assert_eq!(stamp_missing_archive_clocks().expect("stamp"), 1);
+        let row = load_sessions_index()
+            .into_iter()
+            .find(|row| row.id == session.id)
+            .expect("row");
+        assert_eq!(row.archived_at, Some(stamped_from));
+        assert_eq!(stamp_missing_archive_clocks().expect("idempotent"), 0);
     }
 
     #[test]

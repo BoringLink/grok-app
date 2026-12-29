@@ -121,6 +121,7 @@ pub fn app_invoke_handler(
         task_sessions::tasks_open_session,
         // ── Session list/search & CLI session import ──
         commands::sessions_list,
+        commands::sessions_last_archived_purge,
         commands::sessions_search,
         commands::cli_sessions_list,
         commands::cli_sessions_search,

@@ -37,6 +37,7 @@ fn streaming_session(now: Instant, mut patch: impl FnMut(&mut LiveSession)) -> L
             updated_at: chrono::Utc::now(),
             model_id: None,
             archived: false,
+            archived_at: None,
             pinned: false,
             effort: None,
             permission_policy: None,

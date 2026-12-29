@@ -346,6 +346,7 @@ mod tests {
             updated_at: now,
             model_id: None,
             archived: false,
+            archived_at: None,
             pinned: false,
             effort: None,
             permission_policy: None,

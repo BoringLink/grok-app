@@ -111,6 +111,8 @@ export const deSession = {
   "session.deleteConfirm": "„{name}“ dauerhaft löschen? Das lässt sich nicht rückgängig machen.",
   "session.deleteManyTitle": "Chats löschen",
   "session.deleteManyConfirm": "{n} Chats dauerhaft löschen? Das lässt sich nicht rückgängig machen.",
+  "session.archivedPurgedOne": "1 archivierter Chat älter als 30 Tage wurde entfernt.",
+  "session.archivedPurgedMany": "{n} archivierte Chats älter als 30 Tage wurden entfernt.",
   "session.menu": "Sitzungsmenü",
   "session.menuSettings": "Sitzungseinstellungen",
   "session.menuConversation": "Unterhaltung",

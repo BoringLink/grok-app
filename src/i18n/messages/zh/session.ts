@@ -111,6 +111,8 @@ export const zhSession = {
   "session.deleteConfirm": "确定永久删除「{name}」？此操作不可撤销。",
   "session.deleteManyTitle": "删除会话",
   "session.deleteManyConfirm": "确定永久删除 {n} 个会话？此操作不可撤销。",
+  "session.archivedPurgedOne": "已删除 1 个归档超过 30 天的会话。",
+  "session.archivedPurgedMany": "已删除 {n} 个归档超过 30 天的会话。",
   "session.menu": "会话菜单",
   "session.menuSettings": "会话设置",
   "session.menuConversation": "对话操作",

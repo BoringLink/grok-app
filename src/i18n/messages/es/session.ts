@@ -111,6 +111,8 @@ export const esSession = {
   "session.deleteConfirm": "¿Eliminar «{name}» de forma permanente? No se puede deshacer.",
   "session.deleteManyTitle": "Eliminar chats",
   "session.deleteManyConfirm": "¿Eliminar {n} chats de forma permanente? No se puede deshacer.",
+  "session.archivedPurgedOne": "Se eliminó 1 chat archivado de más de 30 días.",
+  "session.archivedPurgedMany": "Se eliminaron {n} chats archivados de más de 30 días.",
   "session.menu": "Menú de sesión",
   "session.menuSettings": "Ajustes de sesión",
   "session.menuConversation": "Conversación",

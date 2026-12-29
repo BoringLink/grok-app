@@ -219,6 +219,8 @@ mod session_attach;
 
 mod session_api;
 
+mod session_host;
+
 mod session_manager;
 
 mod session_title;
@@ -882,6 +884,8 @@ pub fn run() {
 
             // Task cleanups (archive + worktree collection) the last run did not finish.
             task_sessions::spawn_resume_cleanup(app.handle());
+            // Archived chats older than 30 days are removed by the session host.
+            session_host::spawn_archived_purge(app.handle());
             // Relevant task changes reach idle task sessions as their next turn.
             task_notices::start(app.handle().clone());
 

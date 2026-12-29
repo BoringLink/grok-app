@@ -48,6 +48,7 @@ export type ArchivedSessionRow = {
   title: string;
   projectId: string | null;
   updatedAt: string;
+  archivedAt?: string | null;
 };
 
 export type ArchivedProjectGroup = {

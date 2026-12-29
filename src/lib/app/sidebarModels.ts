@@ -75,6 +75,8 @@ export interface SessionRow {
   /** Last known effort on session meta when stored. */
   effort?: string | null;
   archived?: boolean;
+  /** When the chat was archived. Missing on legacy rows. */
+  archivedAt?: string | null;
   /** Pinned chats float to the top of the sidebar */
   pinned?: boolean;
   /** Shell scheduled-automation run */
@@ -104,6 +106,7 @@ export function normalizeSessionRow(
     title?: string;
     projectId?: string | null;
     updatedAt?: string;
+    archivedAt?: string | null;
     agentSessionId?: string | null;
   },
 ): SessionRow {
@@ -117,6 +120,7 @@ export function normalizeSessionRow(
     projectId: normalizeProjectId(x.projectId),
     updatedAt: x.updatedAt || "",
     archived: !!x.archived,
+    archivedAt: (x.archivedAt || "").trim() || null,
     pinned: !!x.pinned,
     scheduled: !!x.scheduled,
     worktreePath,
