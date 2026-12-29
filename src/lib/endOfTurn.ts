@@ -1,8 +1,9 @@
 /**
- * Unified end-of-turn reason mapping for transcript chips.
+ * Unified end-of-turn reason mapping for transcript rows.
  *
  * Host journals `turn_cancelled|<reason>` (and FE may emit `turn_end|<reason>`).
- * Live chips and history reload must parse the same content so labels match.
+ * Live rows and history reload must parse the same content so labels match.
+ * Every end-of-turn reason renders as the inline TurnErrorNotice row with Retry.
  */
 
 export type EndOfTurnReason =
@@ -20,27 +21,7 @@ export type EndOfTurnReason =
   | "cancelled"
   | "unknown";
 
-const ERROR_END_REASONS: ReadonlySet<EndOfTurnReason> = new Set<EndOfTurnReason>([
-  "host_exit",
-  "agent_exit",
-  "error",
-  "permission_denied",
-]);
-
-/**
- * Errors and breakdowns render as the inline error row (with Retry), never as
- * an end-of-turn hint chip.
- */
-export function isErrorEndOfTurnReason(reason: EndOfTurnReason): boolean {
-  return ERROR_END_REASONS.has(reason);
-}
-
-/** Only user Stop keeps the inline Continue action on the hint chip. */
-export function endOfTurnChipShowsContinue(reason: EndOfTurnReason): boolean {
-  return reason === "user_stop";
-}
-
-export interface EndOfTurnChipModel {
+export interface EndOfTurnRowModel {
   reason: EndOfTurnReason;
   /** i18n message key under activity.* / endOfTurn.* */
   messageKey:
@@ -57,13 +38,12 @@ export interface EndOfTurnChipModel {
     | "endOfTurn.hostExit"
     | "endOfTurn.error"
     | "endOfTurn.unknown";
-  tone: "neutral" | "warning" | "error";
 }
 
-/** Normalize host/UI reason strings into a chip model. */
+/** Normalize host/UI reason strings into a display model. */
 export function mapEndOfTurnReason(
   raw: string | null | undefined,
-): EndOfTurnChipModel {
+): EndOfTurnRowModel {
   const r = (raw || "").toLowerCase().trim();
   if (
     r === "user_stop" ||
@@ -75,21 +55,18 @@ export function mapEndOfTurnReason(
     return {
       reason: "user_stop",
       messageKey: "activity.cancelledByUser",
-      tone: "neutral",
     };
   }
   if (r === "agent_exit" || r === "agent" || r === "process_exit") {
     return {
       reason: "agent_exit",
       messageKey: "activity.cancelledAgentExit",
-      tone: "warning",
     };
   }
   if (r === "stall" || r === "stream_stall" || r === "idle_timeout") {
     return {
       reason: "stall",
       messageKey: "endOfTurn.stall",
-      tone: "warning",
     };
   }
   if (
@@ -103,73 +80,63 @@ export function mapEndOfTurnReason(
     return {
       reason: "permission_denied",
       messageKey: "endOfTurn.permissionDenied",
-      tone: "error",
     };
   }
   if (r === "cli_upgrade") {
     return {
       reason: "cli_upgrade",
       messageKey: "endOfTurn.cliUpgrade",
-      tone: "warning",
     };
   }
   if (r === "app_update") {
     return {
       reason: "app_update",
       messageKey: "endOfTurn.appUpdate",
-      tone: "warning",
     };
   }
   if (r === "account_auth") {
     return {
       reason: "account_auth",
       messageKey: "endOfTurn.accountAuth",
-      tone: "warning",
     };
   }
   if (r === "provider_route" || r === "models_aux") {
     return {
       reason: "provider_route",
       messageKey: "endOfTurn.providerRoute",
-      tone: "warning",
     };
   }
   if (r === "session_data_mode") {
     return {
       reason: "session_data_mode",
       messageKey: "endOfTurn.sessionDataMode",
-      tone: "warning",
     };
   }
   if (r === "host_exit" || r === "host" || r === "host_restart") {
     return {
       reason: "host_exit",
       messageKey: "endOfTurn.hostExit",
-      tone: "warning",
     };
   }
   if (r === "error" || r === "failed" || r === "turn_error") {
     return {
       reason: "error",
       messageKey: "endOfTurn.error",
-      tone: "error",
     };
   }
   if (r === "cancelled" || r === "canceled" || r === "turn_cancelled") {
     return {
       reason: "cancelled",
       messageKey: "activity.cancelled",
-      tone: "neutral",
     };
   }
   return {
     reason: "unknown",
     messageKey: "endOfTurn.unknown",
-    tone: "neutral",
   };
 }
 
-/** Markers that should render as EndOfTurnChip family. */
+/** End-of-turn marker names in the session journal. */
 export function isEndOfTurnMarker(marker: string | null | undefined): boolean {
   const m = (marker || "").toLowerCase();
   return (
@@ -187,7 +154,7 @@ export interface EndOfTurnRowLike {
   toolStatus?: string | null;
 }
 
-/** True for a transcript row that renders as an end-of-turn marker. */
+/** True for a transcript row that renders as an end-of-turn error row. */
 export function isEndOfTurnMessageRow(
   m: EndOfTurnRowLike | null | undefined,
 ): boolean {
@@ -209,14 +176,6 @@ export function endOfTurnReasonForMessage(
   return "cancelled";
 }
 
-/** True when an end-of-turn marker row must render as the inline error row. */
-export function isErrorEndOfTurnMessageRow(
-  m: EndOfTurnRowLike | null | undefined,
-): boolean {
-  const reason = endOfTurnReasonForMessage(m);
-  return reason !== null && isErrorEndOfTurnReason(reason);
-}
-
 function messageLooksLikeEndOfTurn(m: {
   marker?: string | null;
   content?: string | null;
@@ -228,8 +187,8 @@ function messageLooksLikeEndOfTurn(m: {
 
 /**
  * True when the open turn (after the last user message) already has an
- * end-of-turn chip. Used so local Stop + Host `turn_marker` do not paint
- * two "Stopped by user" rows for one interrupt.
+ * end-of-turn marker. Used so local Stop + Host `turn_marker` do not write
+ * two user-stop rows for one interrupt.
  */
 export function currentTurnHasEndMarker(
   messages: ReadonlyArray<{
@@ -300,7 +259,7 @@ export interface RetryableErrorRowLike extends EndOfTurnRowLike {
 /**
  * Id of the row that owns the current turn's error-row Retry action.
  * The last settled assistant row owns Retry when it is an error row; an
- * error/breakdown end-of-turn marker owns it when no assistant row follows.
+ * end-of-turn marker owns it when no assistant row follows.
  * A normal answer after the marker (or an old turn) yields null.
  */
 export function latestRetryableErrorRowId(
@@ -318,7 +277,7 @@ export function latestRetryableErrorRowId(
     if (m.role === "assistant" && !m.streaming) {
       return m.isError ? m.id : null;
     }
-    if (isErrorEndOfTurnMessageRow(m)) return m.id;
+    if (isEndOfTurnMessageRow(m)) return m.id;
   }
   return null;
 }

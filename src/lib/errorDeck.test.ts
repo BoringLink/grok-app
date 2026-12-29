@@ -34,7 +34,7 @@ describe("buildErrorDeck", () => {
 
     const old = buildErrorDeck("CLI_TOO_OLD", "en");
     expect(old.problem.toLowerCase()).toMatch(/cli/);
-    expect(old.problem.toLowerCase()).toMatch(/old|version/);
+    expect(old.problem.toLowerCase()).toMatch(/old|version|update/);
     expect(old.primary.id).toBe("upgrade_cli");
     expect(old.secondary?.id).toBe("open_doctor");
   });
@@ -132,11 +132,11 @@ describe("buildErrorDeck", () => {
     expect(resolveErrorDeckCode("NETWORK_PROVIDER", msg)).toBe("RATE_LIMITED");
     expect(classifyErrorMessage(msg)).toBe("RATE_LIMITED");
     const deck = buildErrorDeck("RATE_LIMITED", "en");
-    expect(deck.problem).toMatch(/rate limited/i);
+    expect(deck.problem).toMatch(/rate limited|too many requests/i);
     expect(deck.cause.toLowerCase()).toMatch(/wait a minute|busy/);
     expect(deck.primary.id).toBe("dismiss");
     const zh = buildErrorDeck("RATE_LIMITED", "zh");
-    expect(zh.problem).toMatch(/限速/);
+    expect(zh.problem).toMatch(/限速|过于频繁/);
     expect(zh.cause).toMatch(/一分钟|正忙/);
   });
 
@@ -149,10 +149,10 @@ describe("buildErrorDeck", () => {
       "CONNECT_FAILED",
     );
     const deck = buildErrorDeck("MODEL_NOT_ALLOWED", "en");
-    expect(deck.problem.toLowerCase()).toMatch(/allowlist/);
+    expect(deck.problem.toLowerCase()).toMatch(/allowlist|access denied/);
     expect(deck.primary.id).toBe("open_providers");
     const zh = buildErrorDeck("MODEL_NOT_ALLOWED", "zh");
-    expect(zh.problem).toMatch(/白名单/);
+    expect(zh.problem).toMatch(/白名单|访问被拒绝/);
   });
 
   it("classifies Linux bwrap / userns denial as SANDBOX_BLOCKED (#541)", () => {

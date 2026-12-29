@@ -1,55 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   currentTurnHasEndMarker,
-  endOfTurnChipShowsContinue,
   endOfTurnMarkerContent,
   endOfTurnReasonForMessage,
   isEndOfTurnMarker,
   isEndOfTurnMessageRow,
-  isErrorEndOfTurnMessageRow,
-  isErrorEndOfTurnReason,
   latestRetryableErrorRowId,
   mapEndOfTurnReason,
   parseEndOfTurnContent,
 } from "./endOfTurn";
 import { applyTurnMarker, type ChatMessage } from "./session";
 
-describe("endOfTurn continue chip", () => {
-  it("shows Continue only for user stop", () => {
-    expect(endOfTurnChipShowsContinue("user_stop")).toBe(true);
-    expect(endOfTurnChipShowsContinue("host_exit")).toBe(false);
-    expect(endOfTurnChipShowsContinue("agent_exit")).toBe(false);
-    expect(endOfTurnChipShowsContinue("stall")).toBe(false);
-    expect(endOfTurnChipShowsContinue("error")).toBe(false);
-  });
-});
-
-describe("error end-of-turn rows", () => {
-  it("classifies errors and breakdowns as error rows", () => {
-    for (const reason of [
-      "host_exit",
-      "agent_exit",
-      "error",
-      "permission_denied",
-    ] as const) {
-      expect(isErrorEndOfTurnReason(reason)).toBe(true);
-    }
-    for (const reason of [
-      "user_stop",
-      "cancelled",
-      "stall",
-      "cli_upgrade",
-      "app_update",
-      "account_auth",
-      "provider_route",
-      "session_data_mode",
-      "unknown",
-    ] as const) {
-      expect(isErrorEndOfTurnReason(reason)).toBe(false);
-    }
-  });
-
-  it("recognizes error marker rows from content or toolStatus", () => {
+describe("end-of-turn rows", () => {
+  it("recognizes all marker rows as end-of-turn rows", () => {
     const hostExit = {
       role: "tool",
       marker: "turn_cancelled",
@@ -57,32 +20,43 @@ describe("error end-of-turn rows", () => {
     };
     expect(isEndOfTurnMessageRow(hostExit)).toBe(true);
     expect(endOfTurnReasonForMessage(hostExit)).toBe("host_exit");
-    expect(isErrorEndOfTurnMessageRow(hostExit)).toBe(true);
 
-    const agentExit = {
+    const userStop = {
       role: "tool",
       marker: "turn_end",
-      toolStatus: "agent_exit",
+      toolStatus: "user_stop",
     };
-    expect(endOfTurnReasonForMessage(agentExit)).toBe("agent_exit");
-    expect(isErrorEndOfTurnMessageRow(agentExit)).toBe(true);
+    expect(isEndOfTurnMessageRow(userStop)).toBe(true);
+    expect(endOfTurnReasonForMessage(userStop)).toBe("user_stop");
 
     expect(
-      isErrorEndOfTurnMessageRow({
+      endOfTurnReasonForMessage({
         role: "tool",
         marker: "turn_end",
         content: "turn_end|stall",
       }),
-    ).toBe(false);
+    ).toBe("stall");
     expect(
-      isErrorEndOfTurnMessageRow({
+      endOfTurnReasonForMessage({
         role: "assistant",
         content: "plain answer",
       }),
-    ).toBe(false);
+    ).toBeNull();
   });
 
   it("picks the row that owns Retry only inside the last user turn", () => {
+    expect(
+      latestRetryableErrorRowId([
+        { id: "u1", role: "user" },
+        { id: "a1", role: "assistant", content: "partial" },
+        {
+          id: "s1",
+          role: "tool",
+          marker: "turn_cancelled",
+          content: "turn_cancelled|user_stop",
+        },
+      ]),
+    ).toBe("s1");
     expect(
       latestRetryableErrorRowId([
         { id: "u1", role: "user" },
@@ -119,11 +93,10 @@ describe("error end-of-turn rows", () => {
       latestRetryableErrorRowId([
         { id: "u1", role: "user" },
         {
-          id: "e1",
+          id: "s1",
           role: "tool",
           marker: "turn_cancelled",
-          content: "turn_cancelled|host_exit",
-          isError: true,
+          content: "turn_cancelled|user_stop",
         },
         { id: "u2", role: "user" },
         { id: "a2", role: "assistant", content: "next" },
@@ -135,8 +108,13 @@ describe("error end-of-turn rows", () => {
 describe("endOfTurn", () => {
   it("maps user stop / stall / error", () => {
     expect(mapEndOfTurnReason("user_stop").reason).toBe("user_stop");
+    expect(mapEndOfTurnReason("user_stop").messageKey).toBe(
+      "activity.cancelledByUser",
+    );
     expect(mapEndOfTurnReason("stall").messageKey).toBe("endOfTurn.stall");
-    expect(mapEndOfTurnReason("permission_denied").tone).toBe("error");
+    expect(mapEndOfTurnReason("permission_denied").messageKey).toBe(
+      "endOfTurn.permissionDenied",
+    );
     expect(mapEndOfTurnReason("error").reason).toBe("error");
   });
 
@@ -160,7 +138,6 @@ describe("endOfTurn", () => {
     expect(mapEndOfTurnReason("host_exit").messageKey).toBe(
       "endOfTurn.hostExit",
     );
-    expect(mapEndOfTurnReason("host_exit").tone).toBe("warning");
     expect(mapEndOfTurnReason("host_exit").reason).toBe("host_exit");
   });
 
@@ -184,7 +161,7 @@ describe("endOfTurn", () => {
     expect(parseEndOfTurnContent("turn_cancelled")).toBe("cancelled");
   });
 
-  it("keeps host journal user_stop reason (history matches live chip)", () => {
+  it("keeps host journal user_stop reason (history matches live row)", () => {
     // Host stop: turn_cancelled|user_stop — must not collapse to generic cancelled.
     expect(parseEndOfTurnContent("turn_cancelled|user_stop")).toBe("user_stop");
     expect(
@@ -214,7 +191,7 @@ describe("endOfTurn", () => {
     for (const [content, reason] of cases) {
       const parsed = parseEndOfTurnContent(content);
       expect(parsed).toBe(reason);
-      // Same chip model whether FE uses content or toolStatus/reasonOverride.
+      // Same label whether FE uses content or toolStatus/reasonOverride.
       expect(mapEndOfTurnReason(parsed).reason).toBe(
         mapEndOfTurnReason(reason).reason,
       );
@@ -259,7 +236,7 @@ describe("endOfTurn", () => {
     });
     expect(messages.filter((m) => isEndOfTurnMarker(m.marker))).toHaveLength(1);
 
-    // Host late marker with a different id must not add a second chip.
+    // Host late marker with a different id must not add a second row.
     const again = applyTurnMarker(messages, {
       messageId: "end-host",
       marker: "turn_cancelled",

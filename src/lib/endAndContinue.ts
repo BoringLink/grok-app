@@ -9,11 +9,6 @@ export type EndAndContinueDecision =
   | "not_ready"
   | "send";
 
-export type ChipContinueDecision =
-  | "ignore"
-  | "not_ready"
-  | "send_after_stop";
-
 const READY_STATES = new Set(["ready", "idle"]);
 
 export function hostStateIsReady(state: string | null | undefined): boolean {
@@ -34,23 +29,6 @@ export function decideEndAndContinue(input: {
   if (!input.cancelDelivered) return "cancel_failed";
   if (hostStateIsReady(input.hostState)) return "send";
   return "not_ready";
-}
-
-export function continuePromptKind(
-  reason: string | null | undefined,
-): "after_stop" | null {
-  const r = (reason || "").toLowerCase();
-  return r === "user_stop" ? "after_stop" : null;
-}
-
-export function decideChipContinue(input: {
-  alreadyBusy: boolean;
-  reason: string | null | undefined;
-  hostState: string | null | undefined;
-}): ChipContinueDecision {
-  if (input.alreadyBusy) return "ignore";
-  if (!continuePromptKind(input.reason)) return "ignore";
-  return hostStateIsReady(input.hostState) ? "send_after_stop" : "not_ready";
 }
 
 export type ContinueSendArgs = {
@@ -107,34 +85,5 @@ export async function runEndAndContinue(input: {
   if (decision === "cancel_failed" || decision === "not_ready") {
     input.notifyNotSent();
   }
-  return decision;
-}
-
-export async function runChipContinue(input: {
-  alreadyBusy: boolean;
-  sessionId: string;
-  reason: string;
-  hostState: string | null | undefined;
-  send: (args: ContinueSendArgs) => Promise<unknown>;
-  storedDisplay: string;
-  notifyNotReady: () => void;
-}): Promise<ChipContinueDecision> {
-  const decision = decideChipContinue({
-    alreadyBusy: input.alreadyBusy,
-    reason: input.reason,
-    hostState: input.hostState,
-  });
-  if (decision === "ignore") return decision;
-  if (decision === "not_ready") {
-    input.notifyNotReady();
-    return decision;
-  }
-  await input.send({
-    storedDisplay: input.storedDisplay,
-    att: [],
-    goalMode: false,
-    targetSessionId: input.sessionId,
-    agentTextOverride: buildContinueAfterStopPrompt(),
-  });
   return decision;
 }

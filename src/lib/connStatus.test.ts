@@ -20,6 +20,10 @@ describe("connPillForState", () => {
       tone: "err",
       labelKey: "conn.disconnected",
     });
+    expect(connPillForState("disconnected", false, true)).toEqual({
+      tone: "warn",
+      labelKey: "conn.retrying",
+    });
   });
 
   it("treats connecting flag as warn even if state lags", () => {

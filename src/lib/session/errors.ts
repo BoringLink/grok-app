@@ -21,18 +21,28 @@ export function turnErrorRowId(messageId: string, partialId: string): string {
   return "";
 }
 
+/** Journal-shaped source text. The error row summarizes this at render. */
+function storedTurnErrorContent(payload: TurnErrorPayload): string {
+  const content = payload.content?.trim();
+  if (content) return content;
+  const message = payload.message?.trim() ?? "";
+  const code = payload.code?.trim();
+  if (code && message) return `**${code}**\n\n${message}`;
+  if (code) return `**${code}**`;
+  return message;
+}
+
 /**
  * Convert in-flight thinking bubble into a persistent error row in the thread.
  * If no streaming assistant exists, append a new error message.
  *
- * Stores a friendly, locale-aware body (not raw RPC/MCP dumps).
+ * Stores source text so the row can classify a stable headline later.
  */
 export function applyTurnError(
   messages: ChatMessage[],
   payload: TurnErrorPayload,
-  locale: Locale = "en",
 ): ChatMessage[] {
-  const content = formatTurnErrorBody(payload, locale);
+  const content = storedTurnErrorContent(payload);
   const mid = payload.messageId || "";
 
   let idx = mid ? messages.findIndex((m) => m.id === mid) : -1;
@@ -175,60 +185,31 @@ export function stripErrorNoise(text: string): string {
   return s;
 }
 
-/**
- * Parse a stored / live turn-error payload into a friendly chat body.
- * Prefer stable codes; never show raw MCP Connection refused walls of text.
- *
- * 已知错误码只展示 friendly copy 时，Host 提取的上游 API 错误
- * （`payload.upstream`）会作为独立段落追加，让用户看到真实原因
- * （例如上游拒绝不支持的思考强度并给出受支持档列表）。
- */
-/**
- * 从存储的 raw content 中提取上游 API 错误段落。
- *
- * Host 在 `prepare_turn_error` 里把上游错误 message 作为最后一段追加
- * (`**CODE**\n\n{RPC detail}\n\n{upstream}`)。journal 重载路径没有
- * `payload.upstream` 字段，只能从 content 反推：跳过 `**CODE**` 头与
- * 技术性段落（RPC detail 含 `code -` / `data:` / `http_status` 等），
- * 取最后一段非技术文本。
- */
-function upstreamFromStoredContent(content?: string | null): string {
-  const raw = (content || "").trim();
-  if (!raw) return "";
-  const paragraphs = raw
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-  const TECHNICAL =
-    /code\s*-\d|data:|http_status|stderr|Internal error|API error \(status|stack|at\s+\S+\(/i;
-  const candidates = paragraphs.filter((p) => !TECHNICAL.test(p));
-  return candidates.length > 0 ? candidates[candidates.length - 1]! : "";
+type TurnErrorInput = Pick<
+  TurnErrorPayload,
+  "code" | "message" | "content" | "upstream"
+>;
+
+function asTurnErrorInput(
+  payload: string | null | undefined | TurnErrorInput,
+): TurnErrorInput {
+  return typeof payload === "string" || payload == null
+    ? { content: payload ?? undefined }
+    : payload;
 }
 
-export function formatTurnErrorBody(
-  payload: Pick<
-    TurnErrorPayload,
-    "code" | "message" | "content" | "upstream"
-  >,
-  locale: Locale = "en",
-  opts?: Pick<ErrorDeckResolveOpts, "activeSource">,
-): string {
-  const body = formatTurnErrorBodyInner(payload, locale, opts);
-  // live 事件用 payload.upstream；journal 重载从 content 反推。
-  const upstream = (payload.upstream?.trim() ?? "") ||
-    upstreamFromStoredContent(payload.content);
-  if (!upstream || body.includes(upstream)) {
-    return body;
-  }
-  return `${body}\n\n${upstream}`;
-}
-
-function formatTurnErrorBodyInner(
-  payload: Pick<TurnErrorPayload, "code" | "message" | "content">,
-  locale: Locale = "en",
-  opts?: Pick<ErrorDeckResolveOpts, "activeSource">,
-): string {
-  const rawCombined = [payload.content, payload.message, payload.code]
+function parseTurnErrorParts(payload: TurnErrorInput): {
+  code: AgentErrorCode | null;
+  rest: string;
+  rawCombined: string;
+  cleaned: string;
+} {
+  const rawCombined = [
+    payload.content,
+    payload.message,
+    payload.code,
+    payload.upstream,
+  ]
     .filter(Boolean)
     .join("\n");
   const cleaned = stripErrorNoise(rawCombined);
@@ -249,6 +230,171 @@ function formatTurnErrorBodyInner(
       rest = stripErrorNoise(coded[2] || rest);
     }
   }
+  return { code, rest, rawCombined, cleaned };
+}
+
+/** Deck class for the error-row headline. */
+function resolveTurnErrorDeckCode(
+  payload: TurnErrorInput,
+  opts?: Pick<ErrorDeckResolveOpts, "activeSource">,
+): ErrorDeckCode {
+  const { code, rest, rawCombined, cleaned } = parseTurnErrorParts(payload);
+  const lower = `${rest}\n${cleaned}`.toLowerCase();
+  if (
+    rest === "turn_timeout" ||
+    payload.message === "turn_timeout" ||
+    /rpc timeout.*session\/prompt|after\s*\d+s/.test(lower)
+  ) {
+    return "TURN_TIMEOUT";
+  }
+  if (
+    rest === "agent_disconnected" ||
+    payload.message === "agent_disconnected" ||
+    /rpc channel closed|transport channel closed/i.test(lower)
+  ) {
+    return "AGENT_DISCONNECTED";
+  }
+  if (
+    /stream disconnected|stream closed before|before response\.completed|connection reset|broken pipe/i.test(
+      lower,
+    )
+  ) {
+    return "NETWORK_PROVIDER";
+  }
+
+  const deckish = resolveErrorDeckCode(
+    code,
+    `${rawCombined}\n${rest}\n${cleaned}`,
+    {
+      timeout:
+        payload.message === "turn_timeout" ||
+        /rpc timeout.*session\/prompt|after\s*\d+s/.test(lower),
+      disconnected:
+        payload.message === "agent_disconnected" ||
+        /rpc channel closed|transport channel closed/i.test(lower),
+      activeSource: opts?.activeSource,
+    },
+  );
+  if (
+    isAuthDeckCode(deckish) ||
+    deckish === "PERMISSION_DENIED" ||
+    deckish === "MCP_AUTH_FAILED" ||
+    deckish === "OAUTH_EXPIRED" ||
+    deckish === "WORKSPACE_UNTRUSTED" ||
+    deckish === "PROJECT_MISSING" ||
+    deckish === "SANDBOX_BLOCKED" ||
+    deckish === "QUOTA_EXCEEDED" ||
+    deckish === "RATE_LIMITED" ||
+    deckish === "MODEL_NOT_ALLOWED"
+  ) {
+    return deckish;
+  }
+
+  if (!code) {
+    if (
+      deckish === "CONNECT_FAILED" ||
+      deckish === "CLI_NOT_FOUND" ||
+      deckish === "NETWORK_PROVIDER" ||
+      deckish === "AGENT_CRASHED" ||
+      deckish === "PROCESS_LIMIT" ||
+      deckish === "CLI_TOO_OLD"
+    ) {
+      return deckish;
+    }
+    if (
+      /could not connect the agent|edit aborted|no active session|acp client missing|connect failed/i.test(
+        lower,
+      )
+    ) {
+      return "CONNECT_FAILED";
+    }
+    if (
+      /quota|rate.?limit|429|insufficient.?credit|usage.?limit|out of credits/i.test(
+        lower,
+      )
+    ) {
+      return "QUOTA_EXCEEDED";
+    }
+    if (
+      /not logged|unauthor|401|auth failed|access denied|failed to generate authentication/i.test(
+        lower,
+      )
+    ) {
+      return "AUTH_FAILED";
+    }
+    if (/cli not found|command not found|grok.*not found/i.test(lower)) {
+      return "CLI_NOT_FOUND";
+    }
+    if (
+      /stream disconnected|stream closed|5xx|503|timeout|dns|provider retries|network/i.test(
+        lower,
+      )
+    ) {
+      return "NETWORK_PROVIDER";
+    }
+  }
+
+  if (code === "AUTH_FAILED") {
+    return resolveErrorDeckCode("AUTH_FAILED", rest || cleaned, opts);
+  }
+  return code ?? deckish;
+}
+
+/**
+ * Host journal appends the upstream API error as the last paragraph
+ * (`**CODE**\n\n{RPC detail}\n\n{upstream}`). Reload has no `payload.upstream`,
+ * so skip the code header and technical RPC paragraphs.
+ */
+function upstreamFromStoredContent(content?: string | null): string {
+  const raw = (content || "").trim();
+  if (!raw) return "";
+  const paragraphs = raw
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const TECHNICAL =
+    /code\s*-\d|data:|http_status|stderr|Internal error|API error \(status|stack|at\s+\S+\(/i;
+  const candidates = paragraphs.filter((p) => !TECHNICAL.test(p));
+  return candidates.length > 0 ? candidates[candidates.length - 1]! : "";
+}
+
+/** Error-row headline only. Diagnostic body stays in formatTurnErrorBody. */
+export function formatTurnErrorSummary(
+  payload: string | null | undefined | TurnErrorInput,
+  locale: Locale = "en",
+): string {
+  return buildErrorDeck(
+    resolveTurnErrorDeckCode(asTurnErrorInput(payload)),
+    locale,
+  ).problem;
+}
+
+export function formatTurnErrorBody(
+  payload: Pick<
+    TurnErrorPayload,
+    "code" | "message" | "content" | "upstream"
+  >,
+  locale: Locale = "en",
+  opts?: Pick<ErrorDeckResolveOpts, "activeSource">,
+): string {
+  const body = formatTurnErrorBodyInner(payload, locale, opts);
+  const upstream =
+    (payload.upstream?.trim() ?? "") ||
+    upstreamFromStoredContent(payload.content);
+  if (!upstream || body.includes(upstream)) {
+    return body;
+  }
+  return `${body}\n\n${upstream}`;
+}
+
+function formatTurnErrorBodyInner(
+  payload: Pick<TurnErrorPayload, "code" | "message" | "content">,
+  locale: Locale = "en",
+  opts?: Pick<ErrorDeckResolveOpts, "activeSource">,
+): string {
+  const { code: parsedCode, rest, rawCombined, cleaned } =
+    parseTurnErrorParts(payload);
+  let code = parsedCode;
 
   const lower = `${rest}\n${cleaned}`.toLowerCase();
   if (

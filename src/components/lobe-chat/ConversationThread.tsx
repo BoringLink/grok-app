@@ -20,7 +20,7 @@ import {
 import type { Locale, MessageKey } from "@/i18n";
 import { createT } from "@/i18n";
 import {
-  formatTurnErrorBody,
+  formatTurnErrorSummary,
   lastRegenerableAssistantId,
   displayMessageSegments,
   isHostInjectedPromptMessage,
@@ -48,11 +48,9 @@ import {
   endOfTurnReasonForMessage,
   isEndOfTurnMarker,
   isEndOfTurnMessageRow,
-  isErrorEndOfTurnReason,
   latestRetryableErrorRowId,
   mapEndOfTurnReason,
 } from "@/lib/endOfTurn";
-import { latestContinuableEndMessageId } from "@/lib/continueInterruptedTurn";
 import type { Attachment } from "@/lib/attachments";
 import {
   buildInlineMediaPathMap,
@@ -162,7 +160,6 @@ import {
   LiveToolText,
   pickRunningTurnTool,
 } from "./AgentActivity";
-import { EndOfTurnChip } from "./EndOfTurnChip";
 import { TurnErrorNotice } from "./TurnErrorNotice";
 import {
   TimelineToolRow,
@@ -503,8 +500,6 @@ export interface ConversationThreadProps {
     comment: string;
     sourceMessageId?: string;
   }) => void;
-  /** Resume after user_stop from the hint chip (new prompt; not permission RPC). */
-  onContinueInterrupted?: (reason: string) => void;
   attachLabels: {
     open: string;
     reveal: string;
@@ -692,8 +687,6 @@ type TranscriptMessageRowProps = {
   onOpenError?: ConversationThreadProps["onOpenError"];
   onOpenExternalLink?: ConversationThreadProps["onOpenExternalLink"];
   onAddAttachmentToComposer?: ConversationThreadProps["onAddAttachmentToComposer"];
-  onContinueInterrupted?: ConversationThreadProps["onContinueInterrupted"];
-  latestContinuableEndId?: string | null;
   latestRetryableErrorId?: string | null;
   onOpenSessionChanges?: ConversationThreadProps["onOpenSessionChanges"];
   onOpenModifiedPath?: ConversationThreadProps["onOpenModifiedPath"];
@@ -730,9 +723,7 @@ function transcriptRowPropsEqual(
   if (a.editAttachments !== b.editAttachments) return false;
   if (a.canEditLastUser !== b.canEditLastUser) return false;
   if (a.canRegenerate !== b.canRegenerate) return false;
-  if (a.onContinueInterrupted !== b.onContinueInterrupted) return false;
   if (a.onRetryTurnError !== b.onRetryTurnError) return false;
-  if (a.latestContinuableEndId !== b.latestContinuableEndId) return false;
   if (a.latestRetryableErrorId !== b.latestRetryableErrorId) return false;
   if (a.onOpenSessionChanges !== b.onOpenSessionChanges) return false;
   if (a.onOpenModifiedPath !== b.onOpenModifiedPath) return false;
@@ -833,8 +824,6 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
   onOpenError,
   onOpenExternalLink,
   onAddAttachmentToComposer,
-  onContinueInterrupted,
-  latestContinuableEndId,
   latestRetryableErrorId,
   onOpenSessionChanges,
   onOpenModifiedPath,
@@ -886,29 +875,13 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
   }
 
   const endOfTurnRow = isEndOfTurnMessageRow(m);
-  const endOfTurnReason = endOfTurnRow
-    ? endOfTurnReasonForMessage(m)
-    : null;
-  const errorEndRow =
-    endOfTurnReason !== null && isErrorEndOfTurnReason(endOfTurnReason);
-
-  if (endOfTurnRow && !errorEndRow) {
-    return wrap(
-      <EndOfTurnChip
-        key={m.id}
-        message={m}
-        locale={locale}
-        onContinue={
-          m.id === latestContinuableEndId
-            ? onContinueInterrupted
-            : undefined
-        }
-        continueDisabled={turnLive}
-      />,
-    );
-  }
-
-  if (errorEndRow && endOfTurnReason) {
+  if (endOfTurnRow || m.isError) {
+    const text = endOfTurnRow
+      ? tr(
+          mapEndOfTurnReason(endOfTurnReasonForMessage(m) ?? "cancelled")
+            .messageKey as MessageKey,
+        )
+      : formatTurnErrorSummary(m.content, locale);
     const isFindHit = !!findHitMessageIds?.has(m.id);
     const isFindCurrent = findActive?.messageId === m.id;
     const isNodeFocus = focusMessageId === m.id;
@@ -918,7 +891,7 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
       <TurnErrorNotice
         key={m.id}
         messageId={m.id}
-        text={tr(mapEndOfTurnReason(endOfTurnReason).messageKey as MessageKey)}
+        text={text}
         tr={tr}
         findQuery={findQuery}
         findHit={isFindHit}
@@ -1237,37 +1210,6 @@ const TranscriptMessageRow = memo(function TranscriptMessageRow({
             </>
           )
         }
-      />,
-    );
-  }
-
-  if (m.isError) {
-    const friendly = formatTurnErrorBody(
-      { content: m.content, code: undefined, message: undefined },
-      locale,
-    );
-    const isFindHit = !!findHitMessageIds?.has(m.id);
-    const isFindCurrent = findActive?.messageId === m.id;
-    const isNodeFocus = focusMessageId === m.id;
-    const canRetryError =
-      !!onRetryTurnError && latestRetryableErrorId === m.id;
-    // Codex-style soft notice — muted pill, no red box.
-    return wrap(
-      <TurnErrorNotice
-        key={m.id}
-        messageId={m.id}
-        text={friendly}
-        tr={tr}
-        findQuery={findQuery}
-        findHit={isFindHit}
-        findCurrent={isFindCurrent}
-        findActiveOccurrence={
-          isFindCurrent ? (findActive?.occurrence ?? null) : null
-        }
-        isNodeFocus={isNodeFocus}
-        canRetry={canRetryError}
-        canRegenerate={canRegenerate}
-        onRetry={() => onRetryTurnError?.(m)}
       />,
     );
   }
@@ -1727,7 +1669,6 @@ export function ConversationThread({
   onOpenExternalLink,
   onAddAttachmentToComposer,
   onAddQuote,
-  onContinueInterrupted,
   attachLabels,
   findQuery = "",
   findHitMessageIds,
@@ -2115,10 +2056,6 @@ export function ConversationThread({
   // elements keep their identities across stream ticks — keep the array
   // identity too so the virtualizer does not rebuild its window per token.
   const windowMessages = useStableShallowArray(rawWindowMessages);
-  const latestContinuableEndId = useMemo(
-    () => latestContinuableEndMessageId(transcriptMessages),
-    [transcriptMessages],
-  );
   const latestRetryableErrorId = useMemo(
     () => latestRetryableErrorRowId(transcriptMessages),
     [transcriptMessages],
@@ -3050,8 +2987,6 @@ export function ConversationThread({
               onOpenError={onOpenError}
               onOpenExternalLink={onOpenExternalLink}
               onAddAttachmentToComposer={onAddAttachmentToComposer}
-              onContinueInterrupted={onContinueInterrupted}
-              latestContinuableEndId={latestContinuableEndId}
               latestRetryableErrorId={latestRetryableErrorId}
               onOpenSessionChanges={onOpenSessionChanges}
               onOpenModifiedPath={onOpenModifiedPath}
@@ -3150,8 +3085,6 @@ export function ConversationThread({
                 onOpenError={onOpenError}
                 onOpenExternalLink={onOpenExternalLink}
                 onAddAttachmentToComposer={onAddAttachmentToComposer}
-                onContinueInterrupted={onContinueInterrupted}
-                latestContinuableEndId={latestContinuableEndId}
                 latestRetryableErrorId={latestRetryableErrorId}
                 onOpenSessionChanges={onOpenSessionChanges}
                 onOpenModifiedPath={onOpenModifiedPath}

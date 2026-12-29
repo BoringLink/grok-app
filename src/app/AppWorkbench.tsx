@@ -219,6 +219,7 @@ import {
 import {
   currentTurnHasEndMarker,
   endOfTurnMarkerContent,
+  latestRetryableErrorRowId,
 } from "@/lib/endOfTurn";
 import {
   isMirrorClient,
@@ -297,7 +298,6 @@ import {
 } from "@/lib/planHistory";
 import type { PlanHistoryEntry } from "@/lib/planHistory";
 import { planDisplayMarkdown } from "@/lib/planBody";
-
 import {
   connPillForState,
   shouldDisableReconnectBecauseConnecting,
@@ -5223,8 +5223,8 @@ export function AppWorkbench() {
     };
   }, [agentDashboardRows, sessions.length, activeProject?.path]);
   const connPill = useMemo(
-    () => connPillForState(session.state, connecting),
-    [session.state, connecting],
+    () => connPillForState(session.state, connecting, session.recovering),
+    [session.state, connecting, session.recovering],
   );
 
   const isPlaceholderTitle = useCallback(
@@ -10381,7 +10381,7 @@ export function AppWorkbench() {
   );
   /** Prefer in-thread turn error; avoid stacking with the top error banner. */
   const hasChatTurnError = useMemo(
-    () => messages.some((m) => m.isError),
+    () => latestRetryableErrorRowId(messages) != null,
     [messages],
   );
   // Collapse technical dump whenever the visible error changes.
@@ -10391,7 +10391,7 @@ export function AppWorkbench() {
 
   // Reliability center: keep a short in-memory ring of structured error cards.
   useEffect(() => {
-    if (!errorBanner?.summary) return;
+    if (!errorBanner?.summary || session.recovering) return;
     const entry = reliabilityErrorFromDeck({
       code: errorBanner.code,
       problem: errorBanner.summary,
@@ -10973,15 +10973,16 @@ export function AppWorkbench() {
 
       const failPending = (errText?: string) => {
         const errTarget = sendTargetId ?? viewingSessionIdRef.current;
+        const content = errText || tr("message.editConnectFailed");
         patchSessionMessages(errTarget, (m) =>
-          applyTurnError(
-            m,
-            {
-              messageId: pendingAssistantId,
-              content: errText || tr("message.editConnectFailed"),
-            },
-            localeRef.current,
-          ),
+          applyTurnError(m, {
+            messageId: pendingAssistantId,
+            code:
+              content === tr("message.editConnectFailed")
+                ? "CONNECT_FAILED"
+                : undefined,
+            content,
+          }),
         );
         restoreEditFailure(sendTargetId);
       };
@@ -11155,8 +11156,7 @@ export function AppWorkbench() {
     loadInterruptContext: api.sessionInterruptContext,
   });
 
-  const { endAndContinueBusy, endAndContinue, onThreadContinueInterrupted } =
-    useEndAndContinue({
+  const { endAndContinueBusy, endAndContinue } = useEndAndContinue({
       stop,
       sendContinue: (args) => executeSendLatestRef.current(args),
       showToast,
@@ -11164,7 +11164,6 @@ export function AppWorkbench() {
       readHostState: (sid) =>
         liveMapRef.current[sid]?.state ||
         (liveHostRef.current.sessionId === sid ? liveHostRef.current.state : null),
-      readViewedSessionId: () => session.sessionId,
     });
 
   const onThreadAddQuote = useCallback(
@@ -12174,7 +12173,6 @@ export function AppWorkbench() {
             onRewindToUserMessage={onRewindToUserMessage}
             onThreadAddAttachmentToComposer={onThreadAddAttachmentToComposer}
             onThreadAddQuote={onThreadAddQuote}
-            onThreadContinueInterrupted={onThreadContinueInterrupted}
             endAndContinueBusy={endAndContinueBusy}
             onStallEndAndContinue={(sid) => {
               void endAndContinue(sid);

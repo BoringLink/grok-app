@@ -586,7 +586,7 @@ impl SessionManager {
                 .background
                 .lock()
                 .get(&app_sid)
-                .map(Self::snapshot_from_live)
+                .map(|s| self.stamp_recovering(Self::snapshot_from_live(s)))
             {
                 return Ok(snap);
             }
@@ -770,7 +770,7 @@ impl SessionManager {
             .background
             .lock()
             .get(&app_sid)
-            .map(Self::snapshot_from_live)
+            .map(|s| self.stamp_recovering(Self::snapshot_from_live(s)))
         {
             return Ok(snap);
         }
@@ -1019,7 +1019,7 @@ impl SessionManager {
             if let Some(s) = guard.as_mut() {
                 if s.app_session_id == app_sid {
                     Self::commit_interjection_boundary(s, &app, &message, &app_sid, &turn_id)?;
-                    return Ok(Self::snapshot_from_live(s));
+                    return Ok(self.stamp_recovering(Self::snapshot_from_live(s)));
                 }
             }
         }
@@ -1027,7 +1027,7 @@ impl SessionManager {
             let mut background = self.background.lock();
             if let Some(s) = background.get_mut(&app_sid) {
                 Self::commit_interjection_boundary(s, &app, &message, &app_sid, &turn_id)?;
-                return Ok(Self::snapshot_from_live(s));
+                return Ok(self.stamp_recovering(Self::snapshot_from_live(s)));
             }
         }
 
@@ -1183,7 +1183,7 @@ impl SessionManager {
             .background
             .lock()
             .get(&target)
-            .map(Self::snapshot_from_live)
+            .map(|s| self.stamp_recovering(Self::snapshot_from_live(s)))
         {
             snap
         } else {

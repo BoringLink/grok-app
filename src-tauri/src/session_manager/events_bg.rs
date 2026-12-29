@@ -158,6 +158,7 @@ impl SessionManager {
                             agent_session_id: None,
                             state: SessionState::Ready,
                             last_error: None,
+                            recovering: false,
                             streaming_message_id: None,
                             backend: Self::backend_name(),
                             model_id: None,
@@ -175,6 +176,7 @@ impl SessionManager {
                             agent_session_id: None,
                             state: SessionState::Streaming,
                             last_error: None,
+                            recovering: false,
                             streaming_message_id: None,
                             backend: Self::backend_name(),
                             model_id: None,
@@ -331,7 +333,7 @@ impl SessionManager {
                     .background
                     .lock()
                     .get(app_session_id)
-                    .map(Self::snapshot_from_live);
+                    .map(|s| self.stamp_recovering(Self::snapshot_from_live(s)));
                 if let Some(snap) = bg_snap {
                     Self::emit_runtime(app, &snap);
                 }
@@ -524,6 +526,7 @@ impl SessionManager {
                             agent_session_id: None,
                             state: SessionState::Ready,
                             last_error: None,
+                            recovering: false,
                             streaming_message_id: None,
                             backend: Self::backend_name(),
                             model_id: None,
@@ -591,6 +594,7 @@ impl SessionManager {
                             agent_session_id: None,
                             state: SessionState::Ready,
                             last_error: None,
+                            recovering: false,
                             streaming_message_id: None,
                             backend: Self::backend_name(),
                             model_id: None,
@@ -672,7 +676,7 @@ impl SessionManager {
                         s.stream_message_id_locked = false;
                         s.deferred_prompt_complete = None;
                         s.prompt_in_flight = false;
-                        let mut snap = Self::snapshot_from_live(&s);
+                        let mut snap = self.stamp_recovering(Self::snapshot_from_live(&s));
                         snap.state = SessionState::Disconnected;
                         Some(snap)
                     } else {
@@ -833,7 +837,7 @@ impl SessionManager {
                     .background
                     .lock()
                     .get(app_session_id)
-                    .map(Self::snapshot_from_live);
+                    .map(|s| self.stamp_recovering(Self::snapshot_from_live(s)));
                 if let Some(snap) = bg_snap {
                     Self::emit_runtime(app, &snap);
                 }
@@ -873,7 +877,7 @@ impl SessionManager {
                     .background
                     .lock()
                     .get(app_session_id)
-                    .map(Self::snapshot_from_live);
+                    .map(|s| self.stamp_recovering(Self::snapshot_from_live(s)));
                 if let Some(snap) = bg_snap {
                     Self::emit_runtime(app, &snap);
                 }

@@ -39,14 +39,13 @@ function renderThread(
       canRegenerate
       onRegenerateAssistant={onRegenerateAssistant}
       onRetryTurnError={onRetryTurnError}
-      onContinueInterrupted={() => {}}
     />,
   );
   return { ...utils, onRegenerateAssistant, onRetryTurnError };
 }
 
 describe("ConversationThread regenerate surfaces", () => {
-  it("renders one retry action on a turn-error notice", () => {
+  it("shows only a concise error summary and one retry action", () => {
     const error: ChatMessage = {
       id: "e1",
       role: "assistant",
@@ -58,8 +57,10 @@ describe("ConversationThread regenerate surfaces", () => {
       error,
     ]);
 
-    const notice = container.querySelector(".lobe-chat-error__actions");
+    const notice = container.querySelector('[data-testid="chat-turn-error"]');
     expect(notice).not.toBeNull();
+    expect(notice!.textContent).toContain("Something went wrong");
+    expect(notice!.textContent).not.toContain("Request failed.");
     expect(notice!.querySelectorAll("button")).toHaveLength(1);
     expect(container.querySelector(".lobe-chat-regen")).toBeNull();
     expect(container.querySelector(".lobe-chat-regen__chevron")).toBeNull();
@@ -69,7 +70,25 @@ describe("ConversationThread regenerate surfaces", () => {
     expect(onRetryTurnError).toHaveBeenCalledWith(error);
   });
 
-  it("renders one regenerate action plus a plain continue after a user stop", () => {
+  it("keeps the raw error in message data while hiding it from the row", () => {
+    const error: ChatMessage = {
+      id: "e1",
+      role: "assistant",
+      content: "**AUTH_FAILED**\n\nHTTP 401: Invalid or expired credentials",
+      isError: true,
+    };
+    const { container } = renderThread([
+      { id: "u1", role: "user", content: "hi" },
+      error,
+    ]);
+
+    const notice = container.querySelector('[data-testid="chat-turn-error"]');
+    expect(notice!.textContent).toContain("Authentication failed");
+    expect(notice!.textContent).not.toContain("HTTP 401");
+    expect(error.content).toContain("Invalid or expired credentials");
+  });
+
+  it("keeps regenerate on the partial reply and Retry on the stop row", () => {
     const assistant: ChatMessage = {
       id: "a1",
       role: "assistant",
@@ -86,15 +105,10 @@ describe("ConversationThread regenerate surfaces", () => {
       },
     ]);
 
-    const chip = container.querySelector('[data-testid="end-of-turn"]');
-    expect(chip).not.toBeNull();
-    expect(chip!.querySelectorAll("button")).toHaveLength(1);
-    expect(chip!.querySelector(".lobe-chat-regen__chevron")).toBeNull();
-
-    expect(
-      container.querySelectorAll('button[aria-label="Regenerate"]'),
-    ).toHaveLength(1);
-    expect(container.querySelector(".lobe-chat-regen")).toBeNull();
+    expect(container.querySelector('[data-testid="end-of-turn"]')).toBeNull();
+    const notice = container.querySelector('[data-testid="chat-turn-error"]');
+    expect(notice).not.toBeNull();
+    expect(notice!.querySelectorAll("button")).toHaveLength(1);
 
     fireEvent.click(getByRole("button", { name: "Regenerate" }));
     expect(onRegenerateAssistant).toHaveBeenCalledTimes(1);

@@ -100,6 +100,9 @@ pub struct SessionSnapshot {
     pub agent_session_id: Option<String>,
     pub state: SessionState,
     pub last_error: Option<AgentError>,
+    /// True while Host holds a turn-error boundary and is retrying the turn.
+    #[serde(default)]
+    pub recovering: bool,
     pub streaming_message_id: Option<String>,
     pub backend: String,
     pub model_id: Option<String>,

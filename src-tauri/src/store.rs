@@ -2777,26 +2777,22 @@ pub fn append_message(session_id: &str, msg: ChatMessageStored) -> Result<(), St
     })
 }
 
-/// True for rows Retry may discard: assistant turn-error rows and
-/// error/breakdown end-of-turn marker rows rendered as the inline error row
-/// (`host_exit`, `agent_exit`, `error`, `permission_denied`). Neutral markers
-/// such as `user_stop` are never `is_error` and stay untouched.
+/// True for rows Retry may discard: assistant turn-error rows and any
+/// end-of-turn marker row rendered as the inline error row (including
+/// `user_stop`, which is stored without `is_error`). Normal transcript rows
+/// are never touched.
 fn is_dismissable_turn_error_row(m: &ChatMessageStored) -> bool {
-    if !m.is_error {
-        return false;
-    }
     if m.role == "assistant" {
-        return true;
+        return m.is_error;
     }
     matches!(
         m.marker.as_deref(),
-        Some("turn_cancelled") | Some("turn_end") | Some("end_of_turn")
+        Some("turn_cancelled") | Some("turn_end") | Some("end_of_turn") | Some("stream_stall")
     ) || m.content.starts_with("turn_cancelled")
         || m.content.starts_with("turn_end|")
 }
 
-/// Discard one inline turn-error row (retry after error/breakdown). Only rows
-/// flagged `is_error` are eligible; transcript rows are never touched.
+/// Discard one inline turn-error row (Retry after error or user stop).
 pub fn remove_turn_error_message(session_id: &str, message_id: &str) -> Result<bool, String> {
     let id = message_id.trim();
     if id.is_empty() {
@@ -5853,19 +5849,20 @@ mod tests {
         ];
         save_messages(&session.id, &rows).expect("save");
 
-        // Normal assistant and neutral user-stop rows are never eligible.
+        // Normal assistant rows are never eligible.
         assert!(!remove_turn_error_message(&session.id, "a1").expect("remove normal"));
-        assert!(!remove_turn_error_message(&session.id, "stop").expect("remove stop"));
         assert_eq!(load_messages(&session.id).len(), 5);
 
+        assert!(remove_turn_error_message(&session.id, "stop").expect("remove stop"));
         assert!(remove_turn_error_message(&session.id, "host-exit").expect("remove host exit"));
         assert!(remove_turn_error_message(&session.id, "err-1").expect("remove error"));
         let left = load_messages(&session.id);
         assert_eq!(
             left.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
-            vec!["u1", "a1", "stop"]
+            vec!["u1", "a1"]
         );
         // Idempotent: a second Retry click finds nothing left to discard.
+        assert!(!remove_turn_error_message(&session.id, "stop").expect("again stop"));
         assert!(!remove_turn_error_message(&session.id, "host-exit").expect("again"));
         assert!(!remove_turn_error_message(&session.id, "err-1").expect("again"));
     }

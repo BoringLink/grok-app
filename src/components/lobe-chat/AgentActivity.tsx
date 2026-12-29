@@ -8,7 +8,6 @@ import type { ChatMessage } from "@/lib/session";
 import { toolStepDisplayTitle } from "@/lib/session";
 import { isBrowseToolKind, isSearchToolKind } from "@/lib/toolDisplay";
 import { IconCircle, IconSearch, IconWorld } from "@/components/icons";
-import { EndOfTurnChip } from "./EndOfTurnChip";
 
 export {
   isToolStepMessage,
@@ -49,14 +48,3 @@ export const LiveToolText = memo(function LiveToolText({
     </div>
   );
 });
-
-/** @deprecated Prefer EndOfTurnChip */
-export function TurnCancelledRow({
-  message,
-  locale,
-}: {
-  message: ChatMessage;
-  locale: Locale;
-}) {
-  return <EndOfTurnChip message={message} locale={locale} />;
-}

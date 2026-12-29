@@ -710,7 +710,7 @@ impl SessionManager {
     pub(super) fn try_park_live_emit(&self, app: &AppHandle) -> Result<(), AgentError> {
         let pre = self.inner.lock().as_ref().map(|s| {
             let busy = Self::live_session_is_busy(s);
-            let mut snap = Self::snapshot_from_live(s);
+            let mut snap = self.stamp_recovering(Self::snapshot_from_live(s));
             if busy && snap.state == SessionState::Ready {
                 // Open tools while Ready — project as streaming so UI keeps busy.
                 snap.state = SessionState::Streaming;
@@ -917,7 +917,7 @@ impl SessionManager {
             .background
             .lock()
             .get(app_session_id)
-            .map(Self::snapshot_from_live);
+            .map(|s| self.stamp_recovering(Self::snapshot_from_live(s)));
         if let Some(snap) = snap {
             Self::emit_runtime(app, &snap);
         }
@@ -1029,7 +1029,7 @@ impl SessionManager {
                 // unpark_to_live builds a LiveSession; place it into background
                 // so the busy live focus is not demoted.
                 let sid = live.app_session_id.clone();
-                let snap = Self::snapshot_from_live(&live);
+                let snap = self.stamp_recovering(Self::snapshot_from_live(&live));
                 self.background.lock().insert(sid.clone(), live);
                 tracing::info!(
                     "acp promptable: parked → background sid={sid} (live busy preserved)"
@@ -1244,7 +1244,14 @@ impl SessionManager {
     }
 
     pub fn snapshot(&self) -> SessionSnapshot {
-        Self::snapshot_locked(&self.inner.lock())
+        self.stamp_recovering(Self::snapshot_locked(&self.inner.lock()))
+    }
+
+    pub(super) fn stamp_recovering(&self, mut snap: SessionSnapshot) -> SessionSnapshot {
+        if let Some(session_id) = snap.session_id.as_deref() {
+            snap.recovering = self.session_is_recovering(session_id);
+        }
+        snap
     }
 
     /// Snapshot from an already-held `inner` guard.
@@ -1259,6 +1266,7 @@ impl SessionManager {
                 agent_session_id: None,
                 state: SessionState::Idle,
                 last_error: None,
+                recovering: false,
                 streaming_message_id: None,
                 backend: Self::backend_name(),
                 model_id: None,
@@ -1408,6 +1416,7 @@ impl SessionManager {
             agent_session_id: s.meta.agent_session_id.clone(),
             state: s.fsm.state(),
             last_error: s.fsm.last_error().cloned(),
+            recovering: false,
             streaming_message_id: s.streaming_message_id.clone(),
             backend: s.backend.clone(),
             model_id: s.model_id.clone(),
@@ -1424,6 +1433,7 @@ impl SessionManager {
             agent_session_id: p.meta.agent_session_id.clone(),
             state: SessionState::Ready,
             last_error: None,
+            recovering: false,
             streaming_message_id: None,
             backend: p.backend.clone(),
             model_id: p.model_id.clone(),

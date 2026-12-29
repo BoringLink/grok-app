@@ -13,6 +13,12 @@ See `docs/llm-wiki/release.md`.
 
 ## [Unreleased]
 
+### Changed
+- Chat shows Retrying while a turn recovers, then Failed when the turn stops.
+
+**中文 · 变更**
+- 回合恢复时聊天会显示正在重试，停止后显示失败。
+
 ### Fixed
 - Session and worktree names now use AI naming from the chat's model route.
 - Retry timeouts and temporary failures automatically without replaying your prompt.

@@ -105,6 +105,32 @@ describe("useTurnErrorRetry", () => {
     );
   });
 
+  it("retries a user_stop marker row with the stop continuation prompt", async () => {
+    const stopRow: ChatMessage = {
+      id: "stop-1",
+      role: "tool",
+      content: "turn_cancelled|user_stop",
+      marker: "turn_cancelled",
+      toolStatus: "user_stop",
+    };
+    const hook = makeHook();
+
+    await act(async () => {
+      await hook.retry(stopRow);
+    });
+
+    expect(hook.patchSessionMessages).toHaveBeenCalledOnce();
+    expect(hook.dismissErrorRow).toHaveBeenCalledWith("sid-a", "stop-1");
+    expect(hook.loadInterruptContext).not.toHaveBeenCalled();
+    expect(hook.sendContinue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hidden: true,
+        injectedOrigin: "retry_continue",
+        agentTextOverride: expect.stringMatching(/model stream was cut off/i),
+      }),
+    );
+  });
+
   it("keeps the error row until the continuation is accepted", async () => {
     const hook = makeHook({
       sendContinue: vi.fn(async () => false),

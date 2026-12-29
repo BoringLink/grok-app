@@ -2,7 +2,6 @@ import { useCallback, useRef, useState } from "react";
 import type { MessageKey } from "@/i18n";
 import {
   END_AND_CONTINUE_READY_MS,
-  runChipContinue,
   runEndAndContinue,
   waitForHostReady,
   type ContinueSendArgs,
@@ -11,7 +10,7 @@ import {
 type SendContinue = (args: ContinueSendArgs) => Promise<unknown>;
 
 /**
- * End-and-continue and the user-stop Continue chip.
+ * End-and-continue for the stream-stall banner.
  * Busy is a ref set before the first await so a second click is ignored.
  * The clicked session id is captured up front and is not re-read after a switch.
  */
@@ -21,7 +20,6 @@ export function useEndAndContinue(opts: {
   showToast: (msg: string, ms?: number) => void;
   tr: (key: MessageKey) => string;
   readHostState: (sessionId: string) => string | null | undefined;
-  readViewedSessionId: () => string | null | undefined;
 }) {
   const optsRef = useRef(opts);
   optsRef.current = opts;
@@ -52,31 +50,5 @@ export function useEndAndContinue(opts: {
     }
   }, []);
 
-  const onThreadContinueInterrupted = useCallback((reason: string) => {
-    if (busyRef.current) return;
-    const o = optsRef.current;
-    const sid = o.readViewedSessionId()?.trim() || "";
-    if (!sid) return;
-    busyRef.current = true;
-    setBusy(true);
-    void (async () => {
-      try {
-        await runChipContinue({
-          alreadyBusy: false,
-          sessionId: sid,
-          reason,
-          hostState: o.readHostState(sid),
-          send: (args) => o.sendContinue(args),
-          storedDisplay: o.tr("endOfTurn.continuePrompt"),
-          notifyNotReady: () =>
-            o.showToast(o.tr("agent.streamStallContinueNotReady")),
-        });
-      } finally {
-        busyRef.current = false;
-        setBusy(false);
-      }
-    })();
-  }, []);
-
-  return { endAndContinueBusy, endAndContinue, onThreadContinueInterrupted };
+  return { endAndContinueBusy, endAndContinue };
 }

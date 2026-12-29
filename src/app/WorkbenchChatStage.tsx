@@ -30,6 +30,8 @@ import { ConversationThreadLive } from "@/components/lobe-chat";
 import { GoalOrchSessionChip } from "@/components/GoalOrchSessionChip";
 import { PlanStatusBar } from "@/components/PlanStatusBar";
 import { ChatFindLive } from "@/components/ChatFindLive";
+import { TurnRecoveryBanner } from "@/components/TurnRecoveryBanner";
+import { isHostTurnRecovering } from "@/lib/turnRecoveryUi";
 
 type TFn = ReturnType<typeof createT>;
 type TStore = typeof sessionTranscriptStoreInstance;
@@ -87,7 +89,6 @@ export type WorkbenchChatStageProps = {
     comment: string;
     sourceMessageId?: string;
   }) => void;
-  onThreadContinueInterrupted: (reason: string) => void;
   endAndContinueBusy: boolean;
   onStallEndAndContinue: (sessionId: string) => void;
   onThreadOpenError: (message: string) => void;
@@ -159,7 +160,7 @@ export function WorkbenchChatStage(p: WorkbenchChatStageProps) {
     errorBanner, errorDetailOpen, exitPlanMode, goalMode, goalOrchSessionChip,
     goalOrchSessionEvents, hasChatTurnError, isSecondaryWindow, journalPending, lastUserMessageId, liveMap,
     locale, mainPane, messageTimeFormat, mode,
-    onForkFromAssistantMessage, onRewindToUserMessage, onThreadAddAttachmentToComposer, onThreadAddQuote, onThreadContinueInterrupted, endAndContinueBusy, onStallEndAndContinue, onThreadOpenError,
+    onForkFromAssistantMessage, onRewindToUserMessage, onThreadAddAttachmentToComposer, onThreadAddQuote, endAndContinueBusy, onStallEndAndContinue, onThreadOpenError,
     onThreadOpenModifiedPath, onThreadOpenResource, onThreadOpenSessionChanges, onThreadRemoveEditAttachment, openExternalLinkFromChat, openPlanInResource,
     openReliability, openRequestPlanChanges, plan, regenerateLastAssistant, retryTurnError,
     requestClearLocalGoalOrchTimeline, retryAgentConnect, runErrorBannerAction, session, sessionChanges, sessionJsonSchema, sessionTranscriptStore,
@@ -170,6 +171,7 @@ export function WorkbenchChatStage(p: WorkbenchChatStageProps) {
     tr, turnStartedAt, welcomeSession,
     children,
   } = p;
+  const recovering = isHostTurnRecovering(session);
   return (
     <>
           {/* Secondary multi-window: concurrent live tip + focus main. */}
@@ -321,8 +323,16 @@ export function WorkbenchChatStage(p: WorkbenchChatStageProps) {
               onClose={() => setShowChatFind(false)}
             />
           )}
+          {recovering && mainPane === "chat" ? (
+            <TurnRecoveryBanner
+              tr={tr}
+              onStop={() => {
+                void stop(session.sessionId);
+              }}
+            />
+          ) : null}
           {/* Pre-turn / host errors: T04 deck (problem · cause · primary · secondary) */}
-          {errorBanner && !hasChatTurnError && (
+          {errorBanner && !hasChatTurnError && !recovering && (
             <div className="error-banner" role="alert">
               {errorBanner.code ? (
                 <div className="error-banner__code">{errorBanner.code}</div>
@@ -423,7 +433,6 @@ export function WorkbenchChatStage(p: WorkbenchChatStageProps) {
             }}
           >
           <ConversationThreadLive
-            onContinueInterrupted={onThreadContinueInterrupted}
             onAddQuote={onThreadAddQuote}
             locale={resolveLocale(locale)}
             sessionState={
