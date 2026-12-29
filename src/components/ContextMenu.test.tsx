@@ -477,6 +477,93 @@ describe("ContextMenu — Menu Aim & cascading flyouts", () => {
     expect(share.getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("shows shortcut hints and activates the matching item", () => {
+    const onDelete = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <Harness
+        items={[
+          {
+            id: "archive",
+            label: "Archive",
+            shortcut: "⌘ ⇧ E",
+            shortcutAction: "archive",
+            onClick: vi.fn(),
+          },
+          {
+            id: "delete",
+            label: "Delete",
+            shortcut: "⌘ D",
+            shortcutAction: "delete",
+            danger: true,
+            onClick: onDelete,
+          },
+        ]}
+        onClose={onClose}
+      />,
+    );
+    expect(screen.getByText("⌘ ⇧ E")).toBeTruthy();
+    expect(screen.getByText("⌘ D")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "d", code: "KeyD" });
+    expect(onDelete).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, {
+      key: "d",
+      code: "KeyD",
+      metaKey: true,
+    });
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a chord whose item is missing or disabled", () => {
+    const onDelete = vi.fn();
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <Harness
+        items={[
+          {
+            id: "archive",
+            label: "Archive",
+            shortcut: "⌘ ⇧ E",
+            shortcutAction: "archive",
+            onClick: vi.fn(),
+          },
+        ]}
+        onClose={onClose}
+      />,
+    );
+    fireEvent.keyDown(window, {
+      key: "d",
+      code: "KeyD",
+      metaKey: true,
+    });
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    rerender(
+      <Harness
+        items={[
+          {
+            id: "delete",
+            label: "Delete",
+            shortcut: "⌘ D",
+            shortcutAction: "delete",
+            disabled: true,
+            onClick: onDelete,
+          },
+        ]}
+        onClose={onClose}
+      />,
+    );
+    fireEvent.keyDown(window, {
+      key: "d",
+      code: "KeyD",
+      metaKey: true,
+    });
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("keeps flyout open after keyboard ArrowRight opens it and focus moves into flyout", () => {
     render(<Harness items={baseItems()} />);
     const share = screen.getByRole("menuitem", { name: "Share" }) as HTMLButtonElement;

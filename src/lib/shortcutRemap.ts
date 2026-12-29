@@ -106,6 +106,11 @@ export const DEFAULT_SHORTCUT_CHORDS: Record<ShortcutId, ChordString> = {
   liveVoice: "mod+shift+v",
   promptHistory: "arrowup",
   typeToFocus: "type",
+  sessionRename: "mod+shift+r",
+  sessionPin: "mod+shift+p",
+  sessionArchive: "mod+shift+e",
+  sessionFork: "mod+shift+f",
+  sessionDelete: "mod+d",
 };
 
 /**
@@ -440,6 +445,11 @@ export const CHORD_CONFLICT_IGNORE_IDS: ReadonlySet<ShortcutId> = new Set([
   "zoomReset",
   "promptHistory",
   "typeToFocus",
+  "sessionRename",
+  "sessionPin",
+  "sessionArchive",
+  "sessionFork",
+  "sessionDelete",
 ]);
 
 /** One normalized chord shared by two or more catalog ids. */

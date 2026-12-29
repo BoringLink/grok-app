@@ -25,6 +25,11 @@ import {
   isPointInRect,
   type AimSide,
 } from "@/lib/menuAim";
+import {
+  findMenuShortcutItem,
+  matchRowActionKey,
+  type RowActionId,
+} from "@/lib/rowActionShortcuts";
 
 export type ContextMenuItem = {
   id?: string;
@@ -34,6 +39,10 @@ export type ContextMenuItem = {
   disabled?: boolean;
   /** Horizontal rule between groups (no label / action). */
   separator?: boolean;
+  /** Trailing chord hint, e.g. `⌘ ⇧ E` / `⌘ D`. */
+  shortcut?: string;
+  /** List-row action this item runs when its chord is pressed. */
+  shortcutAction?: RowActionId;
   /** Leaf action. Optional when `children` is set (submenu parent). */
   onClick?: () => void;
   /** Flyout submenu items (supports recursive nesting). When set, row acts as a parent (no close on click). */
@@ -171,6 +180,15 @@ function visibleChildren(item: ContextMenuItem | undefined): ContextMenuItem[] {
 
 function hasItemChildren(item: ContextMenuItem): boolean {
   return !item.separator && (item.children?.length ?? 0) > 0;
+}
+
+function MenuShortcut({ shortcut }: { shortcut?: string }) {
+  if (!shortcut) return null;
+  return (
+    <kbd className="menu-shortcut" aria-hidden>
+      {shortcut}
+    </kbd>
+  );
 }
 
 /** Direct-child menu buttons in visual DOM order (skips separators and extra slot nodes). */
@@ -567,7 +585,9 @@ export function ContextMenu({
    */
   const handleMenuKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.isComposing || e.keyCode === 229) return;
+      const rowAction = matchRowActionKey(e);
+      if (!rowAction && (e.metaKey || e.ctrlKey || e.altKey)) return;
       // 多实例共存时只由栈顶菜单响应键盘，避免后台菜单抢走 Escape / 方向键。
       const token = menuTokenRef.current;
       const topToken = openContextMenuStack[openContextMenuStack.length - 1];
@@ -587,7 +607,39 @@ export function ContextMenu({
       }
 
       const navKeys = new Set(["ArrowDown", "ArrowUp", "Home", "End", "ArrowLeft", "ArrowRight"]);
-      if (!navKeys.has(e.key)) return;
+      if (!navKeys.has(e.key)) {
+        const activeEl = document.activeElement as HTMLElement | null;
+        if (
+          activeEl &&
+          (activeEl.tagName === "INPUT" ||
+            activeEl.tagName === "TEXTAREA" ||
+            activeEl.isContentEditable)
+        ) {
+          return;
+        }
+        const action = rowAction;
+        if (!action) return;
+        const visible: ContextMenuItem[] = [...items];
+        let levelItems = items;
+        for (let level = 0; level < stack.length; level++) {
+          const frame = stack[level]!;
+          const parent = levelItems.find(
+            (it, i) => itemKey(it, level, i) === frame.itemId,
+          );
+          const kids = visibleChildren(parent);
+          if (kids.length === 0) break;
+          visible.push(...kids);
+          levelItems = kids;
+        }
+        const hit = findMenuShortcutItem(visible, action);
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        if (!hit?.onClick) return;
+        hit.onClick();
+        onClose();
+        return;
+      }
 
       // 方向键仅在本菜单面板内（或菜单刚打开焦点落在 body 上）时接管；不抢占任何输入框/外部控件。
       const active = document.activeElement as HTMLElement | null;
@@ -697,7 +749,7 @@ export function ContextMenu({
         }
       }
     },
-    [closeFlyoutsFromLevel, onClose, openSubmenuAt],
+    [closeFlyoutsFromLevel, items, onClose, openSubmenuAt],
   );
 
   useLayoutEffect(() => {
@@ -813,6 +865,7 @@ export function ContextMenu({
               disabled={item.disabled}
               data-menu-item-key={id}
               data-menu-has-children="1"
+              aria-keyshortcuts={item.shortcut}
               onClick={(e) => {
                 activateRow(item, level, id, e.currentTarget);
               }}
@@ -829,6 +882,7 @@ export function ContextMenu({
                 </span>
               ) : null}
               <span className="context-menu__label">{item.label}</span>
+              <MenuShortcut shortcut={item.shortcut} />
               <IconChevronRight
                 size={14}
                 className="context-menu__sub-chev"
@@ -850,6 +904,7 @@ export function ContextMenu({
             role="menuitem"
             disabled={item.disabled}
             data-menu-item-key={id}
+            aria-keyshortcuts={item.shortcut}
             onClick={(e) => {
               activateRow(item, level, id, e.currentTarget);
             }}
@@ -866,6 +921,7 @@ export function ContextMenu({
               </span>
             ) : null}
             <span className="context-menu__label">{item.label}</span>
+            <MenuShortcut shortcut={item.shortcut} />
           </button>
         );
       });

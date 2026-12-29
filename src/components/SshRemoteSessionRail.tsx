@@ -42,6 +42,8 @@ import {
   remoteTitleKey,
 } from "@/lib/sshRemoteSessionDisplay";
 import { useSshWatch } from "@/providers/SshWatchProvider";
+import { useRowActionShortcuts } from "@/hooks/useRowActionShortcuts";
+import { withMenuShortcut } from "@/lib/rowActionShortcuts";
 
 type TFn = (k: MessageKey, vars?: Vars) => string;
 
@@ -108,8 +110,6 @@ export function SshRemoteSessionRail({
     }
     return keys;
   }, [watch.watchAliases, watch.sessionsByAlias]);
-
-  if (watch.watchAliases.length === 0) return null;
 
   const untitled = t("sidebar.remoteUntitled");
   const liveKeys = new Set(orderedKeys);
@@ -221,6 +221,37 @@ export function SshRemoteSessionRail({
       setOpening(false);
     }
   };
+
+  useRowActionShortcuts({
+    enabled: watch.watchAliases.length > 0 && !editingKey,
+    selectMode,
+    onAction: (target, action) => {
+      if (target.kind !== "remote-session") return false;
+      const parsed = parseRemoteKey(target.id);
+      if (!parsed) return false;
+      const row = (watch.sessionsByAlias[parsed.alias] ?? []).find(
+        (s) => s.id === parsed.id,
+      );
+      const label = remoteSessionLabel({
+        title: row?.title ?? "",
+        cwd: row?.cwd ?? "",
+        custom: watch.titleOverlay[target.id],
+        untitled,
+      });
+      if (action === "rename") {
+        setEditingKey(target.id);
+        setDraft(label);
+        return true;
+      }
+      if (action === "delete") {
+        askDelete(parsed.alias, [{ id: parsed.id, label }]);
+        return true;
+      }
+      return false;
+    },
+  });
+
+  if (watch.watchAliases.length === 0) return null;
 
   return (
     <div className="ssh-remote-rail">
@@ -657,50 +688,60 @@ export function SshRemoteSessionRail({
                 icon: <IconListCheck size={16} />,
                 onClick: () => toggleSelect(menu.key),
               });
-              items.push({
-                id: "rename",
-                label: t("session.renamePrompt"),
-                icon: <IconRename size={16} />,
-                onClick: () => {
-                  setEditingKey(menu.key);
-                  setDraft(menu.label);
-                },
-              });
+              items.push(
+                withMenuShortcut(
+                  {
+                    id: "rename",
+                    label: t("session.renamePrompt"),
+                    icon: <IconRename size={16} />,
+                    onClick: () => {
+                      setEditingKey(menu.key);
+                      setDraft(menu.label);
+                    },
+                  },
+                  "rename",
+                ),
+              );
             }
-            items.push({
-              id: "delete",
-              label: t("session.delete"),
-              icon: <IconTrash size={16} />,
-              danger: true,
-              onClick: () => {
-                const targets =
-                  selectMode && selectedLive.size > 0
-                    ? [...selectedLive]
-                        .map(parseRemoteKey)
-                        .filter(
-                          (p): p is { alias: string; id: string } =>
-                            !!p && p.alias === menu.alias,
-                        )
-                        .map((p) => {
-                          const row = (
-                            watch.sessionsByAlias[p.alias] ?? []
-                          ).find((s) => s.id === p.id);
-                          return {
-                            id: p.id,
-                            label: remoteSessionLabel({
-                              title: row?.title ?? "",
-                              cwd: row?.cwd ?? "",
-                              custom: watch.titleOverlay[
-                                remoteTitleKey(p.alias, p.id)
-                              ],
-                              untitled,
-                            }),
-                          };
-                        })
-                    : [{ id: menu.id, label: menu.label }];
-                askDelete(menu.alias, targets);
-              },
-            });
+            items.push(
+              withMenuShortcut(
+                {
+                  id: "delete",
+                  label: t("session.delete"),
+                  icon: <IconTrash size={16} />,
+                  danger: true,
+                  onClick: () => {
+                    const targets =
+                      selectMode && selectedLive.size > 0
+                        ? [...selectedLive]
+                            .map(parseRemoteKey)
+                            .filter(
+                              (p): p is { alias: string; id: string } =>
+                                !!p && p.alias === menu.alias,
+                            )
+                            .map((p) => {
+                              const row = (
+                                watch.sessionsByAlias[p.alias] ?? []
+                              ).find((s) => s.id === p.id);
+                              return {
+                                id: p.id,
+                                label: remoteSessionLabel({
+                                  title: row?.title ?? "",
+                                  cwd: row?.cwd ?? "",
+                                  custom: watch.titleOverlay[
+                                    remoteTitleKey(p.alias, p.id)
+                                  ],
+                                  untitled,
+                                }),
+                              };
+                            })
+                        : [{ id: menu.id, label: menu.label }];
+                    askDelete(menu.alias, targets);
+                  },
+                },
+                "delete",
+              ),
+            );
             return items;
           })()
         }
