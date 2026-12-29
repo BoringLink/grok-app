@@ -478,6 +478,11 @@ describe("matchGlobalShortcut", () => {
       "zoomReset",
       "promptHistory",
       "typeToFocus",
+      "sessionRename",
+      "sessionPin",
+      "sessionArchive",
+      "sessionFork",
+      "sessionDelete",
     ]);
     for (const id of SHORTCUT_IDS) {
       if (special.has(id)) {

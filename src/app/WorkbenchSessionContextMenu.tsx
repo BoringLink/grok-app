@@ -13,6 +13,7 @@ import { normalizeMaxAgentTurns } from "@/lib/sessionMaxAgentTurns";
 import { canOfferResumeWithCodeRestore } from "@/lib/sessionResumeRestore";
 import { sanitizeSystemPromptOverride } from "@/lib/sessionSystemPrompt";
 import { createT } from "@/i18n";
+import { withMenuShortcut } from "@/lib/rowActionShortcuts";
 import type { ChatMessage, SessionSnapshot } from "@/lib/session";
 import { type Project, type SessionRow } from "@/lib/app/sidebarModels";
 import type { ContextMenuState } from "@/lib/app/appDialogTypes";
@@ -634,50 +635,30 @@ export function buildSessionContextMenuItems(
             })();
 
             items = [
-              {
-                id: "attach-chat",
-                label: tr("chat.selectionAddToInput"),
-                icon: <IconChat size={16} />,
-                disabled: s.id === session.sessionId,
-                onClick: () => {
-                  applyAttachedChat(s.id, s.title, s.updatedAt);
+              withMenuShortcut(
+                {
+                  id: "pin",
+                  label: s.pinned ? tr("session.unpin") : tr("session.pin"),
+                  icon: s.pinned ? (
+                    <IconPinOff size={16} />
+                  ) : (
+                    <IconPin size={16} />
+                  ),
+                  onClick: () => {
+                    void pinSession(s, !s.pinned);
+                  },
                 },
-              },
-              ...(sessionSelectMode
-                ? []
-                : [
-                    {
-                      // Primary discovery path for bulk archive/delete: the
-                      // group header icon alone was too easy to miss.
-                      id: "select",
-                      label: tr("sidebar.select"),
-                      icon: <IconListCheck size={16} />,
-                      onClick: () => enterSessionSelectMode(s.id),
-                    } satisfies ContextMenuItem,
-                  ]),
-              {
-                id: "pin",
-                label: s.pinned ? tr("session.unpin") : tr("session.pin"),
-                icon: s.pinned ? (
-                  <IconPinOff size={16} />
-                ) : (
-                  <IconPin size={16} />
-                ),
-                onClick: () => {
-                  void pinSession(s, !s.pinned);
+                "pin",
+              ),
+              withMenuShortcut(
+                {
+                  id: "rename",
+                  label: tr("session.rename"),
+                  icon: <IconRename size={16} />,
+                  onClick: () => renameSession(s),
                 },
-              },
-              ...moveMenuItemsFor(s),
-              ...(canPopOut
-                ? [
-                    {
-                      id: "open-new-window",
-                      label: tr("session.openInNewWindow"),
-                      icon: <IconExternalLink size={16} />,
-                      onClick: () => openSessionInNewWindow(s),
-                    } satisfies ContextMenuItem,
-                  ]
-                : []),
+                "rename",
+              ),
               {
                 id: "mute",
                 label: sessionMuted
@@ -715,24 +696,55 @@ export function buildSessionContextMenuItems(
                     } satisfies ContextMenuItem,
                   ]
                 : []),
+              { id: "session-group-list", separator: true },
               {
-                id: "rename",
-                label: tr("session.rename"),
-                icon: <IconRename size={16} />,
-                onClick: () => renameSession(s),
+                id: "attach-chat",
+                label: tr("chat.selectionAddToInput"),
+                icon: <IconChat size={16} />,
+                disabled: s.id === session.sessionId,
+                onClick: () => {
+                  applyAttachedChat(s.id, s.title, s.updatedAt);
+                },
               },
+              ...(sessionSelectMode
+                ? []
+                : [
+                    {
+                      // Primary discovery path for bulk archive/delete: the
+                      // group header icon alone was too easy to miss.
+                      id: "select",
+                      label: tr("sidebar.select"),
+                      icon: <IconListCheck size={16} />,
+                      onClick: () => enterSessionSelectMode(s.id),
+                    } satisfies ContextMenuItem,
+                  ]),
+              ...moveMenuItemsFor(s),
+              ...(canPopOut
+                ? [
+                    {
+                      id: "open-new-window",
+                      label: tr("session.openInNewWindow"),
+                      icon: <IconExternalLink size={16} />,
+                      onClick: () => openSessionInNewWindow(s),
+                    } satisfies ContextMenuItem,
+                  ]
+                : []),
+              { id: "session-group-work", separator: true },
               {
                 id: "session-settings",
                 label: tr("session.menuSettings"),
                 icon: <IconSettings size={16} />,
                 children: settingsChildren,
               },
-              {
-                id: "fork",
-                label: tr("session.fork"),
-                icon: <IconFork size={16} />,
-                onClick: () => confirmForkSession(s),
-              },
+              withMenuShortcut(
+                {
+                  id: "fork",
+                  label: tr("session.fork"),
+                  icon: <IconFork size={16} />,
+                  onClick: () => confirmForkSession(s),
+                },
+                "fork",
+              ),
               {
                 id: "duplicate",
                 label: tr("session.duplicate"),
@@ -783,23 +795,30 @@ export function buildSessionContextMenuItems(
                 icon: <IconExportImage size={16} />,
                 children: exportChildren,
               },
-              {
-                id: "archive",
-                label: s.archived
-                  ? tr("sidebar.unarchive")
-                  : tr("sidebar.archive"),
-                icon: <IconArchive size={16} />,
-                onClick: () => {
-                  void archiveSession(s, !s.archived);
+              { id: "session-group-end", separator: true },
+              withMenuShortcut(
+                {
+                  id: "archive",
+                  label: s.archived
+                    ? tr("sidebar.unarchive")
+                    : tr("sidebar.archive"),
+                  icon: <IconArchive size={16} />,
+                  onClick: () => {
+                    void archiveSession(s, !s.archived);
+                  },
                 },
-              },
-              {
-                id: "delete",
-                label: tr("session.delete"),
-                icon: <IconTrash size={16} />,
-                danger: true,
-                onClick: () => deleteSessionConfirm(s),
-              },
+                "archive",
+              ),
+              withMenuShortcut(
+                {
+                  id: "delete",
+                  label: tr("session.delete"),
+                  icon: <IconTrash size={16} />,
+                  danger: true,
+                  onClick: () => deleteSessionConfirm(s),
+                },
+                "delete",
+              ),
             ];
           }
         }

@@ -8,6 +8,7 @@ import { IconAppearance, IconArchive, IconCheck, IconChevronDown, IconChevronUp,
 import { canMoveProjectInPinGroup } from "@/lib/app/projectOrder";
 import { isGeneralProject, projectDisplayName, type Project, type SessionRow } from "@/lib/app/sidebarModels";
 import { revealInOsLabel, type AppPlatform } from "@/lib/appPlatform";
+import { withMenuShortcut } from "@/lib/rowActionShortcuts";
 import { canOfferContinueCwd } from "@/lib/continueCwd";
 import { PERMISSION_MODES, type PermissionModeId } from "@/lib/grokCatalog";
 import { normalizePermissionMode } from "@/lib/permissionModeMap";
@@ -116,22 +117,25 @@ export function buildProjectContextMenuItems(
               "down",
             );
             items = [
-              {
-                id: "pin",
-                label: proj.pinned
-                  ? tr("project.unpin")
-                  : tr("project.pin"),
-                icon: proj.pinned ? (
-                  <IconPinOff size={16} />
-                ) : (
-                  <IconPin size={16} />
-                ),
-                onClick: () => {
-                  void api
-                    .projectSetPinned(proj.id, !proj.pinned)
-                    .then(() => refreshProjects());
+              withMenuShortcut(
+                {
+                  id: "pin",
+                  label: proj.pinned
+                    ? tr("project.unpin")
+                    : tr("project.pin"),
+                  icon: proj.pinned ? (
+                    <IconPinOff size={16} />
+                  ) : (
+                    <IconPin size={16} />
+                  ),
+                  onClick: () => {
+                    void api
+                      .projectSetPinned(proj.id, !proj.pinned)
+                      .then(() => refreshProjects());
+                  },
                 },
-              },
+                "pin",
+              ),
               ...(projectReorder.enabled
                 ? [
                     {
@@ -259,12 +263,15 @@ export function buildProjectContextMenuItems(
                         void relocateProject(proj);
                       },
                     } satisfies ContextMenuItem,
-                    {
-                      id: "rename",
-                      label: tr("project.rename"),
-                      icon: <IconRename size={16} />,
-                      onClick: () => renameProject(proj),
-                    } satisfies ContextMenuItem,
+                    withMenuShortcut(
+                      {
+                        id: "rename",
+                        label: tr("project.rename"),
+                        icon: <IconRename size={16} />,
+                        onClick: () => renameProject(proj),
+                      },
+                      "rename",
+                    ),
                   ]),
               {
                 id: "rules",
@@ -330,13 +337,16 @@ export function buildProjectContextMenuItems(
               ...(isGeneralProject(proj)
                 ? []
                 : [
-                    {
-                      id: "remove",
-                      label: tr("project.remove"),
-                      icon: <IconTrash size={16} />,
-                      danger: true,
-                      onClick: () => removeProjectFromApp(proj),
-                    } satisfies ContextMenuItem,
+                    withMenuShortcut(
+                      {
+                        id: "remove",
+                        label: tr("project.remove"),
+                        icon: <IconTrash size={16} />,
+                        danger: true,
+                        onClick: () => removeProjectFromApp(proj),
+                      },
+                      "delete",
+                    ),
                   ]),
             ];
           }

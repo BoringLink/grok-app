@@ -154,7 +154,8 @@
 }
 
 .context-menu__item.is-danger,
-.context-menu__item.is-danger .context-menu__ico {
+.context-menu__item.is-danger .context-menu__ico,
+.context-menu__item.is-danger .menu-shortcut {
   color: var(--danger);
 }
 

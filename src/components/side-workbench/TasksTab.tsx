@@ -22,6 +22,8 @@ import {
 } from "react";
 import { createT, type Locale, type MessageKey } from "@/i18n";
 import { ContextMenu, type ContextMenuItem } from "@/components/ContextMenu";
+import { useRowActionShortcuts } from "@/hooks/useRowActionShortcuts";
+import { withMenuShortcut } from "@/lib/rowActionShortcuts";
 import { GlassModal } from "@/components/GlassModal";
 import {
   IconChat,
@@ -179,6 +181,24 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
   useEffect(() => {
     if (detailClaimSession) loadSessions();
   }, [detailClaimSession, loadSessions]);
+
+  useRowActionShortcuts({
+    enabled: !renaming,
+    onAction: (target, action) => {
+      if (target.kind !== "task") return false;
+      const task = tasks.find((t) => t.id === target.id);
+      if (!task) return false;
+      if (action === "rename") {
+        setRenaming({ id: task.id, value: task.title });
+        return true;
+      }
+      if (action === "delete") {
+        setPendingDelete(task);
+        return true;
+      }
+      return false;
+    },
+  });
 
   const showMenu = (next: MenuState) => {
     setMenu(next);
@@ -429,19 +449,25 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
           ]
         : []),
       { separator: true },
-      {
-        id: "rename",
-        label: tr("projectTasks.menu.rename"),
-        icon: <IconEdit size={14} />,
-        onClick: () => setRenaming({ id: menuTask.id, value: menuTask.title }),
-      },
-      {
-        id: "delete",
-        label: tr("projectTasks.menu.delete"),
-        icon: <IconTrash size={14} />,
-        danger: true,
-        onClick: () => setPendingDelete(menuTask),
-      },
+      withMenuShortcut(
+        {
+          id: "rename",
+          label: tr("projectTasks.menu.rename"),
+          icon: <IconEdit size={14} />,
+          onClick: () => setRenaming({ id: menuTask.id, value: menuTask.title }),
+        },
+        "rename",
+      ),
+      withMenuShortcut(
+        {
+          id: "delete",
+          label: tr("projectTasks.menu.delete"),
+          icon: <IconTrash size={14} />,
+          danger: true,
+          onClick: () => setPendingDelete(menuTask),
+        },
+        "delete",
+      ),
     ];
   };
 
@@ -578,7 +604,9 @@ export function TasksTab({ locale, projectPath, remote = false }: TasksTabProps)
                     key={task.id}
                     className="sw-tasks__row"
                     data-testid="tasks-row"
+                    data-task-id={task.id}
                     data-task-key={task.key}
+                    tabIndex={0}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       showMenu({ x: e.clientX, y: e.clientY, taskId: task.id, kind: "row" });

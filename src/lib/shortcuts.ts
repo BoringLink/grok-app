@@ -66,7 +66,12 @@ export type ShortcutId =
   | "doctor"
   | "liveVoice"
   | "promptHistory"
-  | "typeToFocus";
+  | "typeToFocus"
+  | "sessionRename"
+  | "sessionPin"
+  | "sessionArchive"
+  | "sessionFork"
+  | "sessionDelete";
 
 export type ShortcutRow = {
   id: ShortcutId;
@@ -85,7 +90,7 @@ export type ShortcutRow = {
  * Stable catalog id order — same as SHORTCUTS.
  * Includes display-only rows (send, newline, steer, stop, quit,
  * sidebarSessionNav, recentSessionMru, sessionNumberSelect, zoom*,
- * promptHistory, typeToFocus)
+ * promptHistory, typeToFocus, session row actions)
  * that are not matched by {@link matchGlobalShortcut}.
  */
 export const SHORTCUT_IDS: readonly ShortcutId[] = [
@@ -117,6 +122,11 @@ export const SHORTCUT_IDS: readonly ShortcutId[] = [
   "liveVoice",
   "promptHistory",
   "typeToFocus",
+  "sessionRename",
+  "sessionPin",
+  "sessionArchive",
+  "sessionFork",
+  "sessionDelete",
 ];
 
 /**
@@ -364,6 +374,46 @@ export const SHORTCUTS: ShortcutRow[] = [
     scope: "global",
     mac: "A-Z …",
     win: "A-Z …",
+  },
+  {
+    id: "sessionRename",
+    labelKey: "shortcuts.sessionRename",
+    group: "navigation",
+    scope: "global",
+    mac: formatChordDisplay(DEFAULT_SHORTCUT_CHORDS.sessionRename, "mac"),
+    win: formatChordDisplay(DEFAULT_SHORTCUT_CHORDS.sessionRename, "win"),
+  },
+  {
+    id: "sessionPin",
+    labelKey: "shortcuts.sessionPin",
+    group: "navigation",
+    scope: "global",
+    mac: formatChordDisplay(DEFAULT_SHORTCUT_CHORDS.sessionPin, "mac"),
+    win: formatChordDisplay(DEFAULT_SHORTCUT_CHORDS.sessionPin, "win"),
+  },
+  {
+    id: "sessionArchive",
+    labelKey: "shortcuts.sessionArchive",
+    group: "navigation",
+    scope: "global",
+    mac: formatChordDisplay(DEFAULT_SHORTCUT_CHORDS.sessionArchive, "mac"),
+    win: formatChordDisplay(DEFAULT_SHORTCUT_CHORDS.sessionArchive, "win"),
+  },
+  {
+    id: "sessionFork",
+    labelKey: "shortcuts.sessionFork",
+    group: "navigation",
+    scope: "global",
+    mac: formatChordDisplay(DEFAULT_SHORTCUT_CHORDS.sessionFork, "mac"),
+    win: formatChordDisplay(DEFAULT_SHORTCUT_CHORDS.sessionFork, "win"),
+  },
+  {
+    id: "sessionDelete",
+    labelKey: "shortcuts.sessionDelete",
+    group: "navigation",
+    scope: "global",
+    mac: formatChordDisplay(DEFAULT_SHORTCUT_CHORDS.sessionDelete, "mac"),
+    win: formatChordDisplay(DEFAULT_SHORTCUT_CHORDS.sessionDelete, "win"),
   },
 ];
 

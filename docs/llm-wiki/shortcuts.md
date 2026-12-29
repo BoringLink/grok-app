@@ -97,3 +97,28 @@ is not consumed and no fallback runs.
 `sessionNumberSelect` in `src/lib/shortcuts.ts` is display-only
 (`mac: "⌘ 1–9"`, `win: "Ctrl 1–9"`), listed in Navigation and excluded from
 `GLOBAL_MOD_SHORTCUT_IDS` and `REMAPPABLE_SHORTCUT_IDS`.
+
+## List-row actions (hover, focus, context menu)
+
+Hovering a row, focusing it, or having a chat as the current session runs the
+same chords as that row's context menu, so the open chat can be operated
+without moving the pointer. When the menu is open, a chord runs only if that
+item is visible and enabled. Duplicate has no chord. Bare letters do nothing.
+They yield to row rename, IME, select mode, modal overlays, and typing
+outside the composer. Composer focus does not block these chords. Context
+menus show the same chords on the trailing edge.
+
+| Action | macOS | Windows / Linux | Scope |
+| --- | --- | --- | --- |
+| Rename | `⌘⇧R` (F2 still works) | `Ctrl+Shift+R` (F2 still works) | Chat, project, task, remote chat |
+| Pin / unpin | `⌘⇧P` | `Ctrl+Shift+P` | Chat, project |
+| Archive / unarchive | `⌘⇧E` | `Ctrl+Shift+E` | Chat |
+| Fork | `⌘⇧F` | `Ctrl+Shift+F` | Chat |
+| Delete / remove | `⌘D` | `Ctrl+D` | Chat (confirm), project remove, task, remote chat |
+
+`⌘P` stays Files, `⌘⇧D` stays Doctor, and `⌘M` stays the OS minimize chord.
+Hover chips on a chat row keep Pin and Archive, and their tooltips include the
+chord. Delete still confirms.
+
+Catalog rows `sessionRename` / `sessionPin` / `sessionArchive` / `sessionFork` /
+`sessionDelete` are display-only.

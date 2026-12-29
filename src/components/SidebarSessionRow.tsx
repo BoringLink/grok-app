@@ -37,6 +37,7 @@ import {
   getSessionHotkeyState,
   subscribeSessionHotkeyState,
 } from "@/lib/sessionHotkeyStore";
+import { tipWithShortcut } from "@/lib/rowActionShortcuts";
 
 export type SidebarSessionRowSession = {
   id: string;
@@ -261,16 +262,21 @@ function SidebarSessionRowInner({
     }
   };
 
-  const pinLabel = session.pinned ? labels.unpin : labels.pin;
-  // Project rows toggle archive tip; orphans always show "archive" (legacy).
-  const archiveLabel =
+  const pinLabel = tipWithShortcut(
+    session.pinned ? labels.unpin : labels.pin,
+    "pin",
+  );
+  const archiveLabel = tipWithShortcut(
     variant === "project" && session.archived
       ? labels.unarchive
-      : labels.archive;
+      : labels.archive,
+    "archive",
+  );
   const menuButton = (
     <button
       type="button"
       className="tree-icon-btn"
+      aria-label={labels.menu}
       onClick={(e) => onMenu(e, session)}
       onDoubleClick={(e) => e.stopPropagation()}
     >
@@ -438,6 +444,7 @@ function SidebarSessionRowInner({
             <button
               type="button"
               className="tree-icon-btn"
+              aria-label={pinLabel}
               onClick={(e) => {
                 e.stopPropagation();
                 onPin(session);
@@ -455,6 +462,7 @@ function SidebarSessionRowInner({
             <button
               type="button"
               className="tree-icon-btn"
+              aria-label={archiveLabel}
               onClick={(e) => {
                 e.stopPropagation();
                 onArchive(session);
@@ -464,11 +472,7 @@ function SidebarSessionRowInner({
               <IconArchive size={13} />
             </button>
           </Tip>
-          {variant === "project" ? (
-            <Tip label={labels.menu}>{menuButton}</Tip>
-          ) : (
-            menuButton
-          )}
+          <Tip label={labels.menu}>{menuButton}</Tip>
         </span>
       )}
     </div>
