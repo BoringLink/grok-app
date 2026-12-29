@@ -1,6 +1,6 @@
 /**
- * Inline turn-error row (soft pill + Retry). Shared by assistant turn errors
- * and error/breakdown end-of-turn markers so errors never render as hint chips.
+ * Inline turn-error row. Failed state is distinct from host recovery:
+ * the turn is over, the reply so far is kept, and Retry is the next action.
  */
 
 import type { createT } from "@/i18n";
@@ -40,24 +40,27 @@ export function TurnErrorNotice({
         (findCurrent ? " lobe-chat-item--find-current" : "") +
         (isNodeFocus ? " lobe-chat-item--node-focus" : "")
       }
-      role="status"
+      role="alert"
       data-testid="chat-turn-error"
       data-message-id={messageId}
     >
       <div className="lobe-chat-error__pill">
         <span className="lobe-chat-error__icon" aria-hidden>
-          ℹ
+          !
         </span>
-        <span className="lobe-chat-error__text">
-          {findQuery.trim() ? (
-            <HighlightedText
-              text={text}
-              query={findQuery}
-              activeOccurrence={findCurrent ? findActiveOccurrence : null}
-            />
-          ) : (
-            text
-          )}
+        <span className="lobe-chat-error__copy">
+          <span className="lobe-chat-error__kicker">{tr("error.failed.label")}</span>
+          <span className="lobe-chat-error__text">
+            {findQuery.trim() ? (
+              <HighlightedText
+                text={text}
+                query={findQuery}
+                activeOccurrence={findCurrent ? findActiveOccurrence : null}
+              />
+            ) : (
+              text
+            )}
+          </span>
         </span>
         {canRetry ? (
           <span className="lobe-chat-error__actions">

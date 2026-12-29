@@ -1,19 +1,12 @@
 /** Build the agent-facing continue prompt after a host/agent interrupt. */
 
-import {
-  endOfTurnChipShowsContinue,
-  mapEndOfTurnReason,
-  parseEndOfTurnContent,
-  type EndOfTurnReason,
-} from "./endOfTurn";
+import type { EndOfTurnReason } from "./endOfTurn";
 
 export interface ContinueInterruptContext {
   command?: string | null;
   title?: string | null;
   toolName?: string | null;
 }
-
-export const CONTINUE_JOURNAL_PHRASE_KEY = "endOfTurn.continuePrompt" as const;
 
 export function buildContinueAgentPrompt(
   ctx: ContinueInterruptContext | null | undefined,
@@ -71,7 +64,8 @@ export function buildContinueAfterErrorPrompt(): string {
 
 /**
  * Prompt for the inline error row's Retry action. Host restarts and process
- * exits keep the interrupted-turn context; other errors use the generic prompt.
+ * exits keep the interrupted-turn context; user stops keep the stop prompt;
+ * other end-of-turn reasons use the generic prompt.
  */
 export function buildRetryAfterErrorPrompt(opts: {
   reason: EndOfTurnReason | null;
@@ -80,53 +74,8 @@ export function buildRetryAfterErrorPrompt(opts: {
   if (opts.reason === "host_exit" || opts.reason === "agent_exit") {
     return buildContinueAgentPrompt(opts.interruptContext ?? null);
   }
+  if (opts.reason === "user_stop") {
+    return buildContinueAfterStopPrompt();
+  }
   return buildContinueAfterErrorPrompt();
-}
-
-/**
- * Same continuable set as the end-of-turn hint chip (user Stop only).
- * Errors and breakdowns render as the inline error row with Retry instead.
- */
-export function isContinuableEndReason(reason: string | null | undefined): boolean {
-  return endOfTurnChipShowsContinue(mapEndOfTurnReason(reason).reason);
-}
-
-/** Last continuable (user Stop) end chip after the last user prompt (or null). */
-export function latestContinuableEndMessageId(
-  messages: Array<{
-    id: string;
-    role?: string;
-    marker?: string | null;
-    content?: string | null;
-    toolStatus?: string | null;
-  }>,
-): string | null {
-  let lastUser = -1;
-  for (let i = 0; i < messages.length; i++) {
-    if (messages[i]?.role === "user") lastUser = i;
-  }
-  const start = lastUser + 1;
-  for (let i = messages.length - 1; i >= start; i--) {
-    const m = messages[i];
-    if (!m) continue;
-    const marker = (m.marker || "").toLowerCase();
-    const isEnd =
-      marker === "turn_cancelled" ||
-      marker === "turn_end" ||
-      marker === "end_of_turn" ||
-      (m.role === "tool" &&
-        (m.content?.startsWith("turn_cancelled") ||
-          m.content?.startsWith("turn_end|")));
-    if (!isEnd) continue;
-    // Journal content wins, matching EndOfTurnChip. toolStatus on a
-    // reloaded row is often a generic `cancelled` while the body still
-    // says `turn_cancelled|user_stop`.
-    const fromContent = parseEndOfTurnContent(m.content);
-    if (fromContent) {
-      if (isContinuableEndReason(fromContent)) return m.id;
-      continue;
-    }
-    if (isContinuableEndReason(m.toolStatus)) return m.id;
-  }
-  return null;
 }

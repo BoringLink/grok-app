@@ -18,9 +18,16 @@ export type ConnPill = {
   labelKey: string;
 };
 
-export function connPillForState(state: ConnPhase, connecting?: boolean): ConnPill {
+export function connPillForState(
+  state: ConnPhase,
+  connecting?: boolean,
+  recovering?: boolean,
+): ConnPill {
   if (connecting || state === "connecting") {
     return { tone: "warn", labelKey: "conn.connecting" };
+  }
+  if (recovering) {
+    return { tone: "warn", labelKey: "conn.retrying" };
   }
   switch (state) {
     case "ready":

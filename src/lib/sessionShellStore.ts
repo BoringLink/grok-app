@@ -58,6 +58,8 @@ function shallowSessionEqual(a: SessionSnapshot, b: SessionSnapshot): boolean {
     a.title === b.title &&
     a.lastError?.code === b.lastError?.code &&
     a.lastError?.message === b.lastError?.message &&
+    a.lastError?.recovery === b.lastError?.recovery &&
+    !!a.recovering === !!b.recovering &&
     a.backend === b.backend &&
     a.modelId === b.modelId &&
     a.projectPath === b.projectPath

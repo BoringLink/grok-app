@@ -261,7 +261,7 @@ describe("chat UX fixtures (shipped path)", () => {
     expect(segs[0]!.kind === "tool" && segs[0]!.toolCallId).toBe("early");
   });
 
-  it("d) end reasons map to one chip family; stop latch unlocks send", () => {
+  it("d) end reasons map to a row label; stop latch unlocks send", () => {
     expect(mapEndOfTurnReason("user_stop").messageKey).toBe(
       "activity.cancelledByUser",
     );

@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  decideChipContinue,
   decideEndAndContinue,
-  runChipContinue,
   runEndAndContinue,
   waitForHostReady,
   type ContinueSendArgs,
@@ -160,74 +158,6 @@ describe("runEndAndContinue", () => {
     expect(sent[0]?.targetSessionId).toBe("sid-a");
     expect(sent[0]?.agentTextOverride).not.toMatch(/host process restarted/i);
     expect(sent[0]?.agentTextOverride).toMatch(/model stream was cut off/i);
-  });
-});
-
-describe("runChipContinue", () => {
-  it("sends the stop prompt for user_stop without calling stop", async () => {
-    const { sent, send } = sendRecorder();
-    const decision = await runChipContinue({
-      alreadyBusy: false,
-      sessionId: "sid-a",
-      reason: "user_stop",
-      hostState: "ready",
-      send,
-      storedDisplay: display,
-      notifyNotReady: () => {},
-    });
-    expect(decision).toBe("send_after_stop");
-    expect(sent[0]?.agentTextOverride).toMatch(/model stream was cut off/i);
-    expect(sent[0]?.targetSessionId).toBe("sid-a");
-  });
-
-  it("toasts and does not send user_stop while the host is still streaming", async () => {
-    const notify = vi.fn();
-    const { sent, send } = sendRecorder();
-    const decision = await runChipContinue({
-      alreadyBusy: false,
-      sessionId: "sid-a",
-      reason: "user_stop",
-      hostState: "streaming",
-      send,
-      storedDisplay: display,
-      notifyNotReady: notify,
-    });
-    expect(decision).toBe("not_ready");
-    expect(sent).toHaveLength(0);
-    expect(notify).toHaveBeenCalledOnce();
-  });
-
-  it("ignores host_exit and agent_exit on the hint chip", async () => {
-    for (const reason of ["host_exit", "agent_exit"]) {
-      expect(
-        decideChipContinue({
-          alreadyBusy: false,
-          reason,
-          hostState: "streaming",
-        }),
-      ).toBe("ignore");
-      expect(
-        decideChipContinue({
-          alreadyBusy: false,
-          reason,
-          hostState: "ready",
-        }),
-      ).toBe("ignore");
-      const { sent, send } = sendRecorder();
-      const notifyNotReady = vi.fn();
-      const decision = await runChipContinue({
-        alreadyBusy: false,
-        sessionId: "sid-a",
-        reason,
-        hostState: "ready",
-        send,
-        storedDisplay: display,
-        notifyNotReady,
-      });
-      expect(decision).toBe("ignore");
-      expect(sent).toHaveLength(0);
-      expect(notifyNotReady).not.toHaveBeenCalled();
-    }
   });
 });
 

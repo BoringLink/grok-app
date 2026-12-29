@@ -17,9 +17,13 @@ export type AgentErrorCode =
   | "CLI_TOO_OLD"
   | "SANDBOX_BLOCKED";
 
+export type ErrorRecovery = "transient" | "terminal";
+
 export interface AgentError {
   code: AgentErrorCode;
   message: string;
+  /** Host classification. Missing on older snapshots; treat as terminal. */
+  recovery?: ErrorRecovery;
 }
 
 export interface SessionSnapshot {
@@ -27,6 +31,8 @@ export interface SessionSnapshot {
   agentSessionId?: string | null;
   state: SessionState;
   lastError: AgentError | null;
+  /** Host is retrying a held turn failure. */
+  recovering?: boolean;
   streamingMessageId: string | null;
   backend: string;
   modelId?: string | null;

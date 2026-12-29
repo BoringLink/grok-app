@@ -58,6 +58,13 @@ pub(super) fn plan_turn_recovery(error: &AgentError, attempts_used: usize) -> Tu
 }
 
 impl SessionManager {
+    pub(super) fn session_is_recovering(&self, session_id: &str) -> bool {
+        self.turn_recovery
+            .lock()
+            .get(session_id)
+            .is_some_and(|entry| entry.pending.is_some())
+    }
+
     pub(super) fn recovery_epoch_is_current(&self, session_id: &str, expected_epoch: u64) -> bool {
         expected_epoch > 0
             && self

@@ -691,7 +691,7 @@ impl SessionManager {
                                 meta.id
                             );
                             // `inner` is held — never `self.snapshot()` (non-reentrant).
-                            return Ok(Self::snapshot_from_live(s));
+                            return Ok(self.stamp_recovering(Self::snapshot_from_live(s)));
                         }
                         let process_id = s.process_id.clone();
                         let acp = s.acp.take();
@@ -805,7 +805,7 @@ impl SessionManager {
                             preserve
                         );
                         // `inner` is held — never `self.snapshot()` (non-reentrant).
-                        return Ok(Self::snapshot_from_live(s));
+                        return Ok(self.stamp_recovering(Self::snapshot_from_live(s)));
                     }
                 }
             }

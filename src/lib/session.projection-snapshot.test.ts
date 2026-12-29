@@ -6,6 +6,7 @@ import {
   clearPriorTurnStreaming,
   errorCopy,
   formatTurnErrorBody,
+  formatTurnErrorSummary,
   presentErrorBanner,
   snapshotOutgoingMessages,
   mergeSessionMessagesById,
@@ -199,6 +200,41 @@ describe("session projection", () => {
       "en",
     );
     expect(body.toLowerCase()).toMatch(/sandbox|namespace|sysctl|ubuntu/);
+  });
+
+  it("formatTurnErrorSummary keeps only the localized category headline", () => {
+    const upstream =
+      "Unsupported value: 'minimal' is not supported with this model.";
+    const stored = `**AGENT_CRASHED**\n\nInternal error (code -32603)\n\n${upstream}`;
+    expect(formatTurnErrorSummary(stored, "en")).toBe(
+      "Agent stopped unexpectedly",
+    );
+    expect(formatTurnErrorSummary(stored, "en")).not.toContain(upstream);
+    expect(
+      formatTurnErrorSummary(
+        { code: "NETWORK_PROVIDER", message: "turn_timeout" },
+        "en",
+      ),
+    ).toBe("Response timed out");
+    expect(formatTurnErrorSummary(stored, "zh")).toBe("Agent 意外停止");
+    expect(formatTurnErrorSummary("Request failed. Please retry.", "en")).toBe(
+      "Something went wrong",
+    );
+    expect(
+      formatTurnErrorSummary(
+        "Could not connect the agent for this session; edit aborted.",
+        "en",
+      ),
+    ).toBe("Could not connect the agent");
+    expect(
+      formatTurnErrorSummary(
+        {
+          code: "CONNECT_FAILED",
+          content: "无法连接该会话的 Agent，编辑已取消。",
+        },
+        "zh",
+      ),
+    ).toBe("无法连接本会话的 Agent");
   });
 
   it("formatTurnErrorBody appends the host upstream API error after friendly copy", () => {
@@ -453,25 +489,21 @@ describe("session projection", () => {
       { id: "u1", role: "user", content: "hi" },
       { id: "a-pending", role: "assistant", content: "", streaming: true },
     ];
-    messages = applyTurnError(
-      messages,
-      {
-        messageId: "host-mid",
-        code: "NETWORK_PROVIDER",
-        message:
-          'rpc timeout on session/prompt (id=6) after 600s; stderr: Connection refused',
-        content:
-          '**NETWORK_PROVIDER**\n\nrpc timeout on session/prompt (id=6) after 600s; stderr: Connection refused',
-      },
-      "en",
-    );
+    messages = applyTurnError(messages, {
+      messageId: "host-mid",
+      code: "NETWORK_PROVIDER",
+      message:
+        "rpc timeout on session/prompt (id=6) after 600s; stderr: Connection refused",
+      content:
+        "**NETWORK_PROVIDER**\n\nrpc timeout on session/prompt (id=6) after 600s; stderr: Connection refused",
+    });
     expect(messages).toHaveLength(2);
     const err = messages[1]!;
     expect(err.role).toBe("assistant");
     expect(err.isError).toBe(true);
     expect(err.streaming).toBe(false);
-    expect(err.content).toMatch(/timed?\s*out|timeout/i);
-    expect(err.content).not.toMatch(/Connection refused|stderr|rpc timeout/i);
+    expect(err.content).toContain("NETWORK_PROVIDER");
+    expect(formatTurnErrorSummary(err.content, "en")).toBe("Response timed out");
   });
 
   it("applyTurnError keeps a partially streamed answer instead of erasing it", () => {
@@ -485,15 +517,11 @@ describe("session projection", () => {
         streaming: true,
       },
     ];
-    messages = applyTurnError(
-      messages,
-      {
-        messageId: "host-mid",
-        code: "NETWORK_PROVIDER",
-        message: "rpc timeout on session/prompt (id=6) after 600s",
-      },
-      "en",
-    );
+    messages = applyTurnError(messages, {
+      messageId: "host-mid",
+      code: "NETWORK_PROVIDER",
+      message: "rpc timeout on session/prompt (id=6) after 600s",
+    });
     // Partial answer stays as a settled row; the failure is its own record.
     expect(messages).toHaveLength(3);
     const partial = messages[1]!;
@@ -527,11 +555,10 @@ describe("session projection", () => {
         streaming: true,
       },
     ];
-    messages = applyTurnError(
-      messages,
-      { code: "NETWORK_PROVIDER", message: "upstream 503" },
-      "en",
-    );
+    messages = applyTurnError(messages, {
+      code: "NETWORK_PROVIDER",
+      message: "upstream 503",
+    });
     expect(messages).toHaveLength(3);
     expect(messages[1]!.streaming).toBe(false);
     expect(messages[1]!.segments).toHaveLength(1);
@@ -554,10 +581,10 @@ describe("session projection", () => {
       code: "NETWORK_PROVIDER",
       message: "upstream 503",
     };
-    messages = applyTurnError(messages, payload, "en");
+    messages = applyTurnError(messages, payload);
     expect(messages).toHaveLength(3);
     // Same host messageId fails again → updates the same error row.
-    messages = applyTurnError(messages, payload, "en");
+    messages = applyTurnError(messages, payload);
     expect(messages).toHaveLength(3);
     expect(messages.filter((m) => m.isError)).toHaveLength(1);
   });
@@ -578,12 +605,12 @@ describe("session projection", () => {
       code: "NETWORK_PROVIDER",
       message: "upstream 503",
     };
-    messages = applyTurnError(messages, payload, "en");
+    messages = applyTurnError(messages, payload);
     expect(messages.map((m) => m.id)).toEqual(["u1", "a1", "a1:turn-error"]);
     expect(messages[1]!.content).toBe("partial answer");
     expect(messages[1]!.isError).toBeFalsy();
     expect(messages[2]!.isError).toBe(true);
-    messages = applyTurnError(messages, payload, "en");
+    messages = applyTurnError(messages, payload);
     expect(messages).toHaveLength(3);
     expect(messages.filter((m) => m.isError)).toHaveLength(1);
   });

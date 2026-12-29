@@ -126,8 +126,8 @@ export function mapStoredMessageToChat(
     compactMeta: compactMeta ?? undefined,
     toolCallId: m.id.startsWith("tool-") ? m.id.slice(5) : undefined,
     toolKind: toolParsed?.kind,
-    // End-of-turn chips: keep reason in toolStatus so live applyTurnMarker and
-    // history reload paint the same EndOfTurnChip label (content is source of truth).
+    // End-of-turn rows: keep reason in toolStatus so live applyTurnMarker and
+    // history reload render the same TurnErrorNotice label (content is source of truth).
     toolStatus:
       toolParsed?.status ??
       (isEndOfTurnMarker(marker)

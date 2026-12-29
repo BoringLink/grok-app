@@ -1159,7 +1159,7 @@ export function applyTurnMarker(
 ): ChatMessage[] {
   const id = payload.messageId || `marker-${Date.now()}`;
   if (messages.some((m) => m.id === id)) return messages;
-  // Local Stop already painted a chip; Host `turn_marker` must not add a twin.
+  // Local Stop already added an end marker; Host `turn_marker` must not add a twin.
   if (currentTurnHasEndMarker(messages)) {
     const frozen = messages.map((m) =>
       m.streaming ? { ...m, streaming: false } : m,
@@ -1168,7 +1168,8 @@ export function applyTurnMarker(
   }
   const marker = payload.marker || "turn_cancelled";
   const reason = (payload.reason || "cancelled").toLowerCase();
-  // Match Host journal: user_stop is a neutral stop chip (not an error row).
+  // Keep journal isError aligned with Host (`user_stop` is not a journal error),
+  // even though all end-of-turn rows render via TurnErrorNotice.
   const isError =
     marker === "turn_cancelled" &&
     reason !== "user_stop" &&

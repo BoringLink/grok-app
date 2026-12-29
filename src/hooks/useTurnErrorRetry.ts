@@ -7,14 +7,14 @@ import {
 } from "@/lib/continueInterruptedTurn";
 import {
   endOfTurnReasonForMessage,
-  isErrorEndOfTurnMessageRow,
+  isEndOfTurnMessageRow,
 } from "@/lib/endOfTurn";
 import type { ExecuteSendOpts } from "@/hooks/useComposerSend";
 
 /**
- * Retry after a turn error or error/breakdown end-of-turn row: send the hidden
- * wake-up prompt and remove the inline error row only after the Host accepts
- * the send so a pre-dispatch failure keeps the error and Retry button visible.
+ * Retry after an inline turn-error row (assistant error or any end-of-turn
+ * marker): send the hidden wake-up prompt and remove the row only after the
+ * Host accepts the send so a pre-dispatch failure keeps Retry visible.
  */
 export function useTurnErrorRetry(opts: {
   canRetry: boolean;
@@ -36,7 +36,7 @@ export function useTurnErrorRetry(opts: {
   const optsRef = useRef(opts);
   optsRef.current = opts;
   return useCallback(async (message: ChatMessage) => {
-    if (!message.isError && !isErrorEndOfTurnMessageRow(message)) return;
+    if (!message.isError && !isEndOfTurnMessageRow(message)) return;
     const o = optsRef.current;
     if (!o.canRetry) {
       o.showToast(o.tr("message.regenerateBusy"));

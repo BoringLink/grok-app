@@ -339,7 +339,7 @@ the turn is how answers got truncated mid-sentence while the chat kept spinning.
 
 Host owns the error taxonomy (`AgentError.recovery`: `transient` / `terminal`) and the retry budget. Transient failures include timeouts, temporary provider/network errors, rate limits, and process crashes. Authentication, permission, sandbox, terminal quota, workspace, and user-cancellation failures surface immediately.
 
-After a prompt RPC or ACP error, `session_manager/recovery.rs` schedules at most two silent recoveries for the original request's continuation chain (750 ms, then 2 s). It holds the prepared error boundary instead of emitting it while recovery is viable. Recovery first reconciles the linked agent journal, because an RPC timeout does not prove that the model stopped working. It cancels and reaps the original agent before reconnecting, then sends a hidden `retry_continue` prompt guarded by the session recovery epoch and idle-turn check. It never replays the original user prompt or the old permission RPC. A new send, Stop, or deleted session invalidates the scheduled epoch; Stop discards the held error. Exhaustion, failed reconnect, or failed continuation publishes the held boundary through the normal journal + `session://turn_error` path. Manual Retry uses the same hidden continuation and removes the error row only after the Host accepts the send.
+After a prompt RPC or ACP error, `session_manager/recovery.rs` schedules at most two recoveries for the original request's continuation chain (750 ms, then 2 s). It holds the prepared error boundary instead of emitting it while recovery is viable. The UI shows a **Retrying this turn** status (not the terminal error banner) while the snapshot `recovering` flag is true. Stop on that status cancels recovery. Recovery first reconciles the linked agent journal, because an RPC timeout does not prove that the model stopped working. It cancels and reaps the original agent before reconnecting, then sends a hidden `retry_continue` prompt guarded by the session recovery epoch and idle-turn check. It never replays the original user prompt or the old permission RPC. A new send, Stop, or deleted session invalidates the scheduled epoch; Stop discards the held error. Exhaustion, failed reconnect, or failed continuation publishes the held boundary through the normal journal + `session://turn_error` path. Manual Retry uses the same hidden continuation and removes the error row only after the Host accepts the send.
 
 Idempotent pre-dispatch draft-route saves and worktree provisioning use the same transient classification with two bounded retries. Host connection attempts are not blindly repeated from the frontend after an IPC timeout, because the original connection may still own focus.
 
@@ -353,7 +353,7 @@ Host persists `{app_data}/sessions/<id>/turn_lease.json` while `prompt_in_flight
 2. **and** the journal has no end-of-turn marker after the last user
 3. Host appends `turn_cancelled|host_exit` and sets the lease to `interrupted`
 
-The transcript must not look idle-complete. `host_exit`, `agent_exit`, `error`, and `permission_denied` markers render as the inline **error row** (never an end-of-turn hint chip). **Retry** on that error row discards the row from UI and journal and starts a **new** `session/prompt` with a hidden `auto_wake` (`retry_continue`) prompt — no visible user bubble; for `host_exit` / `agent_exit` the agent text includes the unfinished command when known. The old `session/request_permission` RPC is **not** replayed.
+The transcript must not look idle-complete. All `turn_cancelled` / `turn_end` markers (`user_stop`, `host_exit`, `agent_exit`, `error`, `permission_denied`, `stall`, recycle reasons, …) render as the inline **error row** (the `EndOfTurnChip` text hint is removed). **Retry** on that error row starts a **new** `session/prompt` with a hidden `auto_wake` (`retry_continue`) prompt and removes the row only after the Host accepts the send — no visible user bubble; for `host_exit` / `agent_exit` the agent text includes the unfinished command when known. The old `session/request_permission` RPC is **not** replayed.
 
 A previous host that did not mark `logs/host_runtime.json` `shutdown: true` is recorded in `logs/unclean-restart.log`. Windows native exceptions write `logs/last_crash.txt`. These files ship in the session diagnostic zip when present.
 
@@ -597,7 +597,7 @@ Presentation rules (non-intrusive, audited 2026-07; timeline 2026-07-26):
 5. **Context grouping**: ≥3 consecutive read/search tools inside a phase expand as “Gathering context” (`TimelineContextGroup`).
 6. **Standalone tool rows**: only when a tool arrives before any assistant bubble (and is not yet inlined), or a single tool without thought (not phase-worthy).
 7. **Thinking labels**: content gist or duration — **never** 「思考 1 / 思考 2」 numbering.
-8. **End of turn**: stop / stall / recycle reasons → **EndOfTurnChip** hints (only `user_stop` shows Continue). Errors and breakdowns (`host_exit` / `agent_exit` / `error` / `permission_denied`) → the inline **error row** with Retry (hidden auto-wake). User Stop arms a **2s latch**.
+8. **End of turn**: all `turn_end` / `turn_cancelled` reasons (`user_stop` / `stall` / `cancelled` / recycle / errors) → the inline **TurnErrorNotice** error row with Retry on the latest row of the active turn (hidden auto-wake). `EndOfTurnChip` is removed. User Stop arms a **2s latch**.
 9. Quiet “thinking” only when busy with no running tool and no streaming assistant.
 10. **Hide thinking**: Settings → Appearance → Thinking blocks → Hide omits thought segments (live + history), thinking placeholders, and subagent thought activity. Host mirrors the pref and drops `agent_thought_chunk` updates before decoding; only a payload-free liveness tick reaches the session manager so stall detection keeps working.
 
@@ -606,7 +606,7 @@ Presentation rules (non-intrusive, audited 2026-07; timeline 2026-07-26):
 | Live tools | `session://tool` → `applyToolEvent` upserts `tool_step` **and** assistant `segments` |
 | Timeline UI | `TimelineToolRow` / `TimelineContextGroup` inside assistant |
 | Failed tools | Red mark on timeline row only |
-| Cancel / stop | `turn_end` / `turn_cancelled` → `EndOfTurnChip` (user Stop / cancel / stall / recycle) or inline error row with Retry (`host_exit` / `agent_exit` / `error` / `permission_denied`) |
+| Cancel / stop | `turn_end` / `turn_cancelled` → inline `TurnErrorNotice` error row with Retry on the active turn's last marker (`user_stop` / cancel / stall / recycle / error reasons) |
 | Multi-session busy | `sessionLiveStore` |
 | Session UUID hint | Host injects narrow search hint when resuming by UUID |
 

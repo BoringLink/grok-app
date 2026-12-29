@@ -125,6 +125,7 @@ impl SessionManager {
                                 agent_session_id: None,
                                 state: SessionState::Ready,
                                 last_error: None,
+                                recovering: false,
                                 streaming_message_id: None,
                                 backend: Self::backend_name(),
                                 model_id: None,

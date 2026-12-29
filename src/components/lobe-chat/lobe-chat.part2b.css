@@ -146,104 +146,6 @@
   white-space: nowrap;
 }
 
-/* End-of-turn chip — quiet chrome metrics (20px row, 14px mark, fs-sm) */
-.lobe-end-turn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  max-width: 100%;
-  box-sizing: border-box;
-  margin: 2px 0 6px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--chat-text-3, #6e6e73);
-  font-size: var(--chat-fs-sm);
-  line-height: 1.35;
-  min-height: 20px;
-}
-.lobe-end-turn__mark {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 14px;
-  line-height: 0;
-  color: currentColor;
-}
-/* Collapse wrap() size so SVG fills the 14×14 end-turn mark slot. */
-.lobe-end-turn__mark .g-icon {
-  width: 14px !important;
-  height: 14px !important;
-  line-height: 0 !important;
-}
-.lobe-end-turn__mark .g-icon svg {
-  display: block;
-  width: 14px;
-  height: 14px;
-}
-/*
- * Solid stop square (user stop / cancelled).
- * CSS glyph avoids Tabler viewBox padding that mis-centers at sm size.
- * Cap-height-ish vs 12.5px text: 8px in a 14px slot → true vertical center.
- */
-.lobe-end-turn__stop {
-  display: block;
-  width: 8px;
-  height: 8px;
-  border-radius: 1.5px;
-  background: currentColor;
-  flex-shrink: 0;
-}
-.lobe-end-turn__title {
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: currentColor;
-  font-weight: 400;
-  font-size: inherit;
-  line-height: inherit;
-}
-.lobe-end-turn--warning {
-  color: color-mix(
-    in srgb,
-    var(--chat-warning, #c90) 75%,
-    var(--chat-text-3, #6e6e73)
-  );
-}
-.lobe-end-turn--error {
-  color: var(--chat-danger, #e55);
-}
-.lobe-end-turn--neutral {
-  color: var(--chat-text-3, #6e6e73);
-}
-.lobe-end-turn__continue {
-  flex-shrink: 0;
-  margin: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-weight: 500;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-.lobe-end-turn__continue:disabled {
-  opacity: 0.45;
-  cursor: default;
-  text-decoration: none;
-}
-.lobe-end-turn__continue:focus-visible {
-  outline: 1px solid currentColor;
-  outline-offset: 2px;
-}
-
 /* Legacy class kept for any residual markers */
 .lobe-chat-tool {
   display: flex;
@@ -325,7 +227,7 @@
   max-width: 100%;
 }
 
-/* ── Turn notice (Codex-style soft pill — not a red alert box) ── */
+/* ── Turn notice: failed state, distinct from recovery ── */
 .lobe-chat-error {
   width: 100%;
   max-width: min(100%, 40rem);
@@ -343,9 +245,9 @@
   max-width: 100%;
   padding: 10px 14px;
   border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--chat-text, #fff) 10%, transparent);
-  background: color-mix(in srgb, var(--chat-text, #fff) 7%, transparent);
-  color: var(--chat-text-2, var(--text-secondary, #a1a1aa));
+  border: 1px solid color-mix(in srgb, var(--danger, #ef4444) 38%, transparent);
+  background: color-mix(in srgb, var(--danger, #ef4444) 10%, transparent);
+  color: var(--chat-text, var(--text-primary, #f4f4f5));
   font-size: 13px;
   line-height: 1.45;
 }
@@ -361,11 +263,25 @@
   justify-content: center;
   font-size: 11px;
   font-style: normal;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1;
-  color: var(--chat-text-2, var(--text-secondary));
-  opacity: 0.85;
-  border: 1px solid color-mix(in srgb, var(--chat-text, #fff) 18%, transparent);
+  color: var(--danger, #ef4444);
+  border: 1px solid color-mix(in srgb, var(--danger, #ef4444) 55%, transparent);
+}
+
+.lobe-chat-error__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lobe-chat-error__kicker {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--danger, #ef4444);
 }
 
 .lobe-chat-error__text {

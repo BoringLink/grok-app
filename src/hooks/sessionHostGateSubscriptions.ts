@@ -67,7 +67,7 @@ export function registerGateAndMetaSubscriptions(
               c.setRetryStatus(null);
             }
             c.patchSessionMessages(p.sessionId, (prev) =>
-              applyTurnError(prev, p, c.localeRef.current),
+              applyTurnError(prev, p),
             );
           }),
         );
