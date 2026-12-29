@@ -22,8 +22,11 @@ External apps on this machine that need to **list chats and continue one by id**
 
 | Action | App sidebar | CLI `{GROK_HOME}/sessions/.../<agentSessionId>/` | Bulk import |
 |--------|-------------|--------------------------------------------------|-------------|
-| Archive | Hidden (`archived: true`); `agentSessionId` stays linked | Unchanged (terminal `grok sessions list` still shows it). Confirm copy says App-only. | Skipped (`already_linked`) |
+| Archive | Hidden (`archived: true`, `archivedAt` stamped); `agentSessionId` stays linked | Unchanged (terminal `grok sessions list` still shows it). Confirm copy says App-only. | Skipped (`already_linked`) |
 | Delete | Journal + index row removed | Removed after ACP stop; tombstone if the tree is locked | Skipped (tombstone + missing dir) |
+| Auto-remove | Host deletes archived, unpinned chats whose `archivedAt` is older than 30 days. Same teardown as Delete. Busy chats wait for a later pass. Settings → Archived lists the archive clock. The workbench drops caches and leaves a viewing chat that vanished. A toast reports how many chats were removed. | Same as Delete when that App chat is purged | Same as Delete |
+
+Host purge runs at startup and once a day (`session_host`). Legacy archived rows without `archivedAt` get `updatedAt` stamped as the clock before the first pass. Restore clears `archivedAt`. Re-archiving an already archived chat keeps the original clock. After a purge the host emits `sessions://changed` and `sessions://archived_purged` `{ count, atMs }`. If the workbench mounts after a startup purge, it reads `sessions_last_archived_purge` and still toasts a batch from the last two minutes.
 
 New chats in a project inherit that project's multi-root workspace so extra-root write is not bound only to the session that opened the modal (#1233).
 

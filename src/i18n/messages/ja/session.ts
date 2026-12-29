@@ -111,6 +111,8 @@ export const jaSession = {
   "session.deleteConfirm": "「{name}」を完全に削除しますか？この操作は取り消せません。",
   "session.deleteManyTitle": "チャットを削除",
   "session.deleteManyConfirm": "{n} 件のチャットを完全に削除しますか？元に戻せません。",
+  "session.archivedPurgedOne": "アーカイブから30日を超えたチャットを1件削除しました。",
+  "session.archivedPurgedMany": "アーカイブから30日を超えたチャットを{n}件削除しました。",
   "session.menu": "セッションメニュー",
   "session.menuSettings": "セッション設定",
   "session.menuConversation": "会話",

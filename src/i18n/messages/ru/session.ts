@@ -111,6 +111,8 @@ export const ruSession = {
   "session.deleteConfirm": "Удалить «{name}» навсегда? Это действие нельзя отменить.",
   "session.deleteManyTitle": "Удалить чаты",
   "session.deleteManyConfirm": "Удалить {n} чатов навсегда? Это действие нельзя отменить.",
+  "session.archivedPurgedOne": "Удалён 1 архивный чат старше 30 дней.",
+  "session.archivedPurgedMany": "Удалено архивных чатов старше 30 дней: {n}.",
   "session.menu": "Меню сессии",
   "session.menuSettings": "Настройки сессии",
   "session.menuConversation": "Диалог",

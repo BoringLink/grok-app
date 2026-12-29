@@ -67,7 +67,7 @@ impl StartSteps for AppStartSteps {
     }
 
     async fn discard_session(&self, session_id: &str) -> Result<(), String> {
-        crate::commands::delete_session_record(&self.app, &self.mgr, session_id).await?;
+        crate::session_host::delete_session_record(&self.app, &self.mgr, session_id).await?;
         crate::mirror::notify_sessions_changed(Some(&self.app), "delete", session_id);
         Ok(())
     }

@@ -1752,6 +1752,7 @@ mod stream_emit_lock_tests {
                 updated_at: chrono::Utc::now(),
                 model_id: None,
                 archived: false,
+                archived_at: None,
                 pinned: false,
                 effort: None,
                 permission_policy: None,

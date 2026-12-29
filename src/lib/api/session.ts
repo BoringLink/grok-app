@@ -420,6 +420,8 @@ export async function sessionsList() {
       /** Per-session reasoning effort when stored on meta. */
       effort?: string | null;
       archived?: boolean;
+      /** When the chat was archived. Missing on legacy rows. */
+      archivedAt?: string | null;
       /** Pinned chats float to the top of the sidebar */
       pinned?: boolean;
       /** Shell automation run */
@@ -442,6 +444,19 @@ export async function sessionsList() {
       noAskUser?: boolean | null;
     }>
   >("sessions_list");
+}
+
+/** Latest host archived-purge batch (startup toast if the event already fired). */
+export async function sessionsLastArchivedPurge(): Promise<{
+  count: number;
+  atMs: number;
+}> {
+  if (!isTauri() || isMirrorClient()) return { count: 0, atMs: 0 };
+  try {
+    return await invoke("sessions_last_archived_purge");
+  } catch {
+    return { count: 0, atMs: 0 };
+  }
 }
 
 /** Set or clear per-session extra rules (`grok --rules`). Empty clears. */

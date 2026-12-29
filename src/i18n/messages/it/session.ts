@@ -111,6 +111,8 @@ export const itSession = {
   "session.deleteConfirm": "Eliminare definitivamente «{name}»? L’operazione non si può annullare.",
   "session.deleteManyTitle": "Elimina chat",
   "session.deleteManyConfirm": "Eliminare definitivamente {n} chat? L’operazione non si può annullare.",
+  "session.archivedPurgedOne": "È stata rimossa 1 chat archiviata da oltre 30 giorni.",
+  "session.archivedPurgedMany": "Sono state rimosse {n} chat archiviate da oltre 30 giorni.",
   "session.menu": "Menu sessione",
   "session.menuSettings": "Impostazioni della sessione",
   "session.menuConversation": "Conversazione",

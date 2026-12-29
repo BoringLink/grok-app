@@ -111,6 +111,8 @@ export const zhTWSession = {
   "session.deleteConfirm": "確定永久刪除「{name}」？此操作無法復原。",
   "session.deleteManyTitle": "刪除對話",
   "session.deleteManyConfirm": "確定永久刪除 {n} 個對話？此操作無法復原。",
+  "session.archivedPurgedOne": "已刪除 1 個封存超過 30 天的對話。",
+  "session.archivedPurgedMany": "已刪除 {n} 個封存超過 30 天的對話。",
   "session.menu": "對話選單",
   "session.menuSettings": "對話設定",
   "session.menuConversation": "對話操作",

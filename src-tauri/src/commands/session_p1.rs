@@ -733,6 +733,12 @@ pub async fn sessions_list() -> Result<Vec<SessionMeta>, String> {
     Ok(store::load_sessions_index())
 }
 
+/// Latest host archived-purge batch, including one that finished before the UI mounted.
+#[tauri::command]
+pub fn sessions_last_archived_purge() -> crate::session_host::ArchivedPurgeNotice {
+    crate::session_host::last_archived_purge()
+}
+
 /// Scan App journal messages for case-insensitive content matches.
 /// Returns session id, title, snippet, match count (capped work).
 #[tauri::command]
@@ -994,68 +1000,7 @@ pub async fn session_delete(
     mgr: State<'_, Arc<SessionManager>>,
     id: String,
 ) -> Result<(), String> {
-    let all_sessions = store::load_sessions_index();
-    let going: Vec<SessionMeta> = all_sessions
-        .iter()
-        .filter(|s| s.id == id)
-        .cloned()
-        .collect();
-    let candidates = plan_worktree_collects(&all_sessions, &store::load_projects(), &going);
-    let mut batch = WorktreeCollectBatch::from_planned(&app, candidates);
-    let gone_meta = match delete_session_record(&app, &mgr, &id).await {
-        Ok(meta) => meta,
-        Err(err) => {
-            drop(batch);
-            return Err(err);
-        }
-    };
-    // Last chat on a linked worktree → collect the checkout (safe remove).
-    if let Some(meta) = gone_meta {
-        collect_session_worktrees_with_batch(&app, &mgr, vec![meta], batch).await;
-    } else {
-        // Row vanished while we were deleting: close the batch silently.
-        batch.cancel();
-    }
-    Ok(())
-}
-
-/// Deletes one session the way the sidebar does — agent, journal, linked CLI
-/// session, index row and IM bindings — but leaves its worktree to the
-/// caller. Returns the deleted row (for worktree collection).
-pub async fn delete_session_record(
-    app: &tauri::AppHandle,
-    mgr: &Arc<SessionManager>,
-    id: &str,
-) -> Result<Option<SessionMeta>, String> {
-    let id = id.to_string();
-    let app = app.clone();
-    let before: Vec<SessionMeta> = store::load_sessions_index();
-    let agent_id = before
-        .iter()
-        .find(|s| s.id == id)
-        .and_then(|m| m.agent_session_id.clone())
-        .filter(|s| !s.trim().is_empty());
-    let gone_meta: Option<SessionMeta> = before.into_iter().find(|s| s.id == id);
-    let mode = store::load_settings_async().await.session_data_mode;
-
-    // Drop live / background / parked ACP first so Windows can remove the
-    // CLI session tree (locks on `.lock` / `turn_lease.json`).
-    mgr.drop_session_agent(&app, &id).await;
-    mgr.forget_deleted_session(&id);
-    crate::journal_lane::global().discard_session(&id);
-
-    if let Some(aid) = agent_id {
-        let mode_clone = mode.clone();
-        let _ = tauri::async_runtime::spawn_blocking(move || {
-            crate::cli_sessions::forget_app_linked_cli_session(&aid, &mode_clone)
-        })
-        .await;
-    }
-
-    store::delete_session(&id)?;
-    // A deleted chat must not be resumed by the next IM turn.
-    let _ = crate::remote_im::forget_app_session_bindings(&id);
-    Ok(gone_meta)
+    crate::session_host::delete_session(&app, mgr.inner(), &id).await
 }
 
 #[tauri::command]

@@ -111,6 +111,8 @@ export const ptBRSession = {
   "session.deleteConfirm": "Excluir “{name}” permanentemente? Isso não pode ser desfeito.",
   "session.deleteManyTitle": "Excluir chats",
   "session.deleteManyConfirm": "Excluir {n} chats permanentemente? Isso não pode ser desfeito.",
+  "session.archivedPurgedOne": "1 chat arquivado há mais de 30 dias foi removido.",
+  "session.archivedPurgedMany": "{n} chats arquivados há mais de 30 dias foram removidos.",
   "session.menu": "Menu da sessão",
   "session.menuSettings": "Configurações da sessão",
   "session.menuConversation": "Conversa",

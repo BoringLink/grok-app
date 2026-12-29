@@ -702,6 +702,8 @@ import { useComposerSend } from "@/hooks/useComposerSend";
 import { useComposerEndPad } from "@/hooks/useComposerEndPad";
 import { useRewindComposerRestore } from "@/hooks/useRewindComposerRestore";
 import { useSessionCatalog } from "@/hooks/useSessionCatalog";
+import { useVanishedSessions } from "@/hooks/useVanishedSessions";
+import { groupArchivedSessions } from "@/lib/archivedGroups";
 import { useSessionComposerEffort } from "@/hooks/useSessionComposerEffort";
 import { useComposerPrefsResolver } from "@/hooks/useComposerPrefsResolver";
 import { useComposerPrefWrites } from "@/hooks/useComposerPrefWrites";
@@ -3796,46 +3798,11 @@ export function AppWorkbench() {
     session.sessionId ?? viewingSessionIdRef.current ?? null;
 
   /** Archived chats grouped by project for Settings → Archived. */
-  const archivedGroups = useMemo(() => {
-    const archived = sessions
-      .filter((s) => s.archived)
-      .slice()
-      .sort(
-        (a, b) =>
-          new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
-      );
-    const byProject = new Map<string | null, SessionRow[]>();
-    for (const s of archived) {
-      const key =
-        s.projectId && projects.some((p) => p.id === s.projectId)
-          ? s.projectId
-          : null;
-      const list = byProject.get(key) ?? [];
-      list.push(s);
-      byProject.set(key, list);
-    }
-    const groups: Array<{
-      id: string | null;
-      name: string;
-      sessions: SessionRow[];
-    }> = [];
-    // Stable order: pin projects list order, then orphan bucket.
-    for (const p of projects) {
-      const list = byProject.get(p.id);
-      if (list?.length) {
-        groups.push({ id: p.id, name: p.name, sessions: list });
-      }
-    }
-    const orphan = byProject.get(null);
-    if (orphan?.length) {
-      groups.push({
-        id: null,
-        name: tr("settings.archived.orphan"),
-        sessions: orphan,
-      });
-    }
-    return groups;
-  }, [sessions, projects, tr]);
+  const archivedGroups = useMemo(
+    () =>
+      groupArchivedSessions(sessions, projects, tr("settings.archived.orphan")),
+    [sessions, projects, tr],
+  );
 
   const runAutomation = useAutomationRunNow({
     projects,
@@ -4951,10 +4918,10 @@ export function AppWorkbench() {
           }
           const openId =
             session.sessionId ?? viewingSessionIdRef.current ?? null;
-          const wasViewing = !!openId && rows.some((s) => s.id === openId);
-          const viewingRow = wasViewing
-            ? rows.find((s) => s.id === openId)
-            : null;
+          const viewingRow =
+            openId && rows.some((s) => s.id === openId)
+              ? rows.find((s) => s.id === openId) ?? null
+              : null;
           const deletedIds = new Set(rows.map((s) => s.id));
           const killedIds: string[] = [];
           for (const s of rows) {
@@ -4969,12 +4936,11 @@ export function AppWorkbench() {
           sendQueue.dropSessions(deletedIds);
           await refreshSessions();
           exitSessionSelectMode();
-          if (wasViewing && viewingRow) {
+          if (viewingRow) {
             const proj = viewingRow.projectId
               ? projects.find((p) => p.id === viewingRow.projectId) ?? null
               : null;
-            if (proj) await newChat(proj, { switchToChat: true });
-            else await newChat(null, { switchToChat: true });
+            await newChat(proj, { switchToChat: true });
           }
           setLocalError(null);
         } catch (e) {
@@ -7086,6 +7052,21 @@ export function AppWorkbench() {
     showToast,
     acceptExternal: !isSecondaryWindow,
     tr,
+  });
+  useVanishedSessions({
+    sessions,
+    projects,
+    viewingSessionId: session.sessionId,
+    viewingSessionIdRef,
+    messagesBySessionRef,
+    planBySessionRef,
+    clearPendingGates,
+    closeSessionTerminals,
+    dropSessions: sendQueue.dropSessions,
+    newChat,
+    showToast,
+    tr,
+    notifyPurge: !isSecondaryWindow,
   });
 
   sendQueueRef.current = sendQueue;

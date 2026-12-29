@@ -111,6 +111,8 @@ export const koSession = {
   "session.deleteConfirm": "“{name}”을(를) 영구 삭제할까요? 이 작업은 되돌릴 수 없습니다.",
   "session.deleteManyTitle": "대화 삭제",
   "session.deleteManyConfirm": "대화 {n}개를 영구 삭제할까요? 되돌릴 수 없습니다.",
+  "session.archivedPurgedOne": "보관한 지 30일이 지난 대화 1개를 삭제했습니다.",
+  "session.archivedPurgedMany": "보관한 지 30일이 지난 대화 {n}개를 삭제했습니다.",
   "session.menu": "세션 메뉴",
   "session.menuSettings": "세션 설정",
   "session.menuConversation": "대화",

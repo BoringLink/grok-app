@@ -4,6 +4,7 @@
 import { useSettingsModel } from "@/providers/SettingsModelContext";
 
 import { IconArchive, IconTrash } from "@/components/icons";
+import { archivedSessionWhen } from "@/lib/archivedGroups";
 import { UiCheck, marqueeClientRect } from "./shared";
 
 
@@ -243,7 +244,10 @@ export function ArchivedSection() {
                                     {s.title || t("session.untitled")}
                                   </div>
                                   <div className="settings-archived-row__meta">
-                                    {formatSessionWhen(s.updatedAt, locale)}
+                                    {formatSessionWhen(
+                                      archivedSessionWhen(s),
+                                      locale,
+                                    )}
                                   </div>
                                 </div>
                                 <div className="settings-archived-row__actions">

@@ -111,6 +111,8 @@ export const taSession = {
   "session.deleteConfirm": "\"{name}\" ஐ நிரந்தரமாக நீக்கவா? இதை செயல்தவிர்க்க முடியாது.",
   "session.deleteManyTitle": "உரையாடல்களை நீக்கு",
   "session.deleteManyConfirm": "{n} உரையாடல்களை நிரந்தரமாக நீக்கவா? இதை செயல்தவிர்க்க முடியாது.",
+  "session.archivedPurgedOne": "30 நாட்களுக்கு மேல் காப்பகத்தில் இருந்த 1 உரையாடல் நீக்கப்பட்டது.",
+  "session.archivedPurgedMany": "30 நாட்களுக்கு மேல் காப்பகத்தில் இருந்த {n} உரையாடல்கள் நீக்கப்பட்டன.",
   "session.menu": "அமர்வு மெனு",
   "session.menuSettings": "அமர்வு அமைப்புகள்",
   "session.menuConversation": "உரையாடல்",
