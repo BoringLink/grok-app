@@ -12,7 +12,10 @@ import { SessionHotkeyBadges } from "@/components/SessionHotkeyBadges";
 import { setShortcutRecordingActive } from "@/lib/shortcutRemap";
 import { SESSION_MRU_STORAGE_KEY } from "@/lib/sessionMru";
 import { setSessionMruPanelState } from "@/lib/sessionMruPanelStore";
-import { sessionNumberSlots } from "@/lib/sessionHotkeys";
+import {
+  SESSION_HOTKEY_BADGE_DELAY_MS,
+  sessionNumberSlots,
+} from "@/lib/sessionHotkeys";
 import {
   registerSessionHotkeyBridge,
   resetSessionHotkeyStoreForTests,
@@ -128,6 +131,17 @@ function key(type: "keydown" | "keyup", init: KeyboardEventInit): KeyboardEvent 
   return e;
 }
 
+function advanceBadgeDelay(ms = SESSION_HOTKEY_BADGE_DELAY_MS) {
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+}
+
+function holdMeta(code: "MetaLeft" | "MetaRight" = "MetaLeft") {
+  key("keydown", { key: "Meta", code, metaKey: true });
+  advanceBadgeDelay();
+}
+
 function badgesIn(container: HTMLElement) {
   return Array.from(
     container.querySelectorAll<HTMLElement>('[data-testid="session-order-badge"]'),
@@ -135,6 +149,7 @@ function badgesIn(container: HTMLElement) {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers();
   localStorage.clear();
   resetSessionHotkeyStoreForTests();
   setShortcutRecordingActive(false);
@@ -143,6 +158,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   setShortcutRecordingActive(false);
   setSessionMruPanelState(null);
   resetSessionHotkeyStoreForTests();
@@ -161,13 +177,20 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     expect(container.querySelector(".tree-l3__time")).not.toBeNull();
   });
 
-  it("shows numbered badges on Meta hold and clears them on Meta keyup", () => {
+  it("shows numbered badges only after holding Meta for the delay and clears them immediately on Meta keyup", () => {
     const { container } = renderWorkbench(["s1", "s2", "s3"], {
       liveIds: ["s1", "s2", "s3"],
       currentId: "s1",
     });
     key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
 
+    // Not shown immediately or just before the delay expires.
+    expect(badgesIn(container)).toHaveLength(0);
+    advanceBadgeDelay(SESSION_HOTKEY_BADGE_DELAY_MS - 1);
+    expect(badgesIn(container)).toHaveLength(0);
+
+    // Shown once the full delay elapses.
+    advanceBadgeDelay(1);
     const badges = badgesIn(container);
     expect(badges.map((b) => b.textContent)).toEqual(["⌘1", "⌘2", "⌘3"]);
     expect(screen.getAllByTitle("Switch to session 1").length).toBeGreaterThan(0);
@@ -177,6 +200,163 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     expect(container.querySelector(".tree-l3__time")).not.toBeNull();
   });
 
+  it("never shows badges for a brief Meta tap released before the delay elapses", () => {
+    const { container } = renderWorkbench(["s1", "s2"]);
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    advanceBadgeDelay(SESSION_HOTKEY_BADGE_DELAY_MS - 50);
+    expect(badgesIn(container)).toHaveLength(0);
+
+    key("keyup", { key: "Meta", code: "MetaLeft", metaKey: false });
+    advanceBadgeDelay(SESSION_HOTKEY_BADGE_DELAY_MS * 2);
+    expect(badgesIn(container)).toHaveLength(0);
+  });
+
+  it("cancels pending badge reveal when user performs another shortcut, modifier chord, click, or wheel scroll during the delay", () => {
+    const { container, opened } = renderWorkbench(["s1", "s2", "s3"]);
+
+    // 1. Non-digit shortcut (e.g. Cmd+C / repeated Cmd+Z) cancels reveal for the rest of the hold.
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    advanceBadgeDelay(100);
+    const copy = key("keydown", { key: "c", code: "KeyC", metaKey: true });
+    expect(copy.defaultPrevented).toBe(false);
+    expect(opened).toEqual([]);
+    key("keyup", { key: "c", code: "KeyC", metaKey: true });
+    advanceBadgeDelay(SESSION_HOTKEY_BADGE_DELAY_MS * 2);
+    expect(badgesIn(container)).toHaveLength(0);
+    key("keyup", { key: "Meta", code: "MetaLeft", metaKey: false });
+
+    // 2. Adding Shift or Alt during the delay (e.g. Cmd+Shift+P) cancels reveal.
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    advanceBadgeDelay(80);
+    key("keydown", { key: "Shift", code: "ShiftLeft", metaKey: true, shiftKey: true });
+    key("keyup", { key: "Shift", code: "ShiftLeft", metaKey: true, shiftKey: false });
+    advanceBadgeDelay(SESSION_HOTKEY_BADGE_DELAY_MS * 2);
+    expect(badgesIn(container)).toHaveLength(0);
+    key("keyup", { key: "Meta", code: "MetaLeft", metaKey: false });
+
+    // 3. Pressing Meta while Shift is already held cancels reveal.
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true, shiftKey: true });
+    advanceBadgeDelay(SESSION_HOTKEY_BADGE_DELAY_MS * 2);
+    expect(badgesIn(container)).toHaveLength(0);
+    key("keyup", { key: "Meta", code: "MetaLeft", metaKey: false, shiftKey: false });
+
+    // 4. Simultaneous Meta + Control chord (e.g. Cmd+Ctrl+F / Space) cancels reveal.
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    advanceBadgeDelay(60);
+    key("keydown", { key: "Control", code: "ControlLeft", metaKey: true, ctrlKey: true });
+    advanceBadgeDelay(SESSION_HOTKEY_BADGE_DELAY_MS * 2);
+    expect(badgesIn(container)).toHaveLength(0);
+    key("keyup", { key: "Control", code: "ControlLeft", metaKey: true, ctrlKey: false });
+    key("keyup", { key: "Meta", code: "MetaLeft", metaKey: false, ctrlKey: false });
+
+    // 5. Cmd+Click (pointerdown) during the delay cancels reveal.
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    advanceBadgeDelay(100);
+    act(() => {
+      window.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+    advanceBadgeDelay(SESSION_HOTKEY_BADGE_DELAY_MS * 2);
+    expect(badgesIn(container)).toHaveLength(0);
+    key("keyup", { key: "Meta", code: "MetaLeft", metaKey: false });
+
+    // 6. Cmd+Scroll (wheel) during the delay cancels reveal.
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    advanceBadgeDelay(100);
+    act(() => {
+      window.dispatchEvent(new Event("wheel", { bubbles: true }));
+    });
+    advanceBadgeDelay(SESSION_HOTKEY_BADGE_DELAY_MS * 2);
+    expect(badgesIn(container)).toHaveLength(0);
+    key("keyup", { key: "Meta", code: "MetaLeft", metaKey: false });
+
+    // 7. A fresh clean Meta hold afterwards reveals badges normally.
+    holdMeta();
+    expect(badgesIn(container)).toHaveLength(3);
+    key("keyup", { key: "Meta", code: "MetaLeft", metaKey: false });
+  });
+
+  it("keeps Cmd+1..9 switching immediate before the badge delay and does not flash badges on quick release", () => {
+    const { container, opened } = renderWorkbench(["s1", "s2", "s3"], {
+      currentId: "s1",
+      liveIds: ["s1", "s2", "s3"],
+    });
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    advanceBadgeDelay(50);
+    expect(badgesIn(container)).toHaveLength(0);
+
+    // Fast muscle-memory Cmd+2 switches immediately without flashing badges.
+    const e = key("keydown", { key: "2", code: "Digit2", metaKey: true });
+    expect(e.defaultPrevented).toBe(true);
+    expect(opened).toEqual(["s2"]);
+    expect(badgesIn(container)).toHaveLength(0);
+
+    // Quick release leaves badges unseen.
+    key("keyup", { key: "Meta", code: "MetaLeft", metaKey: false });
+    advanceBadgeDelay(SESSION_HOTKEY_BADGE_DELAY_MS);
+    expect(badgesIn(container)).toHaveLength(0);
+
+    // If user keeps holding Meta past the delay after switching, badges do appear.
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    advanceBadgeDelay(100);
+    key("keydown", { key: "3", code: "Digit3", metaKey: true });
+    expect(opened).toEqual(["s2", "s3"]);
+    expect(badgesIn(container)).toHaveLength(0);
+    advanceBadgeDelay(SESSION_HOTKEY_BADGE_DELAY_MS - 100);
+    expect(badgesIn(container)).toHaveLength(3);
+    key("keyup", { key: "Meta", code: "MetaLeft", metaKey: false });
+  });
+
+  it("does not reset the badge delay timer on OS key-repeat events or sidebar DOM mutations", async () => {
+    const { container } = renderWorkbench(["s1", "s2"]);
+    key("keydown", { key: "Control", code: "ControlLeft", ctrlKey: true, repeat: false });
+    advanceBadgeDelay(200);
+    expect(badgesIn(container)).toHaveLength(0);
+
+    // Repeated Control keydowns (Windows/Linux) must not push back the reveal deadline.
+    key("keydown", { key: "Control", code: "ControlLeft", ctrlKey: true, repeat: true });
+    // Sidebar DOM mutation during the delay must not reveal badges early either.
+    const extra = document.createElement("div");
+    screen.getByTestId("sidebar").appendChild(extra);
+    await awaitMutation();
+    expect(badgesIn(container)).toHaveLength(0);
+
+    advanceBadgeDelay(SESSION_HOTKEY_BADGE_DELAY_MS - 230);
+    expect(badgesIn(container).map((b) => b.textContent)).toEqual(["⌃1", "⌃2"]);
+    key("keyup", { key: "Control", code: "ControlLeft", ctrlKey: false });
+    expect(badgesIn(container)).toHaveLength(0);
+  });
+
+  it("cancels a pending badge timer on Escape, blur, visibilitychange, or modal opening", async () => {
+    const { container } = renderWorkbench(["s1", "s2"]);
+
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    advanceBadgeDelay(100);
+    key("keydown", { key: "Escape", code: "Escape" });
+    advanceBadgeDelay(SESSION_HOTKEY_BADGE_DELAY_MS * 2);
+    expect(badgesIn(container)).toHaveLength(0);
+
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    advanceBadgeDelay(100);
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    advanceBadgeDelay(SESSION_HOTKEY_BADGE_DELAY_MS * 2);
+    expect(badgesIn(container)).toHaveLength(0);
+
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    advanceBadgeDelay(100);
+    const overlay = document.createElement("div");
+    overlay.className = "overlay";
+    document.body.appendChild(overlay);
+    await awaitMutation();
+    overlay.remove();
+    advanceBadgeDelay(SESSION_HOTKEY_BADGE_DELAY_MS * 2);
+    expect(badgesIn(container)).toHaveLength(0);
+  });
+
   it("numbers visible rows sequentially 1,2,3… in visual order and keeps badge number === Cmd+number target", () => {
     const ids = Array.from({ length: 12 }, (_, i) => `s${i + 1}`);
     localStorage.setItem(SESSION_MRU_STORAGE_KEY, JSON.stringify(["s5", "s4", "s2"]));
@@ -184,7 +364,7 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
       liveIds: ids,
       currentId: "s2",
     });
-    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    holdMeta();
     localStorage.setItem(SESSION_MRU_STORAGE_KEY, JSON.stringify(["s5", "s4", "s2"]));
 
     // 1. Visible rows carry consecutive badges 1..9 top-to-bottom; rows 10..12 have none.
@@ -248,7 +428,7 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
         openById: () => {},
       });
     });
-    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    holdMeta();
     expect(
       container.querySelector('[data-session-id="s1"] [data-testid="session-order-badge"]')?.getAttribute("data-slot"),
     ).toBe("1");
@@ -271,7 +451,7 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     });
     expect(s2Row.classList.contains("tree-l3--renaming")).toBe(true);
 
-    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    holdMeta();
     expect(
       container.querySelector('[data-session-id="s1"] [data-testid="session-order-badge"]')?.getAttribute("data-slot"),
     ).toBe("1");
@@ -302,7 +482,7 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
         openById: () => {},
       });
     });
-    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    holdMeta();
     expect(
       container.querySelector('[data-session-id="o1"] [data-testid="session-order-badge"]')?.getAttribute("data-slot"),
     ).toBe("1");
@@ -345,7 +525,7 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     }
 
     const { container, rerender } = render(<Host folderOpen={false} />);
-    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    holdMeta();
     // Collapsed folder renders nothing (or inert/aria-hidden); c1 is slot 1.
     expect(
       container.querySelector('[data-session-id="c1"] [data-testid="session-order-badge"]')?.getAttribute("data-slot"),
@@ -425,7 +605,7 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
 
   it("leaves Cmd+C / Cmd+V untouched while Cmd is held and hides badges on release", () => {
     const { container, opened } = renderWorkbench(["s1", "s2"]);
-    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    holdMeta();
     expect(badgesIn(container)).toHaveLength(2);
 
     const copy = key("keydown", { key: "c", code: "KeyC", metaKey: true });
@@ -439,7 +619,7 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
 
   it("clears badges on window blur and on document visibilitychange hidden", () => {
     const { container } = renderWorkbench(["s1", "s2"]);
-    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    holdMeta();
     expect(badgesIn(container)).toHaveLength(2);
 
     act(() => {
@@ -452,7 +632,7 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     expect(meta1.defaultPrevented).toBe(false);
 
     window.dispatchEvent(new Event("focus"));
-    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    holdMeta();
     expect(badgesIn(container)).toHaveLength(2);
 
     Object.defineProperty(document, "visibilityState", {
@@ -467,12 +647,12 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
 
   it("clears badges on Escape and when a keyup reports metaKey=false (swallowed keyup)", () => {
     const { container } = renderWorkbench(["s1", "s2"]);
-    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    holdMeta();
     expect(badgesIn(container)).toHaveLength(2);
     key("keydown", { key: "Escape", code: "Escape" });
     expect(badgesIn(container)).toHaveLength(0);
 
-    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    holdMeta();
     expect(badgesIn(container)).toHaveLength(2);
     key("keyup", { key: "Tab", code: "Tab", metaKey: false });
     expect(badgesIn(container)).toHaveLength(0);
@@ -482,7 +662,7 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     const { container, opened } = renderWorkbench(["s1", "s2"]);
 
     setShortcutRecordingActive(true);
-    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    holdMeta();
     expect(badgesIn(container)).toHaveLength(0);
     expect(key("keydown", { key: "1", code: "Digit1", metaKey: true }).defaultPrevented).toBe(false);
     expect(opened).toEqual([]);
@@ -492,7 +672,7 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     const overlay = document.createElement("div");
     overlay.className = "overlay";
     document.body.appendChild(overlay);
-    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    holdMeta();
     expect(badgesIn(container)).toHaveLength(0);
     expect(key("keydown", { key: "1", code: "Digit1", metaKey: true }).defaultPrevented).toBe(false);
     overlay.remove();
@@ -514,7 +694,7 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     // Collapsed sidebar: inline badges are hidden, but Cmd+number still selects sessions.
     const sidebar = screen.getByTestId("sidebar");
     sidebar.classList.add("sidebar--collapsed");
-    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    holdMeta();
     expect(badgesIn(container)).toHaveLength(0);
     expect(key("keydown", { key: "2", code: "Digit2", metaKey: true }).defaultPrevented).toBe(true);
     expect(opened.length).toBeGreaterThan(0);
@@ -547,7 +727,7 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
     row4.setAttribute("data-session-id", "s-hidden");
     hiddenWrap.appendChild(row4);
 
-    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    holdMeta();
     expect(badgesIn(container).map((b) => b.dataset.slot)).toEqual(["1", "2", "3"]);
     expect(hiddenWrap.querySelector('[data-testid="session-order-badge"]')).toBeNull();
   });
@@ -585,14 +765,14 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
         openById: () => {},
       });
     });
-    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    holdMeta();
     const archRow = container.querySelector('[data-session-id="arch"]')!;
     expect(archRow.querySelector('[data-testid="session-order-badge"]')).toBeNull();
   });
 
   it("never resurrects badges on visibilitychange visible or after closing a modal once suppressed", async () => {
     const { container, opened } = renderWorkbench(["s1", "s2", "s3"]);
-    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    holdMeta();
     expect(badgesIn(container)).toHaveLength(3);
 
     // Hide + show visibility transition: badges must NOT come back without a fresh Meta press.
@@ -628,7 +808,7 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
 
     // Open modal while Meta held → suppressed clears held flags; even after removing modal,
     // badges do not resurrect from the DOM mutation without a fresh Meta press.
-    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    holdMeta();
     expect(badgesIn(container)).toHaveLength(3);
     const overlay = document.createElement("div");
     overlay.className = "overlay";
@@ -661,12 +841,14 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
 
   it("supports MetaRight and ControlRight modifier holds and releases", () => {
     const { container } = renderWorkbench(["s1", "s2"]);
-    key("keydown", { key: "Meta", code: "MetaRight", metaKey: true });
+    holdMeta("MetaRight");
     expect(badgesIn(container)).toHaveLength(2);
     key("keyup", { key: "Meta", code: "MetaRight", metaKey: false });
     expect(badgesIn(container)).toHaveLength(0);
 
     key("keydown", { key: "Control", code: "ControlRight", ctrlKey: true });
+    expect(badgesIn(container)).toHaveLength(0);
+    advanceBadgeDelay();
     expect(badgesIn(container)).toHaveLength(2);
     key("keyup", { key: "Control", code: "ControlRight", ctrlKey: false });
     expect(badgesIn(container)).toHaveLength(0);
@@ -685,7 +867,7 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
         renderWorkbench(["s1", "s2"], { withBridge: false, currentId: null });
         key("keydown", { key: "2", code: "Digit2", metaKey: true });
         expect(seen).toEqual(["s2"]);
-        await new Promise((r) => setTimeout(r, 20));
+        advanceBadgeDelay(20);
         expect(internals.invoke).not.toHaveBeenCalled();
       } finally {
         window.removeEventListener("grok:open-session-by-id", handler);
@@ -719,8 +901,10 @@ describe("session hotkey nav + SidebarSessionRow badges", () => {
   });
 });
 
-function awaitMutation() {
-  return new Promise<void>((resolve) => {
-    setTimeout(resolve, 30);
+async function awaitMutation() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    vi.advanceTimersByTime(30);
   });
 }

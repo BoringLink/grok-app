@@ -30,7 +30,7 @@ export const SessionOrderBadge = memo(function SessionOrderBadge({
   const label = labelOverride ?? tr("shortcuts.sessionNumberBadge", { n: String(slot) });
   const prefix = modifier === "meta" ? "⌘" : modifier === "ctrl" ? "⌃" : "";
   return (
-    <span
+    <kbd
       className={className}
       title={label}
       aria-hidden="true"
@@ -41,6 +41,6 @@ export const SessionOrderBadge = memo(function SessionOrderBadge({
         <span className="tree-l3__num-badge-mod">{prefix}</span>
       ) : null}
       <span>{slot}</span>
-    </span>
+    </kbd>
   );
 });
