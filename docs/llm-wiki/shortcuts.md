@@ -8,7 +8,7 @@ the numeric order badges shown on session rows while the modifier is held.
 | Action | macOS | Windows / Linux | Implementation |
 | --- | --- | --- | --- |
 | Select session in slot 1–9 | `⌘1` … `⌘9` (and `⌘Numpad1` … `⌘Numpad9`) | `Ctrl+1` … `Ctrl+9` (and numpad) | `src/hooks/useSessionHotkeyNav.ts` (window capture) |
-| Show order badges on sidebar session rows | Hold `⌘` (Cmd) | Hold `Ctrl` | `SidebarSessionRow` reading `sessionHotkeyStore` via `useSyncExternalStore` |
+| Show order badges on sidebar session rows | Hold `⌘` (Cmd) for 350 ms | Hold `Ctrl` for 350 ms | `SidebarSessionRow` reading `sessionHotkeyStore` via `useSyncExternalStore` |
 | Switcher MRU cycle (existing) | `⌃Tab` / `⌃⇧Tab` | `Ctrl+Tab` / `Ctrl+Shift+Tab` | `src/hooks/useSessionMruNav.ts` |
 | Jump to row in MRU panel | — (Cmd is OS switcher on mac) | `Ctrl+1` … `Ctrl+9` while panel is open (commits immediately) | `useSessionMruNav` |
 
@@ -70,6 +70,14 @@ is not consumed and no fallback runs.
 
 ## Suppression and cleanup
 
+- **Hold delay (`SESSION_HOTKEY_BADGE_DELAY_MS = 350` ms)**: inline sidebar order
+  badges appear only after holding `Cmd`/`Ctrl` cleanly for 350 ms (no other
+  non-digit key, no `Shift`/`Alt`/both-modifier chord, and no pointer click or
+  wheel scroll during the delay window). Pressing any non-session key or
+  pointer/wheel action before the delay elapses cancels badge reveal for that
+  hold so routine shortcuts (`Cmd+C`/`V`/`Z`/`K`/`Shift+…`, `Cmd+Click`,
+  `Cmd+Scroll`) never flash badges. `Cmd/Ctrl+1…9` session switching itself
+  still runs immediately with zero delay.
 - Plain modifier hold **never** opens a modal or intercepts letter keys (`Cmd+C`,
   `Cmd+V`, etc. behave normally).
 - **Badges** are suppressed when the sidebar is hidden/missing, and **both badges and

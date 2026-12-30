@@ -2,9 +2,11 @@
  * Window-level Cmd (macOS) / Ctrl (Windows & Linux) + 1…9 session selection and
  * order badges while the modifier is held.
  *
- * - Badges show only while the sidebar is visible; Cmd/Ctrl+1…9 selection
- *   still works with the sidebar hidden (slots then follow current → MRU →
- *   catalog order).
+ * - Badges show only while the sidebar is visible and only after holding the
+ *   modifier cleanly for `SESSION_HOTKEY_BADGE_DELAY_MS` (350 ms) so everyday
+ *   shortcuts (Cmd+C/V/K/Click/Shift+…) never flash hint tags. Cmd/Ctrl+1…9
+ *   session selection still executes immediately with zero delay, including
+ *   when the sidebar is hidden (slots then follow current → MRU → catalog order).
  * - Plain modifier hold only sets inline row badges (never opens a modal, so
  *   Cmd+C / Cmd+V stay untouched).
  * - Cmd/Ctrl+0 is never claimed, leaving zoom reset intact; Shift+digit is also
@@ -31,8 +33,10 @@ import {
 } from "@/lib/sessionHotkeyStore";
 import {
   OPEN_SESSION_BY_ID_WINDOW_EVENT,
+  SESSION_HOTKEY_BADGE_DELAY_MS,
   ctrlHeldFromCodes,
   customRemapClaimingNumberChord,
+  isPrimarySessionModifierKey,
   isSessionHotkeySuppressed,
   matchSessionNumberSlot,
   metaHeldFromCodes,
@@ -156,6 +160,15 @@ export function useSessionHotkeyNav(opts?: { enabled?: boolean }): void {
 
     heldCodesRef.current = new Set();
     windowFocusedRef.current = true;
+    let badgePhase: "pending" | "revealed" | "cancelled" = "pending";
+    let badgeTimer: number | null = null;
+
+    const clearBadgeTimer = () => {
+      if (badgeTimer !== null) {
+        window.clearTimeout(badgeTimer);
+        badgeTimer = null;
+      }
+    };
 
     const suppressed = (opts?: { forBadge?: boolean }) => {
       let bridgeDisabled = false;
@@ -191,8 +204,16 @@ export function useSessionHotkeyNav(opts?: { enabled?: boolean }): void {
     };
 
     const resetModifiers = () => {
+      clearBadgeTimer();
+      badgePhase = "pending";
       heldCodesRef.current = new Set();
       clearSessionHotkeyBadges();
+    };
+
+    const cancelPendingBadgeReveal = () => {
+      if (badgePhase === "revealed") return;
+      clearBadgeTimer();
+      badgePhase = "cancelled";
     };
 
     const syncBadges = () => {
@@ -201,6 +222,22 @@ export function useSessionHotkeyNav(opts?: { enabled?: boolean }): void {
         // Clear held flags too when suppressed so releasing the modifier outside
         // the window while a modal is open cannot resurrect badges later.
         resetModifiers();
+        return;
+      }
+      if (badgePhase === "cancelled") {
+        clearBadgeTimer();
+        clearSessionHotkeyBadges();
+        return;
+      }
+      if (badgePhase === "pending") {
+        if (badgeTimer === null) {
+          badgeTimer = window.setTimeout(() => {
+            badgeTimer = null;
+            if (badgePhase === "cancelled") return;
+            badgePhase = "revealed";
+            syncBadges();
+          }, SESSION_HOTKEY_BADGE_DELAY_MS);
+        }
         return;
       }
       setSessionHotkeyBadgeState({
@@ -245,6 +282,7 @@ export function useSessionHotkeyNav(opts?: { enabled?: boolean }): void {
         !e.repeat &&
         customRemapClaimingNumberChord(eventShape)
       ) {
+        cancelPendingBadgeReveal();
         syncBadges();
         return;
       }
@@ -286,6 +324,23 @@ export function useSessionHotkeyNav(opts?: { enabled?: boolean }): void {
       if (e.key === "Meta" || e.code === "MetaLeft" || e.code === "MetaRight") {
         windowFocusedRef.current = true;
       }
+
+      // Any non-session key (e.g. Cmd+C/V/Z/K), extra modifier (Shift/Alt), or
+      // simultaneous Meta+Control chord (e.g. Cmd+Ctrl+F/Space) means the user
+      // is operating something else; cancel pending badge reveal for this hold.
+      const bothPrimaryModsHeld =
+        metaHeldFromCodes(heldCodesRef.current) &&
+        ctrlHeldFromCodes(heldCodesRef.current);
+      if (
+        heldCodesRef.current.size > 0 &&
+        (!isPrimarySessionModifierKey(e) ||
+          e.shiftKey ||
+          e.altKey ||
+          bothPrimaryModsHeld)
+      ) {
+        cancelPendingBadgeReveal();
+      }
+
       syncBadges();
     };
 
@@ -300,6 +355,13 @@ export function useSessionHotkeyNav(opts?: { enabled?: boolean }): void {
         shiftKey: e.shiftKey,
       });
       syncBadges();
+    };
+
+    const onPointerOrWheel = () => {
+      // Cmd+Click / Cmd+Scroll during the delay window is a non-session action.
+      if (heldCodesRef.current.size > 0) {
+        cancelPendingBadgeReveal();
+      }
     };
 
     const onWindowBlur = () => {
@@ -344,17 +406,28 @@ export function useSessionHotkeyNav(opts?: { enabled?: boolean }): void {
 
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("pointerdown", onPointerOrWheel, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener("wheel", onPointerOrWheel, {
+      capture: true,
+      passive: true,
+    });
     window.addEventListener("blur", onWindowBlur);
     window.addEventListener("focus", onWindowFocus);
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
+      clearBadgeTimer();
       observer?.disconnect();
       if (syncRaf !== null && typeof window.cancelAnimationFrame === "function") {
         window.cancelAnimationFrame(syncRaf);
       }
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("pointerdown", onPointerOrWheel, true);
+      window.removeEventListener("wheel", onPointerOrWheel, true);
       window.removeEventListener("blur", onWindowBlur);
       window.removeEventListener("focus", onWindowFocus);
       document.removeEventListener("visibilitychange", onVisibilityChange);

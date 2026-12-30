@@ -18,6 +18,18 @@ import { loadShortcutRemaps, type ShortcutRemapMap } from "@/lib/shortcuts";
 export const SESSION_NUMBER_SLOT_COUNT = 9;
 export const OPEN_SESSION_BY_ID_WINDOW_EVENT = "grok:open-session-by-id";
 
+/**
+ * Delay (ms) before showing sidebar session number hint badges after pressing
+ * Cmd / Ctrl.
+ *
+ * Calibrated for normal human timing:
+ * - Above routine shortcut chord onset (~100–280 ms for Cmd+C/V/K/Tab/Click
+ *   and brief hesitations) so everyday non-session shortcuts never flash badges.
+ * - Just past human eye saccade latency to the sidebar (~230–270 ms) and well
+ *   below the ~500 ms threshold where intentional hold starts feeling sluggish.
+ */
+export const SESSION_HOTKEY_BADGE_DELAY_MS = 350;
+
 /** Digits 1–9 mapped to 1-based slot numbers. */
 export const SESSION_NUMBER_DIGITS = "123456789";
 
@@ -143,6 +155,24 @@ export type SessionHotkeyKeyupInput = {
   shiftKey: boolean;
 };
 
+function isMetaKey(e: Pick<SessionHotkeyKeyupInput, "key" | "code">): boolean {
+  return e.key === "Meta" || e.code === "MetaLeft" || e.code === "MetaRight";
+}
+
+function isCtrlKey(e: Pick<SessionHotkeyKeyupInput, "key" | "code">): boolean {
+  return (
+    e.key === "Control" ||
+    e.code === "ControlLeft" ||
+    e.code === "ControlRight"
+  );
+}
+
+export function isPrimarySessionModifierKey(
+  e: Pick<SessionHotkeyKeyupInput, "key" | "code">,
+): boolean {
+  return isMetaKey(e) || isCtrlKey(e);
+}
+
 /**
  * Physical modifier key tracking for badge visibility.
  * Only real Meta/Control keydown events add to the set — a non-modifier keydown
@@ -155,12 +185,8 @@ export function updateHeldModifierCodes(
   e: SessionHotkeyKeyupInput & { type: "keydown" | "keyup" },
 ): Set<string> {
   const next = new Set(prev);
-  const isMeta =
-    e.key === "Meta" || e.code === "MetaLeft" || e.code === "MetaRight";
-  const isCtrl =
-    e.key === "Control" ||
-    e.code === "ControlLeft" ||
-    e.code === "ControlRight";
+  const isMeta = isMetaKey(e);
+  const isCtrl = isCtrlKey(e);
 
   if (e.type === "keydown") {
     if (isMeta) {

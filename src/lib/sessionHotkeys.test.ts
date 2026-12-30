@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  SESSION_HOTKEY_BADGE_DELAY_MS,
   customRemapClaimingNumberChord,
+  isPrimarySessionModifierKey,
   isSessionHotkeySuppressed,
   isSessionNumberChord,
   matchSessionNumberSlot,
@@ -311,5 +313,21 @@ describe("customRemapClaimingNumberChord", () => {
     expect(
       customRemapClaimingNumberChord({ ...chordEvent, altKey: true }, { search: "mod+alt+2" }),
     ).toBeNull();
+  });
+});
+
+describe("SESSION_HOTKEY_BADGE_DELAY_MS and primary modifier helper", () => {
+  it("uses a human-calibrated hold delay between quick chord onset and sluggishness", () => {
+    expect(SESSION_HOTKEY_BADGE_DELAY_MS).toBe(350);
+  });
+
+  it("identifies left/right Meta and Control keys and excludes other keys", () => {
+    expect(isPrimarySessionModifierKey({ key: "Meta", code: "MetaLeft" })).toBe(true);
+    expect(isPrimarySessionModifierKey({ key: "Meta", code: "MetaRight" })).toBe(true);
+    expect(isPrimarySessionModifierKey({ key: "Control", code: "ControlLeft" })).toBe(true);
+    expect(isPrimarySessionModifierKey({ key: "Control", code: "ControlRight" })).toBe(true);
+    expect(isPrimarySessionModifierKey({ key: "Shift", code: "ShiftLeft" })).toBe(false);
+    expect(isPrimarySessionModifierKey({ key: "Alt", code: "AltLeft" })).toBe(false);
+    expect(isPrimarySessionModifierKey({ key: "c", code: "KeyC" })).toBe(false);
   });
 });
